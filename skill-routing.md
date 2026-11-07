@@ -94,6 +94,8 @@
 
 - macOS 临时库进程故障沿现有包门禁预构建 TaskStoreProcessProbe，再由 XCTest 的 PID/握手/结果断言验证；不嵌套 build、不按名称终止进程，不把 SIGKILL 或两进程通过写成断电/多设备/最终存储选型已通过。
 
+- CoreDataCandidate 与 LocalData 对照复用同一 TaskPersistencePort/TaskStoreCoding 和独立输入预期；只共享值编码，不反向引入 ORM。不同后端的故障注入/并发机制分别记证据，context/协调器不冒称跨进程，系统 SQLite 修复与同规模性能/恢复未验项继续保留。
+
 ### 6. 实施
 
 - 沿 `Domain → Services → Features → Theme` 的责任方向修改；目录名不是依赖证明，需沿实际调用链核对。

@@ -3,6 +3,7 @@ import CoreContracts
 import Domain
 import Foundation
 import GRDB
+import TaskStoreCoding
 
 extension TemporaryTaskStore {
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
@@ -17,11 +18,11 @@ extension TemporaryTaskStore {
                 try TaskStoreSchema.validateRelations(db, scope: scope)
                 try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
                     arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString,
-                                definition.reference.revision.rawValue.uuidString, StoreCoding.encode(StoredDefinition(definition))])
+                                definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(definition)])
                 try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
                     arguments: [scope.library.rawValue.uuidString, occurrence.reference.task.object.rawValue.uuidString,
                                 occurrence.reference.occurrence.rawValue.uuidString, occurrence.revision.rawValue.uuidString,
-                                StoreCoding.encode(StoredOccurrence(occurrence))])
+                                TaskSnapshotCoding.encode(occurrence)])
                 try TaskStoreSchema.validateRelations(db, scope: scope)
             }
         } catch { throw Self.mapped(error) }
@@ -37,7 +38,7 @@ extension TemporaryTaskStore {
                 guard let current = try definition(reference, in: db) else { throw TaskPersistenceError.missingObject }
                 guard current.reference.revision == expectedRevision else { throw TaskPersistenceError.staleRevision }
                 try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
-                    arguments: [replacement.reference.revision.rawValue.uuidString, StoreCoding.encode(StoredDefinition(replacement)),
+                    arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
                                 scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expectedRevision.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
                 try TaskStoreSchema.validateRelations(db, scope: scope)
@@ -58,7 +59,7 @@ extension TemporaryTaskStore {
                 try db.execute(sql: """
                     UPDATE occurrences SET revision = ?, payload = ?
                     WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
-                    """, arguments: [changed.revision.rawValue.uuidString, StoreCoding.encode(StoredOccurrence(changed)),
+                    """, arguments: [changed.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed),
                         reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
                         reference.occurrence.rawValue.uuidString, context.expectedRevision.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }

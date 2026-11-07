@@ -1,0 +1,10 @@
+import Domain
+import Foundation
+
+/// 两个候选仓储共用原私有编码；包内复用不把它升级为同步、备份或公共文件格式。
+package enum TaskSnapshotCoding {
+    package static func encode(_ definition: TaskDefinition) throws -> Data { try StoreCoding.encode(StoredDefinition(definition)) }
+    package static func encode(_ occurrence: TaskOccurrence) throws -> Data { try StoreCoding.encode(StoredOccurrence(occurrence)) }
+    package static func definition(from data: Data) throws -> TaskDefinition { try StoreCoding.decode(StoredDefinition.self, from: data).value() }
+    package static func occurrence(from data: Data) throws -> TaskOccurrence { try StoreCoding.decode(StoredOccurrence.self, from: data).value() }
+}

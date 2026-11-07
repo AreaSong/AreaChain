@@ -293,6 +293,47 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(len(checked["issues"]), 1)
                 self.assertIn("LocalData", checked["issues"][0]["message"])
 
+    def test_core_data_candidate_is_scanned_and_cannot_leak_orm_or_process_control(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        path = "Packages/AreaChainCore/Sources/CoreDataCandidate/TaskStore.swift"
+        self.write(path, "import Foundation\nimport CoreData\nimport CoreContracts\nimport Domain\nimport ApplicationCore\n")
+        checked = workflow.check_domain(self.root)
+        self.assertEqual(checked["status"], "passed")
+        self.assertEqual(checked["checked"], 2)
+        for statement in ("import SwiftUI", "import AppKit", "import SwiftData", "import CloudKit", "import GRDB",
+                          "import LocalData", "import Security", "import TaskStoreProcessProbe", "let p = Process()"):
+            with self.subTest(statement=statement):
+                self.write(path, statement + "\n")
+                self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+        self.write(path, "import CoreData\n")
+        for module in ("CoreContracts", "Domain", "ApplicationCore", "LocalData"):
+            shared = f"Packages/AreaChainCore/Sources/{module}/Rule.swift"
+            for statement in ("import CoreData", "import CoreDataCandidate"):
+                with self.subTest(module=module, statement=statement):
+                    self.write(shared, statement + "\n")
+                    self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+            self.write(shared, "import Foundation\n")
+
+    def test_store_coding_is_value_only_and_consumed_by_both_candidates(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        path = "Packages/AreaChainCore/Sources/TaskStoreCoding/TaskStoreCodec.swift"
+        self.write(path, "import Foundation\nimport CoreContracts\nimport Domain\nimport ApplicationCore\n")
+        self.write("Packages/AreaChainCore/Sources/LocalData/Store.swift", "import TaskStoreCoding\nimport GRDB\n")
+        self.write("Packages/AreaChainCore/Sources/CoreDataCandidate/Store.swift", "import TaskStoreCoding\nimport CoreData\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        self.assertEqual(workflow.check_domain(self.root)["checked"], 4)
+        for statement in ("import CoreData", "import GRDB", "import LocalData", "import CoreDataCandidate",
+                          "import CloudKit", "import TaskStoreProcessProbe", "let p = Process()"):
+            with self.subTest(statement=statement):
+                self.write(path, statement + "\n")
+                self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+        self.write(path, "import Foundation\n")
+        for module in ("CoreContracts", "Domain", "ApplicationCore"):
+            with self.subTest(module=module):
+                file = self.write(f"Packages/AreaChainCore/Sources/{module}/Leak.swift", "import TaskStoreCoding\n")
+                self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+                file.unlink()
+
     def test_process_probe_is_scanned_but_process_api_cannot_leak_into_shared_libraries(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         probe = "Packages/AreaChainCore/Sources/TaskStoreProcessProbe/main.swift"

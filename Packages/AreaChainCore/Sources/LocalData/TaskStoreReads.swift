@@ -3,6 +3,7 @@ import CoreContracts
 import Domain
 import Foundation
 import GRDB
+import TaskStoreCoding
 
 extension TemporaryTaskStore {
     public func readDefinition(_ reference: ObjectRef) throws -> TaskDefinition? {
@@ -28,7 +29,7 @@ extension TemporaryTaskStore {
             return nil
         }
         do {
-            let value = try StoreCoding.decode(StoredDefinition.self, from: row["payload"]).value()
+            let value = try TaskSnapshotCoding.definition(from: row["payload"])
             guard value.reference.object == reference, value.reference.revision.rawValue.uuidString == row["revision"] else {
                 throw TaskPersistenceError.corruptRecord
             }
@@ -43,7 +44,7 @@ extension TemporaryTaskStore {
             """, arguments: keys(reference)) else { return nil }
         guard try definition(reference.task, in: db) != nil else { throw TaskPersistenceError.corruptRecord }
         do {
-            let value = try StoreCoding.decode(StoredOccurrence.self, from: row["payload"]).value()
+            let value = try TaskSnapshotCoding.occurrence(from: row["payload"])
             guard value.reference == reference, value.revision.rawValue.uuidString == row["revision"] else {
                 throw TaskPersistenceError.corruptRecord
             }

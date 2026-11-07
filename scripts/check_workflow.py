@@ -432,7 +432,9 @@ def check_domain(root):
     source = root / "Packages/AreaChainCore/Sources"
     shared_modules = {"CoreContracts": {"Foundation"}, "Domain": {"Foundation", "CoreContracts"},
                       "ApplicationCore": {"Foundation", "CoreContracts", "Domain"},
-                      "LocalData": {"Foundation", "CoreContracts", "Domain", "ApplicationCore", "GRDB"},
+                      "LocalData": {"Foundation", "CoreContracts", "Domain", "ApplicationCore", "TaskStoreCoding", "GRDB"},
+                      "CoreDataCandidate": {"Foundation", "CoreData", "CoreContracts", "Domain", "ApplicationCore", "TaskStoreCoding"},
+                      "TaskStoreCoding": {"Foundation", "CoreContracts", "Domain", "ApplicationCore"},
                       "TaskStoreProcessProbe": {"Foundation", "Darwin", "CoreContracts", "Domain",
                                                 "ApplicationCore", "LocalData", "GRDB"}}
     for module in shared_modules:
