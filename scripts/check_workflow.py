@@ -430,7 +430,8 @@ def check_domain(root):
     if not paths:
         issues.append(issue(root / "AreaChain/Domain", "没有找到 Domain Swift 源文件。"))
     source = root / "Packages/AreaChainCore/Sources"
-    shared_modules = {"CoreContracts": {"Foundation"}, "Domain": {"Foundation", "CoreContracts"}}
+    shared_modules = {"CoreContracts": {"Foundation"}, "Domain": {"Foundation", "CoreContracts"},
+                      "ApplicationCore": {"Foundation", "CoreContracts", "Domain"}}
     for module in shared_modules:
         paths.extend(sorted((source / module).rglob("*.swift")))
     for path in paths:

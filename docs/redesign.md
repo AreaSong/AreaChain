@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；本轮纯值事项/执行层级与整组完成规则已实现并通过适用门禁及独立复核，按授权保存到本地 Git；当前 Mac App 仍沿旧架构，未接入共享包 |
+| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；本轮 ApplicationCore 结构化动作准备层已修正首轮复核的定义候选截断问题，通过适用门禁及二次独立复核，按授权保存到本地 Git；当前 Mac App 仍沿旧架构，未接入共享包 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本轮开始核对时 HEAD 为 `5fb671539ec89913d19a173d7b418f056bf747a8`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
-| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；本轮层级/整组规则已取得 79 例与源码新证据及独立复核，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
-| 下一项实质工作 | 继续落实 Domain 重复规则与稳定槽位生成等尚未实现项，按[最短实施交接](#最短实施交接)核对已有基础与验证边界；不把共享包通过当作完整重构交付 |
+| 源码参照 | 本轮开始核对时 HEAD 为 `032d2011a0abdce6051d78746b4c90c9a3f5cf8a`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
+| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；本轮 ApplicationCore 首轮复核发现定义候选截断问题，整改后已实际执行 116 例及新源码核对，二次复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
+| 下一项实质工作 | 继续落实文本命令解析、完整动作声明与提交运行时等尚未实现项，按[最短实施交接](#最短实施交接)核对已有基础与验证边界；不把共享包通过当作完整重构交付 |
 
 ### CoreContracts 基线证据
 
@@ -48,6 +48,16 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 包全部非生成文件加五个既有门禁/配置文件共 33 文件，申请前、原锁取得后及运行后摘要一致：`69f69fdc01613b37acb0a750d5d946ef49d544eab23d449e9b2dcb80e02eaea2`，算法沿用上节。本轮产物 `build/areachain-hierarchy-quality.json` 与 `build/areachain-hierarchy-workflow.json` 不提交，不覆盖旧基线。独立 medium 只读复核已通过，无必修问题：复核者亲读实现与 25 个新增测试、门禁证据，沿原锁独立重跑新增 25 例、14 项工作流及差异检查均通过，33 文件摘要一致；原 54 例、346 脚本及编译夹具核对同一源码的已有实际证据。后续可补首次整组完成后重新冻结得到 noChange、旧计划返回 staleTarget 的组合回归；该非阻断建议未作为本轮已执行测试。源码与文档按用户授权保存到本地 Git，不推送远端。
 
 尚未实现持久整组事务、撤销/后续冲突回退、来源完整性证明、授权运行时、重复槽位生成、统计、存储/安全/同步或 App 接入。旧 `SwiftDataTaskRepository.completeTodo` 仍级联子项；共享包新增规则未改变现有 App，未构建/启动 App，未做原生、iOS/watchOS SDK、设备、真实数据或系统验收。完整重构 goal 尚未完成。
+
+### ApplicationCore 结构化准备证据
+
+从 `032d2011a0abdce6051d78746b4c90c9a3f5cf8a` 干净工作区接续，新增仅依赖 CoreContracts/Domain 的 ApplicationCore target。当前只有单项/整组完成两项类型化动作声明、有限登记、输入草稿、纯领域预览和基线重核；真实调用 Domain 的选择、整组冻结和单项完成规则。显式目标不退回当前项，allKnown/allMatching 必须覆盖快照全部已知成员，allMatching 另需完整覆盖。候选修订/事实时间是输入业务值，资料库绑定与 coverage 均不是访问授权；准备结果不是服务管理句柄或已接纳/已提交事实。
+
+命令与按钮的两种不同输入形状只在测试夹具映射为同一草稿，用以核对正常/失败结果等价；生产入口适配和文本词法/CLI 尚未实现。没有 submit、接纳身份、耐久去重、授权/确认/认证、持久提交、系统副作用或 App 接入；这些结构化测试不证明 U08 全部动作或完整命令已可用。
+
+首轮 `python3 -B scripts/quality_gate.py --profile swift --format json` 汇总 passed：真实发现/逐例执行 106 例，跳过 0、失败 0、未到达 0；新增 Preparation 8、Adapter 3、PreparationFailure 11、Revalidation 5，共 27，旧 79 全部重跑。有效编译夹具退出 0，身份/修订/调用错型三个夹具退出 1 且诊断符合预期；检查器定向 125、完整脚本回归 347 例通过。工作流、差异、SwiftLint、安全及注释检查 passed；无 Shell 改动，语法检查 skipped。首轮仅因新增 Swift 文件末空行出现 SwiftLint warning，修正后已完整重跑，不把首轮警告写成通过。
+
+现有门禁只最小扩展 ApplicationCore 显式导入白名单为 Foundation/CoreContracts/Domain，并加入合法依赖、平台/存储适配拒绝及下层反向依赖反例；新目录未扫描的缺陷先由失败测试复现。发现、实际执行、类型夹具、原锁和摘要机制原样复用。首轮 42 文件（包全部非生成文件加五个既有门禁/配置文件）申请前、锁后和运行后源码一致，摘要 `3282ae104e0672accefe5643edf0f8f53ecb71b37db48109802b884d3c5153ee`，算法沿用前文。产物 `build/areachain-application-quality.json`、`build/areachain-application-workflow.json`、`build/areachain-application-workflow-tests.log` 不提交。首轮独立只读复核不通过：完整快照中同一一次性事项有两个执行时，定义候选仅携带一个执行仍可绕过歧义，普通和整组准备均受影响；修复需以绑定快照核对定义候选的执行完整性与一致性，覆盖未知或不完整时不能推断唯一，显式执行目标保留合法路径。现已修正并补上 `ApplicationDefinitionBindingTests` 10 例：普通/整组都以绑定快照中的完整事项执行集合判断歧义，不完整/未知覆盖不能证明定义唯一，再核候选身份与完整基线，候选缺项不静默补入；同时保留显式执行在多实例/普通部分覆盖中的合法路径。整改后同一唯一门禁重新 passed，实际发现/逐例执行 116 例（新增共 37，旧 79 重跑），跳过/失败/未到达均 0，脚本 347、类型 1 正 3 反、SwiftLint 与适用静态检查均通过；43 文件三次源码摘要一致为 `cdc0ece875ae0c74757642a8e26f0455585afa33c1bb4267a5861b633763215a`。上述质量产物已更新为整改后结果，首轮数值仅保留历史事实；二次独立只读复核已通过，定义候选截断必修关闭，无新增必修：复核者沿原锁独立重跑 ApplicationCore 37 例全部通过，另以真实模块探针核对普通/整组原始截断反例拒绝且显式执行合法，43 文件摘要一致，14 项工作流及差异检查通过。源码与文档按用户授权保存到本地 Git，不推送远端；未构建或启动 App，未进行设备、真实系统/数据或安全运行时验收；完整重构 goal 尚未完成。
 
 ### 恢复上下文的方法
 
@@ -462,7 +472,7 @@ protocol AccessPort {
 
 #### 建议代码落点与文件责任
 
-建议先以单个 Packages/AreaChainCore 组织 CoreContracts、Domain、ApplicationCore 三个相互有向依赖的目标，后续具体存储/同步适配在职责验证后接入；当前已创建 CoreContracts、仅依赖它的 Domain 与测试 target；ApplicationCore 和具体适配尚未创建。应用继续是各平台原生宿主，不因共享包而改成服务端或 Web。以下列出最小接口交接的候选路径，不要求为每个 ID 或动作单独建文件，也不预先新增所有实现。
+建议先以单个 Packages/AreaChainCore 组织 CoreContracts、Domain、ApplicationCore 三个相互有向依赖的目标，后续具体存储/同步适配在职责验证后接入；当前已创建 CoreContracts、仅依赖它的 Domain 与测试 target；本轮新增仅依赖这两者的 ApplicationCore 结构化准备层，具体存储/平台适配尚未创建。应用继续是各平台原生宿主，不因共享包而改成服务端或 Web。以下列出最小接口交接的候选路径，不要求为每个 ID 或动作单独建文件，也不预先新增所有实现。
 
 | 候选路径，均相对仓库 | 唯一责任 | 本次接口交接要证明什么 |
 |---|---|---|
@@ -471,7 +481,7 @@ protocol AccessPort {
 | Packages/AreaChainCore/Sources/Domain/TaskDefinition.swift；TaskOccurrence.swift；OccurrenceTransitions.swift；TaskPlanning.swift；TaskTargetSelection.swift；DomainValidation.swift | 本轮领域负责人 | 当前实现稳定事项/执行、独立时间值、状态转换及冻结选择；只使用 CoreContracts/Foundation |
 | Packages/AreaChainCore/Sources/Domain/TaskHierarchy.swift；OccurrenceHierarchy.swift；GroupCompletion.swift | 本轮领域负责人 | 定义与执行层级分离；同库单父无环；冻结根及活后代、拒绝不完整覆盖、逐项保留终态，复用单项完成规则；不接持久提交或 App |
 | Packages/AreaChainCore/Sources/Domain/ContentContracts.swift；MutationContracts.swift；QueryContracts.swift | 领域契约负责人 | 代表性对象/表格/关系值、合法修改和查询含义；不从当前 SwiftData 模型复制持久化实体作为接口 |
-| Packages/AreaChainCore/Sources/ApplicationCore/ActionContracts.swift；InvocationContracts.swift | 统一调用负责人 | 类型化声明、准备/接纳/结果边界及同入口等价；无普通表单强制步骤 |
+| Packages/AreaChainCore/Sources/ApplicationCore/ActionContracts.swift；CompletionInputs.swift；CompletionPlans.swift；CompletionPreparer.swift | 统一调用负责人 | 当前实现单项/整组完成的类型化声明、草稿和领域预览；命令/按钮等价准备仅由测试夹具验证；无文本解析、提交接纳、真实授权或业务写入 |
 | Packages/AreaChainCore/Sources/ApplicationCore/RuntimeContext.swift；Ports.swift | 运行时与端口负责人 | 本机能力、访问/提交/资源/查询端口及失效边界；不会因声明 handle 就宣称真实授权安全 |
 | Packages/AreaChainCore/Tests/AreaChainCoreTests/ContractExamples.swift | 独立预期与夹具负责人 | 固定上表输入、预期和禁止效果；不导入被测实现来生成正确答案 |
 | 同一测试目录的 IdentityContractTests.swift、InvocationContractTests.swift、CommitAndQueryContractTests.swift、ResourceContractTests.swift | 对应实现责任人，交集由主对话协调 | 适用值规则和 fake 契约用例实际发现/执行，明确未覆盖磁盘/安全/真实系统 |
@@ -484,10 +494,10 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 状态：CoreContracts 与事项/计划 Domain 基线已验证提交；本轮新增事项/执行层级与整组完成纯规则，App 集成、存储/安全/同步实现尚未开始。
-- 目标：复用现有身份/单项执行转换，落实定义与历史执行的独立层级、同库单父无环、冻结根及活后代的整组完成；已完成不重复，跳过/取消逐项报告，unknown/incomplete 拒绝；只做纯值/纯规则与合成测试。
-- 当前文件：`Packages/AreaChainCore/Package.swift` 与[上表](#建议代码落点与文件责任)既有 Domain 六个文件；本轮新增 `TaskHierarchy.swift`、`OccurrenceHierarchy.swift`、`GroupCompletion.swift`，CoreContracts 原声明保持，尚未接入 App。
-- 测试：同包 `Tests/AreaChainCoreTests/DomainExamples.swift` 供合成夹具；本轮新增 `DomainTaskHierarchyTests.swift`、`DomainOccurrenceHierarchyTests.swift`、`DomainGroupCompletionTests.swift`，既有事项/计划/选择与 CoreContracts 用例及 `CompileFixtures` 保留。预期取自本节契约，不用被测实现生成答案。
+- 状态：CoreContracts、事项/计划及层级/整组 Domain 基线已验证提交；本轮实施 ApplicationCore 结构化完成准备层，App 集成、提交运行时、存储/安全/同步尚未实现。
+- 目标：单项与整组完成各有唯一类型化声明，命令/按钮测试夹具构造相同类型化草稿，生产入口适配未实现；复用真实 Domain 选择与完成规则生成预览，保留显式范围、覆盖和完整基线，拒绝版本/目标/成员冲突；不产生业务或系统副作用。
+- 当前文件：`Packages/AreaChainCore/Package.swift` 与[上表](#建议代码落点与文件责任) ApplicationCore 四个文件；CoreContracts/Domain 原声明保持，尚未接入 App。
+- 测试：同包 `Tests/AreaChainCoreTests/ApplicationExamples.swift` 提供合成夹具与模拟入口；新增 `ApplicationPreparationTests.swift`、`ApplicationAdapterTests.swift`、`ApplicationPreparationFailureTests.swift`、`ApplicationRevalidationTests.swift`、`ApplicationDefinitionBindingTests.swift`，原 79 例及 `CompileFixtures` 保留。预期取自本节契约，不用被测实现生成答案。
 - 门禁：仅按实际需要修改上表已有检查脚本及对应测试，使唯一质量入口能发现并执行新包用例。
 - 成功标准：相关声明真编译；指定用例真执行且数量非零、无跳过，并报告用例数、命令与结果；零测试的 passed 不算通过。
 - 失败标准：跨库、重复/悬空节点与边、多父/环、过期成员或修订、unknown/incomplete 覆盖、缺失/多余/重复完成目标明确拒绝；普通完成仍只改当前执行，历史成员不受当前模板改变；未实现能力不伪造成功。
@@ -2499,7 +2509,7 @@ OS 支持继续采用最新正式主版本加前两代实际发布主版本；�
 
 具体值对象、Swift 风格签名、门面/端口边界、独立输入/预期和候选路径已集中在[共享核心接口草案](#共享核心接口草案)，不在本节复制第二份定义。技术候选使用同一可观察契约，先比较机制，再冻结存储/消息格式；不必等待每种对象全部字段，也不能先落表再迫使业务与保护规则迁就格式。
 
-本轮实施已按[最短实施交接](#最短实施交接)进入 Domain；共享包、领域与测试 target 已创建，应用门面及端口仍未实现，不能把目录建议当成已经授予整个 Domain/Services 的修改范围。
+本轮实施已按[最短实施交接](#最短实施交接)进入 ApplicationCore 结构化准备层；共享包、领域与测试 target 已创建，完整应用门面、提交及端口运行时仍未实现，不能把目录建议当成已经授予整个 Domain/Services 的修改范围。
 
 #### 技术验证的输入、依赖与出口
 

@@ -257,12 +257,33 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(len(checked["issues"]), 1)
                 self.assertIn("Domain", checked["issues"][0]["message"])
 
+    def test_application_core_allows_value_layers_and_rejects_platform_adapters(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        path = "Packages/AreaChainCore/Sources/ApplicationCore/ActionPreparation.swift"
+        self.write(path, 'import Foundation\nimport struct CoreContracts.ObjectRef\nimport Domain\n'
+                         '// import SwiftData\nlet label = "import AppKit"\n')
+        allowed = workflow.check_domain(self.root)
+        self.assertEqual(allowed["status"], "passed")
+        self.assertEqual(allowed["checked"], 2)
+        for statement in ("import SwiftUI", "import AppKit", "import SwiftData", "import CloudKit",
+                          "import Security", "import Network", "import LocalData", "import SyncCore",
+                          "import GRDB", "@preconcurrency import SwiftData",
+                          "#if false\nimport class AppKit.NSView\n#endif"):
+            with self.subTest(statement=statement):
+                self.write(path, statement + "\n")
+                checked = workflow.check_domain(self.root)
+                self.assertEqual(checked["status"], "failed")
+                self.assertEqual(len(checked["issues"]), 1)
+                self.assertIn("ApplicationCore", checked["issues"][0]["message"])
+
     def test_core_contracts_cannot_reverse_import_shared_domain(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
-        self.write("Packages/AreaChainCore/Sources/CoreContracts/Identity.swift", "import Domain\n")
-        checked = workflow.check_domain(self.root)
-        self.assertEqual(checked["status"], "failed")
-        self.assertIn("CoreContracts", checked["issues"][0]["message"])
+        for module in ("Domain", "ApplicationCore"):
+            with self.subTest(module=module):
+                self.write("Packages/AreaChainCore/Sources/CoreContracts/Identity.swift", f"import {module}\n")
+                checked = workflow.check_domain(self.root)
+                self.assertEqual(checked["status"], "failed")
+                self.assertIn("CoreContracts", checked["issues"][0]["message"])
 
     def test_package_size_and_comment_checks_skip_generated_files(self):
         self.write("Packages/AreaChainCore/Sources/CoreContracts/Huge.swift", "// 检查点 A\n" + "\n" * 500)

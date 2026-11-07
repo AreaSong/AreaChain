@@ -6,11 +6,14 @@ let package = Package(
     platforms: [.macOS(.v15), .iOS(.v18), .watchOS(.v11)],
     products: [
         .library(name: "CoreContracts", targets: ["CoreContracts"]),
-        .library(name: "Domain", targets: ["Domain"])
+        .library(name: "Domain", targets: ["Domain"]),
+        .library(name: "ApplicationCore", targets: ["ApplicationCore"])
     ],
     targets: [
         .target(name: "CoreContracts"),
         .target(name: "Domain", dependencies: ["CoreContracts"]),
-        .testTarget(name: "AreaChainCoreTests", dependencies: ["CoreContracts", "Domain"], exclude: ["CompileFixtures"])
+        .target(name: "ApplicationCore", dependencies: ["CoreContracts", "Domain"]),
+        .testTarget(name: "AreaChainCoreTests", dependencies: ["CoreContracts", "Domain", "ApplicationCore"],
+                    exclude: ["CompileFixtures"])
     ]
 )
