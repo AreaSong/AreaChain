@@ -429,6 +429,8 @@ def check_domain(root):
     issues = []
     if not paths:
         issues.append(issue(root / "AreaChain/Domain", "没有找到 Domain Swift 源文件。"))
+    core = root / "Packages/AreaChainCore/Sources/CoreContracts"
+    paths.extend(sorted(core.rglob("*.swift")))
     for path in paths:
         if not contained(path, root):
             issues.append(issue(path, "源文件通过符号链接越出检查根目录。"))
@@ -438,8 +440,13 @@ def check_domain(root):
         except (OSError, UnicodeError, RuntimeError) as error:
             issues.append(issue(path, f"无法读取领域文件：{type(error).__name__}"))
             continue
-        for match in IMPORT.finditer(content):
-            issues.append(issue(path, f"Domain 不允许导入 {match.group(1)}。",
+        imports = IMPORT
+        if path.is_relative_to(core):
+            imports = re.compile(r"\bimport\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)")
+        for match in imports.finditer(content):
+            if path.is_relative_to(core) and match.group(1) == "Foundation":
+                continue
+            issues.append(issue(path, f"{ 'CoreContracts' if path.is_relative_to(core) else 'Domain' } 不允许导入 {match.group(1)}。",
                                 content.count("\n", 0, match.start()) + 1))
     return result("domain-imports", len(paths), issues)
 
@@ -829,11 +836,13 @@ def check_unified_search_assembly(root):
 def check_swift_file_size(root, limit=500):
     """拦住单文件重新超过结构上限；不评价函数长短。"""
     issues, checked = [], 0
-    for folder in ("AreaChain", "AreaChainTests"):
+    for folder in ("AreaChain", "AreaChainTests", "Packages/AreaChainCore"):
         directory = root / folder
         if not directory.is_dir():
             continue
         for path in sorted(directory.rglob("*.swift")):
+            if set(path.relative_to(directory).parts) & {".build", ".swiftpm", "build"}:
+                continue
             checked += 1
             if not contained(path, root):
                 issues.append(issue(path, "源文件通过符号链接越出检查根目录。"))
@@ -919,10 +928,11 @@ def shell_comments(text):
 
 
 def progress_note_paths(root):
-    for folder in ("AreaChain", "AreaChainTests", "AreaChainWidget"):
+    for folder in ("AreaChain", "AreaChainTests", "AreaChainWidget", "Packages/AreaChainCore"):
         directory = root / folder
         if directory.is_dir():
-            yield from ((path, swift_comments) for path in sorted(directory.rglob("*.swift")))
+            yield from ((path, swift_comments) for path in sorted(directory.rglob("*.swift"))
+                        if not set(path.relative_to(directory).parts) & {".build", ".swiftpm", "build"})
     scripts = root / "scripts"
     if scripts.is_dir():
         for path in sorted(scripts.rglob("*")):

@@ -15,12 +15,16 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swift_test_scope
 import known_failures
+import swift_package_gate
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_SUFFIXES = {".swift", ".py", ".sh", ".yml", ".yaml", ".xcconfig"}
-SOURCE_DIRECTORIES = ("AreaChain", "AreaChainTests", "scripts", ".github", "Config")
+SOURCE_DIRECTORIES = ("AreaChain", "AreaChainTests", "Packages/AreaChainCore", "scripts", ".github", "Config")
 PROFILES = ("auto", "docs", "static", "swift", "ui", "performance", "full", "release")
+# 工程同步组的全部源码/资源、嵌入扩展及构建配置都影响 App 产物，不能按 Swift 后缀缩小范围。
+APP_BUILD_PREFIXES = ("AreaChain/", "AreaChainTests/", "AreaChainWidget/", "AreaChain.xcodeproj/", "Config/")
+APP_BUILD_SCRIPTS = {"scripts/build.sh", "scripts/signing.py"}
 
 
 def gate(name, status, detail="", command=None, issues=None, duration=0.0):
@@ -84,6 +88,8 @@ def infer_profile(paths, root=ROOT):
         )
     if any(path in performance_scopes for path in paths):
         return "performance"
+    if any(swift_package_gate.package_path(path) for path in paths):
+        return "swift"
     swift_changes = [path for path in paths if path.endswith(".swift") or path.endswith(".xcodeproj/project.pbxproj")]
     if swift_changes:
         ui_prefixes = ("AreaChain/Features/", "AreaChain/Theme/")
@@ -186,14 +192,14 @@ def run_shell_syntax(root, paths):
 def source_paths(root, paths):
     selected = [root / path for path in paths if Path(path).suffix in SOURCE_SUFFIXES]
     if selected:
-        return [path for path in selected if path.is_file() and "build" not in path.parts and ".build" not in path.parts]
+        return [path for path in selected if path.is_file() and not set(path.parts) & swift_package_gate.IGNORED]
     result = []
     for name in SOURCE_DIRECTORIES:
         directory = root / name
         if directory.is_dir():
             result.extend(path for path in directory.rglob("*")
                           if path.is_file() and path.suffix in SOURCE_SUFFIXES
-                          and "build" not in path.parts and ".build" not in path.parts)
+                          and not set(path.parts) & swift_package_gate.IGNORED)
     return sorted(result)
 
 
@@ -390,9 +396,10 @@ def run_performance_contract(root, paths, require_measurement=False):
     return gate("performance-contract", status, detail, ["读取 docs/performance-baselines.json"], issues)
 
 
-def run_swiftlint(root, paths, strict=False):
+def run_swiftlint(root, paths, strict=False, package_only=False):
     requested_swift_paths = [path for path in paths if path.endswith(".swift")]
-    swift_paths = [path for path in requested_swift_paths if (root / path).is_file()]
+    swift_paths = [path for path in requested_swift_paths if (root / path).is_file()
+                   and not set(Path(path).parts) & swift_package_gate.IGNORED]
     executable = shutil.which("swiftlint")
     if executable is None:
         return gate("swiftlint", "blocked", "未找到 swiftlint，无法提供 Swift 静态质量证据。", ["swiftlint"])
@@ -404,7 +411,15 @@ def run_swiftlint(root, paths, strict=False):
         command = [executable, "lint", "--strict", "--quiet"] + swift_paths
     else:
         # Advisory mode keeps historical debt visible without linting generated .build files.
-        command = [executable, "lint", "--lenient", "--quiet", "AreaChain", "AreaChainTests"]
+        folders = ["AreaChain", "AreaChainTests"]
+        package_files = [str(path.relative_to(root)) for path in source_paths(root, [])
+                         if path.suffix == ".swift" and swift_package_gate.package_path(str(path.relative_to(root)))]
+        folders.extend(package_files)
+        if package_only:
+            folders = package_files
+            if not folders:
+                return gate("swiftlint", "skipped", "共享包没有可扫描的 Swift 文件。")
+        command = [executable, "lint", "--lenient", "--quiet", *folders]
     code, stdout, stderr, duration = run_command(command, root, 900)
     output = summarize_output(stdout, stderr)
     if code != 0:
@@ -574,6 +589,16 @@ def plan_report(root, paths, selected, only_testing):
                 issues=[*(plan["filters"] or []), *plan["notes"], *(f"无法推导：{p}" for p in plan["unresolved"])])
 
 
+def package_scope(root, paths, selected, only_testing):
+    package = any(swift_package_gate.package_path(path) for path in paths)
+    package = package or (selected in ("full", "release") and (root / swift_package_gate.PACKAGE).is_dir())
+    app_paths = [path for path in paths if not swift_package_gate.package_path(path)]
+    app_changed = any(path.startswith(APP_BUILD_PREFIXES) or path in APP_BUILD_SCRIPTS
+                      for path in app_paths)
+    app = bool(only_testing) or selected in ("full", "release", "performance") or not package or app_changed
+    return package, app, app_paths
+
+
 def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, build_only=False, plan_only=False):
     scope_error = None
     try:
@@ -582,10 +607,13 @@ def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, b
         paths = []
         scope_error = str(error)
     selected = infer_profile(paths, root) if profile == "auto" else profile
+    package, app, app_paths = package_scope(root, paths, selected, only_testing)
     if plan_only:
         checks = [gate("change-scope", "blocked" if scope_error else "passed",
                        scope_error or f"已确定 {len(paths)} 个变更路径。"),
-                  plan_report(root, paths, selected, only_testing)]
+                  plan_report(root, app_paths, selected, only_testing)]
+        if package and needs_swift_toolchain(selected):
+            checks.append(gate("package-test-plan", "passed", "推导预览（未运行）：AreaChainCore 全包测试；无 App 宿主。"))
         return {"schemaVersion": 1, "profile": selected, "requestedProfile": profile, "changedFiles": paths,
                 "status": overall_status(checks, strict), "checks": checks,
                 "limitations": ["--plan-only 只做推导预览，没有运行任何检查、构建或测试。"]}
@@ -601,13 +629,14 @@ def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, b
         checks.extend([run_python_tests(), run_shell_syntax(root, scan_paths),
                        run_security_check(root, scan_paths), run_comment_check(root, scan_paths)])
     if needs_swift_toolchain(selected):
-        checks.append(run_swiftlint(root, paths, strict=strict))
-        if build_only:
-            checks.append(run_swift_build())
-        else:
+        checks.append(run_swiftlint(root, paths, strict=strict, package_only=package and not app))
+        if package:
+            checks.extend(swift_package_gate.run_checks(root, run_command, gate, build_only=build_only))
+        if app:
             # 测试只在 QA 配置（AREACHAIN_QA）下编译运行；日用配置的 #else 分支另需编译验签证据。
             checks.append(run_swift_build())
-            checks.extend(swift_test_checks(root, paths, selected, only_testing))
+            if not build_only:
+                checks.extend(swift_test_checks(root, app_paths, selected, only_testing))
     if selected == "release":
         checks.append(run_release_build())
     if selected == "performance":
@@ -622,7 +651,7 @@ def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, b
         "limitations": [
             "本地门禁不证明远端 CI 已启用或分支保护已要求通过。",
             "静态安全扫描不是完整漏洞审计；真实钥匙串、日历、安装、恢复和发行需要独立授权与证据。",
-            "SwiftLint 非严格模式扫描 AreaChain/AreaChainTests；--strict 只阻断本次变更涉及的 Swift 文件。",
+            "SwiftLint 非严格模式按包/App范围扫描；--strict 只阻断本次变更涉及的 Swift 文件。",
         ],
     }
 

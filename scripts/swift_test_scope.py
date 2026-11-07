@@ -228,7 +228,8 @@ def _plan_file(index, path, ui_mode):
 
 def plan_swift_tests(root, paths, ui_mode=False):
     """返回 {"filters": [...], "notes": [...], "unresolved": [...]}；filters 为空表示无需运行测试。"""
-    swift_paths = sorted(p for p in paths if p.endswith(".swift"))
+    # 共享包由唯一门禁单独发现/执行，不作为 App UI 测试的零推导豁免。
+    swift_paths = sorted(p for p in paths if p.endswith(".swift") and not p.startswith("Packages/AreaChainCore/"))
     resources = sorted(p for p in paths if p.startswith(SOURCE_ROOT + "/") and not p.endswith(".swift"))
     unresolved = sorted(p for p in paths if p.endswith(".xcodeproj/project.pbxproj"))
     notes = [f"{p}：工程配置变更无法映射到测试" for p in unresolved]

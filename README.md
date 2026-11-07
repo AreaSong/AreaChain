@@ -34,6 +34,7 @@ AreaChain 是专为 macOS 打造的个人任务看板与习惯打卡助手：菜
   - 可选把未完成临时待办同步到本机「AreaChain」日历（基于上次成功状态核对推拉，冲突保留，不收其它日历会议）。
 
 产品定位、完整功能与边界见 [docs/features.md](docs/features.md)。
+下一代全能工作台的目标与待定事项见 [重构设计草案](docs/redesign.md)；该草案不代表当前已实现能力，也不替代现行操作与验证约定。
 使用说明与快捷键见 [docs/usage.md](docs/usage.md)。
 架构与数据模型见 [docs/architecture.md](docs/architecture.md)。
 共享组件与新增功能复用入口见 [docs/component-catalog.md](docs/component-catalog.md)。
@@ -46,7 +47,7 @@ AreaChain 是专为 macOS 打造的个人任务看板与习惯打卡助手：菜
 
 ## 构建与运行
 
-需要 macOS 14.0+ 与 Xcode 16.0+；构建检查脚本另需 Python 3.9+（仅使用标准库）。
+现有 App 需要 macOS 14.0+ 与 Xcode 16.0+；构建检查脚本另需 Python 3.9+（仅使用标准库）。独立共享包使用 Swift 6.0+，声明 macOS 15 / iOS 18 / watchOS 11；目前仅有 CoreContracts 纯值契约，尚未接入 App，各端编译证据见[重构接续](docs/redesign.md#接续入口与当前状态)。包变更沿同一质量门禁运行，不需要启动应用。
 
 仓库默认是不绑定个人账号的本机临时签名。指纹／系统密码解锁须使用自己的开发签名配置，见 [本机构建与系统解锁签名](docs/signing.md)。开发签名的 Release 包不等于已公证的正式发行包。
 
@@ -92,6 +93,7 @@ python3 -B scripts/quality_gate.py
 ```text
 AreaChain/          macOS 应用主源码（分层见 docs/architecture.md）
 AreaChainTests/     单元测试，镜像 Domain 与 Services
+Packages/AreaChainCore/  独立共享契约与合成测试（尚未接入 App）
 scripts/            构建、签名核验、应用管理、质量门禁与测试脚本
 Config/             通用签名配置与个人配置示例
 docs/               产品、功能、架构、用法、质量与维护

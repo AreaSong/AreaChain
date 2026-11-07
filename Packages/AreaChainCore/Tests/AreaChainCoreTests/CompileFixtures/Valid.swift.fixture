@@ -1,0 +1,12 @@
+import CoreContracts
+
+let library: LibraryID = LibraryID.fresh()
+let object: ObjectID = ObjectID.fresh()
+let objectRevision: ObjectRevision = ObjectRevision.fresh()
+let contentRevision: ContentRevision = ContentRevision.fresh()
+let invocation: InvocationID = InvocationID.fresh()
+let request: CommitRequestID = CommitRequestID.fresh()
+let reference = ObjectRef(library: library, object: object)
+let content = ContentVersionRef(object: reference, contentRevision: contentRevision)
+let expected = ExpectedState.revision(ObjectRevisionRef(object: reference, revision: objectRevision))
+let commitRequest = CommitRequestRef(library: library, invocation: invocation, request: request)

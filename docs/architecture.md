@@ -8,6 +8,7 @@
 AreaChain.xcodeproj
 AreaChain/                 应用 target 主源码
 AreaChainTests/            测试 target：Domain、Services、Features、Theme 与 E2E
+Packages/AreaChainCore/    SwiftPM 共享纯值契约包；当前未接入应用 target
 scripts/                   本机 Debug 编译、安装与测试脚本
 docs/                      产品、架构、功能与用法文档
 skill-routing.md           项目级技能选择与交付闭环
@@ -17,6 +18,12 @@ README.md                  项目快速入门
 ```
 
 > **注意**：禁止将 `build/`、`DerivedData/`、`xcuserdata` 提交到仓库。
+
+## 共享核心的当前边界
+
+[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前只包含 `CoreContracts` library target 和 `AreaChainCoreTests`：强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值。它不实现仓储、访问资格、事务、加密或同步，也不替换下面的现有 SwiftData 架构。CoreContracts 源码仅导入 Foundation，类型和 UUID 不构成安全授权。未来 Domain/ApplicationCore 仍是[重构设计](redesign.md#共享核心接口草案)中的目标，尚无对应 target。
+
+包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 
 ## 应用架构分层
 

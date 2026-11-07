@@ -1,6 +1,8 @@
 # 统一动作与三大基类架构（Unified Actions & Base Architecture）
 
-本文件是 AreaChain 全软件**可操作功能、输入控件、独立窗口、Linux 风格命令行搜索、持久化双向撤销/重做及外部接口门禁**的唯一架构规范与完整指令手册。该体系已全量落地并由自动化测试（`BaseArchitectureGateTests`）与工作流门禁（`scripts/check_workflow.py`）强制守护。
+本文件记录 AreaChain **可操作功能、输入控件、独立窗口、Linux 风格命令行搜索、修改历史及外部接口门禁**的现行架构要求。规则不表示所有消费者已经接入或通过验收；`BaseArchitectureGateTests` 与 `scripts/check_workflow.py` 仅覆盖各自检查范围。
+
+2026-11-07 的[源码盘点](redesign-inventory.md)核出 96 个标准动作 ID，下面的历史目录仍有 ID、权限和覆盖差异。完整命令创建已有直接执行路径，但部分 UI、Widget、通知和数据维护仍有平行调用；跨重启业务撤销及备份等也存在待处理差异。当前事实沿源码核对，新增修改仍遵守本页规则；不要把历史目录当作运行通过的证明。
 
 ---
 
@@ -67,20 +69,22 @@
 
 ## Linux 风格命令行语法速查（[`ActionCLIParser`](../AreaChain/Domain/ActionCLIParser.swift)）
 
-统一搜索框（菜单栏顶部与工作台顶部共用）原生支持四种输入形态：
+以下按当前源码说明输入与执行边界；重构目标另见[共同调用与命令推荐契约](redesign.md#命令表达与共同调用契约)，不能将目标语法当作当前已实现能力。
 
 | 形态 | 语法示例 | 说明 |
 | --- | --- | --- |
-| **1. 斜杠命令（`/`）** | `/todo 买牛奶 !p1 @15:30 #生活 // 顺便买面包` | `/` 开头直接进入纯命令模式；支持位置参数、双引号包裹空格、`--key=value`、`--key value`、`--flag` 以及内联自然语言标记（日期、`@HH:mm`、`!p0..p3`、`#标签`、`// 备注`） |
-| **2. 管道操作（` > `）** | `买牛奶 > move tomorrow` | 左侧先定位目标对象（或留空默认作用于当前页面选中项），右侧对目标执行动作 |
-| **3. 动作名直达** | `暗色模式` / `置顶窗口` / `清空回收站` | 不带 `/` 时同时检索内容与动作名称/中英文别名，匹配动作可直接回车或点击触发 |
-| **4. 双向历史与审计** | `/undo` · `/redo` · `/history 牛奶` | 随时后退一步、前进一步，或按关键词过滤查看最近 1000 条字段级修改明细 |
+| **1. 斜杠命令（`/`）** | `/todo 买牛奶 !p1 @15:30 #生活 // 顺便买面包` | 解析单个动作，支持位置及命名参数、引号分词和部分捕获语法（`@HH:mm`、`!p1..p4`、标签、备注）；新建日期来自 `--date` 或上下文，不能据此认为裸日期词会被解析。输入框的 `/trash`、`/clipboard` 当前另走范围搜索 |
+| **2. 查询文本定目标（` > `）** | `买牛奶 > move tomorrow` | 左右都须非空，分隔符至少一侧有空白；左侧作为 targetQuery 交单个动作解析，不是类型化查询结果或多步骤流水线 |
+| **3. 普通词与动作发现** | `暗色模式` / `置顶窗口` / `清空回收站` | 普通词走搜索打开路径，匹配动作按钮可点击执行；不能假定输入框回车与直接调用 Registry 的名称匹配行为相同 |
+| **4. 历史入口** | `/undo` · `/redo` · `/history 牛奶` | 发起撤销、重做或查询最近修改明细；历史持久化不代表跨重启业务撤销已经闭合 |
+
+当前 `|` 没有流水线含义；解析器的引号、转义、备注切分、NLP 与重复参数处理也不等同 shell。缺参主要回显错误，长正文仍受单行输入宿主限制。具体差异及目标验收见[命令推荐契约](redesign.md#命令现状差异与验收样例)，此处不以说明文字补足尚未实现的行为。
 
 ---
 
 ## 全软件标准 `BaseAction` 动作目录（7 大族）
 
-所有标准动作由 [`StandardActionCatalog`](../AreaChain/Services/Actions/StandardActionCatalog.swift) 在启动时统一装配至 `ActionRegistry.shared`：
+实际标准集合由 [`StandardActionCatalog`](../AreaChain/Services/Actions/StandardActionCatalog.swift) 在启动时装配至 `ActionRegistry.shared`。以下为历史登记表，存在与源码不一致的条目，具体差异与当前完整 ID 集合见[能力去向盘点](redesign-inventory.md#标准动作的静态集合)。运行时目录仍从注册定义派生，不手写第二份命令表。
 
 ### 1. 窗口、导航与历史族（[`WindowAndNavActions.swift`](../AreaChain/Services/Actions/WindowAndNavActions.swift) + [`ActionHistoryStore.swift`](../AreaChain/Services/ActionHistoryStore.swift)）
 

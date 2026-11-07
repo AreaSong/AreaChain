@@ -16,6 +16,7 @@
 
 - 涉及多模块协作、新增公共组件或技能衔接时读 [技能路由](skill-routing.md)；局部单点任务可直接按本文件执行。新增控件、公共规则或界面时再读 [共享组件与复用目录](docs/component-catalog.md)，并沿实际调用方核对，不只按名称猜测。
 - 入口、环境要求和命令见 [README.md](README.md)；产品定位、功能与边界见 [docs/features.md](docs/features.md)。
+- 涉及整体重构、继续重构讨论或接续重构任务时，先读 [重构接续入口与当前状态](docs/redesign.md#接续入口与当前状态)，再按任务阅读已确认方向、对应设计与未决事项；该草案区分目标和现状，不代替当前授权或质量门禁。
 - 新增或修改任何可操作功能、页面或窗口时，先读 [统一动作设计](docs/unified-actions.md)。
 - 界面、快捷键和保存行为见 [docs/usage.md](docs/usage.md)；分层、数据与隔离验收见 [docs/architecture.md](docs/architecture.md)。
 - 质量门禁、覆盖缺口、工程环境、恢复演练与诊断方法见 [docs/quality-gates.md](docs/quality-gates.md)，发行准备见 [docs/signing.md](docs/signing.md)；通用标准由全局规则按需引用，项目手册只保存本项目证据、入口和缺口。
@@ -50,7 +51,9 @@
 - 这是原生 macOS 应用，使用 SwiftUI、AppKit 和 SwiftData，不是 Web 前端。界面技能与验证工具须适配原生平台，网页截图不能证明原生界面已通过验收。
 - [AreaChain/Domain](AreaChain/Domain) 放领域模型与规则，不引入 SwiftUI/AppKit；模型可使用 SwiftData。系统 IO、持久化和平台集成在 [AreaChain/Services](AreaChain/Services)，界面组合在 [AreaChain/Features](AreaChain/Features)，共享视觉在 [AreaChain/Theme](AreaChain/Theme)。
 - 复用已有领域规则、仓储及变更入口，不在多个页面复制解析、过滤和保存逻辑。不要为了新增一个实现建立额外接口或框架。
-- Xcode 使用文件系统同步组；常规新增 Swift 文件放入对应源码或测试目录，不因添加文件而机械改写工程配置。仓库仅含 `AreaChain.xcodeproj`（无 `Package.swift` / `buildServer.json`），LSP（`sourcekit-lsp`）报出的跨文件 `Cannot find X in scope` 属缺少工程上下文的误报，不要为此修改代码，编译结果以 `./scripts/build.sh` 或 `quality_gate.py` 为准。
+- Xcode 使用文件系统同步组；常规新增 Swift 文件放入对应源码或测试目录，不因添加文件而机械改写工程配置。App 仍由 `AreaChain.xcodeproj` 管理；仓库根无 `Package.swift` / `buildServer.json`，共享纯值契约包的 manifest 位于 `Packages/AreaChainCore/Package.swift`，LSP（`sourcekit-lsp`）报出的跨文件 `Cannot find X in scope` 属缺少工程上下文的误报，不要为此修改代码，编译结果以 `./scripts/build.sh` 或 `quality_gate.py` 为准。
+
+- [共享包](Packages/AreaChainCore/Package.swift) 当前只有 `CoreContracts` 与 `AreaChainCoreTests`，未接入 App；源码仅可导入 Foundation，不放数据库、UI、网络或安全运行时。包变更由 `quality_gate.py --profile swift` 发现并运行 SwiftPM 测试及类型编译反例，复用 `build/.build.lock` 和源码身份核对；仅包变更不启动 App 构建或原生测试，混合变更分别验证。声明的多平台下限不代表各端 SDK 编译或设备验收已通过。
 
 ## 原生界面任务的技能协作
 

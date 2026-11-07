@@ -229,6 +229,32 @@ class WorkflowCheckTests(unittest.TestCase):
         self.assertEqual(len(result["issues"]), 1)
         self.assertEqual(result["issues"][0]["line"], 8)
 
+    def test_core_contracts_reject_platform_storage_and_network_imports(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        path = "Packages/AreaChainCore/Sources/CoreContracts/Identity.swift"
+        for module in ("SwiftUI", "SwiftData", "CloudKit", "Network", "GRDB", "Security"):
+            with self.subTest(module=module):
+                self.write(path, f"@preconcurrency import {module}\n")
+                checked = workflow.check_domain(self.root)
+                self.assertEqual(checked["status"], "failed")
+                self.assertIn("CoreContracts", checked["issues"][0]["message"])
+        self.write(path, '// import SwiftData\nlet label = "import CloudKit"\nimport Foundation\n')
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+
+    def test_package_size_and_comment_checks_skip_generated_files(self):
+        self.write("Packages/AreaChainCore/Sources/CoreContracts/Huge.swift", "// 检查点 A\n" + "\n" * 500)
+        self.write("Packages/AreaChainCore/.build/Generated.swift", "// 检查点 B\n" + "\n" * 600)
+        self.assertEqual(len(workflow.check_swift_file_size(self.root)["issues"]), 1)
+        self.assertEqual(len(workflow.check_progress_notes(self.root)["issues"]), 1)
+
+    def test_package_source_links_cannot_escape_root(self):
+        path = self.write("Packages/AreaChainCore/Sources/CoreContracts/Escape.swift", "")
+        path.unlink()
+        path.symlink_to(SCRIPT)
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+        self.assertEqual(workflow.check_swift_file_size(self.root)["status"], "failed")
+
     def test_domain_allows_existing_non_ui_imports(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\nimport SwiftData\n")
         self.assertEqual(workflow.check_domain(self.root)["status"], "passed")

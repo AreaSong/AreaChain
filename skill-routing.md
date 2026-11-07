@@ -42,6 +42,7 @@
 ### 2. 读取最小上下文
 
 - 所有任务先读 [AGENTS.md](AGENTS.md)；涉及跨模块协作、公共组件复用或技能衔接时再读本文件，局部单点任务可直接按 `AGENTS.md` 执行。
+- 整体重构或接续任务沿 [重构接续入口](docs/redesign.md#接续入口与当前状态)恢复已确认决定、当前事实和下一步；仅加载任务相关设计，不能把未决方案或历史验证结果当作当前已完成状态。
 - 产品行为读 `docs/features.md`、`docs/usage.md`。
 - 模块、状态、窗口和数据契约读 `docs/architecture.md` 的相关章节。
 - 生命周期质量、注释、安全、性能、测试、交付和维护读 [质量门禁](docs/quality-gates.md)；性能数字再读 [`docs/performance-baselines.json`](docs/performance-baselines.json)。
@@ -84,6 +85,8 @@
 - `failed` 和 `blocked` 不能宣称完成；`warning` 必须在交接中列出，发布/合并前可用 `--strict` 将其升级为失败。
 - 注释、敏感日志、依赖、性能和恢复不是“顺手检查”的口头要求，分别对应 [质量门禁](docs/quality-gates.md)、脚本扫描、工程/架构文档和性能基线清单。
 - 本地通过只证明本地命令；远端 CI、分支保护、真实钥匙串/日历、安装、恢复、公证和正式发行仍需各自证据。
+
+- `Packages/AreaChainCore` 的纯值改动仍走同一个 `--profile swift` 入口；包/App 按实际路径分别选择 SwiftPM 与隔离 QA。包发现数、逐例 XCTest 实际执行/跳过/失败数及源码摘要必须取证；零测试或未到达不能通过。具体命令与锁边界见[共享包检查](docs/quality-gates.md#共享包检查)。
 
 ### 6. 实施
 

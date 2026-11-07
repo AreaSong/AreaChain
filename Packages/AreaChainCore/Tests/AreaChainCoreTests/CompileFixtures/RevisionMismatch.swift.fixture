@@ -1,0 +1,3 @@
+import CoreContracts
+
+let contentRevision: ContentRevision = ObjectRevision.fresh()

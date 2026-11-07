@@ -1,0 +1,170 @@
+"""共享包的门禁实现；只由 quality_gate 调度，不提供平行执行入口。"""
+
+from contextlib import contextmanager
+import fcntl
+import hashlib
+from pathlib import Path
+import re
+import shutil
+import tempfile
+import time
+
+
+PACKAGE = "Packages/AreaChainCore"
+TARGET = "AreaChainCoreTests"
+IGNORED = {".build", ".swiftpm", "build", "__pycache__"}
+GATE_SOURCES = ("scripts/quality_gate.py", "scripts/swift_package_gate.py",
+                "scripts/swift_test_scope.py", "scripts/check_workflow.py", ".swiftlint.yml")
+
+
+def package_path(path):
+    return path.startswith(PACKAGE + "/") and not (set(Path(path).parts) & IGNORED)
+
+
+def snapshot(root):
+    """将文件集合与内容同时绑定；新建、删除或越界链接都不能沿用旧证据。"""
+    package = root / PACKAGE
+    if not package.is_dir() or not (package / "Package.swift").is_file():
+        raise ValueError("共享包目录或 Package.swift 不存在。")
+    files = [p for p in package.rglob("*") if p.is_file()
+             and not (set(p.relative_to(package).parts) & IGNORED)]
+    files.extend(root / name for name in GATE_SOURCES if (root / name).is_file())
+    state = {}
+    for path in sorted(files):
+        if not path.resolve().is_relative_to(root.resolve()):
+            raise ValueError(f"源码通过符号链接越出仓库：{path}")
+        state[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return state
+
+
+def fingerprint(state):
+    text = "\n".join(f"{path}:{digest}" for path, digest in sorted(state.items()))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@contextmanager
+def build_lock(root, timeout=900):
+    """与 build.sh 使用同一路径的 flock；不删除或换锁，也不无限续等。"""
+    path = root / "build/.build.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as handle:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("等待 build/.build.lock 超时；本轮包检查未运行。")
+                time.sleep(0.5)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def discovered_tests(output):
+    pattern = re.compile(rf"^{TARGET}\.[^\s/]+/[^\s]+$", re.M)
+    return sorted(set(pattern.findall(output)))
+
+
+def execution_records(output):
+    """按 XCTest 逐例终态取证；不将旁路 Swift Testing 的零例汇总算成执行。"""
+    mac = re.findall(rf"^Test Case '-\[({TARGET}\.\w+) (\w+)\]' (passed|failed|skipped)\b", output, re.M)
+    other = re.findall(r"^Test Case '(\w+)\.(\w+)' (passed|failed|skipped)\b", output, re.M)
+    return [(f"{suite}/{method}", status) for suite, method, status in mac] + [
+        (f"{TARGET}.{suite}/{method}", status) for suite, method, status in other]
+
+
+def command_check(make_gate, runner, root, name, command):
+    code, stdout, stderr, duration = runner(command, root, 900)
+    status = "passed" if code == 0 else ("blocked" if code in (124, 126, 127) else "failed")
+    detail = "\n".join((stdout + "\n" + stderr).strip().splitlines()[-16:])
+    return make_gate(name, status, detail, command, duration=duration), stdout
+
+
+def compile_contract_check(root, runner, make_gate, options):
+    """先证明可用环境，再把明确的类型不匹配与编译失败区分。"""
+    locate = ["swift", "build", *options, "--show-bin-path"]
+    check, output = command_check(make_gate, runner, root, "package-type-contracts", locate)
+    if check["status"] != "passed":
+        return check
+    modules = Path(output.strip()) / "Modules"
+    if not modules.resolve().is_relative_to((root / "build/AreaChainCore").resolve()):
+        return make_gate("package-type-contracts", "blocked", "构建模块路径不在隔离 scratch 目录。", locate)
+    commands, details = [locate], []
+    fixtures = root / PACKAGE / "Tests/AreaChainCoreTests/CompileFixtures"
+    for name in ("Valid", "IdentityMismatch", "RevisionMismatch", "InvocationMismatch"):
+        path = fixtures / f"{name}.swift.fixture"
+        if not path.is_file():
+            return make_gate("package-type-contracts", "blocked", f"缺少编译契约夹具：{path}", commands)
+        with tempfile.TemporaryDirectory(prefix="compile-fixture-", dir=root / "build/AreaChainCore") as directory:
+            source = Path(directory) / f"{name}.swift"
+            shutil.copyfile(path, source)
+            command = ["swiftc", "-typecheck", "-I", str(modules), str(source)]
+            code, stdout, stderr, duration = runner(command, root, 900)
+        commands.append(command)
+        mismatch = re.search(r"cannot (?:convert|assign) value of type|conflicting arguments to generic parameter",
+                             stdout + stderr)
+        valid = code == 0 if name == "Valid" else code == 1 and mismatch is not None
+        details.append(f"{name} 退出码 {code}（{'符合' if valid else '不符合'}预期）")
+        if not valid:
+            status = "blocked" if code in (124, 126, 127) else "failed"
+            return make_gate("package-type-contracts", status, "\n".join(details) + "\n" + stdout + stderr,
+                             commands, duration=duration)
+    return make_gate("package-type-contracts", "passed", "\n".join(details), commands)
+
+
+def test_checks(root, runner, make_gate, options):
+    discovery, output = command_check(make_gate, runner, root, "package-test-discovery",
+                                     ["swift", "test", *options, "list"])
+    tests = discovered_tests(output)
+    discovery["discoveredTests"] = tests
+    discovery["discoveredCount"] = len(tests)
+    if discovery["status"] == "passed" and not tests:
+        discovery.update(status="failed", detail="测试发现为零，不能证明共享包契约已测试。")
+    if discovery["status"] != "passed":
+        return [discovery, make_gate("package-tests", "blocked", "测试发现失败，运行阶段未到达。")]
+    result, output = command_check(make_gate, runner, root, "package-tests",
+                                  ["swift", "test", *options, "--skip-build", "--no-parallel"])
+    records = execution_records(output)
+    skipped = sum(status == "skipped" for _, status in records)
+    failed = sum(status == "failed" for _, status in records)
+    result.update(executed=len(records) - skipped, skipped=skipped, failed=failed, testResults=records)
+    reached = {identity for identity, _ in records}
+    if not records and result["status"] == "passed":
+        result["status"] = "blocked"
+    elif result["status"] != "blocked" and (skipped or failed or len(records) != len(tests) or reached != set(tests)):
+        result["status"] = "failed"
+    result["detail"] = (f"发现 {len(tests)}；执行 {len(records) - skipped}；跳过 {skipped}；失败 {failed}；"
+                        f"未到达 {len(set(tests) - reached)}。\n" + result["detail"])
+    return [discovery, result, compile_contract_check(root, runner, make_gate, options)]
+
+
+def run_checks(root, runner, make_gate, build_only=False):
+    root = Path(root)
+    checks = []
+    try:
+        before = snapshot(root)
+        with build_lock(root):
+            if snapshot(root) != before:
+                return [make_gate("package-source-identity", "blocked", "等待锁期间源码改变；需重核范围后再运行。"),
+                        make_gate("package-tests", "blocked", "源码身份前置条件失败；测试未到达。")]
+            options = ["--package-path", str(root / PACKAGE),
+                       "--scratch-path", str(root / "build/AreaChainCore"), "--disable-keychain", "--disable-netrc"]
+            if build_only:
+                check, _ = command_check(make_gate, runner, root, "package-build", ["swift", "build", *options])
+                checks = [check, make_gate("package-tests", "skipped", "--build-only：未运行共享包测试。")]
+            else:
+                checks = test_checks(root, runner, make_gate, options)
+            unchanged = snapshot(root) == before
+            identity = make_gate("package-source-identity", "passed" if unchanged else "blocked",
+                                 "申请前、取得锁后与运行后源码一致。" if unchanged else "运行期间源码改变；本轮结果不代表最终源码。")
+            identity["sourceDigest"] = fingerprint(before)
+            identity["sourceFiles"] = before
+            checks.append(identity)
+    except (OSError, ValueError, TimeoutError) as error:
+        checks.append(make_gate("package-source-identity", "blocked", str(error)))
+        if not any(check["name"] == "package-tests" for check in checks):
+            checks.append(make_gate("package-tests", "blocked", "源码或构建锁前置条件失败；测试未到达。"))
+    return checks

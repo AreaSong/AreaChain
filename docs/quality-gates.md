@@ -47,7 +47,19 @@ python3 -B scripts/quality_gate.py --profile release
 
 Swift 测试分两轮执行，各起一次标准隔离 QA 测试（`build.sh qa`：标识 `com.areachain.privacy-qa`、目录 `build/PrivacyQA`，首次全编译后增量复用，不碰日用应用的偏好；不带批次是因为隐私／钥匙串测试的宿主守卫要求标识精确等于它）。QA 宿主保持沙盒开启、不转发 Phase1 日志目录，所以登记的性能测试仍走 `build.sh test`（关闭沙盒、写 `phase1-logs`）以保持基线环境。测试只证明 QA 配置（`AREACHAIN_QA`）；门禁另跑一次 `build.sh build` 给日用配置的编译与验签证据：**前台轮**先跑需要前台 key window 的测试（模拟键鼠、输入法、焦点），期间不要操作电脑；**后台轮**只跑标了 `.tags(.backgroundWindow)` 的套件，窗口开在其他应用之后、不激活应用，可以照常用电脑。macOS 14 起应用让出前台后无法再强行抢回（`activate(ignoringOtherApps:)` 不生效），所以两类不能混在一个测试进程里，也不能“先后台、要发事件再切前台”。套件里只要有一个用例发键鼠事件就不能打这个标签；标签是唯一开关：`SystemPageHost` 开窗、`UnifiedSearchNavigationFixture.start` 和 `UnifiedSearchTestHost.start` 读当前用例的套件标签，标了就只排窗不激活；导航夹具误发键鼠会直接报错，`SettingsButtonTestSupport.click` 等要求 key window 的动作也会失败。打标签前还要查 `extension 套件名` 所在的其他文件，扩展里有键鼠用例的套件不能进后台轮。混合套件（大部分程序化、少数发键鼠）的做法：原套件打标签留在后台轮，把发键鼠的用例移到同文件新建的前台套件（命名如 `UnifiedSearchNavigationClickTests`），用例内容不改。测试进程启动时系统仍可能把它拉到前台一次，点回自己的窗口即可。`build.sh qa` 默认开启前台守护（只选中 `.backgroundWindow` 套件时自动关闭，`--no-keep-front` 手动关闭；门禁前台轮显式 `--keep-front`、后台轮显式 `--no-keep-front`）：测试期间挂起 [keep_front.py](../scripts/keep_front.py)，只在用户空闲 5 秒以上、QA 应用正在运行却不在前台时，从测试进程外用 `open -b` 把它切回前台（macOS 14 起应用自己申请会被拒，Claude 等前台应用不让出时测试会一直等人点）；只接受 `com.areachain.privacy-qa…` 标识，开发宿主与日用应用同一标识，绝不激活；前 5 次切回在输出里记时间和原前台应用，结束时汇总总次数。测试结束、被中断（trap）、父进程被强制结束（守护每秒自查）或运行满 4 小时，守护都会退出。每轮测试超时：定向 30 分钟，`full`／`release` 3 小时。`build.sh test`／`qa` 用 `--skip-testing` 排除后台套件；直接调用 `build.sh` 时不会自动分轮。
 
-推导只看源码文本：经协议、泛型或运行时间接使用的测试可能漏选，由替换日常应用之前的那次 `--profile full` 兜住。也可以通过 `--only-testing` 显式限定测试目标，或通过 `--build-only` 仅编译而不跑任何测试。脚本中的 `security-static` 和 `comment-contract` 分别守住可机械判断的安全与注释契约。SwiftLint、Xcode 编译和测试只属于 `swift`/`ui`/`performance`/`full`/`release` profile，静态 profile 不依赖 macOS 工具链，便于 Ubuntu CI 执行。非严格模式只扫描 `AreaChain` 与 `AreaChainTests`，不把 `.build` 生成文件混入历史债务；严格模式只阻断本次变更涉及的 SwiftLint 文件。警告默认不会伪装成失败，也不会阻断低风险文档任务；合并或发布前可使用 `--strict` 将警告升级为失败。
+推导只看源码文本：经协议、泛型或运行时间接使用的测试可能漏选，由替换日常应用之前的那次 `--profile full` 兜住。也可以通过 `--only-testing` 显式限定测试目标，或通过 `--build-only` 仅编译而不跑任何测试。脚本中的 `security-static` 和 `comment-contract` 分别守住可机械判断的安全与注释契约。SwiftLint、Xcode 编译和测试只属于 `swift`/`ui`/`performance`/`full`/`release` profile，静态 profile 不依赖 macOS 工具链，便于 Ubuntu CI 执行。非严格模式扫描适用的 App 与共享包源码；仅包改动只扫描包，混合改动扫描两者，不把 `build`、`.build`、`.swiftpm` 生成文件混入历史债务；严格模式只阻断本次变更涉及的 SwiftLint 文件。警告默认不会伪装成失败，也不会阻断低风险文档任务；合并或发布前可使用 `--strict` 将警告升级为失败。
+
+## 共享包检查
+
+`Packages/AreaChainCore/Package.swift` 是独立 SwiftPM manifest，仓库根仍无 manifest。当前包只有 `CoreContracts` 与 `AreaChainCoreTests`，没有 App 宿主或第三方依赖。包内源码、测试、编译夹具或 manifest 变更都进入同一 `--profile swift`，`auto` 也会识别为 Swift；不会当成文档或套用 UI 的无测试豁免。
+
+- 仅包改动运行 SwiftLint、静态/脚本守卫、包发现与测试，不触发 App 构建、前台 QA 或日用应用。混合改动分别选择包与原 App 检查；App 构建范围包含 `AreaChain`、`AreaChainTests`、嵌入的 `AreaChainWidget` 全部源码/非 Swift 资源、工程及 `Config` 配置，并包含实际构建/验签入口 `build.sh`、`signing.py`。包加扩展的 Info.plist、entitlements 或资源变更同样需要 App/扩展构建；App 的定向推导不会收进包路径。显式 `full` / `release` 会覆盖现有包及原 App 范围。
+- [swift_package_gate.py](../scripts/swift_package_gate.py) 只是 `quality_gate.py` 调用的内部模块，没有独立 CLI。它沿原 `build/.build.lock` 等待最多 900 秒，以 `--package-path <仓库>/Packages/AreaChainCore --scratch-path <仓库>/build/AreaChainCore` 构建，并关闭 SwiftPM 凭据查找。申请锁前、取得锁后、运行后核对包全部非生成文件与相关门禁源码的 SHA256；文件新增/删除/内容变化或越界链接都会使本轮源码证据不能通过。
+- 先 `swift test … list` 真正构建并发现 `AreaChainCoreTests` 用例，再 `swift test … --skip-build --no-parallel` 串行执行。报告逐例 XCTest 终态与发现 ID 的完整对应、发现/执行/跳过/失败数。当前 SwiftPM 的非 parallel XCTest 不产生 xUnit 文件，门禁读取逐例终态，不依赖汇总或附带的 Swift Testing 零例输出。零发现、缺例、重复/错误 ID、跳过、失败、命令非零或不可识别结果均不能通过；前置失败时明确报告测试未到达。现有解析支持当前包的 XCTest，改用其他测试框架时需要扩展真实结果解析和反例。
+- 发现成功后核对编译期类型隔离：先用 `swiftc -typecheck` 证明有效夹具可编译，再验证身份、修订、调用身份三个错型夹具得到明确类型不匹配诊断。缺 SDK/模块等编译错误不能当作预期拒绝。
+- `--build-only` 只编译共享包并报告测试 skipped；`--plan-only` 只预览包/App范围。包声明的 macOS 15、iOS 18、watchOS 11 下限不证明跨 SDK 或设备验收；纯值通过不证明磁盘事务、密码、安全资格或同步实现。
+
+`check_workflow.py` 的 CoreContracts 源码导入守卫仅允许 Foundation；500 行、进度注释及路径检查覆盖包内非生成 Swift 文件。安全/注释扫描与 SwiftLint 同样覆盖新路径；静态检查仍不等于完整依赖图或运行安全审计。
 
 ## 并发构建与测试
 
@@ -57,7 +69,7 @@ Swift 测试分两轮执行，各起一次标准隔离 QA 测试（`build.sh qa`
 - 不删除锁文件、换锁路径或终止其他任务来绕过等待。锁文件存在或其中的 PID 文本不能单独证明锁仍被占用；文件锁的实际状态才是依据。等待期间可继续无关只读检查，并及时报告等待状态。
 - 申请前记录本轮相关源码、测试、资源和构建配置的文件集合及内容摘要；取得锁后、启动构建或测试前再次核对，包括新增和删除的文件。若发生变化，先读取差异并调整受影响的测试范围，以当前源码建立本轮基线；存在会改变范围或验收结论的未决冲突时停止依赖该冲突的验证并说明原因，不覆盖他人的修改。
 - 执行后再次核对同一范围。构建锁只协调遵守它的构建/测试进程，不阻止其他对话编辑源码；运行期间相关文件改变时，不把该批结果直接算作最终源码通过，查明影响后重跑受影响检查。
-- 源码摘要与影响核对由执行验证的代理负责，`build.sh` 不自动完成这些步骤。脚本已有的 [锁竞争测试](../scripts/tests/test_build.py) 覆盖默认等待成功和显式非等待退出；这些隔离测试不证明所有对话已遵循规则，也不替代实际原生验收。
+- App 源码摘要与影响核对由执行验证的代理负责，`build.sh` 不自动完成这些步骤；共享包由上述门禁模块自动记录三次核对与文件摘要。脚本已有的 [锁竞争测试](../scripts/tests/test_build.py) 覆盖默认等待成功和显式非等待退出；这些隔离测试不证明所有对话已遵循规则，也不替代实际原生验收。
 
 ## 状态语义
 
@@ -153,7 +165,7 @@ CI 与本地统一调用 `scripts/quality_gate.py`，不维护第二套检查逻
 
 | 改动/声明 | 本地入口 | 结果能证明什么 |
 |---|---|---|
-| 工作流文档、组件目录、Domain UI 依赖、项目技能格式与 Git 边界、单文件行数 | `python3 -B scripts/check_workflow.py` | 内联本地引用/锚点、工作流入口、稳定复用符号、显式 import、技能 frontmatter/`openai.yaml`、已共享技能和本地状态忽略边界、Features/Theme 的 theme-tokens 字面模式，以及 `AreaChain` / `AreaChainTests` 单文件不超过 500 行 |
+| 工作流文档、组件目录、Domain UI 依赖、项目技能格式与 Git 边界、单文件行数 | `python3 -B scripts/check_workflow.py` | 内联本地引用/锚点、工作流入口、稳定复用符号、显式 import、技能 frontmatter/`openai.yaml`、已共享技能和本地状态忽略边界、Features/Theme 的 theme-tokens 字面模式，以及 `AreaChain` / `AreaChainTests` / `Packages/AreaChainCore` 非生成 Swift 文件不超过 500 行；CoreContracts 仅允许 Foundation 显式导入 |
 | 本检查器改变 | `python3 -B -m unittest discover -s scripts/tests -p test_check_workflow.py -v` | 临时夹具的正/反例、作用域、输出与退出码；不是技能决策质量 |
 | 构建/验签/管理/工作流脚本 | `python3 -B -m unittest discover -s scripts/tests -v`；改 Shell 时另做 `bash -n` | mock 外部命令和临时目录中的行为，不是真实安装、签名或恢复 |
 | Swift 业务/接口/数据 | `python3 -B scripts/quality_gate.py --profile swift`（按改动推导，或 `--only-testing AreaChainTests/具体测试类`），走隔离 QA 分前台／后台轮；全量 `--profile full` 只在替换日常应用之前或用户明确要求时 | 实际执行且未跳过的用例；测试存在不能代替执行 |

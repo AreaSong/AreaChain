@@ -1,0 +1,3 @@
+import CoreContracts
+
+let request: CommitRequestID = InvocationID.fresh()

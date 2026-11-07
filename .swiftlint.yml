@@ -3,6 +3,7 @@
 included:
   - AreaChain
   - AreaChainTests
+  - Packages/AreaChainCore
 excluded:
   - build
   - .build

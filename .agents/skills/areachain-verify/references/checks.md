@@ -43,6 +43,8 @@ python3 -B scripts/quality_gate.py --profile swift --only-testing AreaChainTests
 
 需要编译验证时使用 `./scripts/build.sh`，它只构建并验签 Debug，不安装、不启动。构建成功不能替代测试、语言检查或实际界面操作。
 
+共享包改动也使用上述 `--profile swift`。门禁在 `build/AreaChainCore` 发现和执行测试，并检验强类型正反编译样例；取得同一个 `build/.build.lock` 前后及结束时核对源码。仅包变更不需要 App 编译、前台窗口或系统授权；混合变更分别走包与 App 的检查。发现零例、执行不足、跳过或缺少有效执行产物不得写为通过。适用边界见[共享包检查](../../../../docs/quality-gates.md#共享包检查)。
+
 ## 4. 原生界面验证
 
 - 先读架构文档的“隔离验收与真实启用门禁”及相关界面验收说明；采用独立 QA 应用标识、隔离构建目录与内存/临时数据，不使用日用应用作为测试宿主。
