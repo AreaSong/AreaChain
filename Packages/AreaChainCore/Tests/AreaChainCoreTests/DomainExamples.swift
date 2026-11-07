@@ -3,6 +3,23 @@ import Domain
 import Foundation
 
 enum DomainExamples {
+    static let scope = LibraryScope(library: ContractExamples.library)
+
+    static func numberedObject(_ number: Int) -> ObjectRef {
+        ContractExamples.object(String(format: "00000000-0000-4000-8000-%012d", number + 10_000))
+    }
+
+    static func members(_ count: Int) throws -> [TaskOccurrence] {
+        try (0..<count).map { try occurrence(object: numberedObject($0), allowsSkipping: true) }
+    }
+
+    static func hierarchy(_ members: [TaskOccurrence], edges: [(Int, Int)] = [],
+                          revision: ObjectRevision = taskRevision,
+                          coverage: MembershipCoverage = .complete) throws -> OccurrenceHierarchy {
+        try OccurrenceHierarchy(scope: scope, membershipRevision: revision, coverage: coverage, members: members,
+            links: edges.map { OccurrenceParentLink(parent: members[$0.0].reference, child: members[$0.1].reference) })
+    }
+
     static let taskRevision = ObjectRevision(rawValue: ContractExamples.uuid("00000000-0000-4000-8000-000000000101"))
     static let initialRevision = ObjectRevision(rawValue: ContractExamples.uuid("00000000-0000-4000-8000-000000000102"))
     static let changedRevision = ObjectRevision(rawValue: ContractExamples.uuid("00000000-0000-4000-8000-000000000103"))
