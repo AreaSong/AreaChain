@@ -25,6 +25,8 @@ README.md                  项目快速入门
 
 LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePort`，仅接受已存在的系统临时子目录，数据库句柄不在端口暴露。Domain 快照重建复用单项纯转换判据校验完整事实序列与终态，不重放历史命令读取状态；LocalData 编码当前状态、时间及事实，通过 Domain 修改后在本地事务中保存。已有库先只读检查 FK；执行读取同事务验证 scope 与可解码父定义，写事务前后核对 scope/FK，损坏关系拒绝且不自动修补。全库 FK 扫描的规模成本尚未测量。它不是生产装配、授权/加密、耐久请求去重、Outbox、同步或资源文件原子协议，临时库结果不能当作 U02 全部选型门槛通过。
 
+共享 Domain 的 ContentDocument 同时描述记录正文与事项说明，使用稳定 BlockID、表格块内 row/column ID 及 CoreContracts 位置/引用值。当前是平铺正文与至少1×1的纯文字表格，资源/对象引用仅在块级；owner.kind 是描述，不证明真实对象存在、类型或访问资格。纯编辑按 owner/ContentRevision 校验并返回完整合法新值，批内身份删后重用拒绝；正文及公开文字编辑载荷比较按 UTF-8 字面值，移动保身份，整正文复制显式新结构/出现ID及 object/block/cell 位置映射，current/fixed 目标保留。未接现有 App 模型、编辑器、TaskPersistencePort/两存储候选、Markdown/CSV、权限或同步合并。
+
 CoreDataCandidate 为同值端口的临时 SQLite-backed 对照，Core Data 上下文/ORM 对象保留在模块内部。两个候选共用非产品 TaskStoreCoding，原 StoredTaskValues/StoredTiming 原样移动并由 package 薄门面封装；ApplicationCore/Domain 不反向依赖编码或具体后端。Core Data 的独立 context/协调器、NS 验证与乐观锁须按实际证据解释，不把旧 GRDB 的跨进程/故障证据转移给它，也不从测试宿主已有系统 SQLite 链接推断其私有存储连接的版本、配置或补丁。
 
 `TaskStoreProcessProbe` 是 macOS 主机条件加入的专用测试 executable，四个共享库不依赖它。唯一包门禁预构建后，XCTest 通过同构建目录的精确 executable 启动隔离子进程，以 JSON/PID/阶段握手控制 CAS、忙锁、提交后和事务内终止；Process 控制只存在于测试/探针边界，进程终止不证明断电耐久或系统 SQLite 已修复。

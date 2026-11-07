@@ -47,7 +47,7 @@ AreaChain 是专为 macOS 打造的个人任务看板与习惯打卡助手：菜
 
 ## 构建与运行
 
-现有 App 需要 macOS 14.0+ 与 Xcode 16.0+；构建检查脚本另需 Python 3.9+（仅使用标准库）。独立共享包 manifest 使用 Swift 6.0 模式；当前 GRDB 候选依赖要求 Swift 6.1+ / Xcode 16.3+，声明 macOS 15 / iOS 18 / watchOS 11；目前有 CoreContracts 纯值契约及 Domain 事项/执行、计划、冻结选择及层级/整组完成纯规则，以及 ApplicationCore 单项/整组完成的结构化准备层及其文本命令解析/准备绑定；仅支持两个完成动作，没有提交运行时，新增 LocalData/GRDB 与 CoreDataCandidate 临时磁盘对照、共用 TaskStoreCoding 值编码；尚未形成最终存储选型，未接生产存储、授权或同步；尚未接入 App，各端编译证据见[重构接续](docs/redesign.md#接续入口与当前状态)。包变更沿同一质量门禁运行，不需要启动应用。
+现有 App 需要 macOS 14.0+ 与 Xcode 16.0+；构建检查脚本另需 Python 3.9+（仅使用标准库）。独立共享包 manifest 使用 Swift 6.0 模式；当前 GRDB 候选依赖要求 Swift 6.1+ / Xcode 16.3+，声明 macOS 15 / iOS 18 / watchOS 11；目前有 CoreContracts 纯值契约及 Domain 事项/执行、计划、冻结选择、层级/整组完成及共享正文/基础文字表格纯规则，以及 ApplicationCore 单项/整组完成的结构化准备层及其文本命令解析/准备绑定；仅支持两个完成动作，没有提交运行时，新增 LocalData/GRDB 与 CoreDataCandidate 临时磁盘对照、共用 TaskStoreCoding 值编码；尚未形成最终存储选型，未接生产存储、授权或同步；尚未接入 App，各端编译证据见[重构接续](docs/redesign.md#接续入口与当前状态)。包变更沿同一质量门禁运行，不需要启动应用。
 
 仓库默认是不绑定个人账号的本机临时签名。指纹／系统密码解锁须使用自己的开发签名配置，见 [本机构建与系统解锁签名](docs/signing.md)。开发签名的 Release 包不等于已公证的正式发行包。
 

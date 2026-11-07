@@ -96,6 +96,8 @@
 
 - CoreDataCandidate 与 LocalData 对照复用同一 TaskPersistencePort/TaskStoreCoding 和独立输入预期；只共享值编码，不反向引入 ORM。不同后端的故障注入/并发机制分别记证据，context/协调器不冒称跨进程，系统 SQLite 修复与同规模性能/恢复未验项继续保留。
 
+- 共享正文/表格纯规则优先复用 CoreContracts 的稳定位置、current/fixed 和出现关系；按稳定ID/版本拒绝过期错位、批内身份重用及非法部分操作。UI、格式转换、持久提交、资源可读性/权限及同步合并分别验收，不能据纯值测试标记接入。
+
 ### 6. 实施
 
 - 沿 `Domain → Services → Features → Theme` 的责任方向修改；目录名不是依赖证明，需沿实际调用链核对。
