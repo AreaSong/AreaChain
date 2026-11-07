@@ -293,6 +293,25 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(len(checked["issues"]), 1)
                 self.assertIn("LocalData", checked["issues"][0]["message"])
 
+    def test_process_probe_is_scanned_but_process_api_cannot_leak_into_shared_libraries(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        probe = "Packages/AreaChainCore/Sources/TaskStoreProcessProbe/main.swift"
+        self.write(probe, "import Foundation\nimport Darwin\nimport GRDB\nimport LocalData\nlet p = Process()\n")
+        checked = workflow.check_domain(self.root)
+        self.assertEqual(checked["status"], "passed")
+        self.assertEqual(checked["checked"], 2)
+        for module in ("CoreContracts", "Domain", "ApplicationCore", "LocalData"):
+            path = f"Packages/AreaChainCore/Sources/{module}/Probe.swift"
+            for code in ("let p = Process()", "var child: Foundation.Process?", "let p = NSTask()",
+                         "import TaskStoreProcessProbe"):
+                with self.subTest(module=module, code=code):
+                    self.write(path, "import Foundation\n" + code + "\n")
+                    self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+            self.write(path, '// Process()\nlet name = "NSTask"\nlet p = ProcessInfo.processInfo\n')
+            self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        self.write(probe, "import AppKit\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+
     def test_core_contracts_cannot_reverse_import_shared_domain(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         for module in ("Domain", "ApplicationCore", "LocalData", "GRDB"):

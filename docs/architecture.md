@@ -25,6 +25,8 @@ README.md                  项目快速入门
 
 LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePort`，仅接受已存在的系统临时子目录，数据库句柄不在端口暴露。Domain 快照重建复用单项纯转换判据校验完整事实序列与终态，不重放历史命令读取状态；LocalData 编码当前状态、时间及事实，通过 Domain 修改后在本地事务中保存。已有库先只读检查 FK；执行读取同事务验证 scope 与可解码父定义，写事务前后核对 scope/FK，损坏关系拒绝且不自动修补。全库 FK 扫描的规模成本尚未测量。它不是生产装配、授权/加密、耐久请求去重、Outbox、同步或资源文件原子协议，临时库结果不能当作 U02 全部选型门槛通过。
 
+`TaskStoreProcessProbe` 是 macOS 主机条件加入的专用测试 executable，四个共享库不依赖它。唯一包门禁预构建后，XCTest 通过同构建目录的精确 executable 启动隔离子进程，以 JSON/PID/阶段握手控制 CAS、忙锁、提交后和事务内终止；Process 控制只存在于测试/探针边界，进程终止不证明断电耐久或系统 SQLite 已修复。
+
 包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 
 ## 应用架构分层

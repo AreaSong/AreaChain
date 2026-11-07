@@ -432,7 +432,9 @@ def check_domain(root):
     source = root / "Packages/AreaChainCore/Sources"
     shared_modules = {"CoreContracts": {"Foundation"}, "Domain": {"Foundation", "CoreContracts"},
                       "ApplicationCore": {"Foundation", "CoreContracts", "Domain"},
-                      "LocalData": {"Foundation", "CoreContracts", "Domain", "ApplicationCore", "GRDB"}}
+                      "LocalData": {"Foundation", "CoreContracts", "Domain", "ApplicationCore", "GRDB"},
+                      "TaskStoreProcessProbe": {"Foundation", "Darwin", "CoreContracts", "Domain",
+                                                "ApplicationCore", "LocalData", "GRDB"}}
     for module in shared_modules:
         paths.extend(sorted((source / module).rglob("*.swift")))
     for path in paths:
@@ -445,6 +447,10 @@ def check_domain(root):
             issues.append(issue(path, f"无法读取领域文件：{type(error).__name__}"))
             continue
         module = path.relative_to(source).parts[0] if path.is_relative_to(source) else None
+        if module and module != "TaskStoreProcessProbe":
+            for match in re.finditer(r"\b(?:Process|NSTask)\b", content):
+                issues.append(issue(path, f"{module} 不允许引用进程控制 API {match.group()}。",
+                                    content.count("\n", 0, match.start()) + 1))
         imports = IMPORT if module is None else re.compile(
             r"\bimport\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)")
         for match in imports.finditer(content):

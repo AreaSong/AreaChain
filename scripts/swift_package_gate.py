@@ -3,9 +3,11 @@
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 import time
 
@@ -117,6 +119,35 @@ def compile_contract_check(root, runner, make_gate, options):
     return make_gate("package-type-contracts", "passed", "\n".join(details), commands)
 
 
+def process_helper_check(root, runner, make_gate, options):
+    product = "TaskStoreProcessProbe"
+    if not (root / PACKAGE / "Sources" / product).is_dir():
+        return None
+    if sys.platform != "darwin":
+        return make_gate("package-process-helper", "skipped", "进程探针仅在 macOS 验证；本机不构建或启动。")
+    build = ["swift", "build", *options, "--product", product]
+    check, _ = command_check(make_gate, runner, root, "package-process-helper", build)
+    if check["status"] != "passed":
+        return check
+    locate = ["swift", "build", *options, "--show-bin-path"]
+    located, output = command_check(make_gate, runner, root, "package-process-helper", locate)
+    located["command"] = [build, locate]
+    if located["status"] != "passed":
+        return located
+    binary = Path(output.strip()) / product
+    scratch = (root / "build/AreaChainCore").resolve()
+    if not binary.resolve().is_relative_to(scratch) or not binary.is_file() or not os.access(binary, os.X_OK):
+        return make_gate("package-process-helper", "blocked", "探针缺失、不可执行或越出本轮隔离 scratch。", [build, locate])
+    linkage = ["otool", "-L", str(binary)]
+    linked, output = command_check(make_gate, runner, root, "package-process-helper", linkage)
+    linked["command"] = [build, locate, linkage]
+    linked["binaryPath"] = str(binary)
+    linked["binarySha256"] = hashlib.sha256(binary.read_bytes()).hexdigest()
+    linked["linkedLibraries"] = output.strip()
+    linked["detail"] = "已预构建隔离探针并记录链接；这不是 XCTest 执行通过。\n" + linked["detail"]
+    return linked
+
+
 def test_checks(root, runner, make_gate, options):
     discovery, output = command_check(make_gate, runner, root, "package-test-discovery",
                                      ["swift", "test", *options, "list"])
@@ -129,6 +160,7 @@ def test_checks(root, runner, make_gate, options):
         return [discovery, make_gate("package-tests", "blocked", "测试发现失败，运行阶段未到达。")]
     result, output = command_check(make_gate, runner, root, "package-tests",
                                   ["swift", "test", *options, "--skip-build", "--no-parallel"])
+    result["executionOutput"] = output
     records = execution_records(output)
     skipped = sum(status == "skipped" for _, status in records)
     failed = sum(status == "failed" for _, status in records)
@@ -155,11 +187,16 @@ def run_checks(root, runner, make_gate, build_only=False):
             options = ["--package-path", str(root / PACKAGE),
                        "--scratch-path", str(root / "build/AreaChainCore"), "--disable-keychain", "--disable-netrc",
                        "--force-resolved-versions"]
-            if build_only:
+            helper = process_helper_check(root, runner, make_gate, options)
+            if helper:
+                checks.append(helper)
+            if helper and helper["status"] in {"failed", "blocked"}:
+                checks.append(make_gate("package-tests", "blocked", "进程探针前置条件失败；测试未到达。"))
+            elif build_only:
                 check, _ = command_check(make_gate, runner, root, "package-build", ["swift", "build", *options])
-                checks = [check, make_gate("package-tests", "skipped", "--build-only：未运行共享包测试。")]
+                checks.extend([check, make_gate("package-tests", "skipped", "--build-only：未运行共享包测试。")])
             else:
-                checks = test_checks(root, runner, make_gate, options)
+                checks.extend(test_checks(root, runner, make_gate, options))
             unchanged = snapshot(root) == before
             identity = make_gate("package-source-identity", "passed" if unchanged else "blocked",
                                  "申请前、取得锁后与运行后源码一致。" if unchanged else "运行期间源码改变；本轮结果不代表最终源码。")

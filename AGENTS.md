@@ -53,7 +53,7 @@
 - 复用已有领域规则、仓储及变更入口，不在多个页面复制解析、过滤和保存逻辑。不要为了新增一个实现建立额外接口或框架。
 - Xcode 使用文件系统同步组；常规新增 Swift 文件放入对应源码或测试目录，不因添加文件而机械改写工程配置。App 仍由 `AreaChain.xcodeproj` 管理；仓库根无 `Package.swift` / `buildServer.json`，共享纯值契约包的 manifest 位于 `Packages/AreaChainCore/Package.swift`，LSP（`sourcekit-lsp`）报出的跨文件 `Cannot find X in scope` 属缺少工程上下文的误报，不要为此修改代码，编译结果以 `./scripts/build.sh` 或 `quality_gate.py` 为准。
 
-- [共享包](Packages/AreaChainCore/Package.swift) 当前有 `CoreContracts`、依赖它的 `Domain`、依赖两者的 `ApplicationCore`，以及依赖三层与固定 GRDB 的 `LocalData` 候选和 `AreaChainCoreTests`，未接入 App；CoreContracts 仅可导入 Foundation，Domain 仅可导入 Foundation/CoreContracts，ApplicationCore 仅可导入 Foundation/CoreContracts/Domain，不放数据库、UI、网络或安全运行时。LocalData 仅可导入 Foundation/CoreContracts/Domain/ApplicationCore/GRDB，数据库句柄不向上层暴露；`Package.resolved` 纳入源码与 Git，最终门禁使用 `--force-resolved-versions`，初次依赖解析与最终验收分开。包变更由 `quality_gate.py --profile swift` 发现并运行 SwiftPM 测试及类型编译反例，复用 `build/.build.lock` 和源码身份核对；仅包变更不启动 App 构建或原生测试，混合变更分别验证。声明的多平台下限不代表各端 SDK 编译或设备验收已通过。
+- [共享包](Packages/AreaChainCore/Package.swift) 当前有 `CoreContracts`、依赖它的 `Domain`、依赖两者的 `ApplicationCore`，以及依赖三层与固定 GRDB 的 `LocalData` 候选和 `AreaChainCoreTests`，未接入 App；CoreContracts 仅可导入 Foundation，Domain 仅可导入 Foundation/CoreContracts，ApplicationCore 仅可导入 Foundation/CoreContracts/Domain，不放数据库、UI、网络或安全运行时。LocalData 仅可导入 Foundation/CoreContracts/Domain/ApplicationCore/GRDB，数据库句柄不向上层暴露；`Package.resolved` 纳入源码与 Git，最终门禁使用 `--force-resolved-versions`，初次依赖解析与最终验收分开。 macOS 专用 `TaskStoreProcessProbe` 仅是隔离 XCTest 辅助进程，不是共享库依赖或 App；四个共享层禁止引用 Process/NSTask，探针须原锁严格构建、固定 scratch 定位，不能把辅助进程退出当测试通过。包变更由 `quality_gate.py --profile swift` 发现并运行 SwiftPM 测试及类型编译反例，复用 `build/.build.lock` 和源码身份核对；仅包变更不启动 App 构建或原生测试，混合变更分别验证。声明的多平台下限不代表各端 SDK 编译或设备验收已通过。
 
 ## 原生界面任务的技能协作
 

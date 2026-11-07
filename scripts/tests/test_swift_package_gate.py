@@ -89,6 +89,14 @@ class SwiftPackageGateTests(unittest.TestCase):
         checks = self.run_checks(output="build completed\n")
         self.assertEqual(checks[1]["status"], "blocked")
 
+    def test_execution_evidence_preserves_runtime_and_assertion_diagnostics_beyond_summary_tail(self):
+        diagnostic = "Test host SQLite runtime=fixture source_id=pinned compile_options=[fixture]"
+        output = diagnostic + "\n" + "unrelated diagnostic\n" * 30
+        output += "Test Case '-[AreaChainCoreTests.IdentityTests testIdentity]' passed (0.001 seconds).\n"
+        checks = self.run_checks(output=output)
+        self.assertEqual(checks[1]["status"], "passed")
+        self.assertEqual(checks[1]["executionOutput"], output)
+
     def test_build_only_reports_tests_skipped(self):
         with patch.object(package, "command_check", return_value=(quality.gate("package-build", "passed"), "")):
             checks = package.run_checks(self.root, None, quality.gate, build_only=True)
@@ -164,6 +172,70 @@ class SwiftPackageGateTests(unittest.TestCase):
         checks = package.run_checks(self.root, recording, quality.gate, build_only=True)
         self.assertIn("--force-resolved-versions", commands[0])
         self.assertEqual(checks[0]["status"], "passed")
+
+    def probe_runner(self, *, build_code=0, bin_path=None, executable=True):
+        self.write(package.PACKAGE + "/Sources/TaskStoreProcessProbe/main.swift", "// synthetic helper\n")
+        binary = self.write("build/AreaChainCore/debug/TaskStoreProcessProbe", "synthetic executable\n")
+        binary.chmod(0o755 if executable else 0o644)
+        commands = []
+        original = self.runner()
+        def run(command, root, timeout):
+            with (root / "build/.build.lock").open("a+") as lock:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            commands.append(command)
+            if "--product" in command:
+                return build_code, "helper build", "", 0.1
+            if command[-1] == "--show-bin-path":
+                return 0, str(bin_path or binary.parent) + "\n", "", 0.1
+            if command[:2] == ["otool", "-L"]:
+                return 0, str(binary) + ":\n /usr/lib/libsqlite3.dylib\n", "", 0.1
+            return original(command, root, timeout)
+        return binary, commands, run
+
+    def test_process_helper_is_built_under_same_lock_before_tests_and_not_counted_as_test(self):
+        binary, commands, run = self.probe_runner()
+        with patch.object(package.sys, "platform", "darwin"), \
+                patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")):
+            checks = package.run_checks(self.root, run, quality.gate)
+        self.assertTrue(all(c["status"] == "passed" for c in checks))
+        self.assertIn("--product", commands[0])
+        self.assertIn("--force-resolved-versions", commands[0])
+        self.assertEqual(commands[3][-1], "list")
+        helper = next(c for c in checks if c["name"] == "package-process-helper")
+        self.assertEqual(helper["binaryPath"], str(binary))
+        self.assertEqual(len(helper["binarySha256"]), 64)
+        tests = next(c for c in checks if c["name"] == "package-tests")
+        self.assertEqual(tests["executed"], 1)
+
+    def test_helper_failure_or_unsafe_missing_binary_blocks_test_execution(self):
+        for options in ({"build_code": 1}, {"executable": False}, {"bin_path": self.root.parent}):
+            with self.subTest(options=options):
+                _, commands, run = self.probe_runner(**options)
+                with patch.object(package.sys, "platform", "darwin"):
+                    checks = package.run_checks(self.root, run, quality.gate)
+                self.assertFalse(any(command[-1] == "list" for command in commands))
+                self.assertEqual(next(c for c in checks if c["name"] == "package-tests")["status"], "blocked")
+
+    def test_helper_symlink_cannot_escape_scratch(self):
+        binary, commands, run = self.probe_runner()
+        outside = self.write("outside-helper", "external executable\n")
+        outside.chmod(0o755)
+        binary.unlink()
+        binary.symlink_to(outside)
+        with patch.object(package.sys, "platform", "darwin"):
+            checks = package.run_checks(self.root, run, quality.gate)
+        self.assertEqual(checks[0]["status"], "blocked")
+        self.assertFalse(any(command[-1] == "list" for command in commands))
+
+    def test_non_macos_reports_probe_skipped_without_launching_or_counting_it(self):
+        _, commands, run = self.probe_runner()
+        with patch.object(package.sys, "platform", "linux"), \
+                patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")):
+            checks = package.run_checks(self.root, run, quality.gate)
+        self.assertEqual(checks[0]["status"], "skipped")
+        self.assertFalse(any("--product" in command for command in commands))
+        self.assertEqual(next(c for c in checks if c["name"] == "package-tests")["executed"], 1)
 
     def test_source_symlink_outside_repository_is_blocked(self):
         self.source.unlink()

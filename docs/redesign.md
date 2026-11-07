@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；本轮隔离 SQLite/GRDB 持久候选已修正首轮复核的孤儿关系问题，174 例整改门禁和二次独立复核通过，按授权保存到本地 Git，生产候选门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
+| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；隔离 SQLite/GRDB 候选已验证并本地提交；本轮 macOS 跨进程与 SIGKILL 场景已通过 178 例适用门禁及独立复核，按授权保存到本地 Git，生产候选门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本轮开始核对时 HEAD 为 `2fb84052d683fd2ff5010038618dcb2e760cf6d9`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
-| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；本轮持久候选首轮复核发现外部关闭 FK 删除父定义的损坏关系未拒绝；整改后已实际执行 174 例及新源码核对，二次复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
-| 下一项实质工作 | 继续核实 SQLite/WAL 生产候选门槛及后续动作/存储契约，按[最短实施交接](#最短实施交接)核对已验证的临时候选基础；App/真实库/云/安全协议仍不接入；不把共享包通过当作完整重构交付 |
+| 源码参照 | 本轮开始核对时 HEAD 为 `d7b1956fdecc33137c0b764244c770af15af73c7`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
+| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；持久候选基线已实际执行 174 例，孤儿关系整改后二次复核通过；本轮跨进程/终止场景已实际执行 178 例及新源码核对，独立复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
+| 下一项实质工作 | 继续核实 SQLite/WAL 生产候选与 Core Data 同条件对照等未决项；按[最短实施交接](#最短实施交接)核对已有临时库进程故障证据，App/真实库/云/安全协议仍待后续；不把共享包通过当作完整重构交付 |
 
 ### CoreContracts 基线证据
 
@@ -88,6 +88,18 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 门禁新增 LocalData 导入白名单与下层反向/GRDB 泄漏反例；缺少冻结 resolved 的反例先失败后修正。首次依赖解析已沿原锁/隔离 scratch 完成，最终所有 SwiftPM 阶段实际带 `--force-resolved-versions`；`Package.resolved` 与 manifest/Domain/端口/LocalData/测试/编译夹具纳入源码身份。检查器定向 126、包门禁定向 20、完整脚本 351 例通过；1 正 3 反类型编译符合，工作流、差异、SwiftLint、安全及注释检查 passed，Shell 无改动 skipped。首轮 69 文件申请前、锁后及运行后摘要一致：`f124ff7ed297053765b00f06cc8cb23854b29490b08c0696c15d63633b7b0b96`。依赖 checkout 不在该源码摘要内，另核固定修订/干净状态/许可证；生成物不提交。
 
 本轮证据为 `build/areachain-localdata-quality.json`、`build/areachain-localdata-workflow.json`、`build/areachain-localdata-package-gate-tests.log`、`build/areachain-localdata-workflow-tests.log` 与诊断 `build/areachain-localdata-pragma-diagnostic.log`，均不提交。首轮独立只读复核不通过：外部连接关闭 FK 后删除父定义，foreign_key_check 已报告孤儿执行，但候选仍可重开、读取和修改该执行。现已整改：已有库只读核对 foreign_key_check，读执行在同一 read 事务验证 scope 与可解码父定义，缺失定义仍有执行时拒绝；所有写事务前后核对 scope/FK。坏库不补父、不修补/删除/替换原件。新增 TaskStoreIntegrityTests 5 例覆盖重开/active 外部孤儿、scope 外部删除、FK 合法但父 payload 损坏、写连接 FK-off 与 trigger 删父的事务后检回滚。整改后同一唯一门禁重新 passed：174 例实际发现/执行（新增共 30，旧 144 重跑），跳过/失败/未到达均 0，脚本 351、1 正 3 反编译及适用静态/SwiftLint 检查均通过；70 文件三次摘要一致 `c7672bc5f95c66e1d5f85b85f0458df8ba2066b0cf34c11f923dfd8c4617cd10`。上述质量产物已更新为整改结果，169 及旧摘要仅为历史事实。事务前后全库 FK 扫描存在潜在规模成本，尚未取得 1 万/10 万条性能证据；二次独立只读复核已通过，无新增必修，孤儿关系缺口关闭：复核者沿原锁和严格 resolved 独立重跑相关 30 例全部通过，真实磁盘探针核对 active 读取/修改及重开拒绝原始孤儿反例，原 payload/字节保留；70 文件摘要一致，14 项工作流、差异及空白检查通过。源码与文档按用户授权保存到本地 Git，不推送远端；首轮结果仅作为整改历史。下面 U02 已知缺陷门槛仍未关闭，不能因本轮临时库通过而冻结生产候选；完整重构 goal 尚未完成。
+
+### macOS 跨进程与 SIGKILL 候选证据
+
+从 `d7b1956fdecc33137c0b764244c770af15af73c7` 干净工作区接续，仅新增 macOS 主机条件的 TaskStoreProcessProbe 与 XCTest 夹具/四场景；四个共享库不依赖 helper，也未 vendor GRDB/SQLite 或更换系统库。原锁和 strict resolved 下显式预构建 helper，固定同一 scratch 定位并记录 SHA256/链接；测试仅启动自己的 Process，以 JSON/PID/阶段握手控制独立进程，超时只清理其自身进程，不按名称终止或从 PATH/旧目录回退。
+
+最终唯一门禁 `python3 -B scripts/quality_gate.py --profile swift --format json` passed：178 例实际发现/逐例执行，跳过/失败/未到达均 0，新增进程 4 例、旧 174 全部重跑。已实际覆盖两个独立 PID 在 ready 后同时 CAS、独立进程持事务锁使已准备写者返回 busy、收到已提交回执后自 SIGKILL、真实 SQL 更新但事务未提交时自 SIGKILL；检查 uncaughtSignal/SIGKILL、直接重开后的快照/事实，以及 integrity_check/FK。事务内探针的原始 SQL 更新不是完整业务提交。测试前依次等待连接 ready，不覆盖连接初始化自身的并发协调；进程终止不等于设备断电、崩溃全恢复、多设备或移动平台验收。
+
+首轮四个新场景因 Foundation read(upToCount:) 在开放 stdin 握手下等待而失败，原锁日志和 EOF 前后管道实验定位后，改为 poll 后单次 Darwin.read，保留原 deadline/输入上限。随后 busy 场景暴露初始化阶段即拒绝，通过明确 ready 后的事务竞争时序修正测试，不放宽 20ms 争用等待或产品行为。又一轮 XCTest 汇总零失败却逐例缺少一个终态，门禁仍失败；长引擎日志改 stderr 后完整重跑，保留严格逐例校验。现有 package-tests 结果新增 executionOutput 保存完整实际输出，避免末尾摘要丢失引擎/错误诊断；未建立第二执行入口。
+
+主测试与 helper 实际查询并逐项比对 SQLite 3.51.0、source_id `2025-06-12 13:14:41 f0ca7bba1c5e232e5d279fad6338121ab55af0c8c68c84cdfb18ba5114dcaapl` 与 compile_options；这些是各自诊断查询连接的引擎身份，不冒称探针原始事务连接配置。完整值在质量产物 executionOutput，旧写连接 pragma 断言仍重跑。两二进制 otool 均链接 `/usr/lib/libsqlite3.dylib`；helper SHA256 为 `0c8e9b44a3f0f64a92ecbe85c721a284789817ba7c9c1ca9ce99fc0e70065614`，XCTest 二进制为 `12872d77051f0c023b7e063e9c5673ec4c8fe7cb3e9f52b179da15d67c2e2937`。版本/source_id/一次进程测试仍不能证明 Apple 回补 WAL-reset，生产门槛及 Core Data 同条件对照未关闭，见 U02。
+
+包门禁定向 25、检查器定向 127、完整脚本 357 例通过；类型编译 1 正 3 反符合，SwiftLint/工作流/安全/注释/差异通过，Shell 无改动 skipped。74 文件申请前、原锁取得后及运行后摘要一致：`04defe5aeecd1a3e114e73c2e6dba00d62e1129af2077fac1e22140cc2346db2`。证据为 `build/areachain-process-quality.json`、`build/areachain-process-workflow.json`、`build/areachain-process-package-gate-tests.log`、`build/areachain-process-workflow-tests.log` 及 `build/areachain-process-diagnostic.log`、`build/areachain-process-input-diagnostic.json`、`build/areachain-process-busy-phase-1.log`，均不提交。独立 medium 只读复核已通过，无必修：复核者沿原锁重构建/定位 helper 后独立运行 4 例全部通过，helper/host SHA256 与链接一致，6 组引擎诊断等值，74 文件摘要一致，检查器 127、包门禁 25、工作流 14 及差异检查通过。后续可补 CAS/busy 预期事件后的正常退出原因/码断言，该非阻断建议不是本轮已执行测试。源码与文档按授权保存到本地 Git，不推送远端；没有 App、真实用户库、账号、安全或云写入，完整重构 goal 尚未完成。
 
 ### 恢复上下文的方法
 
@@ -524,10 +536,10 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 状态：CoreContracts、Domain、ApplicationCore 准备及公共命令解析基线已验证提交；本轮实施仅临时目录的 LocalData 持久候选，App/生产库/安全/同步尚未接入。
-- 目标：固定 GRDB 候选实现值端口，直接编码当前快照与事实，通过 Domain 合法修改后事务保存；真实验证关闭重开、CAS、唯一性/外键、事务失败回滚与两连接争用，不用历史重放读取对象，不涉及用户库或云/系统效果。
-- 当前文件：`Packages/AreaChainCore/Package.swift`、`Package.resolved`、Domain `OccurrenceSnapshot.swift`/`OccurrenceTransitions.swift`、ApplicationCore `TaskPersistencePort.swift` 及 LocalData 六个候选文件；端口不暴露 GRDB，尚未接入 App。
-- 测试：同包 `Tests/AreaChainCoreTests/TaskStoreExamples.swift` 创建隔离临时磁盘夹具；新增 `DomainOccurrenceSnapshotTests.swift`、`TaskStoreLifecycleTests.swift`、`TaskStoreFailureTests.swift`、`TaskStoreLocationTests.swift`、`TaskStoreConcurrencyTests.swift`、`TaskStoreIntegrityTests.swift`，旧 144 例与 `CompileFixtures` 保留；同进程两连接不冒称多进程/断电或系统库补丁验证。
+- 状态：共享核心、解析与临时 LocalData 基线已验证提交；本轮补 macOS 跨进程和 SIGKILL 场景，App/生产库/安全/同步尚未接入。
+- 目标：固定系统 SQLite 候选下，原锁预构建隔离 helper，由真实 XCTest 的 PID/阶段断言验证跨进程 CAS/忙锁、已提交/事务内 SIGKILL 及重开完整性；不把进程终止当断电，不宣称修复 SQLite 来源或完成选型。
+- 当前文件：`Packages/AreaChainCore/Package.swift` 加 macOS 专用 probe product/target，`Sources/TaskStoreProcessProbe/ProbeMain.swift`/`ProbeProtocol.swift` 及对应测试夹具；共享库依赖、GRDB/SQLite 来源不变。
+- 测试：同包 `Tests/AreaChainCoreTests/TaskStoreProcessFixture.swift` 与 `TaskStoreProcessTests.swift`，旧 174 例与 `CompileFixtures` 保留；原写连接与新引擎诊断记录分开，断电/多设备/移动和初始化并发协调未验。
 - 门禁：仅按实际需要修改上表已有检查脚本及对应测试，使唯一质量入口能发现并执行新包用例。
 - 成功标准：相关声明真编译；指定用例真执行且数量非零、无跳过，并报告用例数、命令与结果；零测试的 passed 不算通过。
 - 失败标准：跨库、重复/悬空节点与边、多父/环、过期成员或修订、unknown/incomplete 覆盖、缺失/多余/重复完成目标明确拒绝；普通完成仍只改当前执行，历史成员不受当前模板改变；未实现能力不伪造成功。
@@ -1993,6 +2005,8 @@ Core Data 并非无法实现当前契约，GRDB 也不会自动减少所有复�
 [GRDB 多进程共享说明](https://github.com/groue/GRDB.swift/blob/master/GRDB/Documentation.docc/DatabaseSharing.md)明确存在连接创建、锁竞争、后台挂起以及外部进程变更不被自动观察的问题；WAL 不是完整跨进程协调方案。[SQLite WAL 文档](https://www.sqlite.org/wal.html)还区分本机共享、提交和检查点，不能由启用 WAL 推导多设备同步或跨库整体原子性。实际链接的 SQLite 版本、编译选项、耐久配置及已知问题需纳入验证。
 
 2026-11-08 限定核对[SQLite 官方 WAL-reset 说明](https://www.sqlite.org/wal.html#walreset)及[3.51.3 发布记录](https://www.sqlite.org/releaselog/3_51_3.html)：官方报告该罕见损坏竞态影响上游 3.7.0–3.51.2，修复于 3.51.3 及后续，另有 3.44.6/3.50.7 回补；条件涉及同一 WAL 文件多个线程/进程连接同时写入或检查点。本机实测系统 SQLite 报 3.51.0，但 Apple 是否在该系统构建回补此修复尚未核实，不能仅凭版本字符串判定已修或未修。当前两连接 CAS/busy 测试未覆盖官方精确 WAL-reset 竞态，也不证明补丁存在。生产选型前必须核实所支持系统的具体 SQLite 修复来源/构建，或在另行评审的固定 SQLite 方案下取得修复及检查点/并发/恢复证据；未关闭前仅保留临时候选，不自动替换 SDK、全局 SQLite 或启用生产库。
+
+固定 v7.12.0 的[GRDB 官方 CustomSQLiteBuilds](https://github.com/groue/GRDB.swift/blob/v7.12.0/Documentation/CustomSQLiteBuilds.md)指出其描述的自定义 SQLite 流程不兼容 SPM，使用 Xcode 工程与 SQLiteLib；不能声称存在一个现成 SPM 开关便可锁定修复 SQLite。本轮不 vendor GRDB/SQLite、不替换 SDK 或全局库，继续使用已记录的系统链接验证临时进程故障；Apple 回补未知仍是生产门槛。Core Data 同条件候选对照尚未执行，旧 App 的 SwiftData 测试不是该对照；最终选型仍需同领域输入、失败场景、规模/配置、恢复与维护成本证据，不能把 GRDB 单方通过写成最终选定。
 
 [Core Data 持久历史](https://developer.apple.com/documentation/coredata/consuming-relevant-store-changes)可以记录存储变化、供消费者按 token 获取；消费者状态和清理仍需设计，已清理历史可能使旧 token 失效。不能将持久历史等同业务同步日志、备份或流程执行回执。
 

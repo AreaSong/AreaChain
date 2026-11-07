@@ -117,7 +117,8 @@ final class TaskStoreLifecycleTests: XCTestCase {
             let foreignKeys = try XCTUnwrap(Int.fetchOne(connection, sql: "PRAGMA foreign_keys"))
             let synchronous = try XCTUnwrap(Int.fetchOne(connection, sql: "PRAGMA synchronous"))
             let busyTimeout = try XCTUnwrap(Int.fetchOne(connection, sql: "PRAGMA busy_timeout"))
-            print("SQLite candidate runtime=\(version) foreign_keys=\(foreignKeys) journal=\(journal) synchronous=\(synchronous) busy_timeout=\(busyTimeout) compile_options=\(options.sorted().joined(separator: ","))")
+            let diagnostic = "SQLite candidate runtime=\(version) foreign_keys=\(foreignKeys) journal=\(journal) synchronous=\(synchronous) busy_timeout=\(busyTimeout) compile_options=\(options.sorted().joined(separator: ","))\n"
+            try FileHandle.standardError.write(contentsOf: Data(diagnostic.utf8))
             XCTAssertFalse(version.isEmpty)
             XCTAssertFalse(options.isEmpty)
             XCTAssertEqual(journal, "wal")
