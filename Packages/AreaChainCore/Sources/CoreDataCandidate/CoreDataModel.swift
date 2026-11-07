@@ -14,11 +14,21 @@ enum CoreDataModel {
         let occurrence = entity("Occurrence", attributes: [attribute("library"), attribute("task"), attribute("occurrence"),
             attribute("revision"), attribute("payload", type: .binaryDataAttributeType)])
         occurrence.uniquenessConstraints = [["library", "task", "occurrence"]]
+        let root = entity("ObjectRoot", attributes: [attribute("library"), attribute("object"), attribute("kind")])
+        root.uniquenessConstraints = [["library", "object"]]
+        let document = entity("Document", attributes: [attribute("library"), attribute("object"), attribute("kind"),
+            attribute("revision"), attribute("payload", type: .binaryDataAttributeType)])
+        document.uniquenessConstraints = [["library", "object"]]
         relate(parent: scope, children: task, childrenKey: "tasks", parentKey: "scope")
         relate(parent: task, children: occurrence, childrenKey: "occurrences", parentKey: "parent")
+        relate(parent: scope, children: root, childrenKey: "objects", parentKey: "scope")
+        relate(parent: root, children: task, childrenKey: "tasks", parentKey: "root")
+        relate(parent: root, children: document, childrenKey: "documents", parentKey: "root")
+        relate(parent: scope, children: document, childrenKey: "documents", parentKey: "scope")
+        relate(parent: task, children: document, childrenKey: "descriptions", parentKey: "taskParent")
         let model = NSManagedObjectModel()
-        model.versionIdentifiers = ["AreaChainCoreDataCandidate1"]
-        model.entities = [scope, task, occurrence]
+        model.versionIdentifiers = ["AreaChainCoreDataCandidate2"]
+        model.entities = [scope, root, task, occurrence, document]
         return model
     }
 
@@ -30,7 +40,15 @@ enum CoreDataModel {
 
     private static func entity(_ name: String, attributes: [NSAttributeDescription]) -> NSEntityDescription {
         let entity = NSEntityDescription()
-        entity.name = name; entity.managedObjectClassName = NSStringFromClass(CandidateRecord.self)
+        entity.name = name
+        switch name {
+        case "Scope": entity.managedObjectClassName = NSStringFromClass(CandidateScopeRecord.self)
+        case "ObjectRoot": entity.managedObjectClassName = NSStringFromClass(CandidateRootRecord.self)
+        case "Task": entity.managedObjectClassName = NSStringFromClass(CandidateTaskRecord.self)
+        case "Occurrence": entity.managedObjectClassName = NSStringFromClass(CandidateOccurrenceRecord.self)
+        case "Document": entity.managedObjectClassName = NSStringFromClass(CandidateDocumentRecord.self)
+        default: preconditionFailure("Unknown candidate entity")
+        }
         entity.properties = attributes
         return entity
     }
@@ -49,20 +67,27 @@ enum CoreDataModel {
 }
 
 @objc(AreaChainCandidateRecord)
-final class CandidateRecord: NSManagedObject {
+class CandidateRecord: NSManagedObject {
     override func validateForInsert() throws { try super.validateForInsert(); try validateParent() }
     override func validateForUpdate() throws { try super.validateForUpdate(); try validateParent() }
 
     private func validateParent() throws {
-        let key: String
+        let keys: [String]
         switch entity.name {
-        case "Task": key = "scope"
-        case "Occurrence": key = "parent"
+        case "Task", "Document": keys = ["scope", "root"]
+        case "ObjectRoot": keys = ["scope"]
+        case "Occurrence": keys = ["parent"]
         default: return
         }
-        guard let parent = value(forKey: key) as? NSManagedObject, !parent.isDeleted else {
+        for key in keys {
+            guard let parent = value(forKey: key) as? NSManagedObject, !parent.isDeleted else {
+                throw NSError(domain: NSCocoaErrorDomain, code: NSValidationMissingMandatoryPropertyError,
+                              userInfo: [NSValidationKeyErrorKey: key])
+            }
+        }
+        if entity.name == "Document", value(forKey: "kind") as? String == "taskDescription", value(forKey: "taskParent") == nil {
             throw NSError(domain: NSCocoaErrorDomain, code: NSValidationMissingMandatoryPropertyError,
-                          userInfo: [NSValidationKeyErrorKey: key])
+                          userInfo: [NSValidationKeyErrorKey: "taskParent"])
         }
     }
 }

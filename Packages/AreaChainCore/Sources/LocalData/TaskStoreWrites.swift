@@ -16,6 +16,8 @@ extension TemporaryTaskStore {
         do {
             try queue.write { db in
                 try TaskStoreSchema.validateRelations(db, scope: scope)
+                try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
+                    arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString])
                 try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
                     arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString,
                                 definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(definition)])

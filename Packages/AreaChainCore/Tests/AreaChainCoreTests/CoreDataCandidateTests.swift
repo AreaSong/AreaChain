@@ -101,7 +101,7 @@ final class CoreDataCandidateTests: XCTestCase {
         try context.performAndWait {
             let current = try XCTUnwrap(store.taskRecord(original.reference.task, context: context))
             let duplicate = NSEntityDescription.insertNewObject(forEntityName: "Task", into: context)
-            for key in ["library", "object", "revision", "payload", "scope"] { duplicate.setValue(current.value(forKey: key), forKey: key) }
+            for key in ["library", "object", "revision", "payload", "scope", "root"] { duplicate.setValue(current.value(forKey: key), forKey: key) }
             XCTAssertThrowsError(try context.save()) {
                 XCTAssertEqual(TemporaryCoreDataTaskStore.mapped($0) as? TaskPersistenceError, .duplicateIdentity)
             }

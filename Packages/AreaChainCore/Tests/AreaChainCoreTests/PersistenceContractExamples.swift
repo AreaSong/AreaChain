@@ -63,6 +63,8 @@ final class GRDBContractEvidence {
         let scope: [Row]
         let tasks: [Row]
         let occurrences: [Row]
+        let objects: [Row]
+        let documents: [Row]
         let userVersion: Int?
         let main: Data
         let wal: Data?
@@ -83,6 +85,8 @@ final class GRDBContractEvidence {
                 scope: Row.fetchAll(db, sql: "SELECT * FROM store_scope ORDER BY library"),
                 tasks: Row.fetchAll(db, sql: "SELECT * FROM tasks ORDER BY library, object"),
                 occurrences: Row.fetchAll(db, sql: "SELECT * FROM occurrences ORDER BY library, task, occurrence"),
+                objects: Row.fetchAll(db, sql: "SELECT * FROM objects ORDER BY library, object"),
+                documents: Row.fetchAll(db, sql: "SELECT * FROM documents ORDER BY library, object"),
                 userVersion: Int.fetchOne(db, sql: "PRAGMA user_version"), main: Data(contentsOf: url),
                 wal: FileManager.default.fileExists(atPath: wal.path) ? Data(contentsOf: wal) : nil)
         }

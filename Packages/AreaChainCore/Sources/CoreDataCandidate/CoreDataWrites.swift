@@ -13,13 +13,15 @@ extension TemporaryCoreDataTaskStore {
               definition.availability == .active else { throw TaskPersistenceError.invalidOccurrence }
         _ = try TaskOccurrence(restoring: occurrence.snapshot)
         try operation(write: true) { context in
-            guard try taskRecord(definition.reference.object, context: context) == nil else { throw TaskPersistenceError.duplicateIdentity }
+            guard try rootRecord(definition.reference.object, context: context) == nil else { throw TaskPersistenceError.duplicateIdentity }
+            let root = try createRoot(definition.reference.object, kind: "task", context: context)
             let parent = NSEntityDescription.insertNewObject(forEntityName: "Task", into: context)
             parent.setValue(scope.library.rawValue.uuidString, forKey: "library")
             parent.setValue(definition.reference.object.object.rawValue.uuidString, forKey: "object")
             parent.setValue(definition.reference.revision.rawValue.uuidString, forKey: "revision")
             parent.setValue(try TaskSnapshotCoding.encode(definition), forKey: "payload")
             parent.setValue(try scopeRecord(context), forKey: "scope")
+            parent.setValue(root, forKey: "root")
             let child = NSEntityDescription.insertNewObject(forEntityName: "Occurrence", into: context)
             child.setValue(scope.library.rawValue.uuidString, forKey: "library")
             child.setValue(occurrence.reference.task.object.rawValue.uuidString, forKey: "task")

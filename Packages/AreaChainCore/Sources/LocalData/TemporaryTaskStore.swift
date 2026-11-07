@@ -5,7 +5,7 @@ import Foundation
 import GRDB
 
 /// 只接受已有的独立临时目录；不是生产路径、访问控制或通用数据库装配入口。
-public final class TemporaryTaskStore: TaskPersistencePort, Sendable {
+public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistencePort, Sendable {
     let queue: DatabaseQueue
     let scope: LibraryScope
 
@@ -59,6 +59,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, Sendable {
     static func mapped(_ error: Error) -> Error {
         if let error = error as? TaskPersistenceError { return error }
         if let error = error as? DomainValidation { return error }
+        if error is DocumentValidation || error is DocumentPersistenceError { return error }
         if error is OccurrenceSnapshotValidation { return TaskPersistenceError.corruptRecord }
         if let error = error as? DatabaseError {
             if error.resultCode == .SQLITE_BUSY || error.resultCode == .SQLITE_LOCKED { return TaskPersistenceError.busy }

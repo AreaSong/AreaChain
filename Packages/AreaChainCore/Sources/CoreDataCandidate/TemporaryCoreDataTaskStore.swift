@@ -5,12 +5,13 @@ import Domain
 import Foundation
 
 /// 仅本地临时 SQLite-backed 对照；上下文与 ORM 实体不离开此模块的同步边界。
-public final class TemporaryCoreDataTaskStore: TaskPersistencePort, @unchecked Sendable {
+public final class TemporaryCoreDataTaskStore: TaskPersistencePort, DocumentPersistencePort, @unchecked Sendable {
     let coordinator: NSPersistentStoreCoordinator
     let scope: LibraryScope
     let lock = NSLock()
     private var closed = false
     var omitNextOccurrencePayload = false
+    var omitNextDocumentPayload = false
 
     public init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope) throws {
         let url = try Self.location(root: temporaryRoot, filename: filename)
@@ -26,14 +27,14 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, @unchecked S
             let store = try coordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: url, options: options)
             if !existing {
                 var metadata = coordinator.metadata(for: store)
-                metadata[CoreDataModel.formatKey] = 1; metadata[CoreDataModel.libraryKey] = scope.library.rawValue.uuidString
+                metadata[CoreDataModel.formatKey] = 2; metadata[CoreDataModel.libraryKey] = scope.library.rawValue.uuidString
                 coordinator.setMetadata(metadata, for: store)
                 try operation(write: true, initializing: true) { context in
                     let row = NSEntityDescription.insertNewObject(forEntityName: "Scope", into: context)
                     row.setValue("bound", forKey: "key"); row.setValue(scope.library.rawValue.uuidString, forKey: "library")
-                    row.setValue(1, forKey: "format")
+                    row.setValue(2, forKey: "format")
                 }
-            } else { try operation { _ = try self.scopeRecord($0) } }
+            } else { try operation { try self.validateRelations($0) } }
         } catch {
             for store in coordinator.persistentStores { try? coordinator.remove(store) }
             throw Self.mapped(error)
@@ -47,7 +48,7 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, @unchecked S
         catch { throw Self.mapped(error) }
     }
 
-    func operation<T>(write: Bool = false, initializing: Bool = false, _ body: (NSManagedObjectContext) throws -> T) throws -> T {
+    func operation<T>(write: Bool = false, initializing: Bool = false, _ body: @Sendable (NSManagedObjectContext) throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
         guard !closed else { throw TaskPersistenceError.unavailable }
         let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
@@ -55,11 +56,15 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, @unchecked S
         context.mergePolicy = NSMergePolicy.error; context.undoManager = nil; context.stalenessInterval = 0
         return try context.performAndWait {
             do {
-                if !initializing { _ = try scopeRecord(context) }
+                if !initializing { _ = try scopeRecord(context); try validateRootKeys(context) }
                 if write && !initializing { try validateRelations(context) }
                 let result = try body(context)
                 if write && context.hasChanges {
                     try validateRelations(context)
+                    let documents = context.insertedObjects.union(context.updatedObjects).filter { $0.entity.name == "Document" }
+                    if omitNextDocumentPayload, let document = documents.first {
+                        document.setValue(nil, forKey: "payload"); omitNextDocumentPayload = false
+                    }
                     try context.save()
                 }
                 return result
@@ -81,7 +86,7 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, @unchecked S
             defer { try? probe.remove(store) }
             guard store.isReadOnly else { throw TaskPersistenceError.unsupportedStore }
             let metadata = probe.metadata(for: store)
-            guard metadata[CoreDataModel.formatKey] as? Int == 1,
+            guard metadata[CoreDataModel.formatKey] as? Int == 2,
                   model.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) else { throw TaskPersistenceError.unsupportedStore }
             guard metadata[CoreDataModel.libraryKey] as? String == scope.library.rawValue.uuidString else { throw TaskPersistenceError.wrongLibrary }
         } catch let error as TaskPersistenceError { throw error }
@@ -104,6 +109,7 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, @unchecked S
 
     static func mapped(_ error: Error) -> Error {
         if error is TaskPersistenceError || error is DomainValidation { return error }
+        if error is DocumentValidation || error is DocumentPersistenceError { return error }
         if error is OccurrenceSnapshotValidation { return TaskPersistenceError.corruptRecord }
         let native = error as NSError
         let details = native.userInfo[NSDetailedErrorsKey] as? [NSError] ?? []

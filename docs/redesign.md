@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；隔离 SQLite/GRDB 候选已验证并本地提交；macOS 跨进程与 SIGKILL 基线已验证并本地提交；Core Data 有限共同契约对照已验证并本地提交；本轮正文纯规则已修正公开编辑载荷字面相等契约，231 例整改门禁及二次独立复核通过，按授权保存到本地 Git，生产存储选型门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
+| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；隔离 SQLite/GRDB 候选已验证并本地提交；macOS 跨进程与 SIGKILL 基线已验证并本地提交；Core Data 有限共同契约对照已验证并本地提交；正文纯规则基线已验证并本地提交；本轮持久正文/schema 2 已修正健康 owner 冲突分类顺序，257例整改门禁及二次独立复核通过，按授权保存到本地 Git，生产存储选型门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本轮开始核对时 HEAD 为 `51392eba717bd4a9240a549f5ee84d6c700c3307`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
-| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；持久候选基线已实际执行 174 例，孤儿关系整改后二次复核通过；跨进程/终止基线已实际执行 178 例及独立复核；Core Data 对照基线已实际执行 194 例及独立复核；本轮正文首轮复核发现文字编辑载荷 Equatable 契约不一致，整改后已执行 231 例及新源码核对，二次复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
-| 下一项实质工作 | 继续落实正文应用入口/格式/持久契约及其它未完成核心能力，按[最短实施交接](#最短实施交接)核对已验证纯规则；编辑器/格式转换/正文持久化未接入，SQLite/WAL/生产选型与性能未决继续保留；不把共享包通过当作完整重构交付 |
+| 源码参照 | 本轮开始核对时 HEAD 为 `953e09eff8c58ef628e14ed2f0810147791693f3`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
+| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；持久候选基线已实际执行 174 例，孤儿关系整改后二次复核通过；跨进程/终止基线已实际执行 178 例及独立复核；Core Data 对照基线已实际执行 194 例及独立复核；正文纯规则基线已实际执行 231 例及二次复核；本轮首轮复核发现record/record分类顺序缺口，整改后已实际执行257例及新源码核对，二次复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
+| 下一项实质工作 | 继续推进正文应用能力与未完成核心契约，按[最短实施交接](#最短实施交接)核对已验证临时持久化基础；编辑器/格式/生产迁移未接入，SQLite/WAL/选型/性能等门槛继续保留；不把共享包通过当作完整重构交付 |
 
 ### CoreContracts 基线证据
 
@@ -135,6 +135,22 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 脚本 359 例通过，类型编译 1 正 3 反符合，SwiftLint/工作流/差异/安全/注释通过；Shell 无改动 skipped。早期 197 例仅为基础模型编译反馈，switch 排版 warning 已修后完整重跑。最终 Core Data 原生输出未再出现 unsupported model，既有预期拒绝文件场景继续回归。首轮 94 文件申请前、原锁取得后及运行后摘要一致：`1452d62c1cabfb75669cc7c9a1b59bd4181e980c655a78ab3107b1abfe7ceb41`。证据 `build/areachain-document-quality.json` 与 `build/areachain-document-workflow.json` 不提交；最终文档编辑后已再次核对源码一致，14 项工作流及差异/未跟踪空白检查通过。
 
 首轮独立只读复核不通过：DocumentEdit.replaceText、DocumentTableEdit.setCell/insertColumn 仍用合成 Equatable，组合/分解 Unicode 编辑载荷可能相等，但 applying 结果按 UTF-8 字面值不等；不是当前 applying 丢字，而是公开值契约不一致。现已限定整改：两个编辑 enum 显式覆盖全部 case，直接文字及 RowID 字典值均走统一 DocumentText UTF-8 比较，键集合必须相同，字典插入顺序不影响相等；insert/row/外层 table 传递既有字面相等规则，没有移除 Equatable。新增 DocumentEditEqualityTests 7 例，修复前原锁 red 实际执行 7 例出现 10 个断言失败（`build/areachain-document-equality-red.log`），修复后同一唯一门禁重新 passed：231 例实际发现/执行（新增共 37，旧 194 重跑），失败/跳过/未到达均 0，脚本 359、类型 1 正 3 反、SwiftLint 与适用静态全部通过。95 文件三次摘要一致 `bb4fa900d1dd48fb18310329ec418e2c49a35b9ef327ffe8700cffca9a55b073`；质量产物已更新为整改结果，224 及旧摘要仅保留历史。最终文档后源码与工作流再次核对。二次独立只读复核已通过，无新增必修，Unicode 编辑值问题关闭：复核者沿原锁重跑正文 37 例全部通过，真实 probe 验证原三条文字路径误等已消除、外层 table 相等传递及精确重复 noChange 正常；修复前 red 日志的 7 例/10 个断言已核实，95 文件摘要一致，工作流 14、差异及空白检查通过。源码与文档按授权保存到本地 Git，不推送远端。未实现跨正文移动/拆分/合并、未知格式保留或转换、Markdown/CSV/TSV、编辑器/统一命令入口、持久化/授权/保护传播、冲突材料耐久保留或 U04 同步合并；纯值 CAS 拒绝过期不等于已解决并发合并。本轮没有 App/真实数据/系统操作，既有存储 WAL 补丁来源、生产选型、规模/恢复等未决项继续保留，完整 goal 尚未完成。
+
+### 共享正文临时持久化与 schema 2 证据
+
+从 `953e09eff8c58ef628e14ed2f0810147791693f3` 干净工作区接续，新增同一 DocumentPersistencePort 的 create/read/applyDocument 与 TaskStoreCoding 私有正文 codec；两临时候选保存完整块、基础文字表格、出现关系 source 和 current/fixed selector，apply 仍调用既有 Domain 批规则，没有复制第二套业务编辑或正文编码规则。正文 codec 私有 format 1 与数据库 schema 2 分开，不升级为 Markdown/CSV、同步或备份格式；目前只存当前 head，不保存完整版本历史。
+
+schema 2 仅新建临时库，私有 ObjectRoot 只注册当前实现的 task/record，约束资料库+ObjectID 唯一身份，不是授权/权限模型或完整 Record 元数据。createTask 的 root/task/occurrence 同事务或 save，record 正文的 root/doc 同事务或 save；taskDescription 必须归属既有 Task/同根，不可用 record owner 冒充任务。已有有效 Task/root 但尚无说明合法 nil；record 根无正文、task 根无 Task、正文无根、存储 root/实体/payload 或 canonical UUID owner 索引不一致，读/改/重开拒绝，不自动补父、修补或清空。record/task 双向顺序及并发冲突不会让同一 ObjectID 同时取得两种身份；引用目标没有资源仓储，保存 selector 不证明存在、可读、已正式保留或可无限读取固定历史。
+
+首轮唯一门禁 `python3 -B scripts/quality_gate.py --profile swift --format json` passed：250 例实际发现/逐例执行，失败/跳过/未到达均 0。新增 Persistence 4、Integrity 4、Failure 4、Concurrency 5、Schema 2，共 19，旧 231 含两后端原契约、正文纯规则及 Task ProcessProbe 4 场景全部回归；旧任务进程故障证据不转移为正文跨进程/SIGKILL 已验证。共同独立 rich body 含 14 块，覆盖所有文字/list/code kind、语言 nil/空串、两表相同局部行列ID、Unicode/组合字符/换行/NUL/命令和公式样文字、同源多处出现及 current/fixed。真实关闭重开、CAS/noChange/晚非法批、两连接/PSC 正文竞争、任务值保持、损坏不空和双向 owner.kind 均有实际证据。
+
+GRDB 的 trigger abort 与 Core Data 的 mandatory payload/native constraint 分别验证真实失败：record/task 创建失败不遗留 root，随后同 ID 合法创建可成功，更新失败保留完整载荷与修订。canonical 坏索引反例覆盖 root 两字符串键指同一逻辑 UUID、Doc owner 索引不能让 taskDescription 伪装成合法缺失；不扩写旧 Occurrence ID 规则。真实 V1 SQLite（三表）与 Core Data（三实体）合成库均含 task/occurrence/live WAL；两个新候选都只读拒绝，主文件/WAL 字节与旧逻辑值保持，SQLite 原连接继续按 V1 读值，Core Data 关闭后可用旧模型只读重开。未迁移、重建或替换旧候选文件，不触现有 App 或真实用户库。
+
+中途 248 例仅跨 kind 并发 loser 分类失败，一赢家/一失败已满足但不能把 corrupt/unavailable 加入允许列表。原锁诊断证实健康并发存量根与本 context 的 pending 根被当作损坏；限定修为恰一 inserted + 一未修改 persisted，且验证存量 scope/实体/payload/身份健康后才报告 stale，其余损坏仍拒绝，新增 pending + 真实缺 Task 的损坏反例。分实体受管类与显式 @NSManaged 属性/关系声明消除了 ObjectRoot 动态访问器警告；最终完整输出 dynamic accessor warning=0，unsupported model 未复现。没有泛用 hasChanges/count>1 放行；对已实现对象空间的根键、关联和正文扫描/解码存在规模成本，1 万/10 万性能尚未测量。
+
+脚本 359 例、类型编译 1 正 3 反、helper 预构建/路径与 SwiftLint、工作流、安全、注释、差异检查通过，Shell 无改动 skipped；没有修改 gate/checker/manifest/Domain 或依赖版本。首轮111 文件申请前、原锁取得后及运行后摘要一致：`bd1448abf163a17ff6b3c5d236706eff138a4e0048884a19cea9558687986270`。完整原生输出中预期拒绝文件日志按场景核对，不把原生 error 文本机械当通过或失败；动态/模型不受支持问题已核对关闭。
+
+证据 `build/areachain-document-store-quality.json`、`build/areachain-document-store-workflow.json` 以及 `build/areachain-document-collision-diagnostic.log`、`build/areachain-document-collision-repeat-1.log`、`build/areachain-document-root-race-red.log` 不提交。首轮独立只读复核不通过：本 context 有 pending record root/doc、另一 PSC 已提交同 ID 的健康 record 时，record 分支先调用 documentRecord，数量为2即抛 corruptRecord，绕过健康 root 冲突分类；真实双 PSC probe 已确认胜者正文健康。已限定整改为先统一 ObjectRoot/Task/Document 的 owner 创建冲突检查，冲突错误穿透值层；只有恰一 inserted + 一未修改 persisted 的同身份候选，才以独立 pinned 只读 context 核真实存量 scope/关联/owner payload 后报告 stale。仅传 objectID，不重入 operation 锁或持新 SQL 事务，真实坏存量仍 corrupt。新增 CoreDataCreationConflictTests 7 例覆盖 record/record、task/task、跨kind双向和3类坏存量；原锁 red 7例仅record/record失败1，green 7/7通过（`build/areachain-document-owner-conflicts-red.log`、`build/areachain-document-owner-conflicts-green.log`）。完整唯一门禁重新 passed：257实际发现/执行（新共26，旧231全回归），失败/跳过/未到达均0，脚本359/类型1正3反/SwiftLint/helper全过；完整输出dynamic accessor warning=0。113文件三次摘要 `500fa06f0ccd82aa945de049b7f93b5a129a25ff419f3bbc750e4cffdd75e4de`，最终文档后重新核对；质量产物已更新，250及旧摘要仅保留历史。二次独立只读复核已通过，无新增必修，record/record问题关闭：复核者沿原锁独立运行正文持久/冲突26例全部通过，原双PSC probe现返回staleRevision且胜者正文保留；新增7例的red1失败/green0失败已核实，113文件摘要一致，工作流14、差异及空白检查通过。源码与文档按授权保存到本地 Git，不推送远端。编辑器、统一命令、格式导入导出、完整记录/资源仓储、保护传播、授权/同步/Outbox、正文历史与生产迁移未接入。存储 WAL 补丁来源、生产选型、规模/断电恢复等未决项继续保留，完整 goal 尚未完成。
 
 ### 恢复上下文的方法
 
@@ -571,10 +587,10 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 状态：共享核心、解析、两临时存储候选及 macOS 进程故障基线已验证提交；本轮实现共享正文/基础表格/引用纯规则，App/生产库/安全/同步尚未接入。
-- 目标：记录/事项说明共用正文，稳定块/局部表格位置、块级出现引用、owner/版本批编辑及显式身份复制；失败不半改、过期不串位，保留字面值和 current/fixed；不接格式/UI/存储/权限或同步合并。
-- 当前文件：Domain 七个正文纯规则文件见[组件目录](component-catalog.md#共享纯值契约与包验证)，包配置/CoreContracts/Port/两存储候选不改。
-- 测试：同包 DocumentExamples、ContentDocumentTests、DocumentEditingTests、DocumentTableTests、DocumentCopyTests、DocumentEditEqualityTests；旧 194 含两存储候选/ProcessProbe 4 例及 CompileFixtures 全回归，不转移为正文已存储或已原生交互证据。
+- 状态：共享核心、两临时后端与正文纯规则基线已验证提交；本轮连接正文临时持久化与 schema 2 身份完整性，App/生产库/安全/同步尚未接入。
+- 目标：同 DocumentPort/codec 与 Domain 编辑连接两临时后端，真实验证字面/身份/引用往返、CAS 与原子失败、root-kind/关联完整性；旧1只读拒绝保原件，不迁移/修补或触真实库。
+- 当前文件：ApplicationCore DocumentPersistencePort、TaskStoreCoding 两个正文 DTO/原门面及两后端正文读写/关联与私有根；Domain/manifest/依赖及现有 TaskPort 签名不改，见[组件目录](component-catalog.md#共享纯值契约与包验证)。
+- 测试：同包 DocumentPersistenceExamples、DocumentPersistence/Integrity/Failure/Concurrency/SchemaTests、LegacyCandidateExamples；旧231与CompileFixtures回归，不把旧Task ProcessProbe转成正文进程故障或生产数据证据。
 - 门禁：仅按实际需要修改上表已有检查脚本及对应测试，使唯一质量入口能发现并执行新包用例。
 - 成功标准：相关声明真编译；指定用例真执行且数量非零、无跳过，并报告用例数、命令与结果；零测试的 passed 不算通过。
 - 失败标准：跨库、重复/悬空节点与边、多父/环、过期成员或修订、unknown/incomplete 覆盖、缺失/多余/重复完成目标明确拒绝；普通完成仍只改当前执行，历史成员不受当前模板改变；未实现能力不伪造成功。
