@@ -21,6 +21,7 @@ public struct ActionDefinition: Equatable, Sendable {
     public let targetCardinality: TargetCardinality
     public let effect: Effect
     public let recovery: Recovery
+    public let command: CommandDeclaration
 }
 
 /// 声明只描述准备契约；不能借符合协议绕过未来统一提交与访问边界。
@@ -35,7 +36,8 @@ public enum CompleteOccurrencesAction: ActionSpec {
     public typealias Plan = PreparedOccurrenceCompletion
     public static let definition = ActionDefinition(contract: .init(id: "task.occurrence.complete", version: 1),
         titleKey: "action.task.occurrence.complete", targetCardinality: .oneOrMore,
-        effect: .completeSelectedOccurrences, recovery: .conflictCheckedUndoNotImplemented)
+        effect: .completeSelectedOccurrences, recovery: .conflictCheckedUndoNotImplemented,
+        command: CompletionCommandDeclarations.ordinary)
 }
 
 public enum CompleteGroupAction: ActionSpec {
@@ -43,7 +45,8 @@ public enum CompleteGroupAction: ActionSpec {
     public typealias Plan = PreparedGroupCompletion
     public static let definition = ActionDefinition(contract: .init(id: "task.occurrence.completeGroup", version: 1),
         titleKey: "action.task.occurrence.completeGroup", targetCardinality: .one,
-        effect: .completeFrozenGroup, recovery: .conflictCheckedUndoNotImplemented)
+        effect: .completeFrozenGroup, recovery: .conflictCheckedUndoNotImplemented,
+        command: CompletionCommandDeclarations.group)
 }
 
 public enum PreparationIssue: Error, Equatable, Sendable {

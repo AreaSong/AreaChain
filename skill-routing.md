@@ -88,7 +88,7 @@
 
 - `Packages/AreaChainCore` 的纯值改动仍走同一个 `--profile swift` 入口；包/App 按实际路径分别选择 SwiftPM 与隔离 QA。包发现数、逐例 XCTest 实际执行/跳过/失败数及源码摘要必须取证；零测试或未到达不能通过。具体命令与锁边界见[共享包检查](docs/quality-gates.md#共享包检查)。
 - 共享 Domain 层级与整组完成入口见[组件目录](docs/component-catalog.md#共享纯值契约与包验证)；复用单项完成规则，包测试验证冻结成员、覆盖拒绝及逐项终态，持久提交/撤销与 App 消费者另行验收。
-- ApplicationCore 的结构化准备只消费 Foundation/CoreContracts/Domain；声明与类型化草稿共用同一领域准备入口，命令/按钮结构化适配仅有测试夹具，文本解析、提交运行时及授权资格未实现，不能据纯预览宣称业务已完成。
+- ApplicationCore 的结构化准备只消费 Foundation/CoreContracts/Domain；声明与类型化草稿共用同一领域准备入口，公共文本解析只绑定两个完成动作的纯准备，按钮等价仍由测试夹具模拟；其余动作绑定、提交运行时及授权资格未实现，不能据纯预览宣称业务已完成。
 
 ### 6. 实施
 
