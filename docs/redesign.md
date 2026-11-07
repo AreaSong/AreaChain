@@ -12,22 +12,32 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 完整重构 goal 已明确开启；已开始独立 CoreContracts 纯值包与门禁实施，当前 Mac App 仍沿旧架构，未接入共享包 |
+| 所处状态 | CoreContracts 纯值包与门禁基线已提交；本轮共享 Domain 纯规则已实现并通过适用门禁及独立复核，按授权保存到本地 Git；当前 Mac App 仍沿旧架构，未接入共享包 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本次核对时 HEAD 为 `299a1216a408`；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
-| 验证边界 | 共享包与脚本已通过本轮适用检查，具体源码与结果见下方本轮证据；App、原生运行、多设备同步及安全恢复验收尚未执行 |
-| 下一项实质工作 | 按[最短实施交接](#最短实施交接)完成纯值包与门禁的最终验证、独立复核和本地提交，再沿验证依赖进入后续有界实施；不把当前包通过当作完整重构交付 |
+| 源码参照 | 本轮开始核对时 HEAD 为 `9d3d41fcea283e8b02ada48fa1e7a8ec9ed906a8`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
+| 验证边界 | CoreContracts 基线证据见下方；本轮 Domain 实际发现/执行 54 例及独立复核的对应源码证据另列如下，不能沿用基线结果；App、原生运行、多设备同步及安全恢复尚未验收 |
+| 下一项实质工作 | 按[最短实施交接](#最短实施交接)完成 Domain 事项/执行、计划和目标冻结规则的实际验证、独立复核及本地提交；不把共享包通过当作完整重构交付 |
 
-### 本轮纯值契约证据
+### CoreContracts 基线证据
 
-2026-11-08 本轮最终代码检查：`python3 -B scripts/quality_gate.py --profile swift --format json` 汇总 `passed`，脚本回归 344 例通过；包实际发现 20 例、逐例执行 20 例、跳过 0、失败 0、未到达 0。有效编译夹具退出 0，身份/修订/调用身份三个错型夹具均退出 1，并取得类型不匹配诊断。SwiftLint、工作流、差异、安全及注释检查通过；没有适用 Shell 改动，语法检查 skipped。
+2026-11-08 CoreContracts 基线最终代码检查：`python3 -B scripts/quality_gate.py --profile swift --format json` 汇总 `passed`，脚本回归 344 例通过；包实际发现 20 例、逐例执行 20 例、跳过 0、失败 0、未到达 0。有效编译夹具退出 0，身份/修订/调用身份三个错型夹具均退出 1，并取得类型不匹配诊断。SwiftLint、工作流、差异、安全及注释检查通过；没有适用 Shell 改动，语法检查 skipped。
 
 环境为 macOS 26.6.2 / arm64、Xcode 26.6（17F113）、Swift 6.3.3、macOS SDK 26.5。包测试沿同一个 `build/.build.lock` 串行；申请前、锁后、运行后源码一致。摘要范围是包内全部非生成文件（含 manifest、测试与编译夹具），以及 `quality_gate.py`、`swift_package_gate.py`、`swift_test_scope.py`、`check_workflow.py` 和 `.swiftlint.yml`，共 17 个文件；逐文件 SHA256 后，将排序的 `相对路径:摘要` 用换行连接再做 SHA256，本轮为 `c5123627f0986171ce3315e9b50bc37ce864e09427f2da8a16d7e43326cb941c`。这与其他算法的源码摘要分别解释，不互相替代。
 
 本地证据产物为 `build/areachain-core-quality.json`（命令、发现 ID、逐例终态、文件摘要）及 `build/areachain-core-workflow.json`；产物不进入 Git。App 未接入包，未构建或启动 App；iOS/watchOS SDK 编译、设备运行、存储事务、安全/同步/恢复及性能尚未验证。首轮独立复核指出包加 Widget 混合改动遗漏 App 构建，现已补齐工程同步组、扩展全部资源和实际构建配置消费者，并通过 17 例门禁定向及 344 例脚本回归；混合 Widget 路径以模拟调度反例验证，没有修改或执行真实 Widget。本次修复后的二次独立只读复核已通过，Widget 分流阻断关闭；源码与文档按用户授权保存到本地 Git，不推送远端。完整重构 goal 尚未完成。
+
+### 本轮 Domain 纯规则证据
+
+本轮从 `9d3d41fcea283e8b02ada48fa1e7a8ec9ed906a8` 干净工作区接续。新增 Domain library target 仅依赖 CoreContracts，测试仍使用 AreaChainCoreTests/XCTest。实际内容为稳定事项/一次执行身份、当前执行的开始/完成/重开/跳过/取消及事实记录、改期不变身份、独立民事日期/时刻区间与截止/绝对提醒、混合不适用目标拒绝、冻结快照与去重；未新增 ApplicationCore、数据库、授权运行时或 App 集成。
+
+`python3 -B scripts/quality_gate.py --profile swift --format json` 汇总 passed：真实发现 54 例、逐例执行 54、跳过 0、失败 0、未到达 0。新增 Domain 套件实际执行数为 Occurrence 14、Planning 9、TargetSelection 11，共 34；原 CoreContracts 20 例全部重跑。原有效编译夹具退出 0，三个身份/修订/调用错型夹具退出 1 且诊断符合预期。工作流、SwiftLint、差异、安全和注释检查通过；无 Shell 改动，Shell 语法检查 skipped。检查器定向 124 例及完整脚本 346 例通过。
+
+源码身份算法沿用上节：包全部非生成文件加五个相关门禁/配置文件，共 27 文件；申请锁前、锁后、运行后一致，摘要 `fcbe8463b1ce8258a04fe966d71045e2ddaed02531e7994a020e092994fdb97e`。本轮证据为 `build/areachain-domain-quality.json`、`build/areachain-domain-script-tests.log` 与 `build/areachain-domain-workflow.json`，不覆盖上节 CoreContracts 基线产物，均不提交 Git。
+
+当前证据只覆盖纯规则。父子/集合图管理、整组执行、重复规则与稳定槽位生成、相对提醒及真实排程、计划已过/截止逾期查询、统计/连击、持久请求去重、仓储/事务、安全/同步、平台设备及完整用户入口仍未实现或未验证；App 现有行为未改，不能用这些纯值测试宣称已迁移。独立只读复核已通过，无必修问题：复核者持原锁另行重跑 54 个 XCTest、14 项 workflow、124 个检查器测试及差异检查，并以 25 个状态转换、25 个过期修订和 78 个公历日期合成探针核对独立预期；27 文件源码摘要一致。这些额外探针仍不证明真实图、App、存储或安全/同步。本轮按用户授权保存到本地 Git，不推送远端；完整重构 goal 保持未完成。
 
 ### 恢复上下文的方法
 
@@ -241,7 +251,7 @@ U01–U14 得出结论后，就地更新对应条目的结论、依据与状态�
 
 ### 共享核心接口草案
 
-本节把前述职责落为可审查的值对象、端口和独立样例；其中 CoreContracts 纯值子集已进入代码，其余仍为推荐接口草案，不是已实现的数据库表或密码协议。下列签名用 Swift 风格表达形状，省略实现与底层编码，尚未编译验证。普通命令、按钮和平台入口使用同一应用门面；领域规则、运行时授权及具体存储各有唯一责任。
+本节把前述职责落为可审查的值对象、端口和独立样例；其中 CoreContracts 与 Domain 基础纯值/纯规则子集已进入代码，其余仍为推荐接口草案，不是已实现的数据库表或密码协议。下列签名用 Swift 风格表达形状，省略实现与底层编码，尚未编译验证。普通命令、按钮和平台入口使用同一应用门面；领域规则、运行时授权及具体存储各有唯一责任。
 
 #### 契约归属与依赖方向
 
@@ -442,12 +452,13 @@ protocol AccessPort {
 
 #### 建议代码落点与文件责任
 
-建议先以单个 Packages/AreaChainCore 组织 CoreContracts、Domain、ApplicationCore 三个相互有向依赖的目标，后续具体存储/同步适配在职责验证后接入；当前已创建该包，但仅含 CoreContracts 与测试 target；Domain、ApplicationCore 和具体适配尚未创建。应用继续是各平台原生宿主，不因共享包而改成服务端或 Web。以下列出最小接口交接的候选路径，不要求为每个 ID 或动作单独建文件，也不预先新增所有实现。
+建议先以单个 Packages/AreaChainCore 组织 CoreContracts、Domain、ApplicationCore 三个相互有向依赖的目标，后续具体存储/同步适配在职责验证后接入；当前已创建 CoreContracts、仅依赖它的 Domain 与测试 target；ApplicationCore 和具体适配尚未创建。应用继续是各平台原生宿主，不因共享包而改成服务端或 Web。以下列出最小接口交接的候选路径，不要求为每个 ID 或动作单独建文件，也不预先新增所有实现。
 
 | 候选路径，均相对仓库 | 唯一责任 | 本次接口交接要证明什么 |
 |---|---|---|
 | Packages/AreaChainCore/Package.swift | 工程装配负责人 | 依赖方向、平台/工具链和测试发现；不在未核实 SDK 时声称各端可编译 |
 | Packages/AreaChainCore/Sources/CoreContracts/Identity.swift；References.swift；Outcomes.swift | 公共契约负责人 | 强类型身份/引用与基本结果描述，排除平台/数据库/权限运行时依赖 |
+| Packages/AreaChainCore/Sources/Domain/TaskDefinition.swift；TaskOccurrence.swift；OccurrenceTransitions.swift；TaskPlanning.swift；TaskTargetSelection.swift；DomainValidation.swift | 本轮领域负责人 | 当前实现稳定事项/执行、独立时间值、状态转换及冻结选择；只使用 CoreContracts/Foundation |
 | Packages/AreaChainCore/Sources/Domain/ContentContracts.swift；MutationContracts.swift；QueryContracts.swift | 领域契约负责人 | 代表性对象/表格/关系值、合法修改和查询含义；不从当前 SwiftData 模型复制持久化实体作为接口 |
 | Packages/AreaChainCore/Sources/ApplicationCore/ActionContracts.swift；InvocationContracts.swift | 统一调用负责人 | 类型化声明、准备/接纳/结果边界及同入口等价；无普通表单强制步骤 |
 | Packages/AreaChainCore/Sources/ApplicationCore/RuntimeContext.swift；Ports.swift | 运行时与端口负责人 | 本机能力、访问/提交/资源/查询端口及失效边界；不会因声明 handle 就宣称真实授权安全 |
@@ -462,13 +473,13 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 状态：用户已明确开启完整重构 goal；本轮已开始下列纯值包、测试与门禁实施，App 集成、存储/安全/同步实现尚未开始。
-- 目标：只落 CoreContracts 纯值身份、引用、版本与基本结果，以及独立合成测试和现有门禁接入。
-- 候选文件：`Packages/AreaChainCore/Package.swift`、`Sources/CoreContracts/Identity.swift`、`References.swift`、`Outcomes.swift`；后三者目录按[上表](#建议代码落点与文件责任)展开。
-- 测试：同包 `Tests/AreaChainCoreTests/ContractExamples.swift`、`IdentityContractTests.swift`、`ReferenceContractTests.swift`、`OutcomeContractTests.swift` 与 `CompileFixtures`；预期取自本节契约，不用被测实现生成答案。
+- 状态：CoreContracts 与现有门禁已验证提交；本轮进入 Domain 纯规则，App 集成、存储/安全/同步实现尚未开始。
+- 目标：以现有 CoreContracts 为基础，落实稳定事项/执行、普通完成仅当前、重开/跳过/取消、独立计划/截止/提醒及显式适用性/冻结去重；只做纯值/纯规则与合成测试。
+- 当前文件：`Packages/AreaChainCore/Package.swift` 与[上表](#建议代码落点与文件责任)本轮 Domain 六个文件；CoreContracts 原声明保持，尚未接入 App。
+- 测试：同包 `Tests/AreaChainCoreTests/DomainExamples.swift`、`DomainTaskPlanningTests.swift`、`DomainTaskOccurrenceTests.swift`、`DomainTaskTargetSelectionTests.swift`；原 20 个 CoreContracts 用例与 `CompileFixtures` 保留。预期取自本节契约，不用被测实现生成答案。
 - 门禁：仅按实际需要修改上表已有检查脚本及对应测试，使唯一质量入口能发现并执行新包用例。
 - 成功标准：相关声明真编译；指定用例真执行且数量非零、无跳过，并报告用例数、命令与结果；零测试的 passed 不算通过。
-- 失败标准：跨库引用绑定拒绝，身份类型不可混用；同一内容保留同一身份，两个引用位置有不同关系身份；无效输入明确拒绝，不静默归一化或伪造成功结果。
+- 失败标准：跨库/错事项/冲突修订、重复定义歧义、不适用混合目标、无效日期/区间/时区和非法状态转换明确拒绝；改期保留执行身份，完成或重开不改变其他执行；未实现能力不伪造成功。
 - 证据边界：纯值/合成用例不证明事务、耐久去重、密码或同步；不得用 fake 把这些未实现能力写成已验证，不扩展为 Action runtime 或数据库原型。
 - 收尾：执行者完成最终相关检查及证据回填，主对话另派未参与实现、独立上下文的只读代理复核关键假设与失败路径，再作结果决策；复核不能代替测试。
 
@@ -2477,7 +2488,7 @@ OS 支持继续采用最新正式主版本加前两代实际发布主版本；�
 
 具体值对象、Swift 风格签名、门面/端口边界、独立输入/预期和候选路径已集中在[共享核心接口草案](#共享核心接口草案)，不在本节复制第二份定义。技术候选使用同一可观察契约，先比较机制，再冻结存储/消息格式；不必等待每种对象全部字段，也不能先落表再迫使业务与保护规则迁就格式。
 
-本轮实施已按[最短实施交接](#最短实施交接)进入 CoreContracts；纯值包与测试 target 已创建，端口仍未实现，不能把目录建议当成已经授予整个 Domain/Services 的修改范围。
+本轮实施已按[最短实施交接](#最短实施交接)进入 Domain；共享包、领域与测试 target 已创建，应用门面及端口仍未实现，不能把目录建议当成已经授予整个 Domain/Services 的修改范围。
 
 #### 技术验证的输入、依赖与出口
 

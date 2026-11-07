@@ -1,0 +1,132 @@
+import Foundation
+
+/// 民事日期没有时刻或默认时区；公历无效输入不能被 Calendar 自动进位。
+public struct CivilDate: Hashable, Comparable, Sendable {
+    public let year: Int
+    public let month: Int
+    public let day: Int
+
+    public init(year: Int, month: Int, day: Int) throws {
+        guard (1...9999).contains(year), (1...12).contains(month),
+              (1...Self.days(in: month, year: year)).contains(day) else {
+            throw DomainValidation.invalidDate
+        }
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
+    }
+
+    public func nextDay() throws -> Self {
+        if day < Self.days(in: month, year: year) {
+            return try Self(year: year, month: month, day: day + 1)
+        }
+        if month < 12 { return try Self(year: year, month: month + 1, day: 1) }
+        return try Self(year: year + 1, month: 1, day: 1)
+    }
+
+    private static func days(in month: Int, year: Int) -> Int {
+        if month == 2 {
+            let leap = year.isMultiple(of: 400) || (year.isMultiple(of: 4) && !year.isMultiple(of: 100))
+            return leap ? 29 : 28
+        }
+        return [4, 6, 9, 11].contains(month) ? 30 : 31
+    }
+}
+
+public struct CivilDateInterval: Hashable, Sendable {
+    public let start: CivilDate
+    public let endExclusive: CivilDate
+
+    public init(start: CivilDate, endExclusive: CivilDate) throws {
+        guard endExclusive > start else { throw DomainValidation.invalidInterval }
+        self.start = start
+        self.endExclusive = endExclusive
+    }
+
+    public init(start: CivilDate, inclusiveEnd: CivilDate) throws {
+        guard inclusiveEnd >= start else { throw DomainValidation.invalidInterval }
+        try self.init(start: start, endExclusive: inclusiveEnd.nextDay())
+    }
+
+    public static func singleDay(_ date: CivilDate) throws -> Self {
+        try Self(start: date, inclusiveEnd: date)
+    }
+}
+
+public struct Instant: Hashable, Comparable, Sendable {
+    public let value: Date
+
+    public init(_ value: Date) throws {
+        guard value.timeIntervalSinceReferenceDate.isFinite else { throw DomainValidation.invalidInstant }
+        self.value = value
+    }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.value < rhs.value }
+}
+
+public struct PlanningTimeZone: Hashable, Sendable {
+    public let identifier: String
+
+    public init(_ identifier: String) throws {
+        guard !identifier.isEmpty, TimeZone(identifier: identifier) != nil else {
+            throw DomainValidation.invalidTimeZone
+        }
+        self.identifier = identifier
+    }
+}
+
+public struct ZonedInstant: Hashable, Sendable {
+    public let instant: Instant
+    public let timeZone: PlanningTimeZone
+
+    public init(instant: Instant, timeZone: PlanningTimeZone) {
+        self.instant = instant
+        self.timeZone = timeZone
+    }
+}
+
+public struct PlannedInterval: Hashable, Sendable {
+    public let start: Instant
+    public let endExclusive: Instant
+    public let timeZone: PlanningTimeZone
+
+    public init(start: Instant, endExclusive: Instant, timeZone: PlanningTimeZone) throws {
+        guard endExclusive > start else { throw DomainValidation.invalidInterval }
+        self.start = start
+        self.endExclusive = endExclusive
+        self.timeZone = timeZone
+    }
+}
+
+public enum OccurrencePlan: Hashable, Sendable {
+    case unscheduled
+    case allDay(CivilDateInterval)
+    case point(ZonedInstant)
+    case interval(PlannedInterval)
+}
+
+public enum OccurrenceDeadline: Hashable, Sendable {
+    case date(CivilDate, timeZone: PlanningTimeZone)
+    case instant(Instant)
+}
+
+/// 这里只表达独立绝对提醒；相对锚点规则及系统投递由后续能力接入。
+public struct OccurrenceTiming: Hashable, Sendable {
+    public let plan: OccurrencePlan
+    public let deadline: OccurrenceDeadline?
+    public let reminders: [Instant]
+
+    public init(plan: OccurrencePlan = .unscheduled, deadline: OccurrenceDeadline? = nil, reminders: [Instant] = []) {
+        self.plan = plan
+        self.deadline = deadline
+        self.reminders = reminders
+    }
+
+    public func replacingPlan(_ plan: OccurrencePlan) -> Self {
+        Self(plan: plan, deadline: deadline, reminders: reminders)
+    }
+}

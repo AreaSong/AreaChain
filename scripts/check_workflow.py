@@ -429,8 +429,10 @@ def check_domain(root):
     issues = []
     if not paths:
         issues.append(issue(root / "AreaChain/Domain", "没有找到 Domain Swift 源文件。"))
-    core = root / "Packages/AreaChainCore/Sources/CoreContracts"
-    paths.extend(sorted(core.rglob("*.swift")))
+    source = root / "Packages/AreaChainCore/Sources"
+    shared_modules = {"CoreContracts": {"Foundation"}, "Domain": {"Foundation", "CoreContracts"}}
+    for module in shared_modules:
+        paths.extend(sorted((source / module).rglob("*.swift")))
     for path in paths:
         if not contained(path, root):
             issues.append(issue(path, "源文件通过符号链接越出检查根目录。"))
@@ -440,13 +442,13 @@ def check_domain(root):
         except (OSError, UnicodeError, RuntimeError) as error:
             issues.append(issue(path, f"无法读取领域文件：{type(error).__name__}"))
             continue
-        imports = IMPORT
-        if path.is_relative_to(core):
-            imports = re.compile(r"\bimport\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)")
+        module = path.relative_to(source).parts[0] if path.is_relative_to(source) else None
+        imports = IMPORT if module is None else re.compile(
+            r"\bimport\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)")
         for match in imports.finditer(content):
-            if path.is_relative_to(core) and match.group(1) == "Foundation":
+            if module and match.group(1) in shared_modules[module]:
                 continue
-            issues.append(issue(path, f"{ 'CoreContracts' if path.is_relative_to(core) else 'Domain' } 不允许导入 {match.group(1)}。",
+            issues.append(issue(path, f"{module or 'Domain'} 不允许导入 {match.group(1)}。",
                                 content.count("\n", 0, match.start()) + 1))
     return result("domain-imports", len(paths), issues)
 

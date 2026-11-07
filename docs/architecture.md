@@ -21,7 +21,7 @@ README.md                  项目快速入门
 
 ## 共享核心的当前边界
 
-[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前只包含 `CoreContracts` library target 和 `AreaChainCoreTests`：强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值。它不实现仓储、访问资格、事务、加密或同步，也不替换下面的现有 SwiftData 架构。CoreContracts 源码仅导入 Foundation，类型和 UUID 不构成安全授权。未来 Domain/ApplicationCore 仍是[重构设计](redesign.md#共享核心接口草案)中的目标，尚无对应 target。
+[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前包含 `CoreContracts`、仅依赖它的 `Domain` library target 和 `AreaChainCoreTests`。CoreContracts 提供强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值；Domain 提供事项定义、稳定执行身份、当前执行状态转换、独立计划/截止/绝对提醒及显式适用性/冻结去重规则。它不实现仓储、访问资格、事务、加密或同步，也不替换下面的现有 SwiftData 架构。CoreContracts 源码仅导入 Foundation，Domain 仅导入 Foundation/CoreContracts，类型和 UUID 不构成安全授权。ApplicationCore 及领域内的重复规则生成、统计、整组执行等仍是[重构设计](redesign.md#共享核心接口草案)中的目标；本轮不新增应用动作或改写现有 App 的父子完成行为。
 
 包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 
@@ -89,7 +89,7 @@ AreaChain/
 
 ### 开发时的边界与状态核对
 
-目录层次不是编译隔离保证。修改边界时沿入口、调用方及实际状态确认责任，不把理想依赖图当成全部现有代码的证明。`python3 -B scripts/check_workflow.py` 只守住 Domain 禁止显式导入 SwiftUI/AppKit，以及 Features 里未豁免的字面颜色、字号、圆角、阴影和旧主题名；不证明视觉一致，也不检查完整符号依赖或运行语义。
+目录层次不是编译隔离保证。修改边界时沿入口、调用方及实际状态确认责任，不把理想依赖图当成全部现有代码的证明。`python3 -B scripts/check_workflow.py` 只守住旧 App Domain 禁止显式导入 SwiftUI/AppKit，以及共享 CoreContracts/Domain 的显式导入白名单，以及 Features 里未豁免的字面颜色、字号、圆角、阴影和旧主题名；不证明视觉一致，也不检查完整符号依赖或运行语义。
 
 - 无 UI 的解析/过滤/日期规则沿 Domain 复用；持久化与系统 IO 沿 Services 及已有仓储入口，界面沿 Features，公共展示沿 Theme。窗口装配等现有平台协调按实际调用链理解，不借治理任务重排全仓库。
 - `ModelChanges` 拥有事务提交和保存后通知；编辑会话拥有草稿与冲突基线，展示筛选不成为第二份持久化真相。变更需说明权威状态、写入者、生命周期、线程/actor 与失效责任。

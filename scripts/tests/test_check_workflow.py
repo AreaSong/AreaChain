@@ -241,6 +241,29 @@ class WorkflowCheckTests(unittest.TestCase):
         self.write(path, '// import SwiftData\nlet label = "import CloudKit"\nimport Foundation\n')
         self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
 
+    def test_shared_domain_allows_value_dependency_and_rejects_platform_imports(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\nimport SwiftData\n")
+        path = "Packages/AreaChainCore/Sources/Domain/TaskOccurrence.swift"
+        self.write(path, 'import Foundation\nimport struct CoreContracts.ObjectRef\n'
+                         '// import SwiftData\nlet text = "import AppKit"\n')
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        for statement in ("import SwiftUI", "import AppKit", "import SwiftData", "import CloudKit",
+                          "import Security", "import Network", "import ApplicationCore", "import GRDB",
+                          "@preconcurrency import SwiftData", "#if false\nimport class AppKit.NSView\n#endif"):
+            with self.subTest(statement=statement):
+                self.write(path, statement + "\n")
+                checked = workflow.check_domain(self.root)
+                self.assertEqual(checked["status"], "failed")
+                self.assertEqual(len(checked["issues"]), 1)
+                self.assertIn("Domain", checked["issues"][0]["message"])
+
+    def test_core_contracts_cannot_reverse_import_shared_domain(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        self.write("Packages/AreaChainCore/Sources/CoreContracts/Identity.swift", "import Domain\n")
+        checked = workflow.check_domain(self.root)
+        self.assertEqual(checked["status"], "failed")
+        self.assertIn("CoreContracts", checked["issues"][0]["message"])
+
     def test_package_size_and_comment_checks_skip_generated_files(self):
         self.write("Packages/AreaChainCore/Sources/CoreContracts/Huge.swift", "// 检查点 A\n" + "\n" * 500)
         self.write("Packages/AreaChainCore/.build/Generated.swift", "// 检查点 B\n" + "\n" * 600)

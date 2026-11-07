@@ -1,0 +1,40 @@
+import CoreContracts
+
+extension TaskOccurrence {
+    /// 只转换本次执行；调用方必须为整组操作显式冻结并逐个检查目标。
+    public func applying(_ command: OccurrenceCommand, context: OccurrenceEditContext,
+                         fact: OccurrenceFactInput) throws -> OccurrenceMutation {
+        try validate(context, changing: false)
+        let next = try destination(for: command)
+        guard next != state else { return .noChange(self) }
+        try validate(context, changing: true)
+        var result = self
+        result.state = next
+        result.revision = context.newRevision
+        result.facts.append(OccurrenceFact(command: command, time: fact))
+        return .changed(result)
+    }
+
+    public func rescheduling(to plan: OccurrencePlan, context: OccurrenceEditContext) throws -> OccurrenceMutation {
+        try validate(context, changing: false)
+        guard plan != timing.plan else { return .noChange(self) }
+        try validate(context, changing: true)
+        var result = self
+        result.timing = timing.replacingPlan(plan)
+        result.revision = context.newRevision
+        return .changed(result)
+    }
+
+    private func destination(for command: OccurrenceCommand) throws -> OccurrenceState {
+        switch (command, state) {
+        case (.start, .pending), (.start, .inProgress): return .inProgress
+        case (.complete, .pending), (.complete, .inProgress), (.complete, .completed): return .completed
+        case (.cancel, .pending), (.cancel, .inProgress), (.cancel, .cancelled): return .cancelled
+        case (.skip, .pending), (.skip, .inProgress), (.skip, .skipped):
+            guard allowsSkipping else { throw DomainValidation.skippingNotAllowed }
+            return .skipped
+        case (.reopen, .completed), (.reopen, .skipped), (.reopen, .cancelled), (.reopen, .pending): return .pending
+        default: throw DomainValidation.invalidTransition(from: state, command: command)
+        }
+    }
+}
