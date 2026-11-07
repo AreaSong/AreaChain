@@ -237,6 +237,30 @@ class SwiftPackageGateTests(unittest.TestCase):
         self.assertFalse(any("--product" in command for command in commands))
         self.assertEqual(next(c for c in checks if c["name"] == "package-tests")["executed"], 1)
 
+    def test_experiment_is_opt_in_and_runs_under_original_lock_only_after_functional_checks(self):
+        _, _, run = self.probe_runner()
+        def experiment_run(root, binary, scale, digest, make_gate):
+            with (root / "build/.build.lock").open("a+") as lock:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(scale, 10)
+            self.assertEqual(digest, package.fingerprint(package.snapshot(root)))
+            return quality.gate("storage-experiment", "passed")
+        with patch.object(package.sys, "platform", "darwin"), \
+                patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")), \
+                patch.object(package.storage_experiment_gate, "run", side_effect=experiment_run) as measure:
+            package.run_checks(self.root, run, quality.gate)
+            measure.assert_not_called()
+            checks = package.run_checks(self.root, run, quality.gate, storage_scale=10)
+            measure.assert_called_once()
+            self.assertTrue(all(c["status"] == "passed" for c in checks))
+        _, _, failed = self.probe_runner(build_code=1)
+        with patch.object(package.sys, "platform", "darwin"), \
+                patch.object(package.storage_experiment_gate, "run") as measure:
+            checks = package.run_checks(self.root, failed, quality.gate, storage_scale=10)
+            measure.assert_not_called()
+            self.assertEqual(next(c for c in checks if c["name"] == "storage-experiment")["status"], "blocked")
+
     def test_source_symlink_outside_repository_is_blocked(self):
         self.source.unlink()
         self.source.symlink_to(Path(__file__).resolve())

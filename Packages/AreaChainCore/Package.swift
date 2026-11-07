@@ -6,6 +6,7 @@ var probeTargets: [Target] = []
 #if os(macOS)
 probeProducts = [.executable(name: "TaskStoreProcessProbe", targets: ["TaskStoreProcessProbe"])]
 probeTargets = [.executableTarget(name: "TaskStoreProcessProbe", dependencies: ["CoreContracts", "Domain", "ApplicationCore", "LocalData",
+    "CoreDataCandidate", "TaskStoreCoding",
     .product(name: "GRDB", package: "GRDB.swift")])]
 #endif
 

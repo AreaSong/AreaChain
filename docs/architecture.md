@@ -33,6 +33,10 @@ CoreDataCandidate 为同值端口的临时 SQLite-backed 对照，Core Data 上�
 
 `TaskStoreProcessProbe` 是 macOS 主机条件加入的专用测试 executable，四个共享库不依赖它。唯一包门禁预构建后，XCTest 通过同构建目录的精确 executable 启动隔离子进程，以 JSON/PID/阶段握手控制 CAS、忙锁、提交后和事务内终止；Process 控制只存在于测试/探针边界，进程终止不证明断电耐久或系统 SQLite 已修复。
 
+存储探索只通过唯一包门禁显式opt-in，默认不运行。现有probe独立子进程逐条走真实Port，阶段JSONL与源/设备/Debug状态关联，180s硬限回收后才清理。种库、操作、构造器与核对范围分开；Core Data DELETE仅内部不兼容诊断，public仍WAL。有限10/100与GRDB1000完成、CoreData1000超预算不构成1万/10万/生产性能或后端选型证据。
+
+CoreData候选对已有文件先以SDK SQLite3只读连接观察持久journal mode并拒错模式，再做只读model/库scope准入；不能先用请求mode写打开再验证。该观察不访问Core Data私有表，也不是其内部引擎版本/写连接证据。
+
 包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 
 ## 应用架构分层

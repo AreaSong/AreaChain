@@ -28,6 +28,12 @@ enum TaskStoreProcessProbe {
         let input = ProbeInput()
         let line = try input.line()
         let request = try JSONDecoder().decode(ProbeRequest.self, from: Data(line.utf8))
+        guard request.format == 1 else { throw TaskPersistenceError.invalidOccurrence }
+        if request.mode == .storageExperiment {
+            guard let experiment = request.experiment else { throw TaskPersistenceError.invalidOccurrence }
+            try StorageExperiment.run(experiment, root: URL(fileURLWithPath: request.root), library: .init(rawValue: request.library))
+            return
+        }
         guard request.format == 1, (0...3_000).contains(request.busyMilliseconds), request.factSeconds.isFinite,
               ["complete", "cancel"].contains(request.command) else { throw TaskPersistenceError.invalidOccurrence }
         let root = URL(fileURLWithPath: request.root, isDirectory: true)
@@ -54,6 +60,7 @@ enum TaskStoreProcessProbe {
                 state: value.state == .completed ? "completed" : "cancelled", facts: value.facts.count).emit()
             if request.mode == .commitAndWait { try wait(for: "finish", input: input) }
         case .holdTransaction, .uncommittedAndWait: try transaction(request, path: path, input: input)
+        case .storageExperiment: throw TaskPersistenceError.invalidOccurrence
         }
     }
 

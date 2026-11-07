@@ -599,7 +599,7 @@ def package_scope(root, paths, selected, only_testing):
     return package, app, app_paths
 
 
-def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, build_only=False, plan_only=False):
+def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, build_only=False, plan_only=False, storage_scale=None):
     scope_error = None
     try:
         paths = changed_files(root, base_ref)
@@ -608,12 +608,23 @@ def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, b
         scope_error = str(error)
     selected = infer_profile(paths, root) if profile == "auto" else profile
     package, app, app_paths = package_scope(root, paths, selected, only_testing)
+    if storage_scale is not None:
+        app_changed = any(path.startswith(APP_BUILD_PREFIXES) or path in APP_BUILD_SCRIPTS for path in paths)
+        if selected != "swift" or build_only or only_testing or app_changed:
+            return {"schemaVersion": 1, "profile": selected, "requestedProfile": profile, "changedFiles": paths,
+                    "status": "failed", "checks": [gate("storage-experiment", "failed",
+                        "显式存储探索仅允许 profile=swift、包范围及完整包功能验证，不与App/only-testing/build-only混用。")],
+                    "limitations": ["实验未到达；未构建或启动 App。"]}
+        package, app = True, False
     if plan_only:
         checks = [gate("change-scope", "blocked" if scope_error else "passed",
                        scope_error or f"已确定 {len(paths)} 个变更路径。"),
                   plan_report(root, app_paths, selected, only_testing)]
         if package and needs_swift_toolchain(selected):
             checks.append(gate("package-test-plan", "passed", "推导预览（未运行）：AreaChainCore 全包测试；无 App 宿主。"))
+        if storage_scale is not None:
+            checks.append(gate("storage-experiment-plan", "passed",
+                               f"推导预览（未运行）：Debug探索 {storage_scale} 稳定对象/引擎；每子进程180s硬上限。"))
         return {"schemaVersion": 1, "profile": selected, "requestedProfile": profile, "changedFiles": paths,
                 "status": overall_status(checks, strict), "checks": checks,
                 "limitations": ["--plan-only 只做推导预览，没有运行任何检查、构建或测试。"]}
@@ -631,7 +642,7 @@ def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, b
     if needs_swift_toolchain(selected):
         checks.append(run_swiftlint(root, paths, strict=strict, package_only=package and not app))
         if package:
-            checks.extend(swift_package_gate.run_checks(root, run_command, gate, build_only=build_only))
+            checks.extend(swift_package_gate.run_checks(root, run_command, gate, build_only=build_only, storage_scale=storage_scale))
         if app:
             # 测试只在 QA 配置（AREACHAIN_QA）下编译运行；日用配置的 #else 分支另需编译验签证据。
             checks.append(run_swift_build())
@@ -683,9 +694,12 @@ def main(argv=None):
                         help="仅编译构建并验签 Debug，跳过运行 Swift 单元测试")
     parser.add_argument("--plan-only", action="store_true",
                         help="只输出变更范围与定向测试推导预览，不运行任何检查、构建或测试")
+    parser.add_argument("--storage-experiment-scale", type=int, choices=(10, 100, 1000),
+                        help="显式Debug临时存储探索规模；默认不运行，不是产品性能门槛")
     args = parser.parse_args(argv)
     report = run_profile(ROOT, args.profile, strict=args.strict, base_ref=args.base_ref,
-                         only_testing=args.only_testing, build_only=args.build_only, plan_only=args.plan_only)
+                         only_testing=args.only_testing, build_only=args.build_only, plan_only=args.plan_only,
+                         storage_scale=args.storage_experiment_scale)
     print_report(report, args.format)
     return 0 if report["status"] in ("passed", "warning") else 1
 

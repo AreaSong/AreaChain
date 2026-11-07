@@ -33,7 +33,7 @@ final class ProbeInput {
 }
 
 struct ProbeRequest: Decodable {
-    enum Mode: String, Decodable { case cas, holdTransaction, commitAndWait, uncommittedAndWait }
+    enum Mode: String, Decodable { case cas, holdTransaction, commitAndWait, uncommittedAndWait, storageExperiment }
     let format: Int
     let root: String
     let library: UUID
@@ -45,6 +45,7 @@ struct ProbeRequest: Decodable {
     let mode: Mode
     let busyMilliseconds: Int
     let factSeconds: Double
+    let experiment: StorageExperimentInput?
 }
 
 struct ProbeEvent: Encodable {
@@ -57,6 +58,7 @@ struct ProbeEvent: Encodable {
     var sqliteVersion: String?
     var sourceID: String?
     var compileOptions: [String]?
+    var experiment: StorageExperimentEvidence?
 
     func emit() throws {
         var data = try JSONEncoder().encode(self)

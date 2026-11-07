@@ -11,12 +11,14 @@ import sys
 import tempfile
 import time
 
+import storage_experiment_gate
+
 
 PACKAGE = "Packages/AreaChainCore"
 TARGET = "AreaChainCoreTests"
 IGNORED = {".build", ".swiftpm", "build", "__pycache__"}
 GATE_SOURCES = ("scripts/quality_gate.py", "scripts/swift_package_gate.py",
-                "scripts/swift_test_scope.py", "scripts/check_workflow.py", ".swiftlint.yml")
+                "scripts/swift_test_scope.py", "scripts/check_workflow.py", "scripts/storage_experiment_gate.py", ".swiftlint.yml")
 
 
 def package_path(path):
@@ -175,7 +177,7 @@ def test_checks(root, runner, make_gate, options):
     return [discovery, result, compile_contract_check(root, runner, make_gate, options)]
 
 
-def run_checks(root, runner, make_gate, build_only=False):
+def run_checks(root, runner, make_gate, build_only=False, storage_scale=None):
     root = Path(root)
     checks = []
     try:
@@ -197,6 +199,13 @@ def run_checks(root, runner, make_gate, build_only=False):
                 checks.extend([check, make_gate("package-tests", "skipped", "--build-only：未运行共享包测试。")])
             else:
                 checks.extend(test_checks(root, runner, make_gate, options))
+            if storage_scale is not None:
+                if (not helper or helper["status"] != "passed" or
+                        any(check["status"] in {"failed", "blocked"} for check in checks)):
+                    checks.append(make_gate("storage-experiment", "blocked", "功能门禁或探针前置未通过；实验未到达。"))
+                else:
+                    checks.append(storage_experiment_gate.run(root, Path(helper["binaryPath"]), storage_scale,
+                                                              fingerprint(before), make_gate))
             unchanged = snapshot(root) == before
             identity = make_gate("package-source-identity", "passed" if unchanged else "blocked",
                                  "申请前、取得锁后与运行后源码一致。" if unchanged else "运行期间源码改变；本轮结果不代表最终源码。")

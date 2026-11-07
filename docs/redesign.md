@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；隔离 SQLite/GRDB 候选已验证并本地提交；macOS 跨进程与 SIGKILL 基线已验证并本地提交；Core Data 有限共同契约对照已验证并本地提交；正文纯规则基线已验证并本地提交；本轮持久正文/schema 2 已修正健康 owner 冲突分类顺序，257例整改门禁及二次独立复核通过，按授权保存到本地 Git，生产存储选型门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
+| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；隔离 SQLite/GRDB 候选已验证并本地提交；macOS 跨进程与 SIGKILL 基线已验证并本地提交；Core Data 有限共同契约对照已验证并本地提交；正文纯规则基线已验证并本地提交；正文临时持久化基线已验证并本地提交；本轮有限Debug探索与CoreData journal只读准入已通过默认264例、短10smoke及二次独立复核，按授权保存到本地Git；旧1000档预算warning保留，生产门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本轮开始核对时 HEAD 为 `953e09eff8c58ef628e14ed2f0810147791693f3`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
-| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；持久候选基线已实际执行 174 例，孤儿关系整改后二次复核通过；跨进程/终止基线已实际执行 178 例及独立复核；Core Data 对照基线已实际执行 194 例及独立复核；正文纯规则基线已实际执行 231 例及二次复核；本轮首轮复核发现record/record分类顺序缺口，整改后已实际执行257例及新源码核对，二次复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
-| 下一项实质工作 | 继续推进正文应用能力与未完成核心契约，按[最短实施交接](#最短实施交接)核对已验证临时持久化基础；编辑器/格式/生产迁移未接入，SQLite/WAL/选型/性能等门槛继续保留；不把共享包通过当作完整重构交付 |
+| 源码参照 | 本轮开始核对时 HEAD 为 `74452bac432bb4ee5c9a0e7fe5028a29715beaac`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
+| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；持久候选基线已实际执行 174 例，孤儿关系整改后二次复核通过；跨进程/终止基线已实际执行 178 例及独立复核；Core Data 对照基线已实际执行 194 例及独立复核；正文纯规则基线已实际执行 231 例及二次复核；正文持久基线已执行257例及二次复核；本轮旧三档保留采样源历史，journal准入修后264例及新10smoke已验证且另列源身份，二次复核通过，1万/10万未执行；App、原生运行、多设备同步及安全恢复尚未验收 |
+| 下一项实质工作 | 在不减完整性语义前提下评审扫描成本优化与更大档路径；1万/10万/Release未执行/未验证，生产选型未完成，默认WAL、App/真实库/权限/同步边界不变；不把共享包通过当作完整重构交付 |
 
 ### CoreContracts 基线证据
 
@@ -151,6 +151,30 @@ GRDB 的 trigger abort 与 Core Data 的 mandatory payload/native constraint 分
 脚本 359 例、类型编译 1 正 3 反、helper 预构建/路径与 SwiftLint、工作流、安全、注释、差异检查通过，Shell 无改动 skipped；没有修改 gate/checker/manifest/Domain 或依赖版本。首轮111 文件申请前、原锁取得后及运行后摘要一致：`bd1448abf163a17ff6b3c5d236706eff138a4e0048884a19cea9558687986270`。完整原生输出中预期拒绝文件日志按场景核对，不把原生 error 文本机械当通过或失败；动态/模型不受支持问题已核对关闭。
 
 证据 `build/areachain-document-store-quality.json`、`build/areachain-document-store-workflow.json` 以及 `build/areachain-document-collision-diagnostic.log`、`build/areachain-document-collision-repeat-1.log`、`build/areachain-document-root-race-red.log` 不提交。首轮独立只读复核不通过：本 context 有 pending record root/doc、另一 PSC 已提交同 ID 的健康 record 时，record 分支先调用 documentRecord，数量为2即抛 corruptRecord，绕过健康 root 冲突分类；真实双 PSC probe 已确认胜者正文健康。已限定整改为先统一 ObjectRoot/Task/Document 的 owner 创建冲突检查，冲突错误穿透值层；只有恰一 inserted + 一未修改 persisted 的同身份候选，才以独立 pinned 只读 context 核真实存量 scope/关联/owner payload 后报告 stale。仅传 objectID，不重入 operation 锁或持新 SQL 事务，真实坏存量仍 corrupt。新增 CoreDataCreationConflictTests 7 例覆盖 record/record、task/task、跨kind双向和3类坏存量；原锁 red 7例仅record/record失败1，green 7/7通过（`build/areachain-document-owner-conflicts-red.log`、`build/areachain-document-owner-conflicts-green.log`）。完整唯一门禁重新 passed：257实际发现/执行（新共26，旧231全回归），失败/跳过/未到达均0，脚本359/类型1正3反/SwiftLint/helper全过；完整输出dynamic accessor warning=0。113文件三次摘要 `500fa06f0ccd82aa945de049b7f93b5a129a25ff419f3bbc750e4cffdd75e4de`，最终文档后重新核对；质量产物已更新，250及旧摘要仅保留历史。二次独立只读复核已通过，无新增必修，record/record问题关闭：复核者沿原锁独立运行正文持久/冲突26例全部通过，原双PSC probe现返回staleRevision且胜者正文保留；新增7例的red1失败/green0失败已核实，113文件摘要一致，工作流14、差异及空白检查通过。源码与文档按授权保存到本地 Git，不推送远端。编辑器、统一命令、格式导入导出、完整记录/资源仓储、保护传播、授权/同步/Outbox、正文历史与生产迁移未接入。存储 WAL 补丁来源、生产选型、规模/断电恢复等未决项继续保留，完整 goal 尚未完成。
+
+### 显式 Debug 存储探索证据
+
+从 `74452bac432bb4ee5c9a0e7fe5028a29715beaac` 干净工作区接续。唯一门禁新增 opt-in `--storage-experiment-scale 10|100|1000`，默认不运行长实验；沿原锁/strict resolved 先验证功能和预构建现有 TaskStoreProcessProbe，再启动每engine/scale的自建子进程。结构化stdin、逐阶段JSONL、stderr/request/manifest均在build；180s是每子进程硬限，超时只kill该Popen、communicate/reap后才清理临时根，30s是同步调用返回后的软预算。2GiB根大小/卷保留8GiB是实验安全限，不是产品容量或SLA。
+
+本轮只做Debug有限探索：固定index生成、参数seed7341不是PRNG；稳定对象数N为一半Task定义/一半record，每对象一正文，Task另有一次执行。每doc6块/1表/2行2列/4cell/2引用，真实seed API调用数=tasks+docs；正文有1/8/64KiB级长尾、中英/Unicode/字面符号，不含真实资源字节、私密/回收/历史/收藏。payloadBytes是整批生成编码输入量，不是超时后已落盘字节。全部逐条调用真实Port，没有bulk或撤销全库校验；seed累计wall还含事件/预算检查，不是单次API纯吞吐。
+
+| 请求稳定对象数 | GRDB真实Port种库累计wall | Core Data真实Port种库累计wall | 该档结果 |
+|---|---:|---:|---|
+| 10 | 0.01684s | 0.08205s | 两者完成所有既定阶段 |
+| 100 | 1.22635s | 6.25123s | 两者完成所有既定阶段 |
+| 1000 | 128.40271s，1000/1000 | 最后完整522/1000为179.62868s | GRDB完整；Core Data在180.015s监督器硬限退出-9并回收，后续样本未到达，整体warning |
+
+完整档记录生成/编码、初次新库构造、逐条种库、任务/执行/正文读、changed/noChange/stale、第二连接构造、双写CAS含核对、关闭后重开。读/changed/noChange/stale/reopen各5原始样本；构造与一次双写各1样本。reopen只计构造器，不含随后读取核对，OS页缓存未清理/不称系统冷启动；changed只测固定短正文目标，背景库含长尾。子进程峰值RSS含生成器和测试装配，不是App内存，5样本不推导尾延迟/产品SLA或后端赢家。Core Data1000最后记录tasks261/record261/doc522/API783，下一操作在途不确定，不声称整个请求原子或该档完成。
+
+实核设备Mac16,8、Apple M4 Pro、24GiB、12物理/12逻辑核，无序列号；macOS26.6.2(25G83)、Xcode26.6(17F113)、SDK26.5、Swift6.3.3、Python3.9.6，helper为Debug。各manifest记录公开硬件、源码、架构/OS和原始阶段；电源/热状态未捕获，不清系统缓存。默认功能门禁 `build/areachain-storage-default-quality.json` passed：261实际执行，失败/跳过/未到达0，旧257与4新journal用例回归，未出现storage-experiment阶段；脚本367、类型1正3反、SwiftLint/helper/静态均通过。监督器7、包接线26、工作流检查器129定向通过，包含真实超时kill/reap、日志保留/清理顺序、默认不测/前置失败阻断、部分/非有限样本不得假绿。
+
+journal仅有限兼容实证：两候选默认仍WAL；GRDB显式临时DELETE/FULL验证真实Port/CAS/坏库/rollback及错模式重开拒绝。Core Data DELETE仅internal负向实验，原生日志显示pinned query-generation连接报NSSQLiteErrorDomain14，健康创建误分类corrupt而非WAL契约stale，不能以建库/PRAGMA成功称兼容，也未改pinned算法放行。非WAL避开一个机制不等于整体数据安全，Core Data私有写连接/引擎补丁仍未知。
+
+采样时10/100/1000及默认功能报告绑定同一119文件摘要 `3d64b59693ba65ced8dcf6dabea291d32586215b3003e0ecf218233e973c7465`（包内非生成文件和现6个gate/config源码）；原始samples分别在build/storage-experiments/02834e54-6a29-4b53-975f-c277387f69ab、8bc009b1-71fe-4dc6-a325-17428492a7ff、02cd0304-04b1-4cbf-af3e-bde64bdb4498。完整报告为build/areachain-storage-experiment-quality.json、-100-quality.json、-1000-quality.json；1000保留warning不改绿。修前严格DELETE诊断 `build/areachain-storage-delete-compatibility.log` 是历史拒绝证据，不虚称修前源码与最终相同；最终负向用例/功能/timeout才绑定上述最终源。所有产物不提交。首轮独立复核不通过：CoreData preflight仅核model/metadata，按请求模式写入打开，内部DELETE库关闭后公开default WAL可成功并把原件改成WAL；监督器三档记录本身无必修，1000 warning可信。已窄修：CoreDataCandidate新增SDK SQLite3只读观察（READONLY|NOMUTEX、db_readonly核真、无CREATE/无赋值PRAGMA，finalize/close及时），任何CoreData写打开前比对持久mode；不引GRDB、不读私有表、不推断CoreData内部版本。新增3例双向错模式、live WAL/主WAL及公开模型逻辑保持、原模式重开；修前red有7个失败断言、修后green3/3过，日志build/areachain-coredata-journal-admission-{red,green}.log。修后默认报告build/areachain-journal-admission-quality.json与短10报告build/areachain-journal-admission-smoke-quality.json均passed：264实际执行/0失败跳过未到达、脚本368、类型/SwiftLint/helper通过，两engine10完整。新121文件源摘要 `41e37af8f17f68fa8ac65fca64083043549b5a49ae2b4aab74b64a458d1489dd`，smoke原始artifact为build/storage-experiments/ac7a63ce-c34c-45e5-8bc9-f3570c7f64f1。
+
+证据影响已逐文件核对：相对旧采样源只新增模式观察/3例、改CoreData现有库构造器及窄guard；监督器、生成器、Port/扫描与GRDB测量代码未变。新增只读准入改变CoreData重开路径，旧10/100/1000全部仍是旧3d64源的历史测量，不能标作修后时间基线；未自动重跑长档。新默认功能与短10确认修后机制/行为，1万/10万/Release未执行/未验证，生产目标未完成。二次独立只读复核已通过，无新增必修，CoreData错模式问题关闭：复核者沿原锁运行journal/准入7例全部通过，原DELETE→public WAL probe被拒绝，主文件/WAL、模式及公开模型数据保持，原mode可重开；121文件摘要一致，检查器130、工作流14及差异检查通过，短10原始完整与默认不跑长实验已核。源码/规则文档按授权保存到本地Git，不推送远端。
+
+1万/10万、Release、bulk未执行/未验证，生产选型未完成。后续只评审可证明的扫描优化：根/FK/正文全量验证与外部变化边界、canonical定点查询、同context只读索引复用、revision/generation约束的不可变codec缓存；必须保留active坏根/坏payload、大小写别名、独立PSC CAS与4方向创建反例，不能用永久isHealthy绕校验。本轮不实施这些优化，不改默认或真实库/账号/安全/云，完整goal保持未完成。
 
 ### 恢复上下文的方法
 
@@ -587,10 +611,10 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 状态：共享核心、两临时后端与正文纯规则基线已验证提交；本轮连接正文临时持久化与 schema 2 身份完整性，App/生产库/安全/同步尚未接入。
-- 目标：同 DocumentPort/codec 与 Domain 编辑连接两临时后端，真实验证字面/身份/引用往返、CAS 与原子失败、root-kind/关联完整性；旧1只读拒绝保原件，不迁移/修补或触真实库。
-- 当前文件：ApplicationCore DocumentPersistencePort、TaskStoreCoding 两个正文 DTO/原门面及两后端正文读写/关联与私有根；Domain/manifest/依赖及现有 TaskPort 签名不改，见[组件目录](component-catalog.md#共享纯值契约与包验证)。
-- 测试：同包 DocumentPersistenceExamples、DocumentPersistence/Integrity/Failure/Concurrency/SchemaTests、LegacyCandidateExamples；旧231与CompileFixtures回归，不把旧Task ProcessProbe转成正文进程故障或生产数据证据。
+- 状态：正文临时持久基线已验证提交；本轮增加有界Debug探索/可控journal兼容取证，CoreData1000超实验预算，生产目标未达标。
+- 目标：证明默认无长实验、显式同锁有界自建进程可靠记录真实Port规模与未到达；严格区分种库/CRUD/缓存/软硬预算，不绕校验、不bulk或声称非WAL整体安全。
+- 当前文件：现有TaskStoreProcessProbe新增四个StorageExperiment文件/显式mode，候选构造器保留默认WAL并限定journal实验；唯一gate加opt-in内部监督模块，见[组件目录](component-catalog.md#共享纯值契约与包验证)。
+- 测试：StorageJournalTests4及原257例、内部监督器7/包接线26/检查器129定向反例；长实验不混入默认日常gate，不把正确监督/记录当规模达标。
 - 门禁：仅按实际需要修改上表已有检查脚本及对应测试，使唯一质量入口能发现并执行新包用例。
 - 成功标准：相关声明真编译；指定用例真执行且数量非零、无跳过，并报告用例数、命令与结果；零测试的 passed 不算通过。
 - 失败标准：跨库、重复/悬空节点与边、多父/环、过期成员或修订、unknown/incomplete 覆盖、缺失/多余/重复完成目标明确拒绝；普通完成仍只改当前执行，历史成员不受当前模板改变；未实现能力不伪造成功。

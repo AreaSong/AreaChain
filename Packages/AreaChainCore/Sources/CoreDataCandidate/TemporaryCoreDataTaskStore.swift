@@ -6,6 +6,7 @@ import Foundation
 
 /// 仅本地临时 SQLite-backed 对照；上下文与 ORM 实体不离开此模块的同步边界。
 public final class TemporaryCoreDataTaskStore: TaskPersistencePort, DocumentPersistencePort, @unchecked Sendable {
+    enum JournalMode: String, Sendable { case wal = "WAL", rollbackDelete = "DELETE" }
     let coordinator: NSPersistentStoreCoordinator
     let scope: LibraryScope
     let lock = NSLock()
@@ -13,16 +14,21 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, DocumentPers
     var omitNextOccurrencePayload = false
     var omitNextDocumentPayload = false
 
-    public init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope) throws {
+    public convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope) throws {
+        try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope, experimentalJournal: .wal)
+    }
+
+    // 只供测试复现不兼容模式；公开候选仍只提供经过既有契约验证的 WAL 路径。
+    init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope, experimentalJournal: JournalMode) throws {
         let url = try Self.location(root: temporaryRoot, filename: filename)
         self.scope = scope
         let model = CoreDataModel.make()
         let existing = FileManager.default.fileExists(atPath: url.path)
-        if existing { try Self.preflight(url, model: model, scope: scope) }
+        if existing { try Self.preflight(url, model: model, scope: scope, journal: experimentalJournal) }
         coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
         let options: [AnyHashable: Any] = [NSMigratePersistentStoresAutomaticallyOption: false,
             NSInferMappingModelAutomaticallyOption: false, NSPersistentStoreTimeoutOption: 3,
-            NSSQLitePragmasOption: ["journal_mode": "WAL", "synchronous": "FULL"]]
+            NSSQLitePragmasOption: ["journal_mode": experimentalJournal.rawValue, "synchronous": "FULL"]]
         do {
             let store = try coordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: url, options: options)
             if !existing {
@@ -76,8 +82,9 @@ public final class TemporaryCoreDataTaskStore: TaskPersistencePort, DocumentPers
         guard reference.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
     }
 
-    private static func preflight(_ url: URL, model: NSManagedObjectModel, scope: LibraryScope) throws {
+    private static func preflight(_ url: URL, model: NSManagedObjectModel, scope: LibraryScope, journal: JournalMode) throws {
         do {
+            guard try ReadOnlyJournalMode.read(url) == journal.rawValue.lowercased() else { throw TaskPersistenceError.unsupportedStore }
             // 单独的 metadataForPersistentStore 在本机可能初始化陌生 SQLite 的元表；只读协调器才是准入边界。
             let probe = NSPersistentStoreCoordinator(managedObjectModel: model)
             let store = try probe.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: url,

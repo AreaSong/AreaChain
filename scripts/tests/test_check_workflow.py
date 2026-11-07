@@ -314,6 +314,17 @@ class WorkflowCheckTests(unittest.TestCase):
                     self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
             self.write(shared, "import Foundation\n")
 
+    def test_readonly_sqlite_observation_is_only_allowed_in_core_data_candidate(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        candidate = "Packages/AreaChainCore/Sources/CoreDataCandidate/ReadOnlyJournalMode.swift"
+        self.write(candidate, "import ApplicationCore\nimport Foundation\nimport SQLite3\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        for module in ("CoreContracts", "Domain", "ApplicationCore", "TaskStoreCoding", "LocalData", "TaskStoreProcessProbe"):
+            with self.subTest(module=module):
+                path = self.write(f"Packages/AreaChainCore/Sources/{module}/Leak.swift", "import SQLite3\n")
+                self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+                path.unlink()
+
     def test_store_coding_is_value_only_and_consumed_by_both_candidates(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         path = "Packages/AreaChainCore/Sources/TaskStoreCoding/TaskStoreCodec.swift"
@@ -337,7 +348,7 @@ class WorkflowCheckTests(unittest.TestCase):
     def test_process_probe_is_scanned_but_process_api_cannot_leak_into_shared_libraries(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         probe = "Packages/AreaChainCore/Sources/TaskStoreProcessProbe/main.swift"
-        self.write(probe, "import Foundation\nimport Darwin\nimport GRDB\nimport LocalData\nlet p = Process()\n")
+        self.write(probe, "import Foundation\nimport Darwin\nimport GRDB\nimport LocalData\nimport CoreDataCandidate\nimport TaskStoreCoding\nimport Dispatch\nlet p = Process()\n")
         checked = workflow.check_domain(self.root)
         self.assertEqual(checked["status"], "passed")
         self.assertEqual(checked["checked"], 2)
