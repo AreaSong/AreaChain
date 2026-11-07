@@ -5,7 +5,7 @@ extension TaskOccurrence {
     public func applying(_ command: OccurrenceCommand, context: OccurrenceEditContext,
                          fact: OccurrenceFactInput) throws -> OccurrenceMutation {
         try validate(context, changing: false)
-        let next = try destination(for: command)
+        let next = try OccurrenceTransitions.destination(from: state, allowsSkipping: allowsSkipping, command: command)
         guard next != state else { return .noChange(self) }
         try validate(context, changing: true)
         var result = self
@@ -24,8 +24,12 @@ extension TaskOccurrence {
         result.revision = context.newRevision
         return .changed(result)
     }
+}
 
-    private func destination(for command: OccurrenceCommand) throws -> OccurrenceState {
+/// 修改与快照校验共用合法性判断；校验不会重新生成业务事实。
+enum OccurrenceTransitions {
+    static func destination(from state: OccurrenceState, allowsSkipping: Bool,
+                            command: OccurrenceCommand) throws -> OccurrenceState {
         switch (command, state) {
         case (.start, .pending), (.start, .inProgress): return .inProgress
         case (.complete, .pending), (.complete, .inProgress), (.complete, .completed): return .completed

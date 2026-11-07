@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import fcntl
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -21,6 +22,10 @@ class SwiftPackageGateTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.source = self.write(package.PACKAGE + "/Sources/CoreContracts/Identity.swift", "struct Identity {}\n")
         self.write(package.PACKAGE + "/Package.swift", "// swift-tools-version: 6.0\n")
+        self.resolved = self.write(package.PACKAGE + "/Package.resolved", json.dumps({
+            "version": 3, "pins": [{"identity": "fixture", "kind": "remoteSourceControl",
+                                     "location": "https://example.invalid/fixture.git",
+                                     "state": {"revision": "a" * 40, "version": "1.0.0"}}]}))
 
     def write(self, path, text):
         file = self.root / path
@@ -123,6 +128,42 @@ class SwiftPackageGateTests(unittest.TestCase):
         state = package.snapshot(self.root)
         self.assertIn(str(fixture.relative_to(self.root)), state)
         self.assertFalse(any(".build/" in name for name in state))
+
+    def test_missing_dependency_lock_prevents_every_package_command(self):
+        self.resolved.unlink()
+        checks = package.run_checks(self.root, lambda *a: self.fail("must not resolve implicitly"), quality.gate)
+        self.assertTrue(all(c["status"] == "blocked" for c in checks))
+        self.assertIn("Package.resolved", checks[0]["detail"])
+
+    def test_resolved_file_is_in_source_identity_and_changes_invalidate_result(self):
+        before = package.snapshot(self.root)
+        self.assertIn(str(self.resolved.relative_to(self.root)), before)
+        runner = self.runner()
+        def changing(command, root, timeout):
+            result = runner(command, root, timeout)
+            self.resolved.write_text(self.resolved.read_text() + "\n")
+            return result
+        with patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")):
+            checks = package.run_checks(self.root, changing, quality.gate)
+        self.assertEqual(checks[-1]["status"], "blocked")
+
+    def test_all_package_phases_force_the_frozen_resolved_versions(self):
+        commands = []
+        runner = self.runner()
+        def recording(command, root, timeout):
+            commands.append(command)
+            return runner(command, root, timeout)
+        with patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")) as types:
+            checks = package.run_checks(self.root, recording, quality.gate)
+        self.assertTrue(all(c["status"] == "passed" for c in checks))
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertIn("--force-resolved-versions", command)
+        self.assertIn("--force-resolved-versions", types.call_args.args[3])
+        commands.clear()
+        checks = package.run_checks(self.root, recording, quality.gate, build_only=True)
+        self.assertIn("--force-resolved-versions", commands[0])
+        self.assertEqual(checks[0]["status"], "passed")
 
     def test_source_symlink_outside_repository_is_blocked(self):
         self.source.unlink()

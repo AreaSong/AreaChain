@@ -51,15 +51,16 @@ Swift 测试分两轮执行，各起一次标准隔离 QA 测试（`build.sh qa`
 
 ## 共享包检查
 
-`Packages/AreaChainCore/Package.swift` 是独立 SwiftPM manifest，仓库根仍无 manifest。当前包的值层为 `CoreContracts`、仅依赖它的 `Domain`；本轮接入的 `ApplicationCore` 仅依赖这两者，合成测试由 `AreaChainCoreTests` 承担，没有 App 宿主或第三方依赖。包内源码、测试、编译夹具或 manifest 变更都进入同一 `--profile swift`，`auto` 也会识别为 Swift；不会当成文档或套用 UI 的无测试豁免。
+`Packages/AreaChainCore/Package.swift` 是独立 SwiftPM manifest，仓库根仍无 manifest。当前包的值层为 `CoreContracts`、仅依赖它的 `Domain`；`ApplicationCore` 仅依赖这两者，候选 `LocalData` 依赖上述三层及固定版本 GRDB，合成测试由 `AreaChainCoreTests` 承担，没有 App 宿主。外部依赖的来源、固定版本/修订与许可证沿[存储候选证据](redesign.md#技术候选与验证标准)核对。包内源码、测试、编译夹具或 manifest 变更都进入同一 `--profile swift`，`auto` 也会识别为 Swift；不会当成文档或套用 UI 的无测试豁免。
 
 - 仅包改动运行 SwiftLint、静态/脚本守卫、包发现与测试，不触发 App 构建、前台 QA 或日用应用。混合改动分别选择包与原 App 检查；App 构建范围包含 `AreaChain`、`AreaChainTests`、嵌入的 `AreaChainWidget` 全部源码/非 Swift 资源、工程及 `Config` 配置，并包含实际构建/验签入口 `build.sh`、`signing.py`。包加扩展的 Info.plist、entitlements 或资源变更同样需要 App/扩展构建；App 的定向推导不会收进包路径。显式 `full` / `release` 会覆盖现有包及原 App 范围。
-- [swift_package_gate.py](../scripts/swift_package_gate.py) 只是 `quality_gate.py` 调用的内部模块，没有独立 CLI。它沿原 `build/.build.lock` 等待最多 900 秒，以 `--package-path <仓库>/Packages/AreaChainCore --scratch-path <仓库>/build/AreaChainCore` 构建，并关闭 SwiftPM 凭据查找。申请锁前、取得锁后、运行后核对包全部非生成文件与相关门禁源码的 SHA256；文件新增/删除/内容变化或越界链接都会使本轮源码证据不能通过。
+- [swift_package_gate.py](../scripts/swift_package_gate.py) 只是 `quality_gate.py` 调用的内部模块，没有独立 CLI。它沿原 `build/.build.lock` 等待最多 900 秒，以 `--package-path <仓库>/Packages/AreaChainCore --scratch-path <仓库>/build/AreaChainCore` 构建，并关闭 SwiftPM 凭据查找。当前含外部依赖的包要求包根 `Package.resolved` 已存在；首次解析需按授权沿原锁/隔离 scratch 先完成并审查固定依赖，不能把初次解析与最终验收混在一起。所有 SwiftPM 发现、执行、构建及模块定位命令带 `--force-resolved-versions`，锁文件缺失或与 manifest 不符不能静默更新后通过。申请锁前、取得锁后、运行后核对包全部非生成文件（包括 `Package.swift`、`Package.resolved`、Domain/端口/LocalData 与测试/编译夹具）及相关门禁源码的 SHA256；文件新增/删除/内容变化或越界链接都会使本轮源码证据不能通过。
 - 先 `swift test … list` 真正构建并发现 `AreaChainCoreTests` 用例，再 `swift test … --skip-build --no-parallel` 串行执行。报告逐例 XCTest 终态与发现 ID 的完整对应、发现/执行/跳过/失败数。当前 SwiftPM 的非 parallel XCTest 不产生 xUnit 文件，门禁读取逐例终态，不依赖汇总或附带的 Swift Testing 零例输出。零发现、缺例、重复/错误 ID、跳过、失败、命令非零或不可识别结果均不能通过；前置失败时明确报告测试未到达。现有解析支持当前包的 XCTest，改用其他测试框架时需要扩展真实结果解析和反例。
+- 依赖 checkout/下载和编译产物位于隔离 scratch，不进入项目源码摘要或 Git；另核对 `Package.resolved` 与真实 checkout 的修订、官方许可证。数据库测试仅写 `TemporaryDirectory` 或 `build/` 下的合成库，关闭连接后清理主库/WAL/SHM，不用内存替身证明关闭重开和两连接争用，也不写 Sources 目录或真实用户库。
 - 发现成功后核对编译期类型隔离：先用 `swiftc -typecheck` 证明有效夹具可编译，再验证身份、修订、调用身份三个错型夹具得到明确类型不匹配诊断。缺 SDK/模块等编译错误不能当作预期拒绝。
 - `--build-only` 只编译共享包并报告测试 skipped；`--plan-only` 只预览包/App范围。包声明的 macOS 15、iOS 18、watchOS 11 下限不证明跨 SDK 或设备验收；纯值通过不证明磁盘事务、密码、安全资格或同步实现。
 
-`check_workflow.py` 的 CoreContracts 源码导入守卫仅允许 Foundation，包内 Domain 仅允许 Foundation/CoreContracts，ApplicationCore 仅允许 Foundation/CoreContracts/Domain，保持 `ApplicationCore → Domain → CoreContracts` 单向依赖，不导入具体存储或平台适配；500 行、进度注释及路径检查覆盖包内非生成 Swift 文件。安全/注释扫描与 SwiftLint 同样覆盖新路径；静态检查仍不等于完整依赖图或运行安全审计。
+`check_workflow.py` 的 CoreContracts 源码导入守卫仅允许 Foundation，包内 Domain 仅允许 Foundation/CoreContracts，ApplicationCore 仅允许 Foundation/CoreContracts/Domain，保持 `ApplicationCore → Domain → CoreContracts` 单向依赖，不导入具体存储或平台适配；LocalData 仅允许 Foundation/CoreContracts/Domain/ApplicationCore/GRDB，不能反向泄漏数据库到值层/端口。500 行、进度注释及路径检查覆盖包内非生成 Swift 文件。安全/注释扫描与 SwiftLint 同样覆盖新路径；静态检查仍不等于完整依赖图或运行安全审计。
 
 ## 并发构建与测试
 
@@ -165,7 +166,7 @@ CI 与本地统一调用 `scripts/quality_gate.py`，不维护第二套检查逻
 
 | 改动/声明 | 本地入口 | 结果能证明什么 |
 |---|---|---|
-| 工作流文档、组件目录、Domain UI 依赖、项目技能格式与 Git 边界、单文件行数 | `python3 -B scripts/check_workflow.py` | 内联本地引用/锚点、工作流入口、稳定复用符号、显式 import、技能 frontmatter/`openai.yaml`、已共享技能和本地状态忽略边界、Features/Theme 的 theme-tokens 字面模式，以及 `AreaChain` / `AreaChainTests` / `Packages/AreaChainCore` 非生成 Swift 文件不超过 500 行；CoreContracts 仅允许 Foundation、包内 Domain 仅允许 Foundation/CoreContracts、ApplicationCore 仅允许 Foundation/CoreContracts/Domain 显式导入 |
+| 工作流文档、组件目录、Domain UI 依赖、项目技能格式与 Git 边界、单文件行数 | `python3 -B scripts/check_workflow.py` | 内联本地引用/锚点、工作流入口、稳定复用符号、显式 import、技能 frontmatter/`openai.yaml`、已共享技能和本地状态忽略边界、Features/Theme 的 theme-tokens 字面模式，以及 `AreaChain` / `AreaChainTests` / `Packages/AreaChainCore` 非生成 Swift 文件不超过 500 行；CoreContracts 仅允许 Foundation、包内 Domain 仅允许 Foundation/CoreContracts、ApplicationCore 仅允许 Foundation/CoreContracts/Domain、LocalData 仅允许 Foundation/CoreContracts/Domain/ApplicationCore/GRDB 显式导入 |
 | 本检查器改变 | `python3 -B -m unittest discover -s scripts/tests -p test_check_workflow.py -v` | 临时夹具的正/反例、作用域、输出与退出码；不是技能决策质量 |
 | 构建/验签/管理/工作流脚本 | `python3 -B -m unittest discover -s scripts/tests -v`；改 Shell 时另做 `bash -n` | mock 外部命令和临时目录中的行为，不是真实安装、签名或恢复 |
 | Swift 业务/接口/数据 | `python3 -B scripts/quality_gate.py --profile swift`（按改动推导，或 `--only-testing AreaChainTests/具体测试类`），走隔离 QA 分前台／后台轮；全量 `--profile full` 只在替换日常应用之前或用户明确要求时 | 实际执行且未跳过的用例；测试存在不能代替执行 |

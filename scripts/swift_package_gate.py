@@ -26,6 +26,8 @@ def snapshot(root):
     package = root / PACKAGE
     if not package.is_dir() or not (package / "Package.swift").is_file():
         raise ValueError("共享包目录或 Package.swift 不存在。")
+    if not (package / "Package.resolved").is_file():
+        raise ValueError("共享包缺少已冻结的 Package.resolved；先按授权解析并审查依赖，再运行最终门禁。")
     files = [p for p in package.rglob("*") if p.is_file()
              and not (set(p.relative_to(package).parts) & IGNORED)]
     files.extend(root / name for name in GATE_SOURCES if (root / name).is_file())
@@ -151,7 +153,8 @@ def run_checks(root, runner, make_gate, build_only=False):
                 return [make_gate("package-source-identity", "blocked", "等待锁期间源码改变；需重核范围后再运行。"),
                         make_gate("package-tests", "blocked", "源码身份前置条件失败；测试未到达。")]
             options = ["--package-path", str(root / PACKAGE),
-                       "--scratch-path", str(root / "build/AreaChainCore"), "--disable-keychain", "--disable-netrc"]
+                       "--scratch-path", str(root / "build/AreaChainCore"), "--disable-keychain", "--disable-netrc",
+                       "--force-resolved-versions"]
             if build_only:
                 check, _ = command_check(make_gate, runner, root, "package-build", ["swift", "build", *options])
                 checks = [check, make_gate("package-tests", "skipped", "--build-only：未运行共享包测试。")]

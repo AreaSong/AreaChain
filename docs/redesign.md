@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；本轮公共命令词法/解析与完成准备绑定已实现并通过适用门禁和独立复核，按授权保存到本地 Git；当前 Mac App 仍沿旧架构，未接入共享包 |
+| 所处状态 | CoreContracts 纯值包与门禁基线已提交；事项/计划 Domain 基线已提交；事项/执行层级与整组完成规则已验证并本地提交；ApplicationCore 结构化动作准备基线已验证并本地提交；公共命令词法/解析与完成准备绑定已验证并本地提交；本轮隔离 SQLite/GRDB 持久候选已修正首轮复核的孤儿关系问题，174 例整改门禁和二次独立复核通过，按授权保存到本地 Git，生产候选门槛未关闭；当前 Mac App 仍沿旧架构，未接入共享包 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本轮开始核对时 HEAD 为 `b01faf21d0dc091e5866f16f4d9e3237851398d6`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
-| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；本轮公共命令解析已实际执行 144 例及新源码核对，独立复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
-| 下一项实质工作 | 继续落实完整动作声明/文本绑定与提交运行时等尚未实现项，按[最短实施交接](#最短实施交接)核对已有解析/准备基础及验证边界；不把共享包通过当作完整重构交付 |
+| 源码参照 | 本轮开始核对时 HEAD 为 `2fb84052d683fd2ff5010038618dcb2e760cf6d9`，工作区与暂存区干净；后续接续须重新核对 HEAD、未提交差异与文件责任，不以此记录覆盖新改动 |
+| 验证边界 | CoreContracts 基线证据见下方；事项/计划 Domain 基线的 54 例及独立复核证据另列如下；层级/整组规则基线已有 79 例与独立复核；ApplicationCore 准备基线已实际执行 116 例，定义候选截断整改后二次复核通过；公共命令解析基线已实际执行 144 例及独立复核；本轮持久候选首轮复核发现外部关闭 FK 删除父定义的损坏关系未拒绝；整改后已实际执行 174 例及新源码核对，二次复核通过，不能沿用旧结果；App、原生运行、多设备同步及安全恢复尚未验收 |
+| 下一项实质工作 | 继续核实 SQLite/WAL 生产候选门槛及后续动作/存储契约，按[最短实施交接](#最短实施交接)核对已验证的临时候选基础；App/真实库/云/安全协议仍不接入；不把共享包通过当作完整重构交付 |
 
 ### CoreContracts 基线证据
 
@@ -76,6 +76,18 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 最终 `python3 -B scripts/quality_gate.py --profile swift --format json` 汇总 passed：实际发现/逐例执行 144 例，跳过/失败/未到达均 0；新增 Syntax 7、Binding 8、TextCommandPreparation 13，共 28，旧 116 全部重跑。覆盖引号/转义/空串/Unicode 范围、声明冲突/未知及重复参数、两动作文本→领域预览、上下文截断定义拒绝、全部管道步骤预检及多目标展开错误定位；1000 次重复字面输入仅为有界正确性样例，不建立性能预算。有效编译夹具退出 0，三个身份/修订/调用错型夹具退出 1 且诊断符合预期；脚本回归 347 例通过，工作流、差异、SwiftLint、安全及注释检查 passed，Shell 无改动 skipped。首轮 142 例执行通过但有一处行长 warning；换行并补真实 token 错误位置回归后完整重跑；随后自查补齐通用布尔声明的空格显式 true/false 与省值/位置参数边界，再次完整重跑获得本节最终证据。
 
 包全部非生成文件加五个既有门禁/配置文件共 54 文件，申请前、原锁取得后及运行后摘要一致：`3b73490c3e093191bde74188ae520acaabcaba3bdb43fd5471433b370b010427`，算法沿用前文。产物 `build/areachain-command-quality.json` 与 `build/areachain-command-workflow.json` 不提交，不覆盖旧准备基线产物。独立 medium 只读复核已通过，无必修：复核者沿原锁重跑新增 28 例全部通过，另以真实模块完成 14 组字面值往返及 2 组 Unicode 错误位置探针，54 文件源码摘要一致，14 项工作流、差异及未跟踪空白检查通过，未修改仓库。源码与文档按授权保存到本地 Git，不推送远端；未构建/启动 App，未做原生、设备、真实系统或用户数据验收，完整重构 goal 尚未完成。
+
+### 临时 SQLite/GRDB 持久候选证据
+
+从 `2fb84052d683fd2ff5010038618dcb2e760cf6d9` 干净工作区接续。独立包新增 LocalData、ApplicationCore 值端口及 Domain 快照恢复校验；编码保存当前状态、时间与事实，不用重放命令读取对象。GRDB exact 7.12.0，官方 URL、MIT LICENSE、锁定修订与真实干净 checkout 已核对，见[技术候选与验证标准](#技术候选与验证标准)。仅接受系统临时子目录，App/真实库/钥匙串/云均未接入；单项本地事务不是统一动作运行时、整组提交、耐久请求去重、Outbox 或同步协议。
+
+首轮 `python3 -B scripts/quality_gate.py --profile swift --format json` 汇总 passed：发现/逐例执行 169 例，跳过/失败/未到达均 0；新增 Snapshot 6、Lifecycle 6、Failure 7、Location 4、Concurrency 2，共 25，旧 144 全部重跑。真实临时磁盘覆盖关闭重开、所有时间形状与 Unicode/确切亚秒、完整事实快照校验、定义/执行 CAS、重复身份/外键、插入及更新 trigger abort 回滚、坏记录/非有限时间、关闭连接、路径逃逸/他库/未知 schema 拒绝、同进程两个独立连接竞争与真实 busy。没有以 memory fake 代替上述磁盘场景；未验证多进程宿主、断电/SIGKILL、真实迁移、资源文件原子性或长期性能。
+
+原写连接实际查询 SQLite 3.51.0、foreign_keys=1、journal_mode=wal、synchronous=2（FULL）、busy_timeout=3000，publicStatementArguments=false；完整 compile_options 保留在质量产物。最终测试二进制 `otool -L` 链接 `/usr/lib/libsqlite3.dylib`，未启用 GRDB 的 SPI_BUILDER 或 SQLITE_ENABLE_PREUPDATE_HOOK 环境便利开关。中途 167 例实测有一处配置失败：GRDB 的 WAL 初始化把 prepareDatabase 中 FULL 改成 NORMAL；原锁单例日志确证 synchronous=1，修为 WAL 初始化后非事务设置 FULL，保留断言重跑。另修正私有时间 codec 直接存 ReferenceDate 秒，避免 epoch 加减损失亚秒精度，并补非有限损坏拒绝。
+
+门禁新增 LocalData 导入白名单与下层反向/GRDB 泄漏反例；缺少冻结 resolved 的反例先失败后修正。首次依赖解析已沿原锁/隔离 scratch 完成，最终所有 SwiftPM 阶段实际带 `--force-resolved-versions`；`Package.resolved` 与 manifest/Domain/端口/LocalData/测试/编译夹具纳入源码身份。检查器定向 126、包门禁定向 20、完整脚本 351 例通过；1 正 3 反类型编译符合，工作流、差异、SwiftLint、安全及注释检查 passed，Shell 无改动 skipped。首轮 69 文件申请前、锁后及运行后摘要一致：`f124ff7ed297053765b00f06cc8cb23854b29490b08c0696c15d63633b7b0b96`。依赖 checkout 不在该源码摘要内，另核固定修订/干净状态/许可证；生成物不提交。
+
+本轮证据为 `build/areachain-localdata-quality.json`、`build/areachain-localdata-workflow.json`、`build/areachain-localdata-package-gate-tests.log`、`build/areachain-localdata-workflow-tests.log` 与诊断 `build/areachain-localdata-pragma-diagnostic.log`，均不提交。首轮独立只读复核不通过：外部连接关闭 FK 后删除父定义，foreign_key_check 已报告孤儿执行，但候选仍可重开、读取和修改该执行。现已整改：已有库只读核对 foreign_key_check，读执行在同一 read 事务验证 scope 与可解码父定义，缺失定义仍有执行时拒绝；所有写事务前后核对 scope/FK。坏库不补父、不修补/删除/替换原件。新增 TaskStoreIntegrityTests 5 例覆盖重开/active 外部孤儿、scope 外部删除、FK 合法但父 payload 损坏、写连接 FK-off 与 trigger 删父的事务后检回滚。整改后同一唯一门禁重新 passed：174 例实际发现/执行（新增共 30，旧 144 重跑），跳过/失败/未到达均 0，脚本 351、1 正 3 反编译及适用静态/SwiftLint 检查均通过；70 文件三次摘要一致 `c7672bc5f95c66e1d5f85b85f0458df8ba2066b0cf34c11f923dfd8c4617cd10`。上述质量产物已更新为整改结果，169 及旧摘要仅为历史事实。事务前后全库 FK 扫描存在潜在规模成本，尚未取得 1 万/10 万条性能证据；二次独立只读复核已通过，无新增必修，孤儿关系缺口关闭：复核者沿原锁和严格 resolved 独立重跑相关 30 例全部通过，真实磁盘探针核对 active 读取/修改及重开拒绝原始孤儿反例，原 payload/字节保留；70 文件摘要一致，14 项工作流、差异及空白检查通过。源码与文档按用户授权保存到本地 Git，不推送远端；首轮结果仅作为整改历史。下面 U02 已知缺陷门槛仍未关闭，不能因本轮临时库通过而冻结生产候选；完整重构 goal 尚未完成。
 
 ### 恢复上下文的方法
 
@@ -512,10 +524,10 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 状态：CoreContracts、Domain 和 ApplicationCore 结构化准备基线已验证提交；本轮实施公共命令解析与两个完成动作的文本准备绑定，App 集成、提交运行时、存储/安全/同步尚未实现。
-- 目标：从唯一词法树和动作语法声明绑定文本，真实连接既有完成准备器；拒绝非法转义/未知或重复参数/目标和版本冲突，完整管道先预检并明确运行限制，正文和输出保持数据，不产生业务或系统副作用。
-- 当前文件：`Packages/AreaChainCore/Package.swift` 与[上表](#建议代码落点与文件责任) ApplicationCore 既有准备四文件及新增七个命令文件；CoreContracts/Domain 原声明保持，尚未接入 App。
-- 测试：同包 `Tests/AreaChainCoreTests/CommandExamples.swift` 提供合成夹具；本轮新增 `CommandSyntaxTests.swift`、`CommandBindingTests.swift`、`TextCommandPreparationTests.swift`，原 116 例及 `CompileFixtures` 保留。预期取自本节契约，不用被测实现生成答案。
+- 状态：CoreContracts、Domain、ApplicationCore 准备及公共命令解析基线已验证提交；本轮实施仅临时目录的 LocalData 持久候选，App/生产库/安全/同步尚未接入。
+- 目标：固定 GRDB 候选实现值端口，直接编码当前快照与事实，通过 Domain 合法修改后事务保存；真实验证关闭重开、CAS、唯一性/外键、事务失败回滚与两连接争用，不用历史重放读取对象，不涉及用户库或云/系统效果。
+- 当前文件：`Packages/AreaChainCore/Package.swift`、`Package.resolved`、Domain `OccurrenceSnapshot.swift`/`OccurrenceTransitions.swift`、ApplicationCore `TaskPersistencePort.swift` 及 LocalData 六个候选文件；端口不暴露 GRDB，尚未接入 App。
+- 测试：同包 `Tests/AreaChainCoreTests/TaskStoreExamples.swift` 创建隔离临时磁盘夹具；新增 `DomainOccurrenceSnapshotTests.swift`、`TaskStoreLifecycleTests.swift`、`TaskStoreFailureTests.swift`、`TaskStoreLocationTests.swift`、`TaskStoreConcurrencyTests.swift`、`TaskStoreIntegrityTests.swift`，旧 144 例与 `CompileFixtures` 保留；同进程两连接不冒称多进程/断电或系统库补丁验证。
 - 门禁：仅按实际需要修改上表已有检查脚本及对应测试，使唯一质量入口能发现并执行新包用例。
 - 成功标准：相关声明真编译；指定用例真执行且数量非零、无跳过，并报告用例数、命令与结果；零测试的 passed 不算通过。
 - 失败标准：跨库、重复/悬空节点与边、多父/环、过期成员或修订、unknown/incomplete 覆盖、缺失/多余/重复完成目标明确拒绝；普通完成仍只改当前执行，历史成员不受当前模板改变；未实现能力不伪造成功。
@@ -1947,7 +1959,7 @@ Release 是优化配置，优化 QA 可以使用明确测试装配；日用发�
 
 ## 技术候选与验证标准
 
-本节是 U02 选型推荐与验证规格。用户已确认同一 Apple 账户的 iCloud 为优先同步方式，不另建 AreaChain 账号；可以先本地使用，启用同步后自动同步，离线或暂时未登录不取消已具备访问条件的本地操作。具体存储库、传输装配、密钥及合并协议尚未通过原型验证，本轮不安装依赖、修改模型或创建云端资源。
+本节是 U02 选型推荐与验证规格。用户已确认同一 Apple 账户的 iCloud 为优先同步方式，不另建 AreaChain 账号；可以先本地使用，启用同步后自动同步，离线或暂时未登录不取消已具备访问条件的本地操作。具体存储库、传输装配、密钥及合并协议在该推荐形成时尚未通过原型验证；本轮已授权仅引入下述固定 GRDB 候选，在隔离临时数据库验证，本轮不创建云端资源或操作真实库。
 
 ### 推荐方向与职责
 
@@ -1976,9 +1988,11 @@ Release 是优化配置，优化 QA 可以使用明确测试装配；日用发�
 
 Core Data 并非无法实现当前契约，GRDB 也不会自动减少所有复杂度。两个本地候选采用同一领域输入、数据规模、资源接口、模拟传输及失败样例，比较新增字段/规则的改动集中程度、失败可解释性和长期维护成本；不以 API 行数或单次速度定胜负。
 
-本轮查证的 [GRDB 7.12.0](https://github.com/groue/GRDB.swift/releases/tag/v7.12.0)及对应 [Package.swift](https://github.com/groue/GRDB.swift/blob/v7.12.0/Package.swift)要求 Swift 6.1 工具链，README 列出 Xcode 16.3+、iOS 13+、macOS 10.15+、watchOS 7+。这些低于目标主版本下限，但不证明本项目组合已通过；本轮没有修改 Swift 语言模式、增加包依赖或锁定最终库版本。
+本轮查证的 [GRDB 7.12.0](https://github.com/groue/GRDB.swift/releases/tag/v7.12.0)及对应 [Package.swift](https://github.com/groue/GRDB.swift/blob/v7.12.0/Package.swift)要求 Swift 6.1 工具链，README 列出 Xcode 16.3+、iOS 13+、macOS 10.15+、watchOS 7+。这些低于目标主版本下限，但不证明本项目组合已通过；该推荐初次查证时没有修改 Swift 语言模式或增加依赖。本轮已在独立包 manifest 用官方 URL exact 7.12.0，首次解析后的 `Package.resolved` 仅有该依赖，固定修订 `92a554cd0d5e8d67cb18993c6054e73fe42c066c`；真实 checkout HEAD 一致且干净，已读官方 MIT LICENSE。未据依赖解析宣称编译、SQLite 事务或存储选型已最终验收。
 
 [GRDB 多进程共享说明](https://github.com/groue/GRDB.swift/blob/master/GRDB/Documentation.docc/DatabaseSharing.md)明确存在连接创建、锁竞争、后台挂起以及外部进程变更不被自动观察的问题；WAL 不是完整跨进程协调方案。[SQLite WAL 文档](https://www.sqlite.org/wal.html)还区分本机共享、提交和检查点，不能由启用 WAL 推导多设备同步或跨库整体原子性。实际链接的 SQLite 版本、编译选项、耐久配置及已知问题需纳入验证。
+
+2026-11-08 限定核对[SQLite 官方 WAL-reset 说明](https://www.sqlite.org/wal.html#walreset)及[3.51.3 发布记录](https://www.sqlite.org/releaselog/3_51_3.html)：官方报告该罕见损坏竞态影响上游 3.7.0–3.51.2，修复于 3.51.3 及后续，另有 3.44.6/3.50.7 回补；条件涉及同一 WAL 文件多个线程/进程连接同时写入或检查点。本机实测系统 SQLite 报 3.51.0，但 Apple 是否在该系统构建回补此修复尚未核实，不能仅凭版本字符串判定已修或未修。当前两连接 CAS/busy 测试未覆盖官方精确 WAL-reset 竞态，也不证明补丁存在。生产选型前必须核实所支持系统的具体 SQLite 修复来源/构建，或在另行评审的固定 SQLite 方案下取得修复及检查点/并发/恢复证据；未关闭前仅保留临时候选，不自动替换 SDK、全局 SQLite 或启用生产库。
 
 [Core Data 持久历史](https://developer.apple.com/documentation/coredata/consuming-relevant-store-changes)可以记录存储变化、供消费者按 token 获取；消费者状态和清理仍需设计，已清理历史可能使旧 token 失效。不能将持久历史等同业务同步日志、备份或流程执行回执。
 
@@ -2063,7 +2077,7 @@ CloudKit 批次可部分成功，冲突需业务处理；跨多个记录区域�
 
 先用隔离本地候选和模拟传输验证职责与失败路径；真实 CloudKit 验证需明确测试容器、签名、账户和写入/清理范围，初始化订阅等隐含写入也计入范围。普通设计讨论不创建这些资源。模拟传输通过不等于真实云同步通过，密文样本传输也不等于密码协议安全。
 
-最终锁定具体依赖版本前核对来源、许可证、传递依赖、实际 SQLite 链接/配置、工具链及支持系统；本轮未安装 GRDB，已创建无第三方依赖的共享纯值包 manifest；未修改 App 工程配置。若首选验证存在可修复原型错误，先定位修正；真实限制无法以可接受复杂度满足硬门槛时，再以同样证据比较替代候选，不靠偏好宣称某框架必然可靠。
+最终锁定具体依赖版本前核对来源、许可证、传递依赖、实际 SQLite 链接/配置、工具链及支持系统；本轮仅在独立共享包加入上文固定 GRDB 候选，不修改 App 工程配置；完整存储选型仍待相同契约和失败路径证据，依赖解析不代表验收通过。若首选验证存在可修复原型错误，先定位修正；真实限制无法以可接受复杂度满足硬门槛时，再以同样证据比较替代候选，不靠偏好宣称某框架必然可靠。
 
 ## 验收目标与工程治理方案
 

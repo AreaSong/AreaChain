@@ -248,7 +248,7 @@ class WorkflowCheckTests(unittest.TestCase):
                          '// import SwiftData\nlet text = "import AppKit"\n')
         self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
         for statement in ("import SwiftUI", "import AppKit", "import SwiftData", "import CloudKit",
-                          "import Security", "import Network", "import ApplicationCore", "import GRDB",
+                          "import Security", "import Network", "import ApplicationCore", "import LocalData", "import GRDB",
                           "@preconcurrency import SwiftData", "#if false\nimport class AppKit.NSView\n#endif"):
             with self.subTest(statement=statement):
                 self.write(path, statement + "\n")
@@ -276,9 +276,26 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(len(checked["issues"]), 1)
                 self.assertIn("ApplicationCore", checked["issues"][0]["message"])
 
+    def test_local_data_allows_storage_dependency_without_platform_or_sync_runtime(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        path = "Packages/AreaChainCore/Sources/LocalData/TaskStore.swift"
+        self.write(path, "import Foundation\nimport CoreContracts\nimport Domain\nimport ApplicationCore\nimport GRDB\n")
+        allowed = workflow.check_domain(self.root)
+        self.assertEqual(allowed["status"], "passed")
+        self.assertEqual(allowed["checked"], 2)
+        for statement in ("import SwiftUI", "import AppKit", "import SwiftData", "import CloudKit",
+                          "import Security", "import Network", "import SyncCore", "import PlatformAdapters",
+                          "@preconcurrency import AppKit", "#if false\nimport class SwiftUI.View\n#endif"):
+            with self.subTest(statement=statement):
+                self.write(path, statement + "\n")
+                checked = workflow.check_domain(self.root)
+                self.assertEqual(checked["status"], "failed")
+                self.assertEqual(len(checked["issues"]), 1)
+                self.assertIn("LocalData", checked["issues"][0]["message"])
+
     def test_core_contracts_cannot_reverse_import_shared_domain(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
-        for module in ("Domain", "ApplicationCore"):
+        for module in ("Domain", "ApplicationCore", "LocalData", "GRDB"):
             with self.subTest(module=module):
                 self.write("Packages/AreaChainCore/Sources/CoreContracts/Identity.swift", f"import {module}\n")
                 checked = workflow.check_domain(self.root)
