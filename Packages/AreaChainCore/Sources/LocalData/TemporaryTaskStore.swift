@@ -3,11 +3,19 @@ import CoreContracts
 import Domain
 import Foundation
 import GRDB
+import TaskStoreCoding
 
 /// 只接受已有的独立临时目录；不是生产路径、访问控制或通用数据库装配入口。
 public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistencePort, Sendable {
     public enum JournalMode: String, Sendable { case wal = "wal", rollbackDelete = "delete" }
-    let queue: DatabaseQueue
+    private let ownedQueue: DatabaseQueue
+    private let audit = WriteAuditState()
+    // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
+    var queue: DatabaseQueue {
+        audit.exposeConnection()
+        return ownedQueue
+    }
+    var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
     let scope: LibraryScope
 
     public init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
@@ -31,20 +39,197 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                     throw TaskPersistenceError.unsupportedStore
                 }
             }
-            queue = try DatabaseQueue(path: url.path, configuration: configuration)
+            ownedQueue = try DatabaseQueue(path: url.path, configuration: configuration)
             if journal == .rollbackDelete {
-                try queue.writeWithoutTransaction {
+                try ownedQueue.writeWithoutTransaction {
                     guard try String.fetchOne($0, sql: "PRAGMA journal_mode=DELETE") == "delete" else { throw TaskPersistenceError.unsupportedStore }
                 }
             }
             // GRDB 开启 WAL 时会先设置 NORMAL，必须在该初始化完成后恢复本候选声明的 FULL。
-            try queue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA synchronous = FULL") }
-            try queue.write { try TaskStoreSchema.prepare($0, scope: scope) }
+            try ownedQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA synchronous = FULL") }
+            try ownedQueue.write { try TaskStoreSchema.prepare($0, scope: scope) }
+            try ownedQueue.writeWithoutTransaction { audit.configure(try WriteAuditStamp.capture($0)) }
         } catch { throw Self.mapped(error) }
     }
 
     public func close() throws {
-        do { try queue.close() } catch { throw Self.mapped(error) }
+        do { audit.close(); try ownedQueue.close() } catch { throw Self.mapped(error) }
+    }
+
+    public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
+        try validate(definition.reference.object)
+        try validate(occurrence.reference.task)
+        guard occurrence.reference.task == definition.reference.object, occurrence.definitionRevision == definition.reference,
+              occurrence.allowsSkipping == definition.allowsSkipping, occurrence.state == .pending, occurrence.facts.isEmpty,
+              definition.availability == .active else { throw TaskPersistenceError.invalidOccurrence }
+        _ = try TaskOccurrence(restoring: occurrence.snapshot)
+        do {
+            try controlledWrite(changes: 3...3, verify: { db, _ in
+                guard try self.definition(definition.reference.object, in: db) == definition,
+                      try self.occurrence(occurrence.reference, in: db) == occurrence else { throw TaskPersistenceError.corruptRecord }
+            }) { db in
+                try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
+                    arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString])
+                try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
+                    arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString,
+                                definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(definition)])
+                try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
+                    arguments: [scope.library.rawValue.uuidString, occurrence.reference.task.object.rawValue.uuidString,
+                                occurrence.reference.occurrence.rawValue.uuidString, occurrence.revision.rawValue.uuidString,
+                                TaskSnapshotCoding.encode(occurrence)])
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func updateDefinition(_ replacement: TaskDefinition, expectedRevision: ObjectRevision) throws {
+        try validate(replacement.reference.object)
+        guard replacement.reference.revision != expectedRevision else { throw DomainValidation.unchangedRevision }
+        do {
+            try controlledWrite(changes: 1...1, verify: { db, _ in
+                guard try self.definition(replacement.reference.object, in: db) == replacement else { throw TaskPersistenceError.corruptRecord }
+                _ = try self.document(.init(object: replacement.reference.object, kind: .taskDescription), in: db)
+            }) { db in
+                let reference = replacement.reference.object
+                guard let current = try definition(reference, in: db) else { throw TaskPersistenceError.missingObject }
+                guard current.reference.revision == expectedRevision else { throw TaskPersistenceError.staleRevision }
+                try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+                    arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
+                                scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expectedRevision.rawValue.uuidString])
+                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func applyOccurrence(_ reference: OccurrenceRef, command: OccurrenceCommand,
+                                context: OccurrenceEditContext, fact: OccurrenceFactInput) throws -> OccurrenceMutation {
+        try validate(reference.task)
+        do {
+            return try controlledWrite(changes: 0...1, verify: { db, result in
+                guard try self.occurrence(reference, in: db) == result.occurrence else { throw TaskPersistenceError.corruptRecord }
+            }) { db in
+                guard let current = try occurrence(reference, in: db) else { throw TaskPersistenceError.missingObject }
+                guard current.revision == context.expectedRevision else { throw TaskPersistenceError.staleRevision }
+                let result = try current.applying(command, context: context, fact: fact)
+                guard case .changed(let changed) = result else { return result }
+                try db.execute(sql: """
+                    UPDATE occurrences SET revision = ?, payload = ?
+                    WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
+                    """, arguments: [changed.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed),
+                        reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
+                        reference.occurrence.rawValue.uuidString, context.expectedRevision.rawValue.uuidString])
+                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+                return result
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func createDocument(_ document: ContentDocument) throws {
+        try validate(document.owner.object)
+        do {
+            try controlledWrite(changes: document.owner.kind == .record ? 2...2 : 1...1, verify: { db, _ in
+                guard try self.document(document.owner, in: db) == document else { throw TaskPersistenceError.corruptRecord }
+            }) { db in
+                let owner = document.owner
+                try validateDocumentOwner(owner, in: db)
+                if owner.kind == .record {
+                    try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'record')",
+                        arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString])
+                }
+                try db.execute(sql: """
+                    INSERT INTO documents(library, object, kind, object_kind, task, revision, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString, documentKind(owner),
+                        owner.kind == .record ? "record" : "task", owner.kind == .record ? nil : owner.object.object.rawValue.uuidString,
+                        document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
+            }
+        } catch { throw documentError(error) }
+    }
+
+    public func applyDocument(_ edits: [DocumentEdit], context: DocumentEditContext) throws -> DocumentMutation {
+        try validate(context.owner.object)
+        do {
+            return try controlledWrite(changes: 0...1, verify: { db, result in
+                guard try self.document(context.owner, in: db) == result.document else { throw TaskPersistenceError.corruptRecord }
+            }) { db in
+                guard let current = try document(context.owner, in: db) else { throw TaskPersistenceError.missingObject }
+                guard current.revision == context.expectedRevision else { throw TaskPersistenceError.staleRevision }
+                let mutation = try current.applying(edits, context: context)
+                guard case .changed(let changed) = mutation else { return mutation }
+                try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+                    arguments: [changed.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed.document),
+                        scope.library.rawValue.uuidString, context.owner.object.object.rawValue.uuidString, context.expectedRevision.rawValue.uuidString])
+                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+                return mutation
+            }
+        } catch { throw documentError(error) }
+    }
+
+    private func documentError(_ error: Error) -> Error {
+        if Self.mapped(error) as? TaskPersistenceError == .invalidOccurrence { return DocumentPersistenceError.invalidDocument }
+        return Self.mapped(error)
+    }
+    public func readDefinition(_ reference: ObjectRef) throws -> TaskDefinition? {
+        try validate(reference)
+        do { return try ownedQueue.read { db in
+            try WriteAuditStamp.validateNamespace(db)
+            try TaskStoreSchema.validateRootKeys(db, scope: scope)
+            return try definition(reference, in: db)
+        } }
+        catch { throw Self.mapped(error) }
+    }
+
+    public func readOccurrence(_ reference: OccurrenceRef) throws -> TaskOccurrence? {
+        try validate(reference.task)
+        do { return try ownedQueue.read { db in
+            try WriteAuditStamp.validateNamespace(db)
+            try TaskStoreSchema.validateRootKeys(db, scope: scope)
+            return try occurrence(reference, in: db)
+        } }
+        catch { throw Self.mapped(error) }
+    }
+
+    public func readDocument(_ owner: DocumentOwner) throws -> ContentDocument? {
+        try validate(owner.object)
+        do { return try ownedQueue.read { db in
+            try WriteAuditStamp.validateNamespace(db)
+            try TaskStoreSchema.validateRootKeys(db, scope: scope)
+            return try document(owner, in: db)
+        } }
+        catch { throw Self.mapped(error) }
+    }
+
+    private func controlledWrite<Value>(changes: ClosedRange<Int64>, verify: (Database, Value) throws -> Void,
+                                        _ body: (Database) throws -> Value) throws -> Value {
+        try ownedQueue.writeWithoutTransaction { db in
+            var result: Value?
+            var stamp: WriteAuditStamp?
+            do {
+                try db.inTransaction(.immediate) {
+                    let before = try WriteAuditStamp.capture(db)
+                    if !audit.matches(before) { try fullAudit(db) }
+                    result = try body(db)
+                    let after = try WriteAuditStamp.capture(db)
+                    if audit.allowsControlledPost(before), audit.allowsControlledPost(after),
+                       before.externalVersion == after.externalVersion,
+                       changes.contains(after.localChanges - before.localChanges) {
+                        try verify(db, result!)
+                        audit.didControlledPostCheck()
+                    } else { try fullAudit(db) }
+                    stamp = after
+                    return .commit
+                }
+                // 使用事务内记录，不能用提交后新 data_version 为旧检查结果盖章。
+                audit.committed(stamp)
+                return result!
+            } catch {
+                audit.invalidate()
+                throw error
+            }
+        }
+    }
+
+    private func fullAudit(_ db: Database) throws {
+        try TaskStoreSchema.validateRelations(db, scope: scope)
+        audit.didFullAudit()
     }
 
     private static func location(root: URL, filename: String) throws -> URL {

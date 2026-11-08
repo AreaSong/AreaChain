@@ -6,24 +6,6 @@ import GRDB
 import TaskStoreCoding
 
 extension TemporaryTaskStore {
-    public func readDefinition(_ reference: ObjectRef) throws -> TaskDefinition? {
-        try validate(reference)
-        do { return try queue.read { db in
-            try TaskStoreSchema.validateRootKeys(db, scope: scope)
-            return try definition(reference, in: db)
-        } }
-        catch { throw Self.mapped(error) }
-    }
-
-    public func readOccurrence(_ reference: OccurrenceRef) throws -> TaskOccurrence? {
-        try validate(reference.task)
-        do { return try queue.read { db in
-            try TaskStoreSchema.validateRootKeys(db, scope: scope)
-            return try occurrence(reference, in: db)
-        } }
-        catch { throw Self.mapped(error) }
-    }
-
     func definition(_ reference: ObjectRef, in db: Database) throws -> TaskDefinition? {
         try TaskStoreSchema.validateScope(db, scope: scope)
         if let kind = try objectKind(reference, in: db), kind != "task" { throw DocumentPersistenceError.wrongOwnerKind }

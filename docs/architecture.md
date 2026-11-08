@@ -23,7 +23,7 @@ README.md                  项目快速入门
 
 [AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前包含 `CoreContracts`、仅依赖它的 `Domain`、依赖这两者的 `ApplicationCore`、依赖三层及固定 GRDB 的 `LocalData`、同值端口的 `CoreDataCandidate` library target、非产品 `TaskStoreCoding` 及 `AreaChainCoreTests`。CoreContracts 提供强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值；Domain 提供事项定义、稳定执行身份、当前执行状态转换、独立计划/截止/绝对提醒及显式适用性/冻结去重规则；本轮新增独立的事项/执行单父无环层级与整组完成候选值计算。前三层不实现具体仓储、访问资格、数据库事务、加密或同步；新增 LocalData 只验证临时目录的 SQLite/GRDB 保存边界，不替换下面的现有 SwiftData 架构。CoreContracts 源码仅导入 Foundation，Domain 仅导入 Foundation/CoreContracts，ApplicationCore 仅导入 Foundation/CoreContracts/Domain，类型和 UUID 不构成安全授权。整组规则只消费调用方声明的同库活执行闭合快照：冻结根及后代，不完整或未知覆盖直接拒绝，已完成/跳过/取消逐项保留，变更项复用单项完成规则。它不证明来源完整、访问资格或持久原子性。ApplicationCore 本轮仅含单项/整组完成的动作声明、类型化草稿和纯准备：使用真实 Domain 规则计算预览，保留显式目标、覆盖及完整基线，定义候选以完整绑定快照判断唯一并核对候选一致性；本轮公共命令词法/解析、声明驱动参数与管道端口预检及 TextCommandPreparer 接入这两个动作的纯准备；命令只返回搜索、帮助、准备预览或结构化错误，当前完成预览输出不能绑定为下一步执行目标，且尚无管道运行器。按钮仍只由测试夹具验证等价，没有 App 入口接入，也无提交、授权、认证或系统副作用。其余动作文本绑定、完整命令交互及动作提交运行时、重复规则生成、统计、整组持久提交与撤销等仍是[重构设计](redesign.md#共享核心接口草案)中的目标；本轮不新增应用动作或改写现有 App 的父子完成行为；旧 `SwiftDataTaskRepository.completeTodo` 仍会级联完成子项，尚未接入新 Domain。
 
-LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePort`，仅接受已存在的系统临时子目录，数据库句柄不在端口暴露。Domain 快照重建复用单项纯转换判据校验完整事实序列与终态，不重放历史命令读取状态；LocalData 编码当前状态、时间及事实，通过 Domain 修改后在本地事务中保存。已有库先只读检查 FK；执行读取同事务验证 scope 与可解码父定义，写事务前后核对 scope/FK，损坏关系拒绝且不自动修补。全库 FK 扫描的规模成本尚未测量。它不是生产装配、授权/加密、耐久请求去重、Outbox、同步或资源文件原子协议，临时库结果不能当作 U02 全部选型门槛通过。
+LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePort`，仅接受已存在的系统临时子目录，数据库句柄不在端口暴露。Domain 快照重建复用单项纯转换判据校验完整事实序列与终态，不重放历史命令读取状态；LocalData 编码当前状态、时间及事实，通过 Domain 修改后在本地事务中保存。已有库先只读检查 FK；执行读取同事务验证 scope 与可解码父定义，受控写审计或完整回退核对关系，损坏关系拒绝且不自动修补；实验规模证据见重构接续记录，生产规模门槛仍未完成。它不是生产装配、授权/加密、耐久请求去重、Outbox、同步或资源文件原子协议，临时库结果不能当作 U02 全部选型门槛通过。
 
 共享 Domain 的 ContentDocument 同时描述记录正文与事项说明，使用稳定 BlockID、表格块内 row/column ID 及 CoreContracts 位置/引用值。当前是平铺正文与至少1×1的纯文字表格，资源/对象引用仅在块级；owner.kind 是描述，不证明真实对象存在、类型或访问资格。纯编辑按 owner/ContentRevision 校验并返回完整合法新值，批内身份删后重用拒绝；正文及公开文字编辑载荷比较按 UTF-8 字面值，移动保身份，整正文复制显式新结构/出现ID及 object/block/cell 位置映射，current/fixed 目标保留。纯规则不执行 IO；DocumentPersistencePort 已将相同正文模型/编辑规则接入两个临时后端，未接现有 App 模型、编辑器、Markdown/CSV、权限或同步合并。
 
@@ -37,7 +37,7 @@ CoreDataCandidate 为同值端口的临时 SQLite-backed 对照，Core Data 上�
 
 CoreData候选对已有文件先以SDK SQLite3只读连接观察持久journal mode并拒错模式，再做只读model/库scope准入；不能先用请求mode写打开再验证。该观察不访问Core Data私有表，也不是其内部引擎版本/写连接证据。
 
-LocalData单次正文验证用精确LEFT JOIN批取父Task，保留全库校验、每Doc/父载荷验证和缺父/重复结果拒绝，仅减少该事务pass内的重复查询；没有跨操作缓存。CoreData普通context多fetch观察边界与实现均未改变。
+LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载荷验证和缺父/重复结果拒绝。临时候选受控写在私有串行连接的IMMEDIATE事务内核对data_version、total_changes、schema/config；已有完整审计记录精确匹配、固定SQL/行数且无trigger/未知对象时，采用目标后验。首次或外部变化执行完整前审计；失去资格执行完整前后审计。记录使用事务内stamp，仅COMMIT成功后仍在queue内封存，失败/关闭清除。测试借出queue可触达native句柄，因此一次借出永久回退完整审计；total_changes不覆盖native blob写，不能单独证明健康。main/temp trigger回退，未知TEMP表/视图或ATTACH直接拒绝。读不生成审计记录，保留原canonical验证并检查namespace；没有普通read跨操作缓存。该证明只适用于候选封闭连接的固定SQLite操作，不覆盖任意文件/VFS/进程内native注入。CoreData普通context观察与实现未改。
 
 包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 

@@ -6,15 +6,6 @@ import GRDB
 import TaskStoreCoding
 
 extension TemporaryTaskStore {
-    public func readDocument(_ owner: DocumentOwner) throws -> ContentDocument? {
-        try validate(owner.object)
-        do { return try queue.read { db in
-            try TaskStoreSchema.validateRootKeys(db, scope: scope)
-            return try document(owner, in: db)
-        } }
-        catch { throw Self.mapped(error) }
-    }
-
     func document(_ owner: DocumentOwner, in db: Database) throws -> ContentDocument? {
         try TaskStoreSchema.validateScope(db, scope: scope)
         try validateDocumentOwner(owner, in: db)

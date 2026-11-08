@@ -192,6 +192,22 @@ journal仅有限兼容实证：两候选默认仍WAL；GRDB显式临时DELETE/FU
 
 查询数减少是确定的机制证据，单轮wall/5样本不是产品SLA或最终后端排名；CoreData没有实施本轮优化，其波动不归因于JOIN。全库扫描/解码成本仍在，1万/10万/Release未执行/未验证，历史CoreData1000预算warning不抹除。独立只读复核已通过，无必修：复核者沿原锁重跑新4例通过，核对JOIN保record/缺父、同库/ID、逐payload/revision及重复结果拒绝，原全库审计不变；122文件摘要一致，默认/三档原始证据对应、工作流14及差异检查通过。源码与文档按授权本地提交，不推送远端；产物不提交，不操作真实库/账号/系统，不关闭WAL/生产选型或性能门槛。
 
+### GRDB临时候选受控写审计实验
+
+从 `7b98150a34d0c513fd52f497c726701bf2b40e11` 接续，仅LocalData调整写审计与入口组织，原两个写helper文件归并到私有ownedQueue所在文件；Port/schema/Domain/默认WAL、CoreData、共用codec、实验语料/计时/预算与runner不变。资格来自封闭连接固定SQL：IMMEDIATE事务内比较同连接data_version/total_changes及完整schema/config，匹配既有审计记录才省完整前审计；首次/变化先full，固定SQL行数和目标后验满足才省完整后审计。事务内stamp在COMMIT成功后仍处queue串行块封存；失败/rollback/关闭清除。借出测试queue能触达native句柄，故永久失去资格；unknown main对象或main/temp trigger完整前后回退，unknown TEMP表/视图和ATTACH拒绝不清理。读不封存，仍做原canonical验证并拒未知namespace。total_changes不覆盖native blob写，不是任意写覆盖/安全授权证明；任意文件/VFS/进程内native注入不在封闭连接证明范围。
+
+新增17例：ControlledWriteAudit7、WriteAuditMechanism5、WriteAuditFallback5。真实native blob不改变total_changes但借出后拒坏payload；外部非目标坏正文、main/temp trigger修改非目标、配置/未知schema、旧read snapshot、提交后外部commit、duplicate/真实DELETE提交busy、重开/关闭、TEMP/ATTACH均有反例。40次受控写只有1次Port内full前审计；controlledPostChecks只数事务内后验，不能称已提交次数，构造/重开验证实际工作另计。初候选272中1个dv断言失败保留 `build/areachain-write-audit-mechanism-quality.json`；定向诊断/no-op probe区分UPDATE调用与实际页提交，最终使用确切异字节提交验证dv，未放宽断言。定向机制/最终日志保留 `build/areachain-audit-dv-diagnostic.log`、`build/areachain-controlled-write-final-diagnostic.log`。
+
+最终默认 `build/areachain-controlled-write-quality.json` passed：285发现/执行、失败/跳过/未到达0，旧268含坏库/并发/Process4/模式准入全部回归；脚本368、1正3反类型、lint/helper及适用静态通过。124源码三次摘要一致 `68b444dc7ed0ca68531c38f30ad9aca9f12cb510ce316d5f1a7267fb43666926`，范围含manifest/resolved、全部包源码/tests/helper与现有门禁源；产物不提交。同源三档报告 `build/areachain-controlled-write-10-quality.json`、`-100-quality.json`、`-1000-quality.json` 与默认同一124源摘要；raw分别为 `build/storage-experiments/fae7c758-3bc6-423b-9fd7-ba5c58b72548`、`02f3b470-19e7-41ab-9a44-05ef75b11fb3`、`d503b276-2758-4219-988c-c3b07d70ace4`。仍为Mac16,8/M4 Pro/24GiB/12核、macOS26.6.2、Debug，同index语料/5样本/180hard/30soft/2GiB/8GiB，无bulk；电源/热状态未采集，不称真正冷磁盘。
+
+| 稳定对象N | GRDB真实Port种库wall | Core Data真实Port种库wall | 结果 |
+|---|---:|---:|---|
+| 10 | 0.011880s | 0.077505s | 两者完整 |
+| 100 | 0.116943s | 6.240982s | 两者完整 |
+| 1000 | 1.205993s，1000/1000 | 最后完整529/1000为179.831918s | GRDB完整；CoreData自建PID76273在180.014905s硬限exit -9/reap，后续未到达，整体warning |
+
+1000档GRDB changed/noChange/reopen五样本中位数分别0.000749750/0.000626167/0.155496334s，peak RSS60850176字节；构造/重开仍实际完整验证，不能把仅Port内审计计数当所有工作量。两个临时根均在reap后清理。相对上节JOIN源f771，观察到本次GRDB受控路径种库wall变化，但单轮/5样本不证明稳定加速、产品SLA或最终后端排名；CoreData源码未改，不将其波动归因于本优化。更旧CoreData采样少只读mode准入的差异仍按历史保留，不混同新重开基线。原CoreData1000预算warning不抹除；1万/10万/Release未执行/未验证，WAL系统补丁、生产选型及恢复等门槛未关闭。独立关键路径只读复核已通过，无必修：复核者沿原锁重跑新增17例全部通过，核对BEGIN IMMEDIATE、事务内stamp及COMMIT后仅封存旧dv、借出永久失格、异常/关闭清空、五类操作及noChange、trigger与namespace反例；124源摘要一致，默认285与三档原始产物/helper对应，workflow14及差异检查通过。本单元按授权仅本地提交，不推送；复核不表示整体数据安全或生产定稿，完整goal仍未完成。
+
 ### 恢复上下文的方法
 
 1. 从 [项目规则](../AGENTS.md)和[技能路由](../skill-routing.md)进入本节，再读[已确认方向](#已确认的产品方向)、[协作约定](#主对话与子代理协作)、[未决事项](#未决事项与后续证据)及本次任务相关章节。
