@@ -3,7 +3,9 @@ import PackageDescription
 
 var probeProducts: [Product] = []
 var probeTargets: [Target] = []
+var probeTestDependencies: [Target.Dependency] = []
 #if os(macOS)
+probeTestDependencies = ["TaskStoreProcessProbe"]
 probeProducts = [.executable(name: "TaskStoreProcessProbe", targets: ["TaskStoreProcessProbe"])]
 probeTargets = [.executableTarget(name: "TaskStoreProcessProbe", dependencies: ["CoreContracts", "Domain", "ApplicationCore", "LocalData",
     "CoreDataCandidate", "TaskStoreCoding",
@@ -31,7 +33,7 @@ let package = Package(
         .target(name: "CoreDataCandidate", dependencies: ["CoreContracts", "Domain", "ApplicationCore", "TaskStoreCoding"]),
         .testTarget(name: "AreaChainCoreTests", dependencies: ["CoreContracts", "Domain", "ApplicationCore", "LocalData",
                     "CoreDataCandidate", "TaskStoreCoding",
-                    .product(name: "GRDB", package: "GRDB.swift")],
+                    .product(name: "GRDB", package: "GRDB.swift")] + probeTestDependencies,
                     exclude: ["CompileFixtures"])
     ] + probeTargets
 )

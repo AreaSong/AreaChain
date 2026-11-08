@@ -173,9 +173,9 @@ class SwiftPackageGateTests(unittest.TestCase):
         self.assertIn("--force-resolved-versions", commands[0])
         self.assertEqual(checks[0]["status"], "passed")
 
-    def probe_runner(self, *, build_code=0, bin_path=None, executable=True):
+    def probe_runner(self, *, build_code=0, bin_path=None, executable=True, configuration="debug"):
         self.write(package.PACKAGE + "/Sources/TaskStoreProcessProbe/main.swift", "// synthetic helper\n")
-        binary = self.write("build/AreaChainCore/debug/TaskStoreProcessProbe", "synthetic executable\n")
+        binary = self.write(f"build/AreaChainCore/{configuration}/TaskStoreProcessProbe", "synthetic executable\n")
         binary.chmod(0o755 if executable else 0o644)
         commands = []
         original = self.runner()
@@ -239,7 +239,7 @@ class SwiftPackageGateTests(unittest.TestCase):
 
     def test_experiment_is_opt_in_and_runs_under_original_lock_only_after_functional_checks(self):
         _, _, run = self.probe_runner()
-        def experiment_run(root, binary, scale, digest, make_gate):
+        def experiment_run(root, binary, scale, digest, make_gate, **options):
             with (root / "build/.build.lock").open("a+") as lock:
                 with self.assertRaises(BlockingIOError):
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -341,6 +341,101 @@ class SwiftPackageGateTests(unittest.TestCase):
         result = package.compile_contract_check(self.root, run, quality.gate, [])
         self.assertEqual(result["status"], "failed")
         self.assertIn("missing SDK", result["detail"])
+
+    def test_release_propagates_to_helper_discovery_execution_and_fixture_location(self):
+        _, commands, original = self.probe_runner()
+        binary = self.write("build/AreaChainCore/release/TaskStoreProcessProbe", "release executable")
+        binary.chmod(0o755)
+        def runner(command, root, timeout):
+            result = original(command, root, timeout)
+            if command[-1] == "--show-bin-path":
+                return 0, str(binary.parent) + "\n", "", 0.1
+            return result
+        with patch.object(package.sys, "platform", "darwin"), \
+                patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")) as fixture:
+            checks = package.run_checks(self.root, runner, quality.gate, configuration="release")
+        self.assertTrue(all(c["status"] == "passed" for c in checks))
+        for command in commands:
+            if command[0] == "swift":
+                self.assertEqual(command[command.index("--configuration") + 1], "release")
+                self.assertIn("--force-resolved-versions", command)
+        options = fixture.call_args.args[3]
+        self.assertEqual(options[options.index("--configuration") + 1], "release")
+        _, _, debug_runner = self.probe_runner()
+        with patch.object(package.sys, "platform", "darwin"):
+            checks = package.run_checks(self.root, debug_runner, quality.gate, configuration="release")
+        self.assertEqual(checks[0]["status"], "blocked")
+
+
+    def test_release_fixture_uses_release_modules_and_still_rejects_zero_or_skipped_tests(self):
+        (self.root / "build/AreaChainCore").mkdir(parents=True)
+        for name in ("Valid", "IdentityMismatch", "RevisionMismatch", "InvocationMismatch"):
+            self.write(package.PACKAGE + f"/Tests/AreaChainCoreTests/CompileFixtures/{name}.swift.fixture", "let x = 1")
+        commands = []
+        def runner(command, root, timeout):
+            commands.append(command)
+            if command[-1] == "--show-bin-path":
+                return 0, str(root / "build/AreaChainCore/release") + "\n", "", 0.1
+            return (0, "", "", 0.1) if command[-1].endswith("Valid.swift") else (1, "cannot convert value of type X", "", 0.1)
+        result = package.compile_contract_check(self.root, runner, quality.gate, ["--configuration", "release"])
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(all(str(self.root / "build/AreaChainCore/release/Modules") in c for c in commands[1:]))
+        for options in ({"discovery": "none"}, {"output": "Test Case '-[AreaChainCoreTests.IdentityTests testIdentity]' skipped (0.001 seconds)."}):
+            with self.subTest(options=options), patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")):
+                checks = package.run_checks(self.root, self.runner(**options), quality.gate, configuration="release")
+                self.assertNotEqual(next(c for c in checks if c["name"] == "package-tests")["status"], "passed")
+
+
+    def test_discovery_relink_records_actual_helper_before_execution(self):
+        binary, commands, original = self.probe_runner(configuration="release")
+        original_bytes = binary.read_bytes()
+        def runner(command, root, timeout):
+            result = original(command, root, timeout)
+            if command[-1] == "list":
+                binary.write_bytes(b"testable relinked helper")
+            if "--skip-build" in command:
+                self.assertEqual(binary.read_bytes(), b"testable relinked helper")
+            return result
+        with patch.object(package.sys, "platform", "darwin"), \
+                patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")):
+            checks = package.run_checks(self.root, runner, quality.gate, configuration="release")
+        helper = next(c for c in checks if c["name"] == "package-process-helper")
+        import hashlib
+        self.assertEqual(helper["preDiscoveryBinarySha256"], hashlib.sha256(original_bytes).hexdigest())
+        self.assertEqual(helper["binarySha256"], hashlib.sha256(binary.read_bytes()).hexdigest())
+        self.assertEqual(helper["binaryIdentityPhase"], "afterDiscoveryBeforeExecution")
+        self.assertTrue(helper["binaryUnchangedAfterExecution"])
+        self.assertEqual(sum(c[:2] == ["otool", "-L"] for c in commands), 2)
+
+    def test_helper_change_during_execution_or_experiment_blocks_identity(self):
+        for stage in ("tests", "experiment"):
+            binary, _, original = self.probe_runner()
+            def runner(command, root, timeout):
+                result = original(command, root, timeout)
+                if stage == "tests" and "--skip-build" in command:
+                    binary.write_text("changed during tests")
+                return result
+            def measure(*args, **options):
+                binary.write_text("changed during experiment")
+                return quality.gate("storage-experiment", "passed")
+            with self.subTest(stage=stage), patch.object(package.sys, "platform", "darwin"), \
+                    patch.object(package, "compile_contract_check", return_value=quality.gate("types", "passed")), \
+                    patch.object(package.storage_experiment_gate, "run", side_effect=measure) as experiment:
+                checks = package.run_checks(self.root, runner, quality.gate, storage_scale=10)
+                helper = next(c for c in checks if c["name"] == "package-process-helper")
+                self.assertEqual(helper["status"], "blocked")
+                self.assertFalse(helper["binaryUnchangedAfterExecution"])
+                if stage == "tests": experiment.assert_not_called()
+
+    def test_release_symlink_to_debug_helper_is_rejected_even_within_scratch(self):
+        release = self.root / "build/AreaChainCore/release"
+        binary, _, runner = self.probe_runner(bin_path=release)
+        release.mkdir(parents=True)
+        (release / binary.name).symlink_to(binary)
+        with patch.object(package.sys, "platform", "darwin"):
+            checks = package.run_checks(self.root, runner, quality.gate, configuration="release")
+        self.assertEqual(checks[0]["status"], "blocked")
+
 
 
 if __name__ == "__main__":

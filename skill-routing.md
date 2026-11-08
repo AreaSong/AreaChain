@@ -100,7 +100,7 @@
 
 - 正文临时持久化复用同一 DocumentPersistencePort/codec 与 Domain 编辑，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 
-- 存储规模探索显式选择 `quality_gate.py --profile swift --storage-experiment-scale 10|100|1000`；默认不跑，保持原锁/strict resolved/源码身份。种库wall、单次Port、构造器、结果核对分别解释；硬/软预算、未到达与原始失败保留，不以小档替代1万/10万或通过统计选定生产后端。
+- 存储规模探索显式选择 `quality_gate.py --profile swift --storage-experiment-scale 10|100|1000|10000|100000`，共享包配置用`--package-configuration debug|release`，engine/journal显式选择（大档与DELETE仅GRDB）；默认不跑，保持原锁/strict resolved/源码身份。种库wall、单次Port、构造器、结果核对分别解释；硬/软预算、未到达与原始失败保留，不以小档替代1万/10万或通过统计选定生产后端。
 
 ### 6. 实施
 

@@ -345,6 +345,16 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
                 file.unlink()
 
+    def test_probe_fingerprint_crypto_import_cannot_leak_to_other_layers(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        self.write("Packages/AreaChainCore/Sources/TaskStoreProcessProbe/Fingerprint.swift", "import CryptoKit\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        for module in ("CoreContracts", "Domain", "ApplicationCore", "TaskStoreCoding", "LocalData", "CoreDataCandidate"):
+            with self.subTest(module=module):
+                path = self.write(f"Packages/AreaChainCore/Sources/{module}/Leak.swift", "import CryptoKit\n")
+                self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+                path.unlink()
+
     def test_process_probe_is_scanned_but_process_api_cannot_leak_into_shared_libraries(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         probe = "Packages/AreaChainCore/Sources/TaskStoreProcessProbe/main.swift"

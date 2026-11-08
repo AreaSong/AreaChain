@@ -70,6 +70,9 @@ AreaChain 是专为 macOS 打造的个人任务看板与习惯打卡助手：菜
 # 按改动跑定向 Swift 测试（默认）；分前台／后台两轮走隔离 QA
 python3 -B scripts/quality_gate.py --profile swift
 
+# 共享包使用 Release 构建与测试；不等同 App 发行，默认不运行规模探索
+python3 -B scripts/quality_gate.py --profile swift --package-configuration release
+
 # 只在用 --single 替换日常应用之前或明确需要时才跑全量；前台轮期间需离开电脑
 python3 -B scripts/quality_gate.py --profile full
 

@@ -208,6 +208,27 @@ journal仅有限兼容实证：两候选默认仍WAL；GRDB显式临时DELETE/FU
 
 1000档GRDB changed/noChange/reopen五样本中位数分别0.000749750/0.000626167/0.155496334s，peak RSS60850176字节；构造/重开仍实际完整验证，不能把仅Port内审计计数当所有工作量。两个临时根均在reap后清理。相对上节JOIN源f771，观察到本次GRDB受控路径种库wall变化，但单轮/5样本不证明稳定加速、产品SLA或最终后端排名；CoreData源码未改，不将其波动归因于本优化。更旧CoreData采样少只读mode准入的差异仍按历史保留，不混同新重开基线。原CoreData1000预算warning不抹除；1万/10万/Release未执行/未验证，WAL系统补丁、生产选型及恢复等门槛未关闭。独立关键路径只读复核已通过，无必修：复核者沿原锁重跑新增17例全部通过，核对BEGIN IMMEDIATE、事务内stamp及COMMIT后仅封存旧dv、借出永久失格、异常/关闭清空、五类操作及noChange、trigger与namespace反例；124源摘要一致，默认285与三档原始产物/helper对应，workflow14及差异检查通过。本单元按授权仅本地提交，不推送；复核不表示整体数据安全或生产定稿，完整goal仍未完成。
 
+### Release与大档存储实验取证
+
+从 `b9018a1b8a2fb49d49698c622dca33cbacc40f0e` 接续，沿唯一门禁增加共享包debug/release、engine/journal/scale显式选择，默认仍Debug且不跑长实验；不改变App构建/QA/发行策略。Release贯穿helper构建、测试发现/执行、模块定位与类型夹具，发现后记录实际helper身份并在测试/实验后复核；保留初始build SHA以解释SwiftPM test list的实际重链接。当前Release构建描述含-O/全模块优化/-enable-testing（`build/areachain-explicit-busy-release-build-settings.json`），属于测试构建。没有新runner、bulk、默认journal/Port/Domain或生产存储改动。
+
+探针改为两遍逐index生成，canonical JSON指纹只证明两遍输入语义身份，实际编码字节另计；每项/样本Foundation临时对象池及时释放，种库完整wall含再生成与对应drain，扣除再生成的数字仅是附加估计。旧源a77的Release1000/WAL峰RSS114475008B（raw `build/storage-experiments/ddec7e43-08be-4869-804c-52979cd8c6ba`），池修2fa同输入/4922255bytes/067a079d…指纹下峰34881536B（`b4e3a928-2df6-4890-be1b-eca7d1a7dfc3`）；这是受限实测，不推导无泄漏或10万内存上界。
+
+旧实验忽略顶层请求busyMilliseconds=3000而实际沿Store默认200。真实ownedQueue只读标量快照确认A/B为200/WAL或DELETE/FULL2/FKtrue；旧1万两mode均在CAS得到saved1/busy1，strict failed且未到reopen，raw `7a4ed1e7-25ba-4b11-a45f-0a5850a095ac`、`cdc7ff64-b4c8-4668-8817-49c64e8dd4eb`保留历史。现明确新GRDB explicitRequest3000V1 profile，所有open含second/reopen绑定原请求并核实际值，业务默认200不变；CoreData标notApplicable，不声称消费或观察该设置。failed结果保PID/请求身份/phase/count/闭合category并exit2，supervisor按failed聚合且不能被后引擎passed覆盖；聚合反例先red后修（`build/areachain-failed-terminal-aggregation-red.log`），没有放宽strict stale guard或外层预算。
+
+最终131源码三次摘要一致 `e14acf30185403c5b56d6fdeca437fc19a0ce118fd069035d5b6ee85ef41ad74`，含manifest/resolved、全部包源码/测试/helper/类型夹具及门禁源码。默认Debug与实际Release均298发现/执行、失败/跳过/未到达0（旧285+Protocol5/ConnectionSettings2/Configuration6）；脚本384、类型1正3反、lint/helper/静态通过。`build/areachain-explicit-busy-debug-quality.json`、`-release-quality.json`记录默认功能；`-debug-10-quality.json`、`-release-10-quality.json`的两引擎短10完整，raw `89db5ec3-99db-4c8f-b575-059cc67265a2`、`202ff4bc-de8e-4c08-a724-44da9d45e167`。实际helper SHA在list后/执行前记录，执行与实验后稳定，初始SHA另存；编译/全功能门禁时间不混入子进程种库wall。
+
+| Release GRDB规模/模式 | 真实Port种库完整wall | 整档结果 |
+|---|---:|---|
+| 10000/WAL，A/B实际3000 | 9.276685125s，10000/10000 | passed；CAS saved1/stale1，五次reopen完成 |
+| 10000/DELETE，A/B实际3000 | 21.489752500s，10000/10000 | passed；CAS saved1/stale1，五次reopen完成 |
+| 100000/WAL，A/B实际3000 | 80.691112875s，100000/100000 | failed/casBusy，saved1/busy1；reopen未到达，exit2/147.111278792s |
+| 100000/DELETE，A实际3000/B未到 | 124.849891209s，100000/100000 | warning/hardDeadline；停在secondConnectionConstructor且未记录完成，CAS/reopen未到达，180.019297500s自建PID13490 kill/exit-9/reap |
+
+四档报告前缀为 `build/areachain-explicit-busy-release-grdb-`，后缀分别 `wal-10000-quality.json`、`delete-10000-quality.json`、`wal-100000-quality.json`、`delete-100000-quality.json`；raw按同序为 `build/storage-experiments/4afbec8c-6072-47e6-913a-c963ee7f26db`、`5016af39-7101-47d9-9165-ffa408e042e2`、`23efe3b8-3451-45d1-afdb-81a08643cd8b`、`c2a90736-14e5-4cdf-9ec4-b1e3b0429576`，含完整JSONL/请求/stderr/manifest。每N个稳定对象有N正文、N/2事项/执行及N/2记录根、6N块、N表/4N单元/2N引用和1.5N实际seed API调用；1万两mode输入49247525bytes/5453d44e…指纹相同，10万两mode输入492725225bytes/e693c2fe…指纹相同，两遍实际种库身份核对通过。
+
+环境为Mac16,8/M4 Pro/24GiB/12核、macOS26.6.2，工具链/实际配置/链接/helper SHA、余盘与thermal命令输出逐组留存；pmset未提供已记录的thermal/performance/CPU power状态，不推断恒定热/电源条件。5样本、真实Port逐条种库、180hard/30soft/2GiB根/保留8GiB均未改变，无bulk，OS缓存未清空。完整1万峰RSS分别115032064/114966528B；两个10万最后资源检查报告118194176/114311168B，不冒称失败或硬杀时的最终峰。所有临时根均在reap后清理。10万完整工作负载目标未通过，实验硬限不是产品容量或SLA；CoreData大档未执行，旧CoreData1000 warning保留。系统SQLite3.51.0的Apple补丁、WAL、跨模式/跨进程恢复、断电耐久及生产选型门槛未关闭。独立只读复核已通过，无必修：复核者沿原锁在Debug/Release各重跑新增13例全部通过，supervisor17/package31/checker131/workflow14通过；131源摘要一致，八份报告/helper/raw/两遍指纹及实际-O/全模块优化/-enable-testing对应已核。配置绑定、失效、failed聚合与流式记录可信；复核不改变10万未达标结论。本单元按授权仅本地提交，不推送、不纳产物；完整goal仍未完成。
+
 ### 恢复上下文的方法
 
 1. 从 [项目规则](../AGENTS.md)和[技能路由](../skill-routing.md)进入本节，再读[已确认方向](#已确认的产品方向)、[协作约定](#主对话与子代理协作)、[未决事项](#未决事项与后续证据)及本次任务相关章节。

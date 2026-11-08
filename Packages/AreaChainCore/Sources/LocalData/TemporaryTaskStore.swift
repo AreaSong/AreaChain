@@ -5,6 +5,14 @@ import Foundation
 import GRDB
 import TaskStoreCoding
 
+/// 只读观测当前临时连接的配置值，不暴露原生句柄或授予访问资格。
+package struct TemporaryConnectionSettings: Equatable, Sendable {
+    package let busyMilliseconds: Int
+    package let journal: String
+    package let synchronous: Int
+    package let foreignKeys: Bool
+}
+
 /// 只接受已有的独立临时目录；不是生产路径、访问控制或通用数据库装配入口。
 public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistencePort, Sendable {
     public enum JournalMode: String, Sendable { case wal = "wal", rollbackDelete = "delete" }
@@ -49,6 +57,18 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             try ownedQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA synchronous = FULL") }
             try ownedQueue.write { try TaskStoreSchema.prepare($0, scope: scope) }
             try ownedQueue.writeWithoutTransaction { audit.configure(try WriteAuditStamp.capture($0)) }
+        } catch { throw Self.mapped(error) }
+    }
+
+    package func readConnectionSettings() throws -> TemporaryConnectionSettings {
+        do {
+            return try ownedQueue.writeWithoutTransaction { db in
+                guard let busy = try Int.fetchOne(db, sql: "PRAGMA busy_timeout"),
+                      let journal = try String.fetchOne(db, sql: "PRAGMA journal_mode"),
+                      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous"),
+                      let foreignKeys = try Int.fetchOne(db, sql: "PRAGMA foreign_keys") else { throw TaskPersistenceError.unavailable }
+                return .init(busyMilliseconds: busy, journal: journal, synchronous: synchronous, foreignKeys: foreignKeys == 1)
+            }
         } catch { throw Self.mapped(error) }
     }
 

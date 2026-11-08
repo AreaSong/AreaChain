@@ -96,7 +96,8 @@ def compile_contract_check(root, runner, make_gate, options):
     if check["status"] != "passed":
         return check
     modules = Path(output.strip()) / "Modules"
-    if not modules.resolve().is_relative_to((root / "build/AreaChainCore").resolve()):
+    configuration = options[options.index("--configuration") + 1] if "--configuration" in options else "debug"
+    if modules.parent.name != configuration or modules.resolve().parent.name != configuration or not modules.resolve().is_relative_to((root / "build/AreaChainCore").resolve()):
         return make_gate("package-type-contracts", "blocked", "构建模块路径不在隔离 scratch 目录。", locate)
     commands, details = [locate], []
     fixtures = root / PACKAGE / "Tests/AreaChainCoreTests/CompileFixtures"
@@ -138,7 +139,8 @@ def process_helper_check(root, runner, make_gate, options):
         return located
     binary = Path(output.strip()) / product
     scratch = (root / "build/AreaChainCore").resolve()
-    if not binary.resolve().is_relative_to(scratch) or not binary.is_file() or not os.access(binary, os.X_OK):
+    configuration = options[options.index("--configuration") + 1] if "--configuration" in options else "debug"
+    if binary.parent.name != configuration or binary.resolve().parent.name != configuration or not binary.resolve().is_relative_to(scratch) or not binary.is_file() or not os.access(binary, os.X_OK):
         return make_gate("package-process-helper", "blocked", "探针缺失、不可执行或越出本轮隔离 scratch。", [build, locate])
     linkage = ["otool", "-L", str(binary)]
     linked, output = command_check(make_gate, runner, root, "package-process-helper", linkage)
@@ -150,7 +152,40 @@ def process_helper_check(root, runner, make_gate, options):
     return linked
 
 
-def test_checks(root, runner, make_gate, options):
+def refresh_helper_identity(root, runner, make_gate, helper):
+    """test list可能以测试性设置重链接helper；记录真正执行前的同一产物。"""
+    binary = Path(helper["binaryPath"])
+    if binary.resolve().parent.name != binary.parent.name or not binary.resolve().is_relative_to((root / "build/AreaChainCore").resolve()) or not binary.is_file() or not os.access(binary, os.X_OK):
+        helper.update(status="blocked", binaryUnchangedAfterExecution=False, detail="发现后探针缺失、不可执行或越界；测试未到达。")
+        return False
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    helper["preDiscoveryBinarySha256"] = helper["binarySha256"]
+    if digest != helper["binarySha256"]:
+        command = ["otool", "-L", str(binary)]
+        linked, output = command_check(make_gate, runner, root, "package-process-helper", command)
+        helper["command"].append(command)
+        if linked["status"] != "passed":
+            helper.update(status=linked["status"], detail=linked["detail"])
+            return False
+        helper["linkedLibraries"] = output.strip()
+    helper["binarySha256"] = digest
+    helper["binaryIdentityPhase"] = "afterDiscoveryBeforeExecution"
+    return True
+
+
+def verify_helper_identity(root, helper):
+    binary = Path(helper["binaryPath"])
+    if (not binary.is_file() or not os.access(binary, os.X_OK) or
+            not binary.resolve().is_relative_to((root / "build/AreaChainCore").resolve()) or
+            binary.resolve().parent.name != binary.parent.name or
+            hashlib.sha256(binary.read_bytes()).hexdigest() != helper["binarySha256"]):
+        helper.update(status="blocked", binaryUnchangedAfterExecution=False, detail="发现后记录的探针在测试/实验期间改变，本轮身份无效。")
+        return False
+    helper["binaryUnchangedAfterExecution"] = True
+    return True
+
+
+def test_checks(root, runner, make_gate, options, helper=None):
     discovery, output = command_check(make_gate, runner, root, "package-test-discovery",
                                      ["swift", "test", *options, "list"])
     tests = discovered_tests(output)
@@ -160,6 +195,8 @@ def test_checks(root, runner, make_gate, options):
         discovery.update(status="failed", detail="测试发现为零，不能证明共享包契约已测试。")
     if discovery["status"] != "passed":
         return [discovery, make_gate("package-tests", "blocked", "测试发现失败，运行阶段未到达。")]
+    if helper and helper["status"] == "passed" and not refresh_helper_identity(root, runner, make_gate, helper):
+        return [discovery, make_gate("package-tests", "blocked", "发现后探针身份核对失败；测试未到达。")]
     result, output = command_check(make_gate, runner, root, "package-tests",
                                   ["swift", "test", *options, "--skip-build", "--no-parallel"])
     result["executionOutput"] = output
@@ -177,9 +214,12 @@ def test_checks(root, runner, make_gate, options):
     return [discovery, result, compile_contract_check(root, runner, make_gate, options)]
 
 
-def run_checks(root, runner, make_gate, build_only=False, storage_scale=None):
+def run_checks(root, runner, make_gate, build_only=False, storage_scale=None, configuration="debug",
+               storage_engine="all", storage_journal="wal"):
     root = Path(root)
     checks = []
+    if configuration not in ("debug", "release"):
+        return [make_gate("package-configuration", "failed", "未知共享包构建配置。")]
     try:
         before = snapshot(root)
         with build_lock(root):
@@ -188,7 +228,7 @@ def run_checks(root, runner, make_gate, build_only=False, storage_scale=None):
                         make_gate("package-tests", "blocked", "源码身份前置条件失败；测试未到达。")]
             options = ["--package-path", str(root / PACKAGE),
                        "--scratch-path", str(root / "build/AreaChainCore"), "--disable-keychain", "--disable-netrc",
-                       "--force-resolved-versions"]
+                       "--force-resolved-versions", "--configuration", configuration]
             helper = process_helper_check(root, runner, make_gate, options)
             if helper:
                 checks.append(helper)
@@ -198,17 +238,24 @@ def run_checks(root, runner, make_gate, build_only=False, storage_scale=None):
                 check, _ = command_check(make_gate, runner, root, "package-build", ["swift", "build", *options])
                 checks.extend([check, make_gate("package-tests", "skipped", "--build-only：未运行共享包测试。")])
             else:
-                checks.extend(test_checks(root, runner, make_gate, options))
+                checks.extend(test_checks(root, runner, make_gate, options, helper=helper))
+            if helper and helper["status"] == "passed":
+                verify_helper_identity(root, helper)
             if storage_scale is not None:
                 if (not helper or helper["status"] != "passed" or
                         any(check["status"] in {"failed", "blocked"} for check in checks)):
                     checks.append(make_gate("storage-experiment", "blocked", "功能门禁或探针前置未通过；实验未到达。"))
                 else:
                     checks.append(storage_experiment_gate.run(root, Path(helper["binaryPath"]), storage_scale,
-                                                              fingerprint(before), make_gate))
+                                                              fingerprint(before), make_gate, configuration=configuration,
+                                                              engine=storage_engine, journal=storage_journal,
+                                                              linked_libraries=helper["linkedLibraries"]))
+            if helper and helper["status"] == "passed":
+                verify_helper_identity(root, helper)
             unchanged = snapshot(root) == before
             identity = make_gate("package-source-identity", "passed" if unchanged else "blocked",
                                  "申请前、取得锁后与运行后源码一致。" if unchanged else "运行期间源码改变；本轮结果不代表最终源码。")
+            identity["configuration"] = configuration
             identity["sourceDigest"] = fingerprint(before)
             identity["sourceFiles"] = before
             checks.append(identity)

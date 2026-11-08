@@ -436,7 +436,7 @@ def check_domain(root):
                       "CoreDataCandidate": {"Foundation", "CoreData", "SQLite3", "CoreContracts", "Domain", "ApplicationCore", "TaskStoreCoding"},
                       "TaskStoreCoding": {"Foundation", "CoreContracts", "Domain", "ApplicationCore"},
                       "TaskStoreProcessProbe": {"Foundation", "Darwin", "CoreContracts", "Domain",
-                                                "ApplicationCore", "LocalData", "GRDB", "CoreDataCandidate", "TaskStoreCoding", "Dispatch"}}
+                                                "ApplicationCore", "LocalData", "GRDB", "CoreDataCandidate", "TaskStoreCoding", "Dispatch", "CryptoKit"}}
     for module in shared_modules:
         paths.extend(sorted((source / module).rglob("*.swift")))
     for path in paths:

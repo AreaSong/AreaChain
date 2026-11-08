@@ -26,6 +26,16 @@ struct ProcessProbeInput: Encodable {
     }
 }
 
+struct ProcessStorageExperimentResult: Decodable {
+    let engine: String
+    let requested: Int
+    let phase: String
+    let status: String
+    let completed: Int
+    let failureCategory: String?
+    let requestedBusyMilliseconds: Int
+}
+
 struct ProcessProbeEvent: Decodable {
     let event: String
     let pid: Int32?
@@ -36,6 +46,7 @@ struct ProcessProbeEvent: Decodable {
     let sqliteVersion: String?
     let sourceID: String?
     let compileOptions: [String]?
+    let experiment: ProcessStorageExperimentResult?
 }
 
 enum ProcessProbeFailure: Error {
@@ -55,7 +66,11 @@ final class TaskStoreProcessFixture: @unchecked Sendable {
     private var exited = false
     private var outputClosed = false
 
-    init(request: ProcessProbeInput) throws {
+    convenience init(request: ProcessProbeInput) throws {
+        try self.init(requestData: JSONEncoder().encode(request))
+    }
+
+    init(requestData: Data) throws {
         let folder = Bundle(for: TaskStoreProcessTests.self).bundleURL.deletingLastPathComponent()
             .resolvingSymlinksInPath().standardizedFileURL
         let executable = folder.appendingPathComponent("TaskStoreProcessProbe").resolvingSymlinksInPath().standardizedFileURL
@@ -78,7 +93,7 @@ final class TaskStoreProcessFixture: @unchecked Sendable {
         do {
             try process.run()
             try output.fileHandleForWriting.close(); try input.fileHandleForReading.close()
-            var data = try JSONEncoder().encode(request); data.append(0x0A)
+            var data = requestData; data.append(0x0A)
             try input.fileHandleForWriting.write(contentsOf: data)
         } catch { cleanup(); throw error }
     }

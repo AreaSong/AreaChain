@@ -13,6 +13,7 @@ enum TaskStoreProcessProbe {
     static func main() {
         do { try run() }
         catch {
+            if error is StorageExperimentReportedFailure { exit(2) }
             let category: String
             switch error as? TaskPersistenceError {
             case .busy: category = "busy"
@@ -31,7 +32,8 @@ enum TaskStoreProcessProbe {
         guard request.format == 1 else { throw TaskPersistenceError.invalidOccurrence }
         if request.mode == .storageExperiment {
             guard let experiment = request.experiment else { throw TaskPersistenceError.invalidOccurrence }
-            try StorageExperiment.run(experiment, root: URL(fileURLWithPath: request.root), library: .init(rawValue: request.library))
+            try StorageExperiment.run(experiment, root: URL(fileURLWithPath: request.root), library: .init(rawValue: request.library),
+                                      busyMilliseconds: request.busyMilliseconds)
             return
         }
         guard request.format == 1, (0...3_000).contains(request.busyMilliseconds), request.factSeconds.isFinite,

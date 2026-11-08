@@ -1,4 +1,5 @@
 #if os(macOS)
+import ApplicationCore
 import CoreContracts
 import Domain
 import Foundation
@@ -6,10 +7,39 @@ import TaskStoreCoding
 
 struct StorageExperimentInput: Decodable {
     enum Engine: String, Decodable { case grdb, coreData }
+    enum Journal: String, Decodable { case wal, delete }
+    enum Build: String, Decodable {
+        case debug, release
+        static var actual: Self {
+            #if DEBUG
+            .debug
+            #else
+            .release
+            #endif
+        }
+    }
     let engine: Engine
     let scale: Int
     let samples: Int
     let seed: Int
+    let journal: Journal
+    let build: Build
+    private(set) var connectionBusyMilliseconds: Int? = nil
+    private enum CodingKeys: String, CodingKey { case engine, scale, samples, seed, journal, build }
+
+    func bindingBusyMilliseconds(_ value: Int) throws -> Self {
+        guard (0...3_000).contains(value), connectionBusyMilliseconds == nil || connectionBusyMilliseconds == value else {
+            throw StorageExperimentIssue.invalidBusyMilliseconds
+        }
+        var bound = self
+        bound.connectionBusyMilliseconds = value
+        return bound
+    }
+
+    func validate() throws {
+        guard [10, 100, 1_000, 10_000, 100_000].contains(scale), samples == 5, seed == 7_341,
+              build == .actual, engine != .coreData || journal == .wal else { throw TaskPersistenceError.invalidOccurrence }
+    }
 }
 
 struct StorageCorpusItem: Sendable {

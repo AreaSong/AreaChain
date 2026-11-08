@@ -29,15 +29,15 @@ LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePo
 
 CoreDataCandidate 为同值端口的临时 SQLite-backed 对照，Core Data 上下文/ORM 对象保留在模块内部。两个候选共用非产品 TaskStoreCoding，原 StoredTaskValues/StoredTiming 原样移动并由 package 薄门面封装；ApplicationCore/Domain 不反向依赖编码或具体后端。Core Data 的独立 context/协调器、NS 验证与乐观锁须按实际证据解释，不把旧 GRDB 的跨进程/故障证据转移给它，也不从测试宿主已有系统 SQLite 链接推断其私有存储连接的版本、配置或补丁。
 
-正文临时持久化共用 DocumentPersistencePort/TaskStoreCoding，而不复制第二套编辑规则。schema 2 仅新建：私有 ObjectRoot 只登记 task/record，维持资料库+ObjectID 的身份边界；taskDescription 必须归属已有 Task/root，record 只有根与正文，不冒称完整记录元数据。根注册不是权限模型。旧 schema 1 以真实旧格式合成库和 live WAL 验证只读拒绝及原件保留，不迁移/重建。已有 Task/root 而无 description 合法返回 nil；record 根丢正文、根丢 Task、正文丢根或 owner 索引/载荷不一致拒绝为损坏，不隐式修补。全局根键/关联/正文扫描与解码的规模成本未测。引用值保存也不证明目标资源存在、可读或已保留；当前正文不构成版本历史/完整备份或同步格式。
+正文临时持久化共用 DocumentPersistencePort/TaskStoreCoding，而不复制第二套编辑规则。schema 2 仅新建：私有 ObjectRoot 只登记 task/record，维持资料库+ObjectID 的身份边界；taskDescription 必须归属已有 Task/root，record 只有根与正文，不冒称完整记录元数据。根注册不是权限模型。旧 schema 1 以真实旧格式合成库和 live WAL 验证只读拒绝及原件保留，不迁移/重建。已有 Task/root 而无 description 合法返回 nil；record 根丢正文、根丢 Task、正文丢根或 owner 索引/载荷不一致拒绝为损坏，不隐式修补。全局根键/关联/正文扫描与解码仍有规模成本，实验结果不代替生产目标验证。引用值保存也不证明目标资源存在、可读或已保留；当前正文不构成版本历史/完整备份或同步格式。
 
-`TaskStoreProcessProbe` 是 macOS 主机条件加入的专用测试 executable，四个共享库不依赖它。唯一包门禁预构建后，XCTest 通过同构建目录的精确 executable 启动隔离子进程，以 JSON/PID/阶段握手控制 CAS、忙锁、提交后和事务内终止；Process 控制只存在于测试/探针边界，进程终止不证明断电耐久或系统 SQLite 已修复。
+`TaskStoreProcessProbe` 是 macOS 主机条件加入的专用测试 executable，共享库不依赖它。唯一包门禁预构建后，XCTest 通过同构建目录的精确 executable 启动隔离子进程，以 JSON/PID/阶段握手控制 CAS、忙锁、提交后和事务内终止；Process 控制只存在于测试/探针边界，进程终止不证明断电耐久或系统 SQLite 已修复。
 
-存储探索只通过唯一包门禁显式opt-in，默认不运行。现有probe独立子进程逐条走真实Port，阶段JSONL与源/设备/Debug状态关联，180s硬限回收后才清理。种库、操作、构造器与核对范围分开；Core Data DELETE仅内部不兼容诊断，public仍WAL。有限10/100与GRDB1000完成、CoreData1000超预算不构成1万/10万/生产性能或后端选型证据。
+存储探索只通过唯一包门禁显式opt-in，默认不运行。现有probe独立子进程逐条走真实Port，阶段JSONL与源/设备/构建配置关联，180s硬限回收后才清理。种库、操作、构造器与核对范围分开；Core Data DELETE仅内部不兼容诊断，public仍WAL。GRDB显式3000 profile的Release1万两模式完整，10万分别CAS busy失败与180s硬限；具体证据见重构接续，CoreData大档/生产性能与最终选型未验证。
 
 CoreData候选对已有文件先以SDK SQLite3只读连接观察持久journal mode并拒错模式，再做只读model/库scope准入；不能先用请求mode写打开再验证。该观察不访问Core Data私有表，也不是其内部引擎版本/写连接证据。
 
-LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载荷验证和缺父/重复结果拒绝。临时候选受控写在私有串行连接的IMMEDIATE事务内核对data_version、total_changes、schema/config；已有完整审计记录精确匹配、固定SQL/行数且无trigger/未知对象时，采用目标后验。首次或外部变化执行完整前审计；失去资格执行完整前后审计。记录使用事务内stamp，仅COMMIT成功后仍在queue内封存，失败/关闭清除。测试借出queue可触达native句柄，因此一次借出永久回退完整审计；total_changes不覆盖native blob写，不能单独证明健康。main/temp trigger回退，未知TEMP表/视图或ATTACH直接拒绝。读不生成审计记录，保留原canonical验证并检查namespace；没有普通read跨操作缓存。该证明只适用于候选封闭连接的固定SQLite操作，不覆盖任意文件/VFS/进程内native注入。CoreData普通context观察与实现未改。
+LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载荷验证和缺父/重复结果拒绝。临时候选受控写在私有串行连接的IMMEDIATE事务内核对data_version、total_changes、schema/config；已有完整审计记录精确匹配、固定SQL/行数且无trigger/未知对象时，采用目标后验。首次或外部变化执行完整前审计；失去资格执行完整前后审计。记录使用事务内stamp，仅COMMIT成功后仍在queue内封存，失败/关闭清除。测试借出queue可触达native句柄，因此一次借出永久回退完整审计；total_changes不覆盖native blob写，不能单独证明健康。main/temp trigger回退，未知TEMP表/视图或ATTACH直接拒绝。读不生成审计记录，保留原canonical验证并检查namespace；没有普通read跨操作缓存。该证明只适用于候选封闭连接的固定SQLite操作，不覆盖任意文件/VFS/进程内native注入。CoreData普通context观察与实现未改。LocalData另提供package只读连接设置值快照，固定PRAGMA不借句柄、不提供SQL参数/回调、不封印审计；Probe以此核请求与实际A/B。
 
 包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 
