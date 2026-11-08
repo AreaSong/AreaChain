@@ -37,6 +37,8 @@ CoreDataCandidate 为同值端口的临时 SQLite-backed 对照，Core Data 上�
 
 CoreData候选对已有文件先以SDK SQLite3只读连接观察持久journal mode并拒错模式，再做只读model/库scope准入；不能先用请求mode写打开再验证。该观察不访问Core Data私有表，也不是其内部引擎版本/写连接证据。
 
+LocalData单次正文验证用精确LEFT JOIN批取父Task，保留全库校验、每Doc/父载荷验证和缺父/重复结果拒绝，仅减少该事务pass内的重复查询；没有跨操作缓存。CoreData普通context多fetch观察边界与实现均未改变。
+
 包验证复用[唯一质量入口](quality-gates.md#共享包检查)，在 `build/AreaChainCore` 构建、使用原 `build/.build.lock` 串行，记录申请前、锁后及执行后的源码摘要；包内合成测试与编译反例不能替代 App、磁盘、密码、同步或真实系统验收。
 
 ## 应用架构分层

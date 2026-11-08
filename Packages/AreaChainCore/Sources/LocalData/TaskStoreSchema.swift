@@ -99,8 +99,16 @@ enum TaskStoreSchema {
         }
     }
 
-    private static func validateDocuments(_ db: Database) throws {
-        for row in try Row.fetchAll(db, sql: "SELECT library, object, kind, revision, payload FROM documents") {
+    static func validateDocuments(_ db: Database) throws {
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT d.library, d.object, d.kind, d.revision, d.payload,
+                   t.library AS parent_library, t.object AS parent_object,
+                   t.revision AS parent_revision, t.payload AS parent_payload
+            FROM documents d LEFT JOIN tasks t
+                ON d.kind='taskDescription' AND t.library=d.library AND t.object=d.object
+            """)
+        var owners: Set<ObjectRef> = []
+        for row in rows {
             let document = try TaskSnapshotCoding.document(from: row["payload"])
             guard document.owner.object.library.rawValue.uuidString == row["library"],
                   document.owner.object.object.rawValue.uuidString == row["object"],
@@ -108,13 +116,16 @@ enum TaskStoreSchema {
                   (document.owner.kind == .record ? "record" : "taskDescription") == row["kind"] as String else {
                 throw TaskPersistenceError.corruptRecord
             }
+            // 缺父必须留下 LEFT JOIN 行接受拒绝；重复匹配也不能把一份正文静默放大或取首项。
+            guard owners.insert(document.owner.object).inserted else { throw TaskPersistenceError.corruptRecord }
             if document.owner.kind == .taskDescription {
-                guard let task = try Row.fetchOne(db, sql: "SELECT revision, payload FROM tasks WHERE library=? AND object=?",
-                    arguments: [document.owner.object.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString]) else {
+                guard let data: Data = row["parent_payload"], let revision: String = row["parent_revision"],
+                      row["parent_library"] as String? == document.owner.object.library.rawValue.uuidString,
+                      row["parent_object"] as String? == document.owner.object.object.rawValue.uuidString else {
                     throw TaskPersistenceError.corruptRecord
                 }
-                let definition = try TaskSnapshotCoding.definition(from: task["payload"])
-                guard definition.reference.object == document.owner.object, definition.reference.revision.rawValue.uuidString == task["revision"] else {
+                let definition = try TaskSnapshotCoding.definition(from: data)
+                guard definition.reference.object == document.owner.object, definition.reference.revision.rawValue.uuidString == revision else {
                     throw TaskPersistenceError.corruptRecord
                 }
             }
