@@ -20,6 +20,7 @@ struct CoreReferencePickerView: View {
                     records
                     DaybookDivider()
                     tasks
+                    if workspace.resources != nil { DaybookDivider(); resources }
                 }
             }
             HStack {
@@ -70,6 +71,26 @@ struct CoreReferencePickerView: View {
             if workspace.tasks.next != nil {
                 Button("core.task.more") { workspace.tasks.invoke(.more) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+        }
+    }
+
+    @ViewBuilder private var resources: some View {
+        if let resources = workspace.resources {
+            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                HStack {
+                    DaybookSectionHeader(title: "resources.list", icon: "doc", count: resources.items.count)
+                    Spacer()
+                    Button("core.task.refresh") { workspace.invokeResource(.refresh) }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+                if resources.items.isEmpty { DaybookEmptyState(title: "resources.empty", compact: true, alignment: .leading) }
+                ForEach(resources.items, id: \.metadata.reference.object) { item in
+                    candidate(item.metadata.reference.object, title: item.metadata.name, subtitle: item.content.filename, icon: "doc")
+                }
+                if resources.next != nil {
+                    Button("core.task.more") { workspace.invokeResource(.more) }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
             }
         }
     }

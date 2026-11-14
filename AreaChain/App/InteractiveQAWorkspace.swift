@@ -12,6 +12,7 @@ import SwiftUI
     private let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
     let tasks: CoreTaskSession
     let records: CoreRecordSession
+    let resources: CoreResourceSession
     let workspace: CoreWorkspaceSession
 
     init(descriptor: InteractiveQASessionDescriptor) throws {
@@ -22,7 +23,16 @@ import SwiftUI
         container = try AppStartup.memoryContainer()
         tasks = CoreTaskSession(port: opened, library: library)
         records = try CoreRecordSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
-        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened)
+        resources = CoreResourceSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
+        let sourceRoot = descriptor.root.appendingPathComponent("ResourceSources", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
+        let sourceInfo = try sourceRoot.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+        guard sourceInfo.isSymbolicLink == false, sourceInfo.isDirectory == true,
+              sourceRoot.resolvingSymlinksInPath().deletingLastPathComponent() == descriptor.root else {
+            throw InteractiveQASessionDescriptor.Failure.invalidSession
+        }
+        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened,
+            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot))
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -30,17 +40,20 @@ import SwiftUI
                 path: self.descriptor.root.appendingPathComponent("session.json").path,
                 identifier: self.descriptor.bundleIdentifier)
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
+            guard self.workspace.resourceWork == nil else { throw CoreResourceFailure.unresolvedRequest }
             self.workspace.cancelSearchBeforeStoreClose()
             try self.store.close()
             let next = try TemporaryTaskStore(temporaryRoot: current.root, scope: .init(library: library))
             self.store = next
             self.records.replacePort(next)
+            self.resources.replacePort(next)
             self.workspace.replaceObjectPort(next)
             self.workspace.replaceSearchPort(next)
-            _ = self.records.refresh()
+            _ = self.records.refresh(); _ = self.resources.refresh()
             return next
         }
         try tasks.refresh()
+        guard resources.refresh() else { throw CoreResourceFailure.invalidInput }
         guard records.refresh() else { throw CoreRecordFailure.invalidInput }
     }
 

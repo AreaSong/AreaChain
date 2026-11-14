@@ -10,6 +10,7 @@ struct WorkspaceSidebarView: View {
     var todos: [TodoItem]
     var onlyAllItems = false
     var coreRecordsEnabled = false
+    var coreResourcesEnabled = false
 
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
@@ -34,7 +35,12 @@ struct WorkspaceSidebarView: View {
                     sidebarTopSpacer
                     if onlyAllItems {
                         Section("sidebar.items") { tabRow(.allItems) }
-                        if coreRecordsEnabled { Section("sidebar.content") { tabRow(.diary) } }
+                        if coreRecordsEnabled {
+                            Section("sidebar.content") {
+                                tabRow(.diary)
+                                if coreResourcesEnabled { tabRow(.attachments) }
+                            }
+                        }
                     } else {
                         overviewSection
                         itemsSection(todayUnfinished: badges.todayUnfinished, pending: badges.pending)
@@ -139,7 +145,7 @@ struct WorkspaceSidebarView: View {
             && navigation.selectedTagID == nil
             && navigation.selectedTab == tab
         return WorkspaceSidebarRow(
-            titleKey: tab.titleKey,
+            titleKey: coreResourcesEnabled && tab == .attachments ? "resources.title" : tab.titleKey,
             systemImage: tab.iconName,
             badgeCount: badgeCount,
             isSelected: isSelected

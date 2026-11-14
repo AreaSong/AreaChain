@@ -7,7 +7,19 @@ struct CoreObjectPreviewView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        if let preview = workspace.preview {
+        if let resource = workspace.resourcePreview {
+            DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
+                HStack {
+                    Spacer()
+                    Button("content.preview.close") { workspace.invokePreviewClose() }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+                ScrollView {
+                    CoreResourcePreviewView(workspace: workspace, presentation: resource)
+                    backlinkList
+                }
+            }.accessibilityIdentifier("content.object.preview")
+        } else if let preview = workspace.preview {
             DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
                 HStack(alignment: .firstTextBaseline, spacing: DaybookSpacing.sm) {
                     Text(preview.object.title ?? L10n.string("content.untitled", locale: locale))

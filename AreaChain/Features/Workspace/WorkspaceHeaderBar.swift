@@ -100,6 +100,8 @@ struct WorkspaceHeaderBar: View {
             return Text("workspace.search.title")
         } else if navigation.isShowingShellPreview {
             return Text("workspace.today.title")
+        } else if coreWorkspace?.resources != nil && navigation.selectedTab == .attachments {
+            return Text("resources.title")
         } else if let tag = tags.first(where: { $0.id == navigation.selectedTagID && $0.deletedAt == nil }) {
             return Text("#\(tag.name)")
         } else {
@@ -110,6 +112,7 @@ struct WorkspaceHeaderBar: View {
     private var helpKey: LocalizedStringKey? {
         if coreWorkspace?.search?.isPresented == true || navigation.isSearching || navigation.selectedTagID != nil { return nil }
         if navigation.isShowingShellPreview { return WorkspaceTab.today.helpKey }
+        if coreWorkspace?.resources != nil && navigation.selectedTab == .attachments { return "resources.help" }
         return navigation.selectedTab.helpKey
     }
 

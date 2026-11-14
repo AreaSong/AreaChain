@@ -1,0 +1,215 @@
+import AppKit
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+
+struct CoreResourceActionInput {
+    var target: ObjectRef?
+    var reference: ContentReference?
+    var fields: [String: String] = [:]
+    var page = 1
+    var previewID: UUID?
+}
+
+enum CoreResourceOperation: String, CaseIterable {
+    case importFile = "resource.import", update = "resource.update", edit = "resource.edit", open = "resource.open"
+    case source = "resource.source", refresh = "resource.refresh", more = "resource.more"
+    case resolve = "resource.resolve", retry = "resource.retry", abandon = "resource.abandon"
+    case draftNew = "resource.draft-new", draftSave = "resource.draft-save", draftDiscard = "resource.draft-discard"
+    var command: String { String(rawValue.dropFirst("resource.".count)) }
+    var chinese: String {
+        switch self {
+        case .importFile: "导入"
+        case .update: "更新"
+        case .edit: "编辑"
+        case .open: "打开"
+        case .source: "选择文件"
+        case .refresh: "刷新"
+        case .more: "更多"
+        case .resolve: "核对结果"
+        case .retry: "重试"
+        case .abandon: "放弃未提交请求"
+        case .draftNew: "新建草稿"
+        case .draftSave: "保存草稿"
+        case .draftDiscard: "放弃草稿"
+        }
+    }
+    var registration: CommandRegistration {
+        var parameters: [CommandParameter] = []
+        if [.update, .edit, .open, .resolve, .retry, .abandon].contains(self) {
+            parameters.append(.init(key: "target", type: .target, required: true, positional: true))
+        }
+        if [.source, .draftSave, .draftDiscard].contains(self) {
+            parameters.append(.init(key: "target", type: .target, positional: true))
+        }
+        if [.importFile, .update, .source].contains(self) {
+            parameters.append(.init(key: "source", type: .text, required: self == .importFile))
+        }
+        if [.importFile, .update].contains(self) {
+            parameters += [.init(key: "name", type: .text), .init(key: "notes", type: .text), .init(key: "private", type: .boolean)]
+        }
+        if self == .open { parameters += [.init(key: "version", type: .text), .init(key: "page", type: .text)] }
+        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
+            paths: [["resource", command], ["资源", chinese]], parameters: parameters, input: .none, output: .none))
+    }
+}
+
+/// 命令和页面共用此实例；异步开始只报告处理中，提交回执才消费原输入。
+@MainActor final class CoreResourceAction: BaseAction, CoreCommandAction {
+    let operation: CoreResourceOperation
+    private weak var workspace: CoreWorkspaceSession?
+    var registration: CommandRegistration { operation.registration }
+    init(_ operation: CoreResourceOperation, workspace: CoreWorkspaceSession) {
+        self.operation = operation; self.workspace = workspace
+        super.init(id: .init(operation.rawValue), titleKey: "resources.action." + operation.command,
+            englishTitle: operation.command, chineseTitle: operation.chinese,
+            commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
+    }
+
+    func invoke(_ input: CoreResourceActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
+        guard let workspace, let resources = workspace.resources else { return result(false, "resources.unavailable") }
+        do {
+            guard workspace.resourceWork == nil else { return result(false, "resources.processing") }
+            switch operation {
+            case .refresh: return result(resources.refresh(), resources.messageKey)
+            case .more: return result(resources.loadMore(), resources.messageKey)
+            case .draftNew:
+                resources.showCreator(); workspace.revealResources(); return result(true, "core.tasks.ready")
+            case .edit:
+                let success = input.target.map(resources.open) ?? false
+                if success { workspace.revealResources() }
+                return result(success, resources.messageKey)
+            case .abandon:
+                return result(input.target.map(resources.abandonPending) ?? false, resources.messageKey)
+            case .draftDiscard:
+                let success = input.target.map(resources.discard) ?? resources.discardCreator()
+                return result(success, resources.messageKey)
+            case .source:
+                try selectSource(input, workspace: workspace, resources: resources)
+                return result(true, "resources.source.ready")
+            case .open:
+                if let previewID = input.previewID, workspace.resourcePreview?.id != previewID {
+                    return result(false, "resources.invalid")
+                }
+                guard let reference = input.reference ?? input.target.map(ContentReference.current) else { throw CoreResourceFailure.invalidInput }
+                let source = workspace.resourcePreview?.reference.object == reference.object ? workspace.resourcePreviewSearchSource : nil
+                workspace.startResourcePreview(reference, page: input.page, command: command, searchSource: source)
+                return result(false, "resources.processing")
+            case .importFile, .update:
+                try prepare(input, workspace: workspace, resources: resources)
+            case .draftSave, .resolve, .retry: break
+            }
+            let draft = input.target.flatMap { resources.drafts[$0] }
+            let operation = self.operation
+            let save: CoreResourceSaveOperation?
+            if [.resolve, .retry].contains(operation) { save = nil }
+            else if let draft { save = try resources.beginSave(draft, command: command) }
+            else { save = try resources.beginSaveCreator(command: command) }
+            workspace.resourceWork = Task { [weak workspace] in
+                let success: Bool
+                switch operation {
+                case .resolve: success = await input.target.mapAsync { await resources.resolve($0) }
+                case .retry: success = await input.target.mapAsync { await resources.retry($0) }
+                default:
+                    if let save { success = await resources.finishSave(save) }
+                    else { success = false }
+                }
+                guard let workspace else { return }
+                workspace.resourceWork = nil
+                workspace.tasks.reportFeedback(resources.messageKey)
+                if success, [.resolve, .retry].contains(operation), let command { resources.commandBuffer.acknowledge(command) }
+            }
+            return result(false, "resources.processing")
+        } catch CoreResourceFailure.unresolvedRequest { return result(false, "core.tasks.uncertain") }
+        catch { return result(false, "resources.invalid") }
+    }
+
+    private func prepare(_ input: CoreResourceActionInput, workspace: CoreWorkspaceSession, resources: CoreResourceSession) throws {
+        if operation == .importFile {
+            guard !resources.creator.isDirty else { throw CoreResourceFailure.dirtyDraft }
+            try selectSource(input, workspace: workspace, resources: resources)
+            if let name = input.fields["name"] { resources.creator.name = name }
+            if let notes = input.fields["notes"] { resources.creator.notes = notes }
+        } else {
+            guard let object = input.target, !resources.isDirty(object), resources.open(object), let draft = resources.drafts[object] else {
+                throw CoreResourceFailure.dirtyDraft
+            }
+            if input.fields["source"] != nil { try selectSource(input, workspace: workspace, resources: resources) }
+            if let name = input.fields["name"] { draft.name = name }
+            if let notes = input.fields["notes"] { draft.notes = notes }
+        }
+    }
+
+    private func selectSource(_ input: CoreResourceActionInput, workspace: CoreWorkspaceSession, resources: CoreResourceSession) throws {
+        guard let reader = workspace.resourceSourceReader else { throw CoreResourceFailure.invalidInput }
+        let url: URL
+        if let path = input.fields["source"] {
+            guard path.hasPrefix("/") else { throw CoreResourceFailure.invalidInput }
+            url = URL(fileURLWithPath: path)
+        } else {
+            let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
+            panel.directoryURL = reader.root
+            guard panel.runModal() == .OK, let selected = panel.url else { throw CancellationError() }
+            url = selected
+        }
+        let source = CoreResourceImportSource(try reader.open(url))
+        if let object = input.target {
+            guard let draft = resources.drafts[object] else { throw CoreResourceFailure.invalidInput }
+            draft.source = source
+        } else {
+            resources.creator.source = source
+            if resources.creator.name.isEmpty { resources.creator.name = source.filename }
+        }
+    }
+
+    func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
+        guard let workspace, let resources = workspace.resources else { throw CoreResourceFailure.invalidInput }
+        var input = CoreResourceActionInput()
+        for (key, values) in step.parameters {
+            guard values.count == 1 else { throw CoreResourceFailure.invalidInput }
+            switch values[0] {
+            case .text(let value): input.fields[key] = value
+            case .boolean(let value): guard !value else { throw ResourceValidation.unsupportedProtection }
+            case .target(let word):
+                input.target = try workspace.resourceTarget(word, pending: [.resolve, .retry, .abandon].contains(operation),
+                    draft: [.source, .draftSave, .draftDiscard].contains(operation))
+            default: throw CoreResourceFailure.invalidInput
+            }
+        }
+        if [.source, .draftSave, .draftDiscard].contains(operation), step.parameters["target"] == nil { input.target = resources.editing }
+        if let version = input.fields["version"] {
+            guard let object = input.target, let id = UUID(uuidString: version) else { throw CoreResourceFailure.invalidInput }
+            input.reference = .fixed(.init(object: object, contentRevision: .init(rawValue: id)))
+        }
+        if let page = input.fields["page"] {
+            guard let number = Int(page), number > 0 else { throw CoreResourceFailure.invalidInput }; input.page = number
+        }
+        let submitted = resources.commandBuffer.capture(source)
+        let output = invoke(input, command: submitted)
+        if output.success { resources.commandBuffer.acknowledge(submitted) }
+        return output
+    }
+
+    override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
+        guard case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else { throw CoreResourceFailure.invalidInput }
+        let bound = try CommandBinder.bind(syntax, registrations: CoreResourceOperation.allCases.map(\.registration))
+        guard bound.steps.count == 1, let step = bound.steps.first, step.registration.contract.id == operation.rawValue else { throw CoreResourceFailure.invalidInput }
+        let output = try performCommand(step, source: arguments.rawInput)
+        guard output.success else { throw ActionExecutionError.executionFailed(output.messageKey) }
+        return .init(message: L10n.string(String.LocalizationValue(output.messageKey), locale: .current))
+    }
+    private func result(_ success: Bool, _ key: String) -> CoreCommandResult { .init(success: success, messageKey: key) }
+}
+
+extension StandardActionCatalog {
+    static func coreResourceActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
+        CoreResourceOperation.allCases.map { CoreResourceAction($0, workspace: workspace) }
+    }
+}
+
+private extension Optional where Wrapped == ObjectRef {
+    @MainActor func mapAsync(_ action: (ObjectRef) async -> Bool) async -> Bool {
+        guard let value = self else { return false }; return await action(value)
+    }
+}

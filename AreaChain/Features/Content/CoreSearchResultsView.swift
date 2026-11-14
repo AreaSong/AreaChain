@@ -51,7 +51,7 @@ struct CoreSearchResultsView: View {
                 workspace.invokeSearch(.open, input: .init(object: hit.object.object, location: hit.locations.first, source: source))
             } label: {
                 HStack(alignment: .top, spacing: DaybookSpacing.sm) {
-                    Image(systemName: hit.kind == .task ? "list.bullet" : "note.text")
+                    Image(systemName: hit.kind == .task ? "list.bullet" : (hit.kind == .resource ? "doc" : "note.text"))
                     Text(hit.title ?? L10n.string("content.untitled", locale: locale)).font(DaybookType.body)
                     Spacer(minLength: DaybookSpacing.sm)
                 }
@@ -76,6 +76,7 @@ struct CoreSearchResultsView: View {
         let key: String
         switch location {
         case .title: key = "content.search.location.title"
+        case .notes: key = "content.search.location.notes"
         case .body(let value):
             switch value.position {
             case .object: key = "content.search.location.body"

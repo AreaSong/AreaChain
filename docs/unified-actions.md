@@ -84,7 +84,7 @@
 
 ## 显式交互 QA 的共享内容适配
 
-同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。当前47项QA动作不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
+同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项，共60项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
 - `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，不带则准备并提交完整持久操作。undo/redo只对草稿开放。稳定块/行/列ID是明确目标，不按画面序号猜。
@@ -92,7 +92,14 @@
 - `search query/next/open/cancel/clear` 与 `搜索 查询/下一页/打开/取消/清空` 共用CoreSearchAction。普通文字查询当前库Task+Record自身标题/结构正文，结果按对象合并位置；分页只切该次冻结结果。open可用明确id或完整当前结果中唯一标题，partial不按名称猜唯一；可明确title/block/row/column位置。旧UI来源不影响新查询，控制动作只消费自己的输入；content.close从搜索预览回原query/结果。
 
 
-`/` 与问号帮助从已注册 CommandDeclaration 派生路径和参数，点候选只填文字，完整命令提交才执行。普通正文参数不能覆盖富结构；同对象脏稿拒正文/争同字段编辑命令，先保存或明确放弃，读取导航和其它对象不挡。恢复定位原本机请求，不要求创建已落库；原输入代次与请求身份保留到确定回执。当前只支持普通合成库，私密明确不支持；未接持久整组、资源/收藏及完整查询语言/FTS或生产权限。入口与证据见[架构](architecture.md#原生事项的显式-qa-装配)与[本单元记录](redesign.md#记录与事项共用正文的原生验收)。
+`/` 与问号帮助从已注册 CommandDeclaration 派生路径和参数，点候选只填文字，完整命令提交才执行。普通正文参数不能覆盖富结构；同对象脏稿拒正文/争同字段编辑命令，先保存或明确放弃，读取导航和其它对象不挡。恢复定位原本机请求，不要求创建已落库；原输入代次与请求身份保留到确定回执。当前只支持普通合成库，私密明确不支持；未接持久整组、收藏及完整查询语言/FTS或生产权限；资源后续限定接入见下节。入口与证据见[架构](architecture.md#原生事项的显式-qa-装配)与[本单元记录](redesign.md#记录与事项共用正文的原生验收)。
+
+### 普通合成资源动作
+
+[CoreResourceActions.swift](../AreaChain/Services/Actions/CoreResourceActions.swift) 仅在显式资源QA装配向同一StandardActionCatalog/registry登记 `resource.import/update/edit/open/source/refresh/more/resolve/retry/abandon/draft-new/draft-save/draft-discard`，中英文声明共用帮助/补全与完整命令，页面不另写提交逻辑。import需要 `--source`，update接受名称/备注和可选来源；open可指定 `--version` 与PDF `--page`，source仅在显式ResourceSources根逐层核验文件。完整命令可直接执行，候选点击仍只填参数。正文引用目标 `--to-owner resource` 与只读 `content.open --owner resource` 沿既有统一动作扩展，不让资源成为可编辑ContentDocument。
+
+提交开始返回processing而非success；确认回执才消费原命令/草稿代次，后续输入保留。resolve/retry沿原请求；只有未形成提交请求的非在途prepare可abandon并保留草稿，unknown/indeterminate不可弃。PDF页按钮绑定当前presentation，旧source/id不取消新操作，按钮与完整content.close恢复原query/结果。资源动作未宣称持久业务撤销；AppKit输入撤销、内容版本和业务历史分别验收。限定证据与未覆盖项见[资源原生验收](redesign.md#普通合成资源的原生验收)。
+
 
 ## 全软件标准 `BaseAction` 动作目录（7 大族）
 

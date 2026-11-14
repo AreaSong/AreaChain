@@ -73,7 +73,19 @@ schema5增加resources/resource_versions，复用不含kind的全局requests主�
 
 ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件总大小上限；ResourceStreamStageInput可分块导入更大文件。ResourceRead.bytes为nil时表示实际完整校验已过、超内联预算，预览必须说明能力限制，不能显示空文件或缺失。测试实际为64MiB+1字节，不是65MiB或产品规模上限。readContentObject明确返回document或resource投影，资源不伪装ContentDocument；正文current/fixed与RelationRef复用，解除一处关系不删资源，反链仍只计当前正文。搜索只资源自身名称/备注，resourceVersion与metadata修订独立，未接PDF全文/OCR或引用目标扩展。
 
-仅普通显式临时合成库；private旧值/提议均不支持，CoreData2不实现Resource或新资源对象投影。398包例/391脚本及200源证据见[资源包证据](redesign.md#普通合成资源包证据)。App资源服务/界面仍为独立dirty单元，未完成本轮全链；父回收缺真实Core API、自动清理/永久删除、真人文件迁移、密钥/云、性能与断电均未验，不借包结果补齐。
+仅普通显式临时合成库；private旧值/提议均不支持，CoreData2不实现Resource或新资源对象投影。398包例/391脚本及200源证据见[资源包证据](redesign.md#普通合成资源包证据)。App资源服务/界面已在下述显式QA装配完成限定本机链路，证据见[资源原生验收](redesign.md#普通合成资源的原生验收)；父回收缺真实Core API，自动清理/永久删除、真人文件迁移、密钥/云、性能与断电仍未验，不借包结果补齐。
+
+### 资源的显式QA装配
+
+[CoreResourceSession](../AreaChain/Services/CoreResourceSession.swift) 与 [CoreResourceRequests](../AreaChain/Services/CoreResourceRequests.swift) 直接使用 ResourcePersistencePort；[InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 在原工作台注入同库端口和共享 CoreCommandBuffer，生产装配保持旧路径。[CoreResourcesPage](../AreaChain/Features/Workspace/CoreResourcesPage.swift) 是该QA装配唯一资源页，不使用 AttachmentStore 冒充独立对象，也不创建资源 ContentDocument。列表/目标查询/名称备注元数据读取仍同步，不能据异步字节处理宣称所有读取已离开主线程。
+
+[CoreResourceSourceReader](../AreaChain/Services/CoreResourceSource.swift) 只接受会话描述根下明确的 `ResourceSources` 来源根；装配先核根不是链接，读取逐层 openat/O_NOFOLLOW、普通单链接文件及固定FD身份/长度/修改时刻，命令里的字符串不构成读任意目录授权。来源固定后按至多1MiB分块读取，不把64MiB变成资源文件大小上限。来源变化在stage拒绝，不能悄悄改读同路径的新文件；原名只展示，不参与受管存储地址。本轮只使用自己生成的PNG、PDF、文本和二进制文件。
+
+[CoreResourceAction](../AreaChain/Services/Actions/CoreResourceActions.swift) 与 StandardActionCatalog 统一注册13种资源操作，页面和完整命令调用同实例。同步 `beginSaveCreator/beginSave` 先冻结元数据、来源、请求/对象身份和草稿代次，再由异步 `finishSave` 执行stage/commit；开始只反馈processing，不当作保存成功。确认回执后仅消费原命令代次，晚到ACK保留后续name/notes/source编辑。明确rejected解除pending并保草稿；只有尚未形成提交请求且不在处理中的prepare允许显式abandon，保留草稿供重新选择来源。已形成请求后抛错、indeterminate和resolve未找到结果仍保原请求，不开放弃，重试不换身份。本机pending尚未持久恢复到App重启；业务历史/跨重启撤销没有据此完成。
+
+[CoreResourcePreviewDecoder](../AreaChain/Services/CoreResourcePreview.swift) 仅消费已核受管字节：图片缩略图、PDF指定页栅格与有界UTF-8文本；PDF无外部链接/执行路径。超内联预算的verified metadata-only与不支持格式、受保护、损坏、版本不可用分别反馈，不把nil bytes当空成功。fixed固定确切内容版本，不等于历史元数据快照，缺旧版本不回current。[CoreResourcePreviewView](../AreaChain/Features/Content/CoreResourcePreviewView.swift) 的翻页按钮绑定当前presentation身份；过期按钮/旧searchSource先拒，不取消新意图。显式资源或正文open在发起点失效旧search-open；后发search-open失效旧资源job，按用户意图发起顺序而非IO完成顺序决定发布。PDF翻页及按钮/完整content.close保原query与结果来源。
+
+原 [CoreReferencePickerView](../AreaChain/Features/Content/CoreReferencePickerView.swift)、对象预览和正文 `to-owner resource` 走真实resource分支；事项/记录可current或fixed引用同一ObjectRef，解除出现关系不删除资源。原搜索结果页按资源名称/备注命中与resourceVersion复核，资源不生成假正文、不索引字节/文件名/PDF全文/OCR；收藏、截图捕获/资源OCR入口、父回收与物理清理仍未接。运行与失败证据集中见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 ### 当前资料库自身文字搜索
 
@@ -81,7 +93,7 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳定对象身份排序；page 只切该快照，cursor 同时绑定 library、原始 query、locale 和 snapshot ID，页大小1…200，不拼接 live 列表页。命中分别携真实元数据 ObjectRevisionRef 与可空正文 ContentVersionRef；合法无说明任务仅标题命中，open 返回 metadata-only 结果，不补造正文/版本、不选择某次执行。打开前 openSearchHit 在新只读事务权威核对身份、两类修订及原位置，失效明确 staleHit/重查，不跳相邻块。
 
-查询不写根、正文、请求或标签，不改schema5或索引，不封存受控写资格；private、错库或损坏沿普通临时合成库边界拒绝，CoreData2不实现此端口。对象/命中预算耗尽为 partial；协作取消为 cancelled，均不能展示为完整空结果。取消在准入逐行、对象/块/格与完成边界检查，单次 SQLite 语句或单文档解码不能硬中断，预算不跳过完整准入。377包例及源码证据见[搜索包证据](redesign.md#当前资料库搜索包证据)；App异步会话、统一动作与单一结果区已有本机合成QA证据，见[原生搜索验收](redesign.md#当前资料库搜索的原生验收)。377及该轮原生搜索证据未覆盖资源；资源名称/备注的包扩展由上节398证据另证，App资源全链仍待验。收藏、FTS与搜索性能预算未覆盖，完整目标继续保留。
+查询不写根、正文、请求或标签，不改schema5或索引，不封存受控写资格；private、错库或损坏沿普通临时合成库边界拒绝，CoreData2不实现此端口。对象/命中预算耗尽为 partial；协作取消为 cancelled，均不能展示为完整空结果。取消在准入逐行、对象/块/格与完成边界检查，单次 SQLite 语句或单文档解码不能硬中断，预算不跳过完整准入。377包例及源码证据见[搜索包证据](redesign.md#当前资料库搜索包证据)；App异步会话、统一动作与单一结果区已有本机合成QA证据，见[原生搜索验收](redesign.md#当前资料库搜索的原生验收)。377及该轮原生搜索证据未覆盖资源；资源名称/备注的包扩展由上节398证据另证，App资源限定全链见[资源原生验收](redesign.md#普通合成资源的原生验收)。收藏、FTS与搜索性能预算未覆盖，完整目标继续保留。
 
 [CoreSearchSession](../AreaChain/Services/CoreSearchSession.swift) 在可取消的detached worker运行同步Port读，输入沿既有120ms合并；新查询、清空、命令模式或换库立即失效旧job，发布核代次/库/query。分页仅切冻结snapshot；CoreSearchSource在渲染时冻结context/snapshot与明确位置，旧q1按钮先拒且不取消q2，同一当前快照的新open意图（包括无效目标）才失效旧open。UI控制不取得其它命令的输入消费权，完整命令只按自身原文+输入代次恢复或消费；新输入、原页草稿和pending继续保留。
 

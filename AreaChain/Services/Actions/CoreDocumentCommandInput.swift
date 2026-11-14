@@ -59,7 +59,7 @@ struct CoreDocumentCommandInput {
         let object = try workspace.objectTarget(word, owner: owner)
         if let version = try optionalUUID("version") {
             let target = ContentReference.fixed(.init(object: object, contentRevision: .init(rawValue: version)))
-            _ = try workspace.objects.readLocation(target, position: .object)
+            _ = try workspace.objects.readContentObject(target, position: .object)
             return target
         }
         return .current(object)

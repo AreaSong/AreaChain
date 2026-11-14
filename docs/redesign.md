@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 从搜索单元提交 `3bdda53519a9f2d3e687b8b444a3d7021187cdf1` 干净基线接续；普通合成Resource元数据/不可变字节版本/全局请求恢复及资源搜索投影包侧已实现，398包/391脚本通过。当前先保存包与必要边界/文档，提交后以HEAD该包单元接续；App资源链仍独立dirty未全链验收，生产与完整重构仍未完成 |
+| 所处状态 | 本轮App基线HEAD `33b044c6e4497b68051420b82375f56991bd8ba6` 已保存资源包；随后App受限来源导入→真实预览→事项/记录引用→名称备注搜索已有本机限定证据，正在精确本地提交App/资源/测试与必要docs。最终59服务实例、原生4+1与CUA见[资源原生验收](#普通合成资源的原生验收)；生产与完整重构仍未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本资源包27路径+3必要边界规则、398例/200源a17e见[资源包证据](#普通合成资源包证据)；必要既有文档同精确清单保存，排除App/资源文件/原生测试和产物。旧搜索377/182源eb42及原生证据按原单元解释，不纳build或合成资料库、不自引用hash |
-| 验证边界 | 当前398/391实过，21资源方法、1正3反/helper/源码身份及独立包复核通过；实际超inline语料为64MiB+1字节，未给总文件大小设64MiB产品上限。资源App仍待新同源全链验收，不能借旧Task/Record搜索或前置adapter结果替代；旧原生证据/失败见[原生搜索验收](#当前资料库搜索的原生验收)。无父回收、自动物理清理、真人文件迁移、私密云、性能、强杀/断电或跨OS验收 |
-| 下一项实质工作 | 完成资源App导入→预览→事项/记录引用→搜索的真实原生链，再继续完整事项/记录动作及互联；收藏、PDF全文/OCR、资源回收/清理、持久整组、重复、完整查询/动作运行时等目标保留。先完整功能后优化；真实库/钥匙串/云/安装边界不变 |
+| 源码参照 | 包398/200源a17e同源复用；脚本391在intent-static阶段复用，最终docs-static另实跑391通过。最终App测试/资源/构建输入1391路径摘要98e855见下节；精确提交清单另含必要docs，排除已提交包、build/截图/合成库和个人配置，不自引用hash |
+| 验证边界 | 最终48方法/59实例、原生4渲染参数/独立输入1例与CUA正常重开分别实过，独立复核无剩余当前must。metadata同步读、unknown仅真实store+回复故障wrapper、非真人IME、断电/性能/生产及资源OCR/截图捕获等缺口保留；旧25实例错误期待和原失败不改写成通过 |
+| 下一项实质工作 | 限定资源链本地保存后，按已确认目标继续资源OCR/截图捕获及事项/记录动作互联；收藏、PDF全文、回收清理、持久整组、重复和完整查询/动作运行时仍待后续。OCR多页组织方式未定，不把识别当隐式写目标；真实库/钥匙串/云/安装边界不变 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
@@ -351,7 +351,7 @@ CUA沿原schema4显式合成会话5E237A21执行：打开clean editor后用完�
 
 真实CUA沿原schema4显式合成会话5E237A21，85626正常退出后以修后产物启动89121，未重建库。两旧tab都查当前Task+Record；71209返回两对象并合并Record格/quote为两位置，引用目标标题只命中目标不扩来源，无匹配查询反馈明确。DeepSearch一对象11位置；唯一cell命中首次打开即由0到0.2628并完整可见，手动滚离停在0，新导航再次显露；按钮及完整content.close回原query/结果，完整search query/open/cancel/clear可达。原页DRAFT经过query/open/clear仍在且阻止CmdQ，明确放弃本轮合成draft后正常退出，已存三记录不删。准备完夹具后普通查询/预览期间主库及WAL字节hash相同，见 `build/areachain-content-search-cua-readonly.json`；最终综合 `build/areachain-content-search-cua.json` 记录1290源无漂移、正常退出与两次completion_summary。延迟竞态、预算错误、stale等以真实服务/包测试为证，不宣称都在CUA手动注入。
 
-当前仅普通合成Task+Record自身文字与当前正文；资源/收藏、私密解密、FTS/完整查询语言、搜索性能/规模预算与跨OS未交付，不借“全库”扩大支持类型。真人IME、强杀/断电、生产profiles/真实库/密钥/云/安装发布及完整重构仍未验收；不推送、不安装。后续按上文资源独立对象/字节复用决定继续完整功能，不追加可选视觉打磨。
+该搜索单元当时仅普通合成Task+Record自身文字与当前正文；资源随后另验见下节，收藏、私密解密、FTS/完整查询语言、搜索性能/规模预算与跨OS仍未交付，不借“全库”扩大支持类型。真人IME、强杀/断电、生产profiles/真实库/密钥/云/安装发布及完整重构仍未验收；不推送、不安装。后续按上文资源独立对象/字节复用决定继续完整功能，不追加可选视觉打磨。
 
 ### 普通合成资源包证据
 
@@ -363,7 +363,23 @@ CUA沿原schema4显式合成会话5E237A21执行：打开clean editor后用完�
 
 三轮真实运行red均保留：`build/areachain-resource-targeted-second.json` 实10例8失败，Foundation FileHandle无法打开目录同步；`build/areachain-resource-targeted-stream.json` 实17例15失败，严格URL对象比较误拒目录标记，修为规范path比较且保留root/parent/symlink门禁；`build/areachain-resource-history-before.json` 实1方法4断言失败，旧版本DB行丢失/篡改仍被接纳，修为资源历史baseline/output与版本行逐值核对。另首次 `resource-targeted-first.json` 为测试括号错误、编译0执行，均未覆盖原报告。DB元数据/历史损坏拒完整准入，与单个blob缺损的逐资源不可用严格分开；后者不阻断无关Task/Record。未登记字节保留供恢复，无零引用自动删除。
 
-本包与必要文档可独立本地保存，App/原生资源测试与资源文件仍是他方独立dirty单元，尚未完成真实导入到引用/搜索的本轮全链。父回收没有真实Core API，本轮没有编假流程；无自动清理/永久删除、真人文件批量导入/迁移、私密/密钥/云、安全或完整性能实验，CoreData2不支持Resource。真实并发限同机两连接，连接重开与DELETE COMMIT busy不能称进程崩溃或断电。保留截图/OCR/网络抓取及收藏后续接同资源能力的完整目标；不安装、不推送、不发布。
+该包单元已独立保存于 `33b044c`；当时App/原生测试仍是独立dirty单元，后续限定全链见[资源原生验收](#普通合成资源的原生验收)，不倒填包提交时的证据。父回收没有真实Core API，本轮没有编假流程；无自动清理/永久删除、真人文件批量导入/迁移、私密/密钥/云、安全或完整性能实验，CoreData2不支持Resource。真实并发限同机两连接，连接重开与DELETE COMMIT busy不能称进程崩溃或断电。保留截图/OCR/网络抓取及收藏后续接同资源能力的完整目标；不安装、不推送、不发布。
+
+### 普通合成资源的原生验收
+
+2026-11-14 从资源包基线 `33b044c` 接续，仅在同一原生App的显式QA装配实现资源链，生产仍走旧路径。原MainSplit唯一资源页、13个统一动作、共享命令buffer与ResourcePersistencePort直接相连；不以旧AttachmentStore或假ContentDocument替代资源。来源只在该描述根下ResourceSources固定FD/拒链接/分块读取，64MiB仅inline预算。图片、PDF指定页栅格和有界文本，与unsupported/verified metadata-only分别显示；fixed只固定真实字节版本，不承诺历史元数据快照。契约见[资源装配](architecture.md#资源的显式qa装配)。
+
+最终服务handle39439沿原锁及resource-session独立QA身份运行CoreResourceSessionTests、CoreResourceWorkspaceTests与既有CoreRecordWorkspaceTests/CoreSearchActionTests/CoreSearchSessionTests，实际48方法/59实例，失败0、跳过0，见 `build/resource-workspace-intent-service-evidence.json`。覆盖同步begin冻结后异步finish、完整Action调用后同Actor不yield修改name/notes/source仍只提交旧输入并保尾编辑、双invoke拒重复；真实import/update/current-fixed、双消费者引用/移除不删、名称备注搜索、来源/foreign拒绝及恢复。最新意图按发起顺序：旧search B读在途后显式resource或直接doc A后发，A获发布；资源A先发、search/doc B后发，A晚到不覆盖B。正文/metadata两类旧B、相反方向及旧searchSource/PDF presentation ID拒绝均有屏障反例。
+
+最新源原生两轮串行：handle2223实际4渲染参数（中英文×浅深色，每例正常/最小窗口及PNG预览、资源header AX断言）；handle72916实际1输入例（marked text防⌘Return提交，隔离准备历史后单次insert/undo/redo与真保存），均退出0且无失败跳过。证据为 `build/resource-native-final-rendering-evidence.json`、`build/resource-native-final-input-evidence.json`；`build/resource-native-final-attachments` 两张宿主PNG已查看，这是测试宿主而非真实CUA截图/真人IME。
+
+handle94412交互构建退出0，实际身份 `com.areachain.privacy-qa.interactive`/interactive，仅sandbox/get-task-allow，实物SHA与签名核对见 `build/resource-interactive-final-identity.json`。CUA仅在22D83B49-C52F-4127-B0D7-90F318B894A8显式临时会话、自己生成的PNG/PDF/txt/bin操作：PDF搜索→翻页→按钮关闭及完整page/close命令均保同query/结果；更新current为文本后fixed仍为旧PNG；双Task/Record反链2、反链→正文引用→当前资源、备注搜索1/1均观察。dirty拒另一import且保原命令；自生成来源变化令保存失败/count仍2，可abandon并保草稿，重新选择后真Saved/count3，binary明确unsupported。正常⌘Q后同库同产物重开，current/fixed、反链2、PDF页和恢复资源仍可读；最后再⌘Q，重开进程退出0/无匹配会话PID，已发completion_summary。事实见 `build/resource-interactive-final-evidence.json`；inline查看了真实蓝PNG/橙PDF栅格，来源与宿主PNG分开。一次CoreGraphics PDF探测warning保留在日志，不宣称全部输入无警告。
+
+1391个App/测试/资源/构建输入在服务、两轮原生及交互前后逐SHA一致，摘要 `98e855d05da87be2828a776b0a43549aee1b120b4abd684bb8168e4e16e08aee`，见 `build/resource-workspace-intent-input.json`；算法为排序 `path:sha256(bytes)` 换行连接且无尾换行后SHA256。非构建静态见 `build/areachain-resource-app-intent-static.json`：最新2源增量与同源既有21 Swift、37双语文案/13动态动作键，workflow14/diff/strict lint/security/comment/performance通过。200包源a17e/398仍同源复用；35脚本输入/391在该intent-static阶段复用，最终docs-static `build/resource-app-docs-final-quality.json` 实际执行unittest discover共391例、8.016秒全部通过（门禁步骤8.119秒），不沿用复用措辞。必要docs编辑后另核workflow/diff和精确提交清单，不纳已提交包、build/截图/临时库或个人配置。
+
+失败历史不覆盖：99169新DaybookTextEditor参数不符、59778新测试reference参数/非public CommandWord误用均编译失败；25821实4/5，最后误用Doc专用端口读资源而失败，改为真实readContentObject.resource断言；77243服务5/5及渲染4参数过，撤销测试把组合与后插入并在同undo组而失败，按既有独立输入序列修后另验。96610旧22方法/25实例虽全过，却误把B先发/A后发写成B应胜；该错误期待及68120旧57不作最终意图证明。独立复核纠正后最终59实过、无剩余当前服务must。前7格式失败报告保留，修后静态另证；普通生产build仍缺本机app/widget profiles，QA通过不覆盖。
+
+未覆盖：metadata列表/目标查询仍同步；unknown/indeterminate仅真实store加受控回复故障wrapper，未在真实无故障注入App确定诱发；延迟竞态靠服务屏障而非真人UI时序。AppKit组合文本不是真人IME；未验App重启恢复pending、强杀/断电、性能/规模、多OS、生产真实库/密钥/云或发行。资源OCR、截图捕获、PDF全文/收藏、父回收、清理/永久删除和持久业务撤销未接；没有永久删除、安装、推送或发布。398/391、59、4+1与CUA各层分别解释，不称完整重构完成。
 
 ### 恢复上下文的方法
 
@@ -801,8 +817,8 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 当前单元：普通合成Resource聚合/不可变受管字节/全局请求恢复及搜索投影，398包/391脚本/200源a17e已取证，见[资源包证据](#普通合成资源包证据)；精确包+必要规则/文档本地收尾，排除独立App dirty，不追加可选视觉优化。
-- 后续范围：完成资源App导入→预览→事项/记录引用→搜索的真实原生全链，再继续完整事项/整组与互联；保留同对象脏草稿、旧CAS与失败输入，不把包或旧搜索QA写成资源全链交付。
+- 当前单元：包已在33b044c保存；资源App限定链已有59服务实例、原生4+1与同库CUA/正常重开证据，见[资源原生验收](#普通合成资源的原生验收)。实现冻结，精确App/资源/测试/必要docs本地收尾，不追加视觉优化。
+- 后续范围：资源OCR/截图捕获及完整事项/整组与互联按已确认目标继续；多页组织仍需决定，识别不隐式写目标。保留同对象脏草稿、旧CAS与失败输入，各单元证据不互相替代。
 - 验收：声明真实编译、相关用例实际执行且无跳过，报告发现/执行/失败/未到达数；事项链路检查成功、重复请求、过期修订、事务失败与结果保留，普通完成只改当前执行、整组保持冻结范围与闭合校验，不伪造部分成功。
 - 原生边界：交互式隔离QA已有[明确授权与限制](#接续入口与当前状态)，本机限定证据已取得，整体缺口仍保留；只用独立身份和显式临时合成资料库，不接日用数据/钥匙串/云、不自动安装，真实界面结果另行取证。
 - 收尾：最终源码适用门禁后由未参与实现者独立只读复核关键路径；有必修则整改、重验并复核，结果就地回填后按授权精确本地提交。长实验warning、旧失败及未验证能力不能被局部通过覆盖。

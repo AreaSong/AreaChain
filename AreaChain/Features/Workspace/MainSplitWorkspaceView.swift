@@ -90,7 +90,7 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             todos: todos,
-            onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil
+            onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil, coreResourcesEnabled: coreWorkspace?.resources != nil
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -278,6 +278,8 @@ struct MainSplitWorkspaceView: View {
             CoreObjectPreviewView(workspace: coreWorkspace)
         } else if let coreWorkspace, let search = coreWorkspace.search, search.isPresented {
             CoreSearchResultsView(workspace: coreWorkspace, search: search)
+        } else if let coreWorkspace, coreWorkspace.resources != nil, navigation.selectedTab == .attachments {
+            CoreResourcesPage(workspace: coreWorkspace)
         } else if let coreWorkspace, navigation.selectedTab == .diary {
             CoreRecordsPage(workspace: coreWorkspace)
         } else if let coreTasks {

@@ -49,7 +49,8 @@ enum CoreDocumentActionKind: String, CaseIterable {
         if [.setCell, .removeColumn, .moveColumn].contains(self) { parameters.append(.init(key: "column", type: .text, required: true)) }
         if self == .checklist { parameters.append(.init(key: "checked", type: .boolean, required: true)) }
         if [.insertReference, .replaceReference].contains(self) {
-            parameters += [.init(key: "to", type: .target, required: true), .init(key: "to-owner", type: .choice(["task", "record"]), required: true),
+            parameters += [.init(key: "to", type: .target, required: true),
+                           .init(key: "to-owner", type: .choice(["task", "record", "resource"]), required: true),
                            .init(key: "version", type: .text)]
         }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(paths: [["content", command], ["正文", chinese]],

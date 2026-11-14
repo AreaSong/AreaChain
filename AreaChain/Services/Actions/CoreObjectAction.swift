@@ -23,7 +23,7 @@ enum CoreObjectOperation: String, CaseIterable {
         .init(contract: .init(id: rawValue, version: 1), syntax: .init(
             paths: [["content", english], ["正文", chinese]],
             parameters: self == .close ? [] : [.init(key: "target", type: .target, required: true, positional: true),
-                .init(key: "owner", type: .choice(["task", "record"]), required: true),
+                .init(key: "owner", type: .choice(["task", "record", "resource"]), required: true),
                 .init(key: "version", type: .text), .init(key: "block", type: .text),
                 .init(key: "row", type: .text), .init(key: "column", type: .text)], input: .none, output: .none))
     }
@@ -76,7 +76,7 @@ enum CoreObjectOperation: String, CaseIterable {
         else { throw CoreContentFailure.invalidTarget }
         let reference: ContentReference = version.map { .fixed(.init(object: object, contentRevision: .init(rawValue: $0))) } ?? .current(object)
         let submitted = workspace.tasks.commandBuffer.capture(source)
-        let success = workspace.open(reference, position: position)
+        let success = workspace.open(reference, position: position, command: submitted)
         if success { workspace.tasks.commandBuffer.acknowledge(submitted) }
         return .init(success: success, messageKey: workspace.messageKey)
     }
