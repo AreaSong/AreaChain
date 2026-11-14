@@ -49,14 +49,17 @@ private struct Metadata: Codable {
 private struct Version: Codable {
     let library: String, object: String, revision: String, filename: String, mediaType: String, digest: String
     let byteCount: Int
+    let capture: StoredCaptureProvenance?
     init(_ value: ResourceContentVersion) {
         library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
         revision = value.reference.contentRevision.rawValue.uuidString; filename = value.filename; mediaType = value.mediaType
         digest = value.digest; byteCount = value.byteCount
+        capture = value.capture.map(StoredCaptureProvenance.init)
     }
     func value() throws -> ResourceContentVersion {
         try .init(reference: .init(object: StoreCoding.object(library: library, object: object),
-            contentRevision: .init(rawValue: StoreCoding.uuid(revision))), filename: filename, mediaType: mediaType, byteCount: byteCount, digest: digest)
+            contentRevision: .init(rawValue: StoreCoding.uuid(revision))), filename: filename, mediaType: mediaType, byteCount: byteCount,
+            digest: digest, capture: capture?.value())
     }
 }
 private struct Snapshot: Codable {

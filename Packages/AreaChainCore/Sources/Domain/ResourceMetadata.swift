@@ -34,15 +34,18 @@ public struct ResourceContentVersion: Equatable, Sendable {
     public let mediaType: String
     public let byteCount: Int
     public let digest: String
-    public init(reference: ContentVersionRef, filename: String, mediaType: String, byteCount: Int, digest: String) throws {
+    public let capture: CaptureProvenance?
+    public init(reference: ContentVersionRef, filename: String, mediaType: String, byteCount: Int, digest: String,
+                capture: CaptureProvenance? = nil) throws {
         guard !filename.isEmpty, !mediaType.isEmpty, byteCount >= 0, digest.utf8.count == 64,
               digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
             throw ResourceValidation.invalidVersion
         }
         self.reference = reference; self.filename = filename; self.mediaType = mediaType; self.byteCount = byteCount; self.digest = digest
+        self.capture = capture
     }
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.reference == rhs.reference && lhs.filename.utf8.elementsEqual(rhs.filename.utf8) &&
-            lhs.mediaType.utf8.elementsEqual(rhs.mediaType.utf8) && lhs.byteCount == rhs.byteCount && lhs.digest == rhs.digest
+            lhs.mediaType.utf8.elementsEqual(rhs.mediaType.utf8) && lhs.byteCount == rhs.byteCount && lhs.digest == rhs.digest && lhs.capture == rhs.capture
     }
 }

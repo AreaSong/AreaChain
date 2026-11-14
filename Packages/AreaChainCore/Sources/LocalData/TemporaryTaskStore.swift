@@ -14,6 +14,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let audit = WriteAuditState()
     private let resourceBytes: ResourceByteStore
     private let ocrStore: OCRLocalStore
+    private let capturedImports: CapturedImportStore
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()
@@ -37,17 +38,12 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         ownedQueue = try TemporaryStoreOpening.open(url: url, scope: scope, busyTimeout: busyTimeout, journal: journal,
                                                    audit: audit, auditTrace: auditTrace)
         ocrStore = .init(queue: ownedQueue, scope: scope, audit: audit)
+        capturedImports = .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes)
     }
 
     package func readConnectionSettings() throws -> TemporaryConnectionSettings {
         do {
-            return try ownedQueue.writeWithoutTransaction { db in
-                guard let busy = try Int.fetchOne(db, sql: "PRAGMA busy_timeout"),
-                      let journal = try String.fetchOne(db, sql: "PRAGMA journal_mode"),
-                      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous"),
-                      let foreignKeys = try Int.fetchOne(db, sql: "PRAGMA foreign_keys") else { throw TaskPersistenceError.unavailable }
-                return .init(busyMilliseconds: busy, journal: journal, synchronous: synchronous, foreignKeys: foreignKeys == 1)
-            }
+            return try ownedQueue.writeWithoutTransaction(Self.primitiveConnectionSettings)
         } catch { throw Self.mapped(error) }
     }
 
@@ -78,10 +74,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 let reference = replacement.reference.object
                 guard let current = try definition(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
                 guard current.reference.revision == expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
-                try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
-                    arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
-                                scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expectedRevision.rawValue.uuidString])
-                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+                try updatePrimitiveDefinition(replacement, expected: expectedRevision, in: db)
             }
         } catch { throw Self.mapped(error) }
     }
@@ -97,13 +90,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let result = try current.applying(command, context: context, fact: fact)
                 guard case .changed(let changed) = result else { return result }
-                try db.execute(sql: """
-                    UPDATE occurrences SET revision = ?, payload = ?
-                    WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
-                    """, arguments: [changed.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed),
-                        reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
-                        reference.occurrence.rawValue.uuidString, context.expectedRevision.rawValue.uuidString])
-                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+                try writePrimitiveOccurrence(changed, expected: context.expectedRevision, in: db)
                 return result
             }
         } catch { throw Self.mapped(error) }
@@ -132,10 +119,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let mutation = try current.applying(edits, context: context)
                 guard case .changed(let changed) = mutation else { return mutation }
-                try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
-                    arguments: [changed.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed.document),
-                        scope.library.rawValue.uuidString, context.owner.object.object.rawValue.uuidString, context.expectedRevision.rawValue.uuidString])
-                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+                try writePrimitiveDocument(changed.document, expected: context.expectedRevision, in: db)
                 return mutation
             }
         } catch { throw documentError(error) }
@@ -494,4 +478,22 @@ extension TemporaryTaskStore: OCRPersistencePort {
     }
     public func commitOCR(_ request: LocalOCRRequest) throws -> CommitOutcome<OCRJobSnapshot> { try ocrStore.commitOCR(request) }
     public func resolveOCR(_ reference: CommitRequestRef) throws -> CommitOutcome<OCRJobSnapshot>? { try ocrStore.resolveOCR(reference) }
+}
+
+extension TemporaryTaskStore: CapturedImportPort {
+    public func prepareCapturedImport(_ input: CapturedImportInput, bytes: any ResourceByteSource) throws -> CapturedImportPreparation {
+        try capturedImports.prepare(input, source: bytes)
+    }
+    public func readCapturedImport(_ reference: CommitRequestRef) throws -> CapturedImportSnapshot? { try capturedImports.read(reference) }
+    public func listCapturedImports(limit: Int, after: CommitRequestRef? = nil) throws -> CapturedImportPage {
+        try capturedImports.page(limit: limit, after: after)
+    }
+    public func openCapturedImport(_ reference: CommitRequestRef) throws -> ResourceVersionRead { try capturedImports.open(reference) }
+    public func publishCapturedImport(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot> {
+        guard let saved = try capturedImports.read(reference) else { throw ResourceValidation.missingBytes }
+        if let publication = saved.publication { return publication }; return try commitResource(saved.request)
+    }
+    public func resolveCapturedImport(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {
+        try capturedImports.read(reference)?.publication
+    }
 }

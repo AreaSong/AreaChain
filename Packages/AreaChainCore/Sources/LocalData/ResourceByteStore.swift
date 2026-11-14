@@ -35,7 +35,7 @@ struct ResourceByteStore: Sendable {
     func stage(_ input: ResourceStageInput) throws -> ResourceContentVersion {
         guard input.data.count <= ResourceStageInput.maximumInlineByteCount else { throw ResourceValidation.byteBudget }
         return try stage(.init(request: input.request, version: input.version, filename: input.filename,
-            mediaType: input.mediaType, source: InlineSource(data: input.data)))
+            mediaType: input.mediaType, source: InlineSource(data: input.data), capture: input.capture))
     }
     func stage(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
         guard input.request.library == scope.library, input.version.object.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
@@ -57,7 +57,7 @@ struct ResourceByteStore: Sendable {
         try writer.synchronize(); try synchronize(temporary)
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let version = try ResourceContentVersion(reference: input.version, filename: input.filename,
-            mediaType: input.mediaType, byteCount: offset, digest: digest)
+            mediaType: input.mediaType, byteCount: offset, digest: digest, capture: input.capture)
         let target = try blobURL(version)
         if FileManager.default.fileExists(atPath: target.path) { _ = try read(version) }
         else {

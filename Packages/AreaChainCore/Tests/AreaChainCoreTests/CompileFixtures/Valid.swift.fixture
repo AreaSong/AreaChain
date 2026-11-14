@@ -76,3 +76,15 @@ func publicOCRPorts(port: any OCRPersistencePort, resources: any ResourcePersist
             sectionTitles: job.pages.map { "Page \($0.input.page)" })
     }
 }
+
+func publicCapturedImport(port: any CapturedImportPort, input: CapturedImportInput, bytes: any ResourceByteSource) throws {
+    _ = try port.prepareCapturedImport(input, bytes: bytes)
+    let page = try port.listCapturedImports(limit: 10, after: nil)
+    _ = try port.listCapturedImports(limit: 10, after: page.next)
+    if let original = try port.readCapturedImport(input.reference) {
+        _ = original.publication
+        _ = try port.openCapturedImport(original.reference).source.read(offset: 0, maximumByteCount: 1)
+        _ = try port.publishCapturedImport(original.reference)
+        _ = try port.resolveCapturedImport(original.reference)
+    }
+}

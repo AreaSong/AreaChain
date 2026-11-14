@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | OCR包已在 `5fa7342431603226457f0df35c5ff2bbec3761b1` 独立保存；后续同App本机识别/逐页修订/明确目标/原请求恢复已有服务、原生与同库CUA限定证据，App单元正精确本地收尾。见[OCR原生验收](#普通合成ocr的原生验收)；生产与完整重构仍未完成 |
+| 所处状态 | 从OCR App提交 `05756b71e09c9a381fc6f2dcf1f9fdac08eab779` 干净基线接续；capture provenance/耐久prepared journal/原resource发布恢复包侧已实现，437包例通过。当前先精确保存20包路径+必要docs，提交后以HEAD该包单元接续；截图App动作/UI/SCK仍独立未完整验收，生产与整体重构未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 包424/220源866afd按已提交单元复用；OCR App服务73的1350/ec204与修后导航19/原生4+1/CUA的1352/b77c分别记录，不拼成单次全源通过。最终精确App/资源/测试/docs清单排除已提交包、build/截图/合成库/个人配置，不自引用hash |
-| 验证边界 | 包424与App服务73、修后定向19、受影响原生4+1及真实CUA各自实过，旧AX red/编译0/页错位partial保留。简中/英文/混合及67,113,170-byte TIFF是明确合成样本证据，不保证任意语料质量、性能或跨OS；unknown仅受控wrapper，真人IME/强杀断电/真实库私密云/完整流程仍未验 |
-| 下一项实质工作 | 限定OCR链本地保存后，继续已确认截图→独立Resource→明确引用Task/Record→显式OCR；捕获权限/来源选择与目标写入另按边界核定，不触真实屏幕凑证据。clipboard、自动串联、收藏、全文索引、回收清理、持久整组和完整动作运行时仍待；真实库/钥匙串/云/安装边界不变 |
+| 源码参照 | 捕获包20路径/437例/231源58014da1见[捕获包证据](#普通合成捕获成果包证据)，必要docs同精确清单保存，排App、build、截图/合成库及个人配置，不自引用hash。旧OCR包424/220源866afd与App限定原生证据按原单元解释 |
+| 验证边界 | 437实际执行含13新增，type/helper/静态及独立包复核通过；436/cfd8为角溢出修复前历史源，overflow red与23319编译0保留。App合成PNG桥7方法9实例/几何3仅中间轮，包opaque bytes不证明PNG或像素映射真实；没有真实屏幕/权限、截图UI全链、性能、强杀/断电、真实库私密云或跨OS验收 |
+| 下一项实质工作 | 完成截图来源/选择/捕获→独立资源→明确引用/OCR的真实原生链；跨屏区域一张合成图并保相对位置/各屏scale，默认隐藏控制UI但明确目标保留。新SCK/系统授权按边界核定，不用真实桌面凑证据；clipboard/自动串联、收藏/全文索引/回收清理、持久整组及完整运行时仍保留 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
@@ -412,6 +412,18 @@ CUA原9FE304A7-E109-4F03-B39D-E26E85A4FE13会话最初发现：点PDF2只切文�
 中间red不改写：20828嵌套throwing宏、27444误RequestID类型均编译0；27212中间26通过但没有完整前置source清单，不当最终严格证据。88857/22671四渲染参数均缺AX子树，但实际PNG面板已显示；按逻辑分区暴露真实contain组/保子按钮后29968中间4过，未伪补其缺的前置identity。64087额外诊断表达式类型检查超时0执行，撤回额外诊断后13744严格4过/70892输入1过；页导航后又按影响重2235/69093，不混源拼总数。上述73、19、12、4+1/CUA各层不相加冒充一次全量。
 
 限制：仅明确临时普通合成来源，不接真实库/屏幕、网络识别、私密转换、钥匙串/云/生产迁移或安装发布；CoreData无OCR，跨OS/任意语料质量/性能/强杀断电未验。真实unknown/延迟竞态靠real-store受控port wrapper/屏障而非CUA故障注入；本轮没有新故障面板。fixed引用仅版本无PDF页锚，页号在正文标题。当前fixed-source发现不等于跨版本历史聚合，OCR作业不进普通全文索引；截图/clipboard/自动串联、专业表格/阅读顺序/翻译总结仍后续。包424/220源及helper按已提交单元同源复用；最终App docs/static `build/ocr-app-final-quality.json` 全过，实际又运行391脚本（8.596秒）通过；随后仅事实回填再核workflow/diff，不写成重跑424。
+
+### 普通合成捕获成果包证据
+
+从 `05756b71e09c9a381fc6f2dcf1f9fdac08eab779` 干净基线接续。ResourceContentVersion可空capture保存模式、capturedAt、像素尺寸、piece来源数值事实/坐标空间/变换/clip、原sourceScale及output密度；不存窗口正文/标题、SC对象或授权句柄。相同bytes可不同来源/对象，元数据随版本及canonical请求绑定，不塞notes或假称SHA证明来源权限。共享pieces不实现拼接/排除策略，实际一图规则与采样事实由平台适配产生；包仅校验有效事实，见[架构](architecture.md#捕获成果的耐久准备与发布)。
+
+CapturedImportPort首次采纳已捕bytes，受管stage验证/sync后再schema7 captured_imports耐久保存完整input/LocalResourceRequest，只有两者确认才prepared；prepare COMMIT未知明确indeterminate。已有journal同header重入只核原bytes，Poison/新B均零read，不称比较或保存新B；retake新ref/version。publish/resolve不接捕获器，走原resource ledger/payload，global kind及完整payload在IMMEDIATE内重查；未知只核对/重放原成果，不重拍。publication nil只是该read无回执，不等bytes-ready；published缺blob仍原receipt，open/prepare单列缺损，不改报未发布。旧schema6非空main/WAL及已有目录只读拒绝保留，不迁移、不先初始化；新表/codec进完整准入/受控资格，CoreData2不支持。
+
+原run_checks、原build/.build.lock、同scratch/strict resolved/Debug实际437发现/执行，失败/跳过/未到达0；13新增为Lifecycle2、Failure5、Concurrency3、CaptureProvenance3。覆盖prepare→关库重开→原bytes发布一对象、Poison/新source忽略、header拒变、journal/发布回滚、receipt与缺bytes分离、同kind错payload/跨kind、read-stage竞争、A/B firstwinner/发布一次、prepare DELETE COMMIT busy未知、schema6原件、不同来源同blob、finite几何及两页ref不同/全集/next。A/B并发未固定双方先通过初read，不声称穷尽所有stage交错或错误分类；旧格式比main/WAL及目录不含SHM字节。231源三次SHA为 `58014da10401ffa84b44380e2e6b99d5518f1bdedbe6fc3e1c5ccd48a255eb43`，Valid1正3反/helper最终 `12a1fd6bb28f16a26b928804530d0eded0e8793f058f9fbde318227a9475e07a` 前后/磁盘同；报告 `build/areachain-capture-package-final.json` 及同前缀stdout/stderr。20路径及逐SHA、strict lint/安全/注释/diff见 `build/areachain-capture-package-manifest-final.json`，最终包独立复核无剩余must；workflow见 `build/areachain-capture-workflow-final.json`，最终docs另核。此次未改脚本/Config，不称重跑391。
+
+较早436/231源cfd8报告保历史，不能套角溢出修后源。`build/areachain-capture-geometry-before.json` 实1方法1失败：finite系数仍把source角映射成infinity；最小四角finite guard后定向3/3及最终437通过，允许合法clipped bbox超canvas。`build/areachain-capture-discovery-first.json`（23319）因guard第二条件缺try编译0执行，修后生命周期2/2、边界10/10分别留原产物。连接重开及DELETE busy不是进程崩溃/断电证明。
+
+包fixture为文本opaque bytes配image/png元数据，仅证明字节/请求/事实编码链，不证明真实PNG尺寸或映射与像素一致。App88364真实1600×800合成文字PNG→journal重开→发布/fixed预览/Vision，7方法9实例通过，但其1364/4d08源在后续包格式/Domain guard前；App20357几何3方法/1365/c9a8消费新Domain4ef18。两轮均为中间证据，不合并为截图动作/UI/SCK已验收。包没有调用真实屏幕/权限、钥匙串/云/真实来源；性能、图像质量、跨OS、强杀断电及完整串联仍未验。不安装、不推送、不发布。
 
 ### 恢复上下文的方法
 
@@ -849,8 +861,8 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 当前单元：OCR包已在5fa7342独立保存，App服务73/修后导航19、原生4+1与同库CUA已分别取证，见[OCR原生验收](#普通合成ocr的原生验收)。实现冻结，精确App/必要docs本地收尾，不追加视觉优化。
-- 后续范围：继续截图→独立Resource→明确引用Task/Record→显式OCR，捕获权限/来源与目标写入另核；clipboard/自动串联及完整事项互联保留。多页显式新Record一条分源页+fixed引用，识别不隐式写入；保留旧CAS/失败输入/旧binding，各层证据不替代。
+- 当前单元：capture provenance/journal包20路径/437例/231源58014da1已验证，精确包+必要docs独立收尾，见[捕获包证据](#普通合成捕获成果包证据)；App PNG桥与几何仅中间轮，排除其dirty，不追加视觉优化。
+- 后续范围：完成真实截图来源/选择/一次捕获→独立Resource→明确引用/OCR原生链，不以journal恢复重拍。跨屏一图/各屏scale、隐藏控制UI且明确目标保留按已确认规则；权限另核，clipboard/自动串联及完整事项互联仍保留。
 - 验收：声明真实编译、相关用例实际执行且无跳过，报告发现/执行/失败/未到达数；事项链路检查成功、重复请求、过期修订、事务失败与结果保留，普通完成只改当前执行、整组保持冻结范围与闭合校验，不伪造部分成功。
 - 原生边界：交互式隔离QA已有[明确授权与限制](#接续入口与当前状态)，本机限定证据已取得，整体缺口仍保留；只用独立身份和显式临时合成资料库，不接日用数据/钥匙串/云、不自动安装，真实界面结果另行取证。
 - 收尾：最终源码适用门禁后由未参与实现者独立只读复核关键路径；有必修则整改、重验并复核，结果就地回填后按授权精确本地提交。长实验warning、旧失败及未验证能力不能被局部通过覆盖。
@@ -1362,6 +1374,8 @@ Esc 优先关闭候选或取消未提交确认；运行中的取消是单独意�
 工具登记支持的格式、区域能力、语言、平台版本、硬件和前后台条件；未支持的输入不能默默截取一页、丢弃透明度或用空白结果报成功。质量与性能数字关联合成样本、像素规模、语言、冷/热状态与设备，基线由 U11 建立。
 
 #### 截图与来源选择
+
+2026-11-15 用户确认：跨屏区域输出一张合成图，保留相对位置及各屏缩放信息；默认隐藏本软件控制面板、选区边框和工具条，但用户明确选中的本软件目标窗口保留。统一最高源密度为当前工程处理选择，必须记录source/output尺度与重采样事实，不把低密度插值称原生新细节；此决定不单独授权真实屏幕/系统权限操作。
 
 捕获模式明确区分目标显示器全屏、指定窗口、指定区域。Mac 多显示器及跨屏区域需说明坐标空间、缩放和组合规则，不能把 SwiftUI 点直接当像素，也不能选区后静默退回主屏。输出保存实际来源、捕获时间、尺寸与变换依据，元数据遵循最小必要和内容保护。
 

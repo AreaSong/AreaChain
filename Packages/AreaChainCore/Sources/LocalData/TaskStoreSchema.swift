@@ -7,7 +7,7 @@ import TaskStoreCoding
 
 enum TaskStoreSchema {
     static let statements = [
-        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 6))",
+        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 7))",
         """
         CREATE TABLE objects (
             library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource')),
@@ -66,6 +66,12 @@ enum TaskStoreSchema {
             request_invocation TEXT NOT NULL, request_id TEXT NOT NULL, payload BLOB NOT NULL,
             PRIMARY KEY(library, invocation), FOREIGN KEY(library) REFERENCES store_scope(library),
             FOREIGN KEY(library, request_invocation, request_id) REFERENCES requests(library, invocation, request) DEFERRABLE INITIALLY DEFERRED)
+        """,
+        """
+        CREATE TABLE captured_imports (
+            library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL, object TEXT NOT NULL,
+            input BLOB NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(library, invocation, request),
+            FOREIGN KEY(library) REFERENCES store_scope(library))
         """
 
     ]
@@ -75,8 +81,8 @@ enum TaskStoreSchema {
         if tables.isEmpty {
             guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { throw TaskPersistenceError.unsupportedStore }
             for statement in statements { try db.execute(sql: statement) }
-            try db.execute(sql: "PRAGMA user_version = 6")
-            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 6)", arguments: [scope.library.rawValue.uuidString])
+            try db.execute(sql: "PRAGMA user_version = 7")
+            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 7)", arguments: [scope.library.rawValue.uuidString])
         }
         try validateExisting(db, scope: scope)
     }
@@ -84,10 +90,10 @@ enum TaskStoreSchema {
     static func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
-                                 "resources", "resource_versions", "ocr_jobs"]),
-              try Int.fetchOne(db, sql: "PRAGMA user_version") == 6,
+                                 "resources", "resource_versions", "ocr_jobs", "captured_imports"]),
+              try Int.fetchOne(db, sql: "PRAGMA user_version") == 7,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
-              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 6 else { throw TaskPersistenceError.unsupportedStore }
+              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 7 else { throw TaskPersistenceError.unsupportedStore }
         guard try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString else {
             throw TaskPersistenceError.wrongLibrary
         }
@@ -104,7 +110,7 @@ enum TaskStoreSchema {
         do {
             guard try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
                   try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString,
-                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 6 else { throw TaskPersistenceError.corruptRecord }
+                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 7 else { throw TaskPersistenceError.corruptRecord }
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
@@ -127,6 +133,7 @@ enum TaskStoreSchema {
             try RecordStoreValidation.validate(db, scope: scope, cancellation: cancellation)
             try ResourceStoreValidation.validate(db, scope: scope, cancellation: cancellation)
             try OCRStoreValidation.validate(db, scope: scope, cancellation: cancellation)
+            try CaptureJournalValidation.validate(db, scope: scope, cancellation: cancellation)
             try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }
         catch ResourceValidation.unsupportedProtection { throw ResourceValidation.unsupportedProtection }

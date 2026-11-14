@@ -33,4 +33,34 @@ extension TemporaryTaskStore {
                         owner.kind == .record ? "record" : "task", owner.kind == .record ? nil : owner.object.object.rawValue.uuidString,
                         document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
     }
+    func updatePrimitiveDefinition(_ replacement: TaskDefinition, expected: ObjectRevision, in db: Database) throws {
+        let reference = replacement.reference.object
+                try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+                    arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
+                                scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expected.rawValue.uuidString])
+                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+    }
+    func writePrimitiveOccurrence(_ changed: TaskOccurrence, expected: ObjectRevision, in db: Database) throws {
+        let reference = changed.reference
+                try db.execute(sql: """
+                    UPDATE occurrences SET revision = ?, payload = ?
+                    WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
+                    """, arguments: [changed.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed),
+                        reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
+                        reference.occurrence.rawValue.uuidString, expected.rawValue.uuidString])
+                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+    }
+    func writePrimitiveDocument(_ document: ContentDocument, expected: ContentRevision, in db: Database) throws {
+                try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+                    arguments: [document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document),
+                        scope.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString, expected.rawValue.uuidString])
+                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+    }
+    static func primitiveConnectionSettings(_ db: Database) throws -> TemporaryConnectionSettings {
+                guard let busy = try Int.fetchOne(db, sql: "PRAGMA busy_timeout"),
+                      let journal = try String.fetchOne(db, sql: "PRAGMA journal_mode"),
+                      let synchronous = try Int.fetchOne(db, sql: "PRAGMA synchronous"),
+                      let foreignKeys = try Int.fetchOne(db, sql: "PRAGMA foreign_keys") else { throw TaskPersistenceError.unavailable }
+                return .init(busyMilliseconds: busy, journal: journal, synchronous: synchronous, foreignKeys: foreignKeys == 1)
+    }
 }

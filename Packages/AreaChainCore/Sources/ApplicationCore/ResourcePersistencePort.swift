@@ -18,8 +18,11 @@ public struct ResourceStageInput: Sendable {
     public let filename: String
     public let mediaType: String
     public let data: Data
-    public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, data: Data) {
+    public let capture: CaptureProvenance?
+    public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, data: Data,
+                capture: CaptureProvenance? = nil) {
         self.request = request; self.version = version; self.filename = filename; self.mediaType = mediaType; self.data = data
+        self.capture = capture
     }
 }
 
@@ -34,8 +37,11 @@ public struct ResourceStreamStageInput: Sendable {
     public let filename: String
     public let mediaType: String
     public let source: any ResourceByteSource
-    public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, source: any ResourceByteSource) {
+    public let capture: CaptureProvenance?
+    public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, source: any ResourceByteSource,
+                capture: CaptureProvenance? = nil) {
         self.request = request; self.version = version; self.filename = filename; self.mediaType = mediaType; self.source = source
+        self.capture = capture
     }
 }
 
