@@ -63,6 +63,20 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
 
+### 当前资料库自身文字搜索
+
+[ContentSearchPort](../Packages/AreaChainCore/Sources/ApplicationCore/ContentSearchContracts.swift) 的 query 固定资料库、原始查询文字与 locale；LocalData 在同一次只读事务完成既有完整准入及 Task definition/Record 的自身标题和当前正文扫描，按 ObjectRef 合并命中。段落、标题块、引述块、列表、代码文字及表格格文字可命中；对象引用块自身无文字，不展开目标标题/正文或引用环，关联内容继续走 backlinks。匹配显式忽略大小写及重音、保留全半角差异，不搜索原始 JSON、机器字段或代码语言标记；不宣称与每个 OS 的 localizedStandardContains 完全等价。
+
+ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳定对象身份排序；page 只切该快照，cursor 同时绑定 library、原始 query、locale 和 snapshot ID，页大小1…200，不拼接 live 列表页。命中分别携真实元数据 ObjectRevisionRef 与可空正文 ContentVersionRef；合法无说明任务仅标题命中，open 返回 metadata-only 结果，不补造正文/版本、不选择某次执行。打开前 openSearchHit 在新只读事务权威核对身份、两类修订及原位置，失效明确 staleHit/重查，不跳相邻块。
+
+查询不写根、正文、请求或标签，不改 schema4/索引，不封存受控写资格；private、错库或损坏沿普通临时合成库边界拒绝，CoreData2不实现此端口。对象/命中预算耗尽为 partial；协作取消为 cancelled，均不能展示为完整空结果。取消在准入逐行、对象/块/格与完成边界检查，单次 SQLite 语句或单文档解码不能硬中断，预算不跳过完整准入。377包例及源码证据见[搜索包证据](redesign.md#当前资料库搜索包证据)；App异步会话、统一动作与单一结果区已有本机合成QA证据，见[原生搜索验收](redesign.md#当前资料库搜索的原生验收)。资源、收藏、FTS与搜索性能预算未覆盖，完整搜索目标继续保留。
+
+[CoreSearchSession](../AreaChain/Services/CoreSearchSession.swift) 在可取消的detached worker运行同步Port读，输入沿既有120ms合并；新查询、清空、命令模式或换库立即失效旧job，发布核代次/库/query。分页仅切冻结snapshot；CoreSearchSource在渲染时冻结context/snapshot与明确位置，旧q1按钮先拒且不取消q2，同一当前快照的新open意图（包括无效目标）才失效旧open。UI控制不取得其它命令的输入消费权，完整命令只按自身原文+输入代次恢复或消费；新输入、原页草稿和pending继续保留。
+
+[CoreSearchResultsView](../AreaChain/Features/Content/CoreSearchResultsView.swift) 嵌在原MainSplit内容槽，标题明确搜索结果，不继承旧tab/日期/过滤器。query/next/open/cancel/clear同registry动作可达，候选只填命令；空、错误、partial、cancelled分别反馈。搜索打开用权威复核返回的对象快照，沿同一只读预览；无说明任务只展示真实标题/无正文提示，既不造Doc也不选执行。按钮与完整content.close均回原query/结果，只消费本次控制命令。
+
+[CoreDocumentLocationReveal](../AreaChain/Features/Content/CoreDocumentLocationReveal.swift) 只附当前只读对象/块/格，待实际clip/document几何就绪后沿自身祖先链显露外纵向/内横向目标，不找全窗口第一个scroll。真实visibleRect满足才完成；frame及各doc目标转换rect去重，布局变化可重试，无timer/固定sleep。完成后不持续回拉用户滚动，新的文档导航身份才重新显露；搜索与引用共用同一正文锚。首次深格原CUA失败及修后双clip/再次导航证据单列于原生搜索验收，未修改数据或匹配规则。
+
 ### 原生事项的显式 QA 装配
 
 同一 App 的 [InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 只在通过早期身份门禁的交互 QA 分支构造：显式系统临时合成库供 LocalData 使用，旧 SwiftData 只建立无自动保存的内存外壳。不经过生产启动服务、App Group 资料库、钥匙串、云、通知或日历。App/测试链接本地共享包，工程部署下限为15；生产运行路径仍沿旧实现，不能把编译链接或 QA 接入写成已迁移生产。
@@ -77,7 +91,7 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [CoreDocumentActions](../AreaChain/Services/Actions/CoreDocumentAction.swift) 和 CoreObjectAction 注册块、表格、引用、草稿及 open/backlinks/close；按钮与完整命令使用同一 typed 入口。帮助与准备式补全从实际注册声明投影，点选只填命令。对象预览仍用同一组件只读模式；current/fixed 与反链/精确位置沿上述端口，任务定义多执行不能静默选首个执行。尚未访问的引用在进程重启后可显示 `↗` 占位，定位仍按稳定身份；命名展示留待后续优化。
 
-命令目标继续 readTarget 权威查询，不回 UI 分页 `items` 取目标；201项仅加载首100仍可操作未加载目标。普通搜索仅筛当前已加载列表，未接持久整组、循环事项或完整查询/动作运行时。当前记录/任务原生运行、历史失败及正常重开证据见[本单元记录](redesign.md#记录与事项共用正文的原生验收)，不是生产、真人IME、强杀/断电或三代OS验收。
+命令目标继续 readTarget 权威查询，不回 UI 分页 `items` 取目标；201项仅加载首100仍可操作未加载目标。记录单元的普通搜索原先仅筛已加载列表；当前全库自身文字搜索的包契约见上节，App新证据单列于本轮原生搜索验收，不把旧记录证据移作新搜索通过。持久整组、循环事项与完整查询/动作运行时仍未交付。记录/任务原生运行、历史失败及正常重开证据见[记录单元](redesign.md#记录与事项共用正文的原生验收)，不是生产、真人IME、强杀/断电或三代OS验收。
 
 ## 应用架构分层
 

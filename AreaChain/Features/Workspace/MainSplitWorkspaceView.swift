@@ -274,8 +274,10 @@ struct MainSplitWorkspaceView: View {
 
     @ViewBuilder
     private var detailView: some View {
-        if let coreWorkspace, coreWorkspace.preview != nil {
+        if let coreWorkspace, coreWorkspace.hasPreview {
             CoreObjectPreviewView(workspace: coreWorkspace)
+        } else if let coreWorkspace, let search = coreWorkspace.search, search.isPresented {
+            CoreSearchResultsView(workspace: coreWorkspace, search: search)
         } else if let coreWorkspace, navigation.selectedTab == .diary {
             CoreRecordsPage(workspace: coreWorkspace)
         } else if let coreTasks {

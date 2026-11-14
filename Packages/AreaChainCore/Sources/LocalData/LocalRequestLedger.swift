@@ -16,8 +16,10 @@ enum LocalRequestLedger {
         return value
     }
 
-    static func validateAll(_ db: Database, scope: LibraryScope) throws {
-        for row in try Row.fetchAll(db, sql: "SELECT * FROM requests") {
+    static func validateAll(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+        let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests")
+        while let row = try cursor.next() {
+            try cancellation?.check()
             switch row["kind"] as String {
             case "task": _ = try TaskRequestRecord(row: row, scope: scope)
             case "record": _ = try RecordRequestRecord(row: row, scope: scope)

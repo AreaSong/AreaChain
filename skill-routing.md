@@ -104,6 +104,8 @@
 
 - 记录聚合复用 ContentDocument/DocumentEdit，不建第二正文模型；元数据标题可空、必有CivilDate、创建/修改Instant，日期时间在prepare冻结，noChange/重放不推进修改时刻。schema4 records+统一requests同事务，task/record跨kind同身份须mismatch（resolve不可伪装nil）；引用替换保Block/RelationID，定位只用current/当前可得fixed版本，反链只计当前正文不计请求历史。普通范围拒private旧/新值，CoreData2不支持新端口；边界见[架构](docs/architecture.md#记录聚合与共用结构化正文)。
 
+- 普通资料库搜索复用 ContentSearchPort/ContentSearchSnapshot，Task definition与Record按ObjectRef合并自身标题/当前正文，不展开引用目标；同read事务完成准入/扫描，分页只切冻结快照且cursor绑定库/query/locale/snapshot。元数据与可空正文版本分开，metadata-only任务不造正文、不选执行；open必须权威复核版本/位置。partial/cancelled不冒充完整空结果，查询不写库/标签；App复用CoreSearchSession/单结果View，后台取消、job及渲染来源代次分别验证，旧q1不取消q2、UI不消费别的命令；metadata-only与只读预览不造Doc，CoreDocumentLocationReveal按真实祖先clip/visibleRect一次显露，不用sleep或持续回拉。包与原生证据分开，见[原生搜索](docs/redesign.md#当前资料库搜索的原生验收)。入口、匹配与范围见[组件目录](docs/component-catalog.md#共享纯值契约与包验证)和[架构](docs/architecture.md#当前资料库自身文字搜索)；资源/收藏、FTS和性能仍后续验收。
+
 - App中的事项/记录结构正文必须复用 CoreDocumentEditorSession/CoreDocumentOperations/CoreDocumentEditor 两消费者链路，不复制单段字符串编辑器或平行diff；保存只走对应聚合，ACK完整校验并保尾部撤销，同对象脏稿按已确认策略拒正文命令。新块/表格/引用动作注册同一BaseAction与声明目录，帮助/补全只投影声明；当前/fixed定位、反链、输入代次、clean ACK刷新/dirty旧CAS及原请求恢复分别验证。真实原生证据见[记录与事项共用正文](docs/redesign.md#记录与事项共用正文的原生验收)，不能借包通过宣称生产、真人IME或强杀恢复。
 
 - 存储规模探索显式选择 `quality_gate.py --profile swift --storage-experiment-scale 10|100|1000|10000|100000`，共享包配置用`--package-configuration debug|release`，engine/journal显式选择（大档与DELETE仅GRDB）；默认不跑，保持原锁/strict resolved/源码身份。种库wall、单次Port、构造器、结果核对分别解释；硬/软预算、未到达与原始失败保留，不以小档替代1万/10万或通过统计选定生产后端。

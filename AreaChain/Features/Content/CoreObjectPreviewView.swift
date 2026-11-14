@@ -20,19 +20,29 @@ struct CoreObjectPreviewView: View {
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("content.preview.feedback")
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                            CoreDocumentEditor(editor: preview.document, actions: previewActions(preview), readOnly: true)
-                                .id(BodyLocation.Position.object)
-                            backlinkList
-                        }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                        CoreDocumentEditor(editor: preview.document, actions: previewActions(preview), readOnly: true)
+                            .id(BodyLocation.Position.object)
+                        backlinkList
                     }
-                    .onAppear { proxy.scrollTo(preview.document.location, anchor: .center) }
-                    .onChange(of: preview.document.id) { proxy.scrollTo(preview.document.location, anchor: .center) }
-                    .onChange(of: preview.document.location) { proxy.scrollTo(preview.document.location, anchor: .center) }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("content.object.preview")
+        } else if let hit = workspace.metadataPreview {
+            DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
+                HStack {
+                    Text(hit.title ?? L10n.string("content.untitled", locale: locale)).font(DaybookType.title).textSelection(.enabled)
+                    Spacer()
+                    Button("content.preview.close") { workspace.invokePreviewClose() }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+                Text("content.search.noBody").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                    .accessibilityIdentifier("content.search.noBody")
+                backlinkList
+            }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("content.object.preview")
         }
     }

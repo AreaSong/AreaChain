@@ -35,3 +35,17 @@ func publicRecordPorts(records: any RecordPersistencePort, objects: any Document
     _ = try objects.readLocation(.current(reference), position: .object)
     _ = try objects.readBacklinks(to: reference)
 }
+
+func publicContentSearch(port: any ContentSearchPort, library: LibraryID, object: ObjectRef) throws {
+    let query = ContentSearchQuery(library: library, text: "own text", localeIdentifier: "en_US")
+    let cancellation = ContentSearchCancellation()
+    let snapshot = try port.search(.init(query: query), cancellation: cancellation)
+    let page = try snapshot.page(query: query, limit: 20)
+    _ = try snapshot.page(query: query, after: page.next, limit: 20)
+    if let hit = snapshot.hit(for: object), let location = hit.locations.first {
+        _ = hit.object.revision
+        _ = hit.documentVersion
+        _ = try port.openSearchHit(snapshot, object: object, location: location).location?.location
+    }
+    cancellation.cancel()
+}

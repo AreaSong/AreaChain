@@ -60,7 +60,7 @@ enum TaskStoreSchema {
         try validateExisting(db, scope: scope)
     }
 
-    static func validateExisting(_ db: Database, scope: LibraryScope) throws {
+    static func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests"]),
               try Int.fetchOne(db, sql: "PRAGMA user_version") == 4,
@@ -74,7 +74,8 @@ enum TaskStoreSchema {
         guard Set(sql.map(normalize)) == Set(statements.map(normalize)) else {
             throw TaskPersistenceError.unsupportedStore
         }
-        try validateRelations(db, scope: scope)
+        try cancellation?.check()
+        try validateRelations(db, scope: scope, cancellation: cancellation)
     }
 
     static func validateScope(_ db: Database, scope: LibraryScope) throws {
@@ -86,10 +87,11 @@ enum TaskStoreSchema {
     }
 
     /// 此候选按事务核对存量外键；开启 foreign_keys 不能证明其它连接没有写入过孤儿。
-    static func validateRelations(_ db: Database, scope: LibraryScope) throws {
+    static func validateRelations(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
         try validateScope(db, scope: scope)
         do {
-            try validateRootKeys(db, scope: scope)
+            try cancellation?.check()
+            try validateRootKeys(db, scope: scope, cancellation: cancellation)
             guard try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else { throw TaskPersistenceError.corruptRecord }
             guard try Row.fetchOne(db, sql: """
                 SELECT 1 FROM objects o WHERE
@@ -98,26 +100,29 @@ enum TaskStoreSchema {
                         NOT EXISTS (SELECT 1 FROM documents d WHERE d.library=o.library AND d.object=o.object AND d.kind='record')))
                 LIMIT 1
                 """) == nil else { throw TaskPersistenceError.corruptRecord }
-            try validateDocuments(db)
-            try RecordStoreValidation.validate(db, scope: scope)
-            try LocalRequestLedger.validateAll(db, scope: scope)
-        } catch RecordValidation.unsupportedProtection { throw RecordValidation.unsupportedProtection }
+            try validateDocuments(db, cancellation: cancellation)
+            try RecordStoreValidation.validate(db, scope: scope, cancellation: cancellation)
+            try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
+        } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }
+        catch RecordValidation.unsupportedProtection { throw RecordValidation.unsupportedProtection }
         catch { throw TaskPersistenceError.corruptRecord }
     }
 
-    static func validateRootKeys(_ db: Database, scope: LibraryScope) throws {
-        for row in try Row.fetchAll(db, sql: """
+    static func validateRootKeys(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+        let cursor = try Row.fetchCursor(db, sql: """
             SELECT library, object FROM objects UNION ALL SELECT library, object FROM tasks
             UNION ALL SELECT library, object FROM documents UNION ALL SELECT library, object FROM records
-            """) {
+            """)
+        while let row = try cursor.next() {
+            try cancellation?.check()
             let object: String = row["object"]
             guard row["library"] as String == scope.library.rawValue.uuidString,
                   UUID(uuidString: object)?.uuidString == object else { throw TaskPersistenceError.corruptRecord }
         }
     }
 
-    static func validateDocuments(_ db: Database) throws {
-        let rows = try Row.fetchAll(db, sql: """
+    static func validateDocuments(_ db: Database, cancellation: ContentSearchCancellation? = nil) throws {
+        let cursor = try Row.fetchCursor(db, sql: """
             SELECT d.library, d.object, d.kind, d.revision, d.payload,
                    t.library AS parent_library, t.object AS parent_object,
                    t.revision AS parent_revision, t.payload AS parent_payload
@@ -125,7 +130,8 @@ enum TaskStoreSchema {
                 ON d.kind='taskDescription' AND t.library=d.library AND t.object=d.object
             """)
         var owners: Set<ObjectRef> = []
-        for row in rows {
+        while let row = try cursor.next() {
+            try cancellation?.check()
             let document = try TaskSnapshotCoding.document(from: row["payload"])
             guard document.owner.object.library.rawValue.uuidString == row["library"],
                   document.owner.object.object.rawValue.uuidString == row["object"],

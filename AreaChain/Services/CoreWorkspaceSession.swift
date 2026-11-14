@@ -28,6 +28,13 @@ final class CoreWorkspaceSession {
     let navigation: WorkspaceNavigation
     var referencePicker: CoreReferencePickerState?
     var preview: CoreObjectPreview?
+    private(set) var metadataPreview: ContentSearchHit?
+    var hasPreview: Bool { preview != nil || metadataPreview != nil }
+    private var previewFromSearch = false
+    var previewSearchQuery: ContentSearchQuery? { previewFromSearch ? search?.query : nil }
+    private(set) var search: CoreSearchSession?
+    private(set) var searchLocaleIdentifier = Locale.current.identifier
+    @ObservationIgnored private var restoringSearchInput = false
     var showsCommandHelp = false
     private var previewReturnTab: WorkspaceTab?
     private(set) var backlinks: [RelationRef] = []
@@ -37,13 +44,15 @@ final class CoreWorkspaceSession {
     var messageKey: String { tasks.messageKey }
 
     init(tasks: CoreTaskSession, records: CoreRecordSession, objects: any DocumentObjectPersistencePort,
-         navigation: WorkspaceNavigation) {
+         navigation: WorkspaceNavigation, searchPort: (any ContentSearchPort)? = nil) {
         self.tasks = tasks; self.records = records; self.objects = objects; self.navigation = navigation
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .diary
         }))
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
+        registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
+        if let searchPort { installSearch(searchPort) }
         tasks.revealEditor = { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .allItems
         }
@@ -61,8 +70,7 @@ final class CoreWorkspaceSession {
         do {
             switch try CommandParser.parse(source) {
             case .search(let query):
-                if navigation.selectedTab == .diary { records.query = query } else { tasks.query = query }
-                return true
+                return invokeSearch(.query, input: .init(text: query))
             case .help:
                 showsCommandHelp = true; tasks.reportFeedback("content.command.help"); return true
             case .command(let syntax):
@@ -77,6 +85,63 @@ final class CoreWorkspaceSession {
                 return result.success
             }
         } catch { tasks.reportFeedback("core.tasks.invalid"); return false }
+    }
+
+    private func installSearch(_ port: any ContentSearchPort) {
+        let search = CoreSearchSession(port: port, objects: objects, library: library)
+        self.search = search
+        search.onOpen = { [weak self] opened, incoming in try self?.presentSearch(opened, incoming: incoming) }
+        tasks.commandBuffer.onChange = { [weak self] text in self?.searchInputChanged(text) }
+    }
+
+    @discardableResult func invokeSearch(_ operation: CoreSearchOperation, input: CoreSearchActionInput = .init()) -> Bool {
+        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreSearchAction else { return false }
+        let result = action.invoke(input)
+        tasks.reportFeedback(result.messageKey)
+        return result.success
+    }
+
+    func restoreSearchInput(_ text: String) {
+        restoringSearchInput = true
+        defer { restoringSearchInput = false }
+        tasks.commandBuffer.text = text
+    }
+
+    func updateSearchLocale(_ identifier: String) {
+        guard !searchLocaleIdentifier.utf8.elementsEqual(identifier.utf8) else { return }
+        searchLocaleIdentifier = identifier
+        searchInputChanged(tasks.commandDraft)
+    }
+
+    private func searchInputChanged(_ text: String) {
+        guard !restoringSearchInput, let search else { return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            search.clear()
+            if previewFromSearch { dismissPreview() }
+            tasks.reportFeedback(tasks.pendingRequest == nil && !records.hasPendingRequests ? "core.tasks.ready" : "core.tasks.uncertain")
+        } else if case .search = try? CommandParser.parse(text) {
+            invokeSearch(.query, input: .init(text: text, immediately: false))
+        } else {
+            search.enterCommand()
+        }
+    }
+
+    func replaceSearchPort(_ port: any ContentSearchPort) { search?.replace(port: port, objects: objects, library: library) }
+    func cancelSearchBeforeStoreClose() { search?.cancel() }
+
+    private func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef]) throws {
+        try LibraryScope(library: library).validate(opened.hit.object.object)
+        if !hasPreview { previewReturnTab = navigation.selectedTab }
+        if let located = opened.location {
+            guard located.object.owner.object == opened.hit.object.object else { throw CoreContentFailure.invalidTarget }
+            preview = CoreObjectPreview(located); metadataPreview = nil
+        } else {
+            guard opened.hit.kind == .task, opened.hit.documentVersion == nil else { throw CoreContentFailure.invalidTarget }
+            preview = nil; metadataPreview = opened.hit
+        }
+        previewFromSearch = true; backlinks = incoming
+        navigation.selectedTab = opened.hit.kind == .record ? .diary : .allItems
+        tasks.reportFeedback(opened.location == nil ? "content.search.noBody" : "content.location.opened")
     }
 
     func replaceObjectPort(_ port: any DocumentObjectPersistencePort) { objects = port }
@@ -168,7 +233,8 @@ final class CoreWorkspaceSession {
             try LibraryScope(library: library).validate(target.object)
             let value = try objects.readLocation(target, position: position)
             let incoming = try objects.readBacklinks(to: target.object)
-            if preview == nil { previewReturnTab = navigation.selectedTab }
+            if !hasPreview { previewReturnTab = navigation.selectedTab }
+            metadataPreview = nil; previewFromSearch = false
             preview = CoreObjectPreview(value)
             backlinks = incoming
             referenceTitles[target.object] = value.object.title ?? "↗"
@@ -184,7 +250,7 @@ final class CoreWorkspaceSession {
     }
 
     func dismissPreview() {
-        preview = nil; backlinks = []
+        preview = nil; metadataPreview = nil; previewFromSearch = false; backlinks = []
         if let previewReturnTab { navigation.selectedTab = previewReturnTab }
         previewReturnTab = nil
     }
@@ -192,6 +258,7 @@ final class CoreWorkspaceSession {
     func prepareToClose() -> Bool {
         guard tasks.prepareToClose() else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
+        search?.cancel()
         return true
     }
 }

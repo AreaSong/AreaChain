@@ -76,6 +76,8 @@ struct CoreTaskCommandInput: View {
             }
         })
         .frame(minWidth: minimumWidth)
+        .onAppear { workspace?.updateSearchLocale(locale.identifier) }
+        .onChange(of: locale.identifier) { workspace?.updateSearchLocale(locale.identifier) }
         .popover(isPresented: Binding(get: { workspace?.showsCommandHelp == true },
             set: { workspace?.showsCommandHelp = $0 }), arrowEdge: .bottom) {
             ScrollView {

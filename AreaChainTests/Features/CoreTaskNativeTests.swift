@@ -181,7 +181,7 @@ struct CoreTaskNativeInputTests {
         let all = accessibleNodes(view)
         let scoped: [NSObject]
         if let identifier {
-            let root = try #require(all.first { string($0, "accessibilityIdentifier") == identifier })
+            let root = try #require(all.first { string($0, "accessibilityIdentifier") == identifier }, "缺少AX子树：\(identifier)")
             scoped = accessibleNodes(root)
         } else { scoped = all }
         return scoped.filter { role == nil || string($0, "accessibilityRole") == role }.flatMap { element in

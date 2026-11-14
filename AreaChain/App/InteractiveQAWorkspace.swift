@@ -22,7 +22,7 @@ import SwiftUI
         container = try AppStartup.memoryContainer()
         tasks = CoreTaskSession(port: opened, library: library)
         records = try CoreRecordSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
-        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation)
+        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened)
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -30,11 +30,13 @@ import SwiftUI
                 path: self.descriptor.root.appendingPathComponent("session.json").path,
                 identifier: self.descriptor.bundleIdentifier)
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
+            self.workspace.cancelSearchBeforeStoreClose()
             try self.store.close()
             let next = try TemporaryTaskStore(temporaryRoot: current.root, scope: .init(library: library))
             self.store = next
             self.records.replacePort(next)
             self.workspace.replaceObjectPort(next)
+            self.workspace.replaceSearchPort(next)
             _ = self.records.refresh()
             return next
         }

@@ -94,7 +94,9 @@ struct WorkspaceHeaderBar: View {
     }
 
     private var titleLabel: Text {
-        if navigation.isSearching {
+        if coreWorkspace?.search?.isPresented == true && coreWorkspace?.hasPreview == false {
+            return Text("workspace.search.title")
+        } else if navigation.isSearching {
             return Text("workspace.search.title")
         } else if navigation.isShowingShellPreview {
             return Text("workspace.today.title")
@@ -106,7 +108,7 @@ struct WorkspaceHeaderBar: View {
     }
 
     private var helpKey: LocalizedStringKey? {
-        if navigation.isSearching || navigation.selectedTagID != nil { return nil }
+        if coreWorkspace?.search?.isPresented == true || navigation.isSearching || navigation.selectedTagID != nil { return nil }
         if navigation.isShowingShellPreview { return WorkspaceTab.today.helpKey }
         return navigation.selectedTab.helpKey
     }

@@ -1,0 +1,86 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+import GRDB
+
+private struct SearchObjectValue {
+    let revision: ObjectRevisionRef
+    let kind: ContentSearchObjectKind
+    let title: String?
+    let document: ContentDocument?
+}
+
+extension TemporaryTaskStore {
+    func searchSnapshot(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation, in db: Database) throws -> ContentSearchSnapshot {
+        var hits: [ContentSearchHit] = [], scanned = 0
+        func snapshot(_ status: ContentSearchStatus) -> ContentSearchSnapshot {
+            .init(query: request.query, hits: status == .cancelled ? [] : hits, status: status, scannedObjects: scanned)
+        }
+        do {
+            let cursor = try Row.fetchCursor(db, sql: "SELECT library,object,kind FROM objects WHERE library=? ORDER BY object",
+                                            arguments: [scope.library.rawValue.uuidString])
+            while let row = try cursor.next() {
+                try cancellation.check()
+                guard scanned < request.budget.maxObjects else { return snapshot(.partial(.objectBudget)) }
+                let reference = try searchReference(row)
+                guard let value = try searchObject(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+                let hit = try ContentSearchMatching.hit(object: value.revision, kind: value.kind, title: value.title,
+                    document: value.document, query: request.query, cancellation: cancellation)
+                scanned += 1
+                if let hit {
+                    guard hits.count < request.budget.maxMatches else { return snapshot(.partial(.matchBudget)) }
+                    hits.append(hit)
+                }
+            }
+            try cancellation.check()
+            return snapshot(.complete)
+        } catch ContentSearchError.cancelled { return snapshot(.cancelled) }
+    }
+
+    func openedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
+                         location: ContentSearchLocation, in db: Database) throws -> ContentSearchOpened {
+        guard snapshot.status != .cancelled else { throw ContentSearchError.cancelled }
+        guard let hit = snapshot.hit(for: object) else { throw ContentSearchError.unknownHit }
+        guard hit.locations.contains(location) else { throw ContentSearchError.invalidLocation }
+        guard let value = try searchObject(object, in: db), value.revision == hit.object, value.kind == hit.kind,
+              RecordMetadata.literalTitleEqual(value.title, hit.title), value.document?.version == hit.documentVersion else {
+            throw ContentSearchError.staleHit
+        }
+        guard let document = value.document else {
+            guard location == .title, value.kind == .task else { throw ContentSearchError.staleHit }
+            return .init(hit: hit, location: nil)
+        }
+        let position: BodyLocation.Position
+        switch location {
+        case .title: position = .object
+        case .body(let body):
+            guard body.owner == object, document.contains(body) else { throw ContentSearchError.staleHit }
+            position = body.position
+        }
+        let projection = ObjectDocumentSnapshot(owner: document.owner, title: value.title, document: document)
+        return .init(hit: hit, location: .init(object: projection, location: .init(owner: object, position: position)))
+    }
+
+    private func searchObject(_ reference: ObjectRef, in db: Database) throws -> SearchObjectValue? {
+        switch try objectKind(reference, in: db) {
+        case "task":
+            guard let value = try definition(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            return try .init(revision: value.reference, kind: .task, title: value.title,
+                             document: document(.init(object: reference, kind: .taskDescription), in: db))
+        case "record":
+            guard let value = try recordAggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            return .init(revision: value.metadata.reference, kind: .record, title: value.metadata.title, document: value.document)
+        case nil: return nil
+        default: throw TaskPersistenceError.corruptRecord
+        }
+    }
+
+    private func searchReference(_ row: Row) throws -> ObjectRef {
+        let object = try ObjectID(validating: row["object"])
+        guard row["library"] as String == scope.library.rawValue.uuidString, row["object"] as String == object.rawValue.uuidString else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return .init(library: scope.library, object: object)
+    }
+}

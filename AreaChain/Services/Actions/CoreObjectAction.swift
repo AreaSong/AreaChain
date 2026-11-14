@@ -40,18 +40,24 @@ enum CoreObjectOperation: String, CaseIterable {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .diary, recordsUndo: false)
     }
     func invokeClose() -> CoreCommandResult {
-        guard let workspace, operation == .close, workspace.preview != nil else {
+        guard let workspace, operation == .close, workspace.hasPreview else {
             return .init(success: false, messageKey: "core.tasks.invalid")
         }
+        let fromSearch = workspace.previewSearchQuery != nil
         workspace.dismissPreview()
+        if fromSearch { workspace.search?.revealResults() }
         return .init(success: true, messageKey: "core.tasks.ready")
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace else { throw CoreContentFailure.invalidTarget }
         if operation == .close {
             let submitted = workspace.tasks.commandBuffer.capture(source)
+            let query = workspace.previewSearchQuery
             let result = invokeClose()
-            if result.success { workspace.tasks.commandBuffer.acknowledge(submitted) }
+            if result.success {
+                if let query, workspace.tasks.commandBuffer.matches(submitted) { workspace.restoreSearchInput(query.text) }
+                else { workspace.tasks.commandBuffer.acknowledge(submitted) }
+            }
             return result
         }
         guard case .target(let word) = step.parameters["target"]?.first,

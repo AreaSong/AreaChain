@@ -46,6 +46,11 @@ struct CoreDocumentTableEditor: View {
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
         }
         .id(position)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(CoreDocumentLocationReveal.cellIdentifier(editor.id, block: block, row: row, column: cell.column))
+        .background {
+            if readOnly, editor.location == position { CoreDocumentLocationReveal(requestID: editor.id) }
+        }
     }
 
     private func rowHeader(_ row: TableRowID, index: Int) -> some View {

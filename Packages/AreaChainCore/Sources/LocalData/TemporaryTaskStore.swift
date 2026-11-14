@@ -465,3 +465,26 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
         } } catch { throw Self.mapped(error) }
     }
 }
+
+extension TemporaryTaskStore: ContentSearchPort {
+    public func search(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation) throws -> ContentSearchSnapshot {
+        guard request.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        guard !request.query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !request.query.localeIdentifier.isEmpty else { throw ContentSearchError.invalidQuery }
+        guard request.budget.maxObjects >= 0, request.budget.maxMatches >= 0 else { throw ContentSearchError.invalidBudget }
+        do { return try ownedQueue.read { db in
+            try cancellation.check(); try WriteAuditStamp.validateNamespace(db)
+            try TaskStoreSchema.validateExisting(db, scope: scope, cancellation: cancellation)
+            return try searchSnapshot(request, cancellation: cancellation, in: db)
+        } } catch ContentSearchError.cancelled { return .init(query: request.query, hits: [], status: .cancelled, scannedObjects: 0) }
+        catch { throw Self.mapped(error) }
+    }
+    public func openSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
+                              location: ContentSearchLocation) throws -> ContentSearchOpened {
+        guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        try validate(object)
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try openedSearchHit(snapshot, object: object, location: location, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+}

@@ -29,12 +29,22 @@ struct CoreDocumentEditor: View {
                     content(block)
                 }
                 .id(BodyLocation.Position.block(block.id))
+                .background {
+                    if readOnly, editor.location == .block(block.id) {
+                        CoreDocumentLocationReveal(requestID: editor.id, topOnly: true)
+                    }
+                }
             }
             if !readOnly { HStack {
                 Button("core.tasks.save", action: actions.save)
                 Button("content.draft.discard", action: actions.discard)
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)) }
+        }
+        .background {
+            if readOnly, editor.location == .object {
+                CoreDocumentLocationReveal(requestID: editor.id, topOnly: true)
+            }
         }
         .accessibilityIdentifier("content.structured.editor")
     }
