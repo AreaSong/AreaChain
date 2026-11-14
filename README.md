@@ -47,7 +47,7 @@ AreaChain 是专为 macOS 打造的个人任务看板与习惯打卡助手：菜
 
 ## 构建与运行
 
-当前 App、测试与 Widget 工程部署下限为 macOS 15.0；链接共享包的工具链要求 Xcode 16.3+；构建检查脚本另需 Python 3.9+（仅使用标准库）。独立共享包 manifest 使用 Swift 6.0 模式；当前 GRDB 候选依赖要求 Swift 6.1+ / Xcode 16.3+，声明 macOS 15 / iOS 18 / watchOS 11；目前有 CoreContracts 纯值契约及 Domain 事项/执行、计划、冻结选择、层级/整组完成及共享正文/基础文字表格纯规则，以及 ApplicationCore 单项/整组完成的结构化准备层及其文本命令解析/准备绑定；公共文本准备仅支持两个完成动作；另有一次性事项聚合端口及GRDB同库事务请求结果，不能视为完整动作运行时。LocalData/GRDB与CoreDataCandidate临时磁盘对照复用TaskStoreCoding；GRDB当前schema4，记录元数据/正文/请求结果原子保存，task/record共用requests身份；旧DocumentPort记录写入明确拒绝缺元数据。CoreData保持schema2且不支持Record/聚合/ObjectDoc新端口，旧GRDB格式只读拒绝保留不迁移；共用结构化正文、当前引用定位和反链的包能力已验证，记录原生全链仍在未提交单元验收。尚未形成最终存储选型，未接生产存储、授权或同步；同一 App 的显式交互 QA 已接一次性事项链路并取得本机隔离运行证据，生产运行路径仍沿旧存储，尚未替换，各端编译证据见[重构接续](docs/redesign.md#接续入口与当前状态)。包变更沿同一质量门禁运行，不需要启动应用。
+当前 App、测试与 Widget 工程部署下限为 macOS 15.0；链接共享包的工具链要求 Xcode 16.3+；构建检查脚本另需 Python 3.9+（仅使用标准库）。独立共享包 manifest 使用 Swift 6.0 模式；当前 GRDB 候选依赖要求 Swift 6.1+ / Xcode 16.3+，声明 macOS 15 / iOS 18 / watchOS 11；目前有 CoreContracts 纯值契约及 Domain 事项/执行、计划、冻结选择、层级/整组完成及共享正文/基础文字表格纯规则，以及 ApplicationCore 单项/整组完成的结构化准备层及其文本命令解析/准备绑定；公共文本准备仅支持两个完成动作；另有一次性事项聚合端口及GRDB同库事务请求结果，不能视为完整动作运行时。LocalData/GRDB与CoreDataCandidate临时磁盘对照复用TaskStoreCoding；GRDB当前schema4，记录元数据/正文/请求结果原子保存，task/record共用requests身份；旧DocumentPort记录写入明确拒绝缺元数据。CoreData保持schema2且不支持Record/聚合/ObjectDoc新端口，旧GRDB格式只读拒绝保留不迁移；共用结构化正文、当前引用定位和反链的包能力已验证，记录创建/列表详情、事项与记录共用结构正文和互引已取得本机显式合成QA证据。尚未形成最终存储选型，未接生产存储、授权或同步；同一 App 的显式交互 QA 已接一次性事项与普通记录链路并取得本机隔离运行证据，生产运行路径仍沿旧存储，尚未替换，各端编译证据见[重构接续](docs/redesign.md#接续入口与当前状态)。包变更沿同一质量门禁运行，不需要启动应用。
 
 仓库默认是不绑定个人账号的本机临时签名。指纹／系统密码解锁须使用自己的开发签名配置，见 [本机构建与系统解锁签名](docs/signing.md)。开发签名的 Release 包不等于已公证的正式发行包。
 

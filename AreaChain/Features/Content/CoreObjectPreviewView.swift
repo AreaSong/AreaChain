@@ -1,0 +1,76 @@
+import CoreContracts
+import SwiftUI
+
+/// 导航预览仍使用共享正文组件；显示的是端口已定位的确切快照，不另开编辑会话。
+struct CoreObjectPreviewView: View {
+    @Bindable var workspace: CoreWorkspaceSession
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        if let preview = workspace.preview {
+            DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
+                HStack(alignment: .firstTextBaseline, spacing: DaybookSpacing.sm) {
+                    Text(preview.object.title ?? L10n.string("content.untitled", locale: locale))
+                        .font(DaybookType.title).textSelection(.enabled)
+                    Spacer(minLength: DaybookSpacing.sm)
+                    Button("content.preview.close") { workspace.invokePreviewClose() }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+                Text(LocalizedStringKey(workspace.messageKey))
+                    .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("content.preview.feedback")
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                            CoreDocumentEditor(editor: preview.document, actions: previewActions(preview), readOnly: true)
+                                .id(BodyLocation.Position.object)
+                            backlinkList
+                        }
+                    }
+                    .onAppear { proxy.scrollTo(preview.document.location, anchor: .center) }
+                    .onChange(of: preview.document.id) { proxy.scrollTo(preview.document.location, anchor: .center) }
+                    .onChange(of: preview.document.location) { proxy.scrollTo(preview.document.location, anchor: .center) }
+                }
+            }
+            .accessibilityIdentifier("content.object.preview")
+        }
+    }
+
+    private func previewActions(_ preview: CoreObjectPreview) -> CoreDocumentEditorActions {
+        var actions = workspace.documentActions(preview.document, save: {}, discard: {})
+        // 快照内再定位保持原版本；不可得时由服务明确拒绝，不跳到当前头或邻近位置。
+        actions.locate = { position in
+            workspace.open(.fixed(preview.document.document.version), position: position)
+        }
+        return actions
+    }
+
+    private var backlinkList: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            DaybookDivider()
+            DaybookSectionHeader(title: "content.backlinks", icon: "arrow.turn.up.left", count: workspace.backlinks.count)
+            if workspace.backlinks.isEmpty {
+                DaybookEmptyState(title: "content.backlinks.empty", compact: true, alignment: .leading)
+            }
+            ForEach(Array(workspace.backlinks.enumerated()), id: \.element) { index, relation in
+                Button {
+                    workspace.open(.current(relation.source.owner), position: relation.source.position)
+                } label: {
+                    HStack(alignment: .top, spacing: DaybookSpacing.sm) {
+                        Image(systemName: "arrow.turn.up.left").accessibilityHidden(true)
+                        Text(backlinkTitle(relation, index: index)).lineLimit(2)
+                        Spacer(minLength: DaybookSpacing.sm)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+        }
+        .accessibilityIdentifier("content.backlinks")
+    }
+
+    private func backlinkTitle(_ relation: RelationRef, index: Int) -> String {
+        workspace.referenceDisplayTitle(relation.source.owner) ?? L10n.format("content.backlink.source", locale: locale, index + 1)
+    }
+}

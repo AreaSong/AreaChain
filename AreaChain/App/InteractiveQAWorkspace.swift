@@ -11,6 +11,8 @@ import SwiftUI
     private let container: ModelContainer
     private let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
     let tasks: CoreTaskSession
+    let records: CoreRecordSession
+    let workspace: CoreWorkspaceSession
 
     init(descriptor: InteractiveQASessionDescriptor) throws {
         self.descriptor = descriptor
@@ -19,6 +21,8 @@ import SwiftUI
         store = opened
         container = try AppStartup.memoryContainer()
         tasks = CoreTaskSession(port: opened, library: library)
+        records = try CoreRecordSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
+        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation)
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -29,14 +33,18 @@ import SwiftUI
             try self.store.close()
             let next = try TemporaryTaskStore(temporaryRoot: current.root, scope: .init(library: library))
             self.store = next
+            self.records.replacePort(next)
+            self.workspace.replaceObjectPort(next)
+            _ = self.records.refresh()
             return next
         }
         try tasks.refresh()
+        guard records.refresh() else { throw CoreRecordFailure.invalidInput }
     }
 
     func show() {
         AppWindows.workspaceViewProvider = { [self] in
-            AnyView(MainSplitWorkspaceView(navigation: navigation, coreTasks: tasks, presentsSearchOnAppear: false)
+            AnyView(MainSplitWorkspaceView(navigation: navigation, coreTasks: tasks, coreWorkspace: workspace, presentsSearchOnAppear: false)
                 .appChrome().modelContainer(container))
         }
         AppWindows.revealWorkspace(opening: .init(navigation: navigation, dismissOverlay: {},
@@ -44,7 +52,7 @@ import SwiftUI
     }
 
     func close() throws {
-        guard tasks.prepareToClose() else { throw CoreTaskFailure.unresolvedRequest }
+        guard workspace.prepareToClose() else { throw CoreTaskFailure.unresolvedRequest }
         try store.close()
     }
 }

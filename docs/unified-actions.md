@@ -82,11 +82,15 @@
 
 ---
 
-## 显式交互 QA 的共享事项适配
+## 显式交互 QA 的共享内容适配
 
-同一工作台“全部事项”的交互 QA 分支通过 [CoreTaskActions.swift](../AreaChain/Services/Actions/CoreTaskActions.swift) 的 `BaseAction` 子类，由 `StandardActionCatalog.coreTaskActions` 注册到显式会话的 registry；不启动生产动作、外部权限或全局历史。`task create/edit/complete/reopen` 与刷新、分页、重连、核对、同请求重试共用动作对象，按钮和顶栏命令进入同一 `CoreTaskSession`。中英文命令路径和参数由共享 `CommandDeclaration`/`CommandBinder` 绑定；保留 `CommandWord` 引号及 `@current`、`@selected`、`occ:`、`id:` 语义，再冻结同库单目标，不把保留前缀静默当标题。
+同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 与 [CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。当前42项QA动作不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
-这只是临时一次性事项链路，不是下列96个生产标准动作的迁移，也未接持久整组完成或完整查询；跨页候选不完整时明确拒绝，不用普通完成冒充整组完成。具体入口、原请求/草稿与覆盖边界见[架构](architecture.md#原生事项的显式-qa-装配)。
+- `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
+- `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，不带则准备并提交完整持久操作。undo/redo只对草稿开放。稳定块/行/列ID是明确目标，不按画面序号猜。
+- `content open/backlinks` 接对象和可选版本/块/格参数，`content close` 与预览返回按钮同入口；固定版本或确切位置不可得就拒绝，不回退最新/邻块。任务定义多执行不能任取执行。
+
+`/` 与问号帮助从已注册 CommandDeclaration 派生路径和参数，点候选只填文字，完整命令提交才执行。普通正文参数不能覆盖富结构；同对象脏稿拒正文/争同字段编辑命令，先保存或明确放弃，读取导航和其它对象不挡。恢复定位原本机请求，不要求创建已落库；原输入代次与请求身份保留到确定回执。当前只支持普通合成库，私密明确不支持；未接持久整组、完整搜索或生产权限。入口与证据见[架构](architecture.md#原生事项的显式-qa-装配)与[本单元记录](redesign.md#记录与事项共用正文的原生验收)。
 
 ## 全软件标准 `BaseAction` 动作目录（7 大族）
 

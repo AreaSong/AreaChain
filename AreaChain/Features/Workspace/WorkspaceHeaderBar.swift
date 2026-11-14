@@ -8,6 +8,7 @@ struct WorkspaceHeaderBar: View {
     var content = WorkspaceHeaderContent()
     var vault: PrivacyVault? = .shared
     var coreTasks: CoreTaskSession?
+    var coreWorkspace: CoreWorkspaceSession?
     @State private var showsHelp = false
 
     var body: some View {
@@ -41,7 +42,7 @@ struct WorkspaceHeaderBar: View {
     @ViewBuilder private var search: some View {
         Group {
             if let coreTasks {
-                CoreTaskCommandInput(session: coreTasks, minimumWidth: WorkspaceLayout.searchMinWidth)
+                CoreTaskCommandInput(session: coreTasks, minimumWidth: WorkspaceLayout.searchMinWidth, workspace: coreWorkspace)
             } else if let searchController {
                 UnifiedSearchWorkspaceInput(controller: searchController, minimumWidth: WorkspaceLayout.searchMinWidth)
                     .environment(\.daybookChromelessWhenIdle, searchController.buffer.text.isEmpty)

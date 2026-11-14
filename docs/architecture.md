@@ -61,7 +61,7 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [RecordPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 提供真实记录创建/编辑、同读事务列表/详情/目标查询、commitRecord/resolveRecord；schema4 在同一 IMMEDIATE 事务写对象根、records 元数据、ContentDocument 与统一请求结果。编辑校验元数据及正文双修订，失败不发布半份状态；COMMIT 不确定沿原身份核对。GRDB 的 createDocument(record)/applyDocument(record) 均 metadataRequired 拒绝，不能绕开元数据修订/修改时刻/请求身份；旧测试与 Probe 用显式合成元数据迁到聚合入口，CoreData2保留旧正文能力但不冒充新记录端口。已有 schema3 先只读拒绝，保留主库/WAL/逻辑内容，不清空或迁移真实库；所有新表/编码进入完整准入与受控资格边界。
 
-正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。共用原生编辑器及记录全链仍在独立未提交 App 单元中验收，包通过不等于完整功能已交付。
+正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
 
 ### 原生事项的显式 QA 装配
 
@@ -69,7 +69,15 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 现有“全部事项”宿主注入 [CoreTaskSession](../AreaChain/Services/CoreTaskSession.swift)，按钮与顶栏命令共用 `StandardActionCatalog.coreTaskActions` / `CoreTaskAction`，文本走共享 parser/binder/目标 resolver 与 Domain freeze，再提交真实聚合端口。`CoreTaskEditDraft` 按对象保留输入和双 CAS 基线；原请求身份与来源保留到结果确定，resolve/retry 只结束对应提交，期间新输入按 UTF-8 字面比较保留。未提交命令与唯一草稿阻止正常退出并显示反馈，窗口关闭不销毁会话；不宣称拦截强杀或实现草稿灾难恢复。
 
-已验收的事项原生基线仅含一次性事项创建、列表/详情编辑、普通完成和重开；该基线正文只接受空正文或单段落。当前共用结构化编辑器/记录UI属于另行进行的未提交App单元，尚未完成真实全链验收，不能据包支持富块/表格/引用便宣称UI已交付。未接持久整组完成、循环事项、完整查询/动作运行时。显示列表仍为 live 分页；本单元的命令绑定/执行改接上述 readTarget 权威快照，去掉对 `items` 的依赖，不拼页宣称完整候选。该路径8新服务例与9会话回归已实际通过，201项只加载首100仍可操作未加载目标。上下文保留冻结执行身份，按钮旧草稿与查询后CAS分别验证；普通搜索仍只筛已加载列表，不把345包/17服务例当完整搜索引擎或新CUA；也不能通过截断、静默选首项或表单跳转缩减完整目标。前单元运行证据与缺口见[原生记录](redesign.md#显式交互qa事项链路与原生验收)。
+当前 QA 在原“全部事项”和“灵感手记”入口分别装配 CoreTaskSession 与 [CoreRecordSession](../AreaChain/Services/CoreRecordSession.swift)，由 [CoreWorkspaceSession](../AreaChain/Services/CoreWorkspaceSession.swift) 共用 registry、输入 buffer 和导航。记录标题可空、归属日必有，首次 prepare 冻结今日/时刻/新身份；编辑保创建时刻，重试原请求不重新取今日。恢复命令绑定本机明确 pending 身份，不要求创建对象已经落库；卡片展示冻结请求的标题/日及可得正文摘要。创建待定的对象保持唯一 creator 编辑 owner，ACK 不覆盖后续输入。CoreCommandBuffer 的输入代次与原文共同绑定回执，同文重输也不会被旧请求清除。
+
+[CoreDocumentEditorSession](../AreaChain/Services/CoreDocumentEditorSession.swift) 与 [CoreDocumentEditor](../AreaChain/Features/Content/CoreDocumentEditor.swift) 是两个真实消费者共用的正文会话/组件：直接准备 DocumentEdit，保 BlockID、表格行列/单元格及 RelationID，不用整段字符串重建。空批为 no-op；ACK 以完整冻结 submission 经 Domain 重算完整文档（含 revision/noChange），只移去已保存前缀，并保留等待期间尾部及其 undo/redo。记录只走 RecordPersistencePort，任务只走聚合 edit，不借旧 DocumentPort 绕元数据。普通 `--body` 只允许空或单段正文；富块/表格/引用必须用结构操作，不能静默扁平覆盖。
+
+同对象未保存草稿拒绝完整正文/争同字段的编辑命令，输入保留，先保存或明确放弃；其它对象、读取导航及任务状态动作不受这道 dirty 门槛阻挡。保存/放弃均有统一动作/完整命令。命令回执（包括 noChange）仅刷新同身份仍 clean 的 owned editor；待定期间变 dirty 则保原输入/旧 CAS，不假合并。Task 回执只更新对应执行；另一执行明确打开时读自身权威快照，不套用前一执行。A pending 时 B 保存先检查资格，不产生没有持久请求归属的孤儿 submission。
+
+[CoreDocumentActions](../AreaChain/Services/Actions/CoreDocumentAction.swift) 和 CoreObjectAction 注册块、表格、引用、草稿及 open/backlinks/close；按钮与完整命令使用同一 typed 入口。帮助与准备式补全从实际注册声明投影，点选只填命令。对象预览仍用同一组件只读模式；current/fixed 与反链/精确位置沿上述端口，任务定义多执行不能静默选首个执行。尚未访问的引用在进程重启后可显示 `↗` 占位，定位仍按稳定身份；命名展示留待后续优化。
+
+命令目标继续 readTarget 权威查询，不回 UI 分页 `items` 取目标；201项仅加载首100仍可操作未加载目标。普通搜索仅筛当前已加载列表，未接持久整组、循环事项或完整查询/动作运行时。当前记录/任务原生运行、历史失败及正常重开证据见[本单元记录](redesign.md#记录与事项共用正文的原生验收)，不是生产、真人IME、强杀/断电或三代OS验收。
 
 ## 应用架构分层
 

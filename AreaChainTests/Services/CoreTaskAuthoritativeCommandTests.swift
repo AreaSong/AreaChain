@@ -154,8 +154,15 @@ struct CoreTaskAuthoritativeCommandTests {
         #expect(!fixture.session.save(draft))
         #expect(fixture.port.targetReads.isEmpty)
         #expect(draft.baseline == a && draft.title == "draft title" && draft.body == "draft body")
+        fixture.session.commandDraft = "/task edit external --title blocked --body blocked"
+        #expect(!fixture.session.submitCommand())
+        #expect(fixture.session.pendingRequest == nil)
+        #expect(try fixture.store.readTask(a.occurrence.reference)?.definition.title == "external")
+        #expect(draft.baseline == a && draft.title == "draft title" && draft.body == "draft body")
+        // 同对象脏稿按已确认策略拒绝完整编辑；原请求恢复在另一对象上继续验证。
+        _ = try fixture.seed("Other")
         fixture.port.behavior = .failBeforeCommit
-        fixture.session.commandDraft = "/task edit external --title command --body command-body"
+        fixture.session.commandDraft = "/task edit Other --title command --body command-body"
         #expect(!fixture.session.submitCommand())
         let pending = try #require(fixture.session.pendingRequest)
         let reads = fixture.port.targetReads.count
@@ -164,6 +171,32 @@ struct CoreTaskAuthoritativeCommandTests {
         #expect(fixture.port.requests.last == pending)
         #expect(fixture.session.activeEditDraft === draft)
         #expect(draft.baseline == a && draft.title == "draft title")
+    }
+
+    @Test func openingAnotherCleanExecutionRefreshesItsOwnSnapshotWithoutCopyingTheAcknowledgedOccurrence() throws {
+        let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
+        let mutation = try CoreTaskRequests.mutation(.create, fields: ["title": "Shared", "body": "old"], item: nil, library: fixture.library)
+        guard case .create(let a) = mutation else { throw CoreTaskFailure.invalidInput }
+        try fixture.store.createTask(a.definition, occurrence: a.occurrence)
+        try fixture.store.createDocument(a.document)
+        let occurrence = try TaskOccurrence(definition: a.definition, id: .fresh(), revision: .fresh())
+        try insertExecution(occurrence, definition: a.definition, into: fixture)
+        let b = try #require(try fixture.store.readTask(occurrence.reference))
+        fixture.session.beginEditing(b)
+        let originalB = try #require(fixture.session.activeEditDraft)
+        fixture.session.beginEditing(a)
+        fixture.session.commandDraft = "/task edit " + occurrenceWord(a) + " --title Shared --body updated"
+        #expect(fixture.session.submitCommand())
+        #expect(fixture.session.editDrafts[b.occurrence.reference] === originalB)
+        #expect(originalB.baseline.occurrence.reference == b.occurrence.reference)
+        fixture.session.commandDraft = "/task open " + occurrenceWord(b)
+        #expect(fixture.session.submitCommand())
+        let currentB = try #require(fixture.session.activeEditDraft)
+        let canonical = try #require(try fixture.store.readTask(b.occurrence.reference))
+        #expect(currentB.baseline == canonical)
+        #expect(currentB.baseline.occurrence.reference == b.occurrence.reference)
+        #expect(currentB.baseline.occurrence.reference != a.occurrence.reference)
+        #expect(currentB.body == "updated")
     }
 
     private func seed201(_ fixture: CoreTaskSessionFixture) throws -> [TaskAggregateSnapshot] {

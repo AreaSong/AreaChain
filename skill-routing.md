@@ -104,6 +104,8 @@
 
 - 记录聚合复用 ContentDocument/DocumentEdit，不建第二正文模型；元数据标题可空、必有CivilDate、创建/修改Instant，日期时间在prepare冻结，noChange/重放不推进修改时刻。schema4 records+统一requests同事务，task/record跨kind同身份须mismatch（resolve不可伪装nil）；引用替换保Block/RelationID，定位只用current/当前可得fixed版本，反链只计当前正文不计请求历史。普通范围拒private旧/新值，CoreData2不支持新端口；边界见[架构](docs/architecture.md#记录聚合与共用结构化正文)。
 
+- App中的事项/记录结构正文必须复用 CoreDocumentEditorSession/CoreDocumentOperations/CoreDocumentEditor 两消费者链路，不复制单段字符串编辑器或平行diff；保存只走对应聚合，ACK完整校验并保尾部撤销，同对象脏稿按已确认策略拒正文命令。新块/表格/引用动作注册同一BaseAction与声明目录，帮助/补全只投影声明；当前/fixed定位、反链、输入代次、clean ACK刷新/dirty旧CAS及原请求恢复分别验证。真实原生证据见[记录与事项共用正文](docs/redesign.md#记录与事项共用正文的原生验收)，不能借包通过宣称生产、真人IME或强杀恢复。
+
 - 存储规模探索显式选择 `quality_gate.py --profile swift --storage-experiment-scale 10|100|1000|10000|100000`，共享包配置用`--package-configuration debug|release`，engine/journal显式选择（大档与DELETE仅GRDB）；默认不跑，保持原锁/strict resolved/源码身份。种库wall、单次Port、构造器、结果核对分别解释；硬/软预算、未到达与原始失败保留，不以小档替代1万/10万或通过统计选定生产后端。
 
 显式交互QA仍由上述工作流/UI/验证三技能衔接，使用现有 `build.sh qa-compile --qa-interactive` 独立产物与早期会话门禁；普通测试host不能靠flags变成交互，构建不代表启动或安装。仅在已有明确授权且身份/临时路径复核后操作合成库，入口与精确权限见[签名说明](docs/signing.md#验签门禁)，结果见[原生单元记录](docs/redesign.md#显式交互qa事项链路与原生验收)。

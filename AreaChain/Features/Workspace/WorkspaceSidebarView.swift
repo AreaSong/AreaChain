@@ -9,6 +9,7 @@ struct WorkspaceSidebarView: View {
     var tags: [TagItem]
     var todos: [TodoItem]
     var onlyAllItems = false
+    var coreRecordsEnabled = false
 
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
@@ -33,6 +34,7 @@ struct WorkspaceSidebarView: View {
                     sidebarTopSpacer
                     if onlyAllItems {
                         Section("sidebar.items") { tabRow(.allItems) }
+                        if coreRecordsEnabled { Section("sidebar.content") { tabRow(.diary) } }
                     } else {
                         overviewSection
                         itemsSection(todayUnfinished: badges.todayUnfinished, pending: badges.pending)

@@ -3,6 +3,7 @@ import CoreContracts
 import Domain
 
 extension CoreTaskSession {
+    func documentCommandTarget(_ word: CommandWord) throws -> TaskAggregateSnapshot { try target(word, context: nil) }
     /// 保留词法器的引号与引用信息；解析和领域冻结使用共享实现。
     func input(for step: BoundCommandStep, context: CommandTargetContext? = nil) throws -> CoreTaskActionInput {
         var input = CoreTaskActionInput()
@@ -11,6 +12,10 @@ extension CoreTaskSession {
             switch values[0] {
             case .text(let value): input.fields[key] = value
             case .target(let word):
+                if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
+                    input.target = try documentDraftTarget(word).baseline.occurrence.reference
+                    continue
+                }
                 let snapshot = try target(word, context: context)
                 input.target = snapshot.occurrence.reference
                 input.snapshot = snapshot
@@ -18,6 +23,20 @@ extension CoreTaskSession {
             }
         }
         return input
+    }
+
+    func documentDraftTarget(_ word: CommandWord) throws -> CoreTaskEditDraft {
+        let selection = try CommandTargetResolver.classify(word, in: .init(library: library))
+        let matches: [CoreTaskEditDraft]
+        switch selection {
+        case .current: matches = activeEditDraft.map { [$0] } ?? []
+        case .selected: throw CoreTaskFailure.invalidInput
+        case .lookup(.occurrence(let ref)): matches = editDrafts[ref].map { [$0] } ?? []
+        case .lookup(.definition(let ref)): matches = editDrafts.values.filter { $0.baseline.definition.reference.object == ref }
+        case .lookup(.name(let title)): matches = editDrafts.values.filter { $0.title == title || $0.baseline.definition.title == title }
+        }
+        guard matches.count == 1, let draft = matches.first else { throw CoreTaskFailure.invalidInput }
+        return draft
     }
 
     private func target(_ word: CommandWord, context supplied: CommandTargetContext?) throws -> TaskAggregateSnapshot {

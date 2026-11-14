@@ -27,7 +27,7 @@ struct CoreTaskNativeRenderingTests {
             let buttons = try host.strings(role: "AXButton")
             #expect(title.contains(L10n.string("tab.allItems", locale: host.locale)))
             #expect(buttons.contains(L10n.string("core.tasks.save", locale: host.locale)))
-            #expect(buttons.contains(L10n.string("alert.cancel", locale: host.locale)))
+            #expect(buttons.contains(L10n.string("content.draft.discard", locale: host.locale)))
             try SystemPageHost.assertContained(["syntax.workspace.header.bounds", "syntax.workspace.search.bounds",
                                                "syntax.workspace.actions.bounds", "core.tasks.feedback"], in: host.window)
             let header = try NativeSyntaxUI.frame("syntax.workspace.header.bounds", in: host.window)
@@ -134,19 +134,19 @@ struct CoreTaskNativeInputTests {
     }
 }
 
-@MainActor private final class CoreTaskNativeHost {
+@MainActor final class CoreTaskNativeHost {
     let window: NSWindow
     let locale: Locale
 
     init(data: CoreTaskSessionFixture, language: String = "zh-Hans", scheme: ColorScheme = .light,
-         size: NSSize = DaybookMetrics.Window.workspaceSize) throws {
+         size: NSSize = DaybookMetrics.Window.workspaceSize, workspace: CoreWorkspaceSession? = nil) throws {
         locale = Locale(identifier: language)
-        let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
-        navigation.selectedTab = .allItems
+        let navigation = workspace?.navigation ?? WorkspaceNavigation(boardSelection: BoardSelection())
+        if workspace == nil { navigation.selectedTab = .allItems }
         let container = try AppStartup.memoryContainer()
         let preferences = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.CoreTaskNative." + UUID().uuidString)))
         preferences.language = language == "en" ? .english : .chinese
-        window = SystemPageHost.window(MainSplitWorkspaceView(navigation: navigation, coreTasks: data.session,
+        window = SystemPageHost.window(MainSplitWorkspaceView(navigation: navigation, coreTasks: data.session, coreWorkspace: workspace,
             presentsSearchOnAppear: false), container: container, scheme: scheme, locale: language, size: size, prefs: preferences)
     }
 

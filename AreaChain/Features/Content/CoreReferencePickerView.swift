@@ -1,0 +1,104 @@
+import ApplicationCore
+import CoreContracts
+import SwiftUI
+
+/// 候选只投影已经载入的真实对象；分页与选择仍交会话，不把某次执行当作事项正文身份。
+struct CoreReferencePickerView: View {
+    @Bindable var workspace: CoreWorkspaceSession
+
+    var body: some View {
+        DaybookPage(title: "content.reference.choose", systemImage: "link") {
+            Text("content.reference.loadedOnly")
+                .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(LocalizedStringKey(workspace.messageKey))
+                .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("content.reference.feedback")
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                    records
+                    DaybookDivider()
+                    tasks
+                }
+            }
+            HStack {
+                Spacer()
+                Button("alert.cancel") { workspace.referencePicker = nil }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+        }
+        .accessibilityIdentifier("content.reference.picker")
+    }
+
+    private var records: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            HStack {
+                DaybookSectionHeader(title: "records.list", icon: "note.text", count: workspace.records.items.count)
+                Spacer()
+                Button("core.task.refresh") { workspace.invokeRecord(.refresh) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+            if workspace.records.items.isEmpty {
+                DaybookEmptyState(title: "records.list.empty", compact: true, alignment: .leading)
+            }
+            ForEach(workspace.records.items, id: \.metadata.reference.object) { item in
+                candidate(item.metadata.reference.object, title: CoreRecordSession.displayTitle(item),
+                    subtitle: CoreRecordDates.key(item.metadata.day), icon: "note.text")
+            }
+            if workspace.records.next != nil {
+                Button("core.task.more") { workspace.invokeRecord(.more) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+        }
+    }
+
+    private var tasks: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            HStack {
+                DaybookSectionHeader(title: "tab.allItems", icon: "list.bullet", count: taskCandidates.count)
+                Spacer()
+                Button("core.task.refresh") { workspace.tasks.invoke(.refresh) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+            if taskCandidates.isEmpty {
+                DaybookEmptyState(title: "content.reference.tasks.empty", compact: true, alignment: .leading)
+            }
+            ForEach(taskCandidates, id: \.definition.reference.object) { item in
+                candidate(item.definition.reference.object, title: item.definition.title, subtitle: nil, icon: "list.bullet")
+            }
+            if workspace.tasks.next != nil {
+                Button("core.task.more") { workspace.tasks.invoke(.more) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+        }
+    }
+
+    private var taskCandidates: [TaskAggregateSnapshot] {
+        var seen = Set<ObjectRef>()
+        return workspace.tasks.items.filter { seen.insert($0.definition.reference.object).inserted }
+    }
+
+    private func candidate(_ object: ObjectRef, title: String, subtitle: String?, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            HStack(alignment: .top, spacing: DaybookSpacing.sm) {
+                Image(systemName: icon).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                    Text(title).font(DaybookType.body).lineLimit(2)
+                    if let subtitle {
+                        Text(subtitle).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                    }
+                }
+                Spacer(minLength: DaybookSpacing.sm)
+            }
+            HStack(spacing: DaybookSpacing.sm) {
+                Button("content.reference.current") { workspace.chooseReference(object, fixed: false) }
+                Button("content.reference.fixed") { workspace.chooseReference(object, fixed: true) }
+            }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+        }
+        .padding(DaybookSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookSurface(.card)
+    }
+}

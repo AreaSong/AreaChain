@@ -11,17 +11,19 @@ struct MainSplitWorkspaceView: View {
     var menubarSearch: UnifiedSearchController?
     var hostContext: WorkspaceHostContext?
     var coreTasks: CoreTaskSession?
+    var coreWorkspace: CoreWorkspaceSession?
     /// 隔离宿主一出现就显示搜索页；正式版由 UnifiedSearchProduction 按当前查询决定，打开工作台仍落在原页面。
     var presentsSearchOnAppear = true
 
     init(navigation: WorkspaceNavigation? = nil, search: UnifiedSearchController? = nil,
          menubarSearch: UnifiedSearchController? = nil,
-         hostContext: WorkspaceHostContext? = nil, coreTasks: CoreTaskSession? = nil, presentsSearchOnAppear: Bool = true) {
+         hostContext: WorkspaceHostContext? = nil, coreTasks: CoreTaskSession? = nil, coreWorkspace: CoreWorkspaceSession? = nil, presentsSearchOnAppear: Bool = true) {
         self.navigation = navigation ?? .shared
         self.search = search
         self.menubarSearch = menubarSearch
         self.hostContext = hostContext
-        self.coreTasks = coreTasks
+        self.coreTasks = coreTasks ?? coreWorkspace?.tasks
+        self.coreWorkspace = coreWorkspace
         self.presentsSearchOnAppear = presentsSearchOnAppear
     }
 
@@ -64,6 +66,9 @@ struct MainSplitWorkspaceView: View {
         .onChange(of: tags.filter { $0.deletedAt == nil }.map(\.id)) { _, ids in
             if let tagID = navigation.selectedTagID, !ids.contains(tagID) { navigation.selectedTagID = nil }
         }
+        .sheet(isPresented: Binding(get: { coreWorkspace?.referencePicker != nil }, set: { if !$0 { coreWorkspace?.referencePicker = nil } })) {
+            if let coreWorkspace { CoreReferencePickerView(workspace: coreWorkspace) }
+        }
         .workspaceToolbarTitleHidden()
         .syntaxOverlayHost()
         .environment(\.workspaceEmbedded, true)
@@ -85,7 +90,7 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             todos: todos,
-            onlyAllItems: coreTasks != nil
+            onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -178,7 +183,7 @@ struct MainSplitWorkspaceView: View {
             searchController: search,
             content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : content,
             vault: coreTasks == nil ? (hostContext?.vault ?? .shared) : nil,
-            coreTasks: coreTasks
+            coreTasks: coreTasks, coreWorkspace: coreWorkspace
         )
         .frame(height: height)
     }
@@ -269,8 +274,12 @@ struct MainSplitWorkspaceView: View {
 
     @ViewBuilder
     private var detailView: some View {
-        if let coreTasks {
-            CoreTaskItemsView(session: coreTasks)
+        if let coreWorkspace, coreWorkspace.preview != nil {
+            CoreObjectPreviewView(workspace: coreWorkspace)
+        } else if let coreWorkspace, navigation.selectedTab == .diary {
+            CoreRecordsPage(workspace: coreWorkspace)
+        } else if let coreTasks {
+            CoreTaskItemsView(session: coreTasks, workspace: coreWorkspace)
         } else if let search, let router = searchRouter, let contents = router.contents,
            case .content(let object) = router.destination {
             WorkspaceReadOnlyContentView(session: contents, object: object, controller: search)

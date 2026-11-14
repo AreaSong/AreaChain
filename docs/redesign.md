@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 权威查询基线已保存为 `ee66cdd3d47b769504a957b0eedba21123146409`；本单元真实记录聚合与共用正文数据能力已实现，365包例及独立复核通过，包与必要文档作为独立本地单元保存（提交身份以HEAD核对），App记录全链仍在独立未提交改动中验收。生产运行路径未替换，完整重构与生产门槛仍未完成 |
+| 所处状态 | 记录包基线为 `4d9974c24ee49d00737fe9b8d75d39bee71bd497`；本单元现有工作台已接普通记录创建/列表详情、事项与记录共用结构正文及互引，取得本机显式合成QA证据。精确App/文档由最终复核与本地提交收尾；生产运行路径、完整重构和生产门槛仍未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 当前记录包从 `ee66cdd3d47b769504a957b0eedba21123146409` 接续，54个包文件与必要既有文档组成独立本地提交单元；实际提交身份以 HEAD 核对，不自引用提交哈希。App/资源/原生测试属于另一执行者的未提交改动，不一并暂存；已确认脏草稿条款保留在本页 |
-| 验证边界 | 当前记录包365发现/实际执行、失败/跳过/未到达0，175源93f6摘要一致，类型正反例/helper及包静态检查通过，详见[记录包证据](#记录聚合与共用正文包证据)。新增20例含3个Probe错回执反例；首轮6旧失败及362旧源结果保留。旧345/17原生与CUA不替代当前记录全链；新性能/Release、CoreData新Record能力、安全同步及完整App运行仍未验收 |
-| 下一项实质工作 | 记录包与文档独立收尾后继续完成记录原子服务、事项/记录共用结构化正文及互引的App接线/实际验收；保留同对象脏草稿拒正文命令、其它对象不全局阻塞的已确认条款，不把纯Editor测试或包通过写成记录全链完成。随后继续完整事项/整组及功能互联，真实库/钥匙串/云/安装边界不变 |
+| 源码参照 | 包365例/175源93f6基线已独立提交；当前App、资源、原生测试及必要既有文档组成另一精确单元，提交后以HEAD该单元接续，不自引用哈希。不纳入build或合成资料库；脏草稿决定继续沿用 |
+| 验证边界 | 包365证据不变；App先有38方法/42实例联合，CUA发现clean editor回执刷新缺口后，修后34方法/36实例实际复跑。同源1277输入/新interactive验签及原会话原触发CUA已核，渲染16状态/输入2实例的前置源范围分别解释，见[原生验收](#记录与事项共用正文的原生验收)。无真人IME、强杀/断电、三代OS、生产替换或安全同步验收 |
+| 下一项实质工作 | 本单元精确本地保存后继续完整事项/记录动作及功能互联；持久整组、重复、完整搜索/动作运行时仍未交付，不删除需求或把局部QA写成整体完成。沿用户“先做完、后优化”，引用命名等显示打磨后续处理，真实库/钥匙串/云/安装边界不变 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。本单元已在下述限定范围实际运行交互 QA，仍未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
@@ -268,7 +268,7 @@ GRDB 仅新建 schema3，新增 task_requests 表及其完整准入/审计；旧
 
 ### 显式交互QA事项链路与原生验收
 
-2026-11-14 从 `161dfb80fd991b2846b1ba3d31b040fe2a3ec6f7` 接续，现有“全部事项”接真实临时聚合端口；按钮与中英文完整命令共用 CoreTaskAction/Session，请求原身份、每事项草稿与双CAS基线集中保留，恢复只清对应已提交输入，正常退出保护唯一草稿。公共 parser/binder/目标 resolver 保留引号和上下文/引用语义，不把保留前缀错绑为标题。当前只含一次性事项创建、已加载列表/编辑、普通完成/重开及核对/同请求重试；原生正文仅空/单段落，富块/表格/引用编辑拒绝，富正文UI仍未交付，详见[架构边界](architecture.md#原生事项的显式-qa-装配)。不是96动作、持久整组或生产存储替换。
+2026-11-14 从 `161dfb80fd991b2846b1ba3d31b040fe2a3ec6f7` 接续，现有“全部事项”接真实临时聚合端口；按钮与中英文完整命令共用 CoreTaskAction/Session，请求原身份、每事项草稿与双CAS基线集中保留，恢复只清对应已提交输入，正常退出保护唯一草稿。公共 parser/binder/目标 resolver 保留引号和上下文/引用语义，不把保留前缀错绑为标题。该历史基线当时只含一次性事项创建、已加载列表/编辑、普通完成/重开及核对/同请求重试，正文仅空/单段；后续结构正文与记录原生证据见[当前单元](#记录与事项共用正文的原生验收)。不是96动作、持久整组或生产存储替换。
 
 构建身份、签名Info模式与QA标识分清生产、XCTest、交互三分支；交互产物仅 sandbox/get-task-allow，测试host精确Xcode例外不能转入交互。显式描述在QA进程实际系统临时目录独占创建；错拼/额外参数、错库/路径/模式、既存根与symlink均拒绝，不回退日用依赖。普通构建受既有个人development profiles缺失阻断，未修改签名、申请权限或安装；独立QA构建与最终身份核验实际通过。技术入口见[架构](architecture.md#原生事项的显式-qa-装配)、[签名说明](signing.md#验签门禁)。
 
@@ -298,11 +298,32 @@ App/包关键路径最终独立复核通过，无剩余代码必修。本单元�
 
 从 `ee66cdd3d47b769504a957b0eedba21123146409` 接续。Domain新增RecordMetadata（可空独立标题、必有CivilDate、创建/修改Instant及保护意图），正文继续ContentDocument/DocumentEdit；摘要只展示，日期/时间在准备入口冻结，noChange/重放保留修改时刻，创建时刻不可编辑，默认列表不改为修改时间排序。RecordPersistencePort提供原子创建/元数据正文双CAS编辑、同读事务列表详情/权威目标及请求恢复；schema4在一个IMMEDIATE事务写根/metadata/body/结果，task与record共用requests，PK library/invocation/request不含kind，跨kind commit/resolve均明确mismatch。旧GRDB DocumentPort record创建/修改一律metadataRequired，不猜元数据；真实schema3合成库只读拒绝保留主/WAL/逻辑内容，不迁真库。CoreData保留原2旧正文对照，不实现Record/聚合/ObjectDoc新端口。
 
-共用正文保稳定BlockID、表格行列及出现关系；replaceReference显式换目标保原RelationID/source，定位与反链沿既有对象+current/fixed语义。readLocation的块/格参数只作显式导航，不暗造持久目标位置字段；fixed旧版本不可得则拒绝，缺位置不跳邻块，backlinks只计当前documents而非requests历史。普通合成范围同时拒绝private旧值/提议，Record/ObjectDoc读也拒私密，不造授权、钥匙或已经加密的声明。App的共用编辑器/记录链路仍在独立未提交单元中，未完成实际全链验收；本页已确认的同对象脏草稿策略不等于存储层草稿锁。
+共用正文保稳定BlockID、表格行列及出现关系；replaceReference显式换目标保原RelationID/source，定位与反链沿既有对象+current/fixed语义。readLocation的块/格参数只作显式导航，不暗造持久目标位置字段；fixed旧版本不可得则拒绝，缺位置不跳邻块，backlinks只计当前documents而非requests历史。普通合成范围同时拒绝private旧值/提议，Record/ObjectDoc读也拒私密，不造授权、钥匙或已经加密的声明。包提交时App共用编辑器/记录链路尚在独立单元中；后续原生证据见下节。本页已确认的同对象脏草稿策略不等于存储层草稿锁。
 
 最终沿既有包run_checks、原build/.build.lock、同scratch/strict resolved执行365例，失败/跳过/未到达0；新增RecordAggregate5、IdentityAndFailure6、DocumentObject3、RecordConcurrency3、RecordResultVerification3，共20例。覆盖创建/结构及元数据往返、同请求恢复、noChange时刻、双CAS、全局跨kind竞争/错类型resolve、写入各点回滚、schema3保留、private拒绝、当前反链/版本定位，以及Probe实际回执错误。175源三次SHA为 `93f6b0794e5bf72647dfe6f72a6fa693a1f08043836a068ec83415b473212335`，类型1正3反/helper核身份通过，报告 `build/areachain-record-receipt-package.json` 及同前缀stdout/stderr。Probe must先有定向14例通过（新3反例及原协议/配置），见 `build/areachain-record-probe-guard-targeted.json`；实际request、完整snapshot与changed/noChange均核对后才复用等价Domain结果，create也核真实输出，未新增Domain构造权限或产品API。独立最终只读复核通过，无剩余must；strict SwiftLint、本次53个Swift源的安全/注释/差异检查通过，见 `build/areachain-record-receipt-static.json`；最终文档workflow14通过，见 `build/areachain-record-doc-workflow.json`，不混淆53扫描与175身份范围。
 
 首轮362例实际6失败（9断言，2unexpected）保留于 `build/areachain-record-package-first.json`，原因为旧record fixture已转聚合而不再测试原controlledWrite与测试helper吞throw；修为真实TaskDescription旧写路径及正确throw传播，不降低计数/准入、不删断言，独立复核已核。修后362源d156报告保留历史；Probe后来发现忽略真实回执的must，修复后以上93f6/365才是当前最终包证据。Record未知结果仅真实注入DELETE COMMIT busy并resolve；旧unknown-config测试只证明旧controlledWrite回退，不能当新Record物理/配置故障已验。Probe显式迁移元数据/冻结提议，CoreData只保旧文档路径；本单元未跑新规模/Release/完整性能实验，不转移旧性能或两候选等价结论，也不覆盖安全恢复/多平台/App全链缺口。产物不提交，不安装、不推送、不发布。
+
+### 记录与事项共用正文的原生验收
+
+从包提交 `4d9974c24ee49d00737fe9b8d75d39bee71bd497` 接续。现有“全部事项”和“灵感手记”在同一显式QA装配中分别消费Task/Record聚合，复用CoreDocumentEditorSession/Operations/Editor/TableEditor，没有第二正文模型或单段副本。块、移动、基础表格行列/格及对象引用使用稳定身份与Domain DocumentEdit；42个QA动作由同一registry/声明供按钮、完整中英命令、帮助和准备式补全使用，不是96项生产动作迁移。记录标题可空、归属日必有，今日/时刻在prepare冻结，私密明确不支持。
+
+同对象dirty拒正文/争同字段编辑命令，先保存或明确放弃；其它对象、读取导航与事项状态不挡。未知创建可按本机原pending身份核对/重试，不先要求对象落库；卡片从冻结请求投影标题/日及可得文字摘要。同文重输用输入代次区分，旧ACK不清新意图；creator待定只保一个编辑owner。正文ACK核完整冻结submission与Domain重算文档，保后续尾部及undo/redo。current/fixed、精确块/格与当前反链共用只读端口，固定旧版不可得不回退最新，定义多执行不选首项。
+
+| 证据 | 实际范围 |
+|---|---|
+| 包基线 | 365实际通过、175源93f6与类型/helper沿上节保持，未重复或借旧结果声称新App通过 |
+| 共用草稿前置 | CoreDocumentEditorSessionTests8方法/12参数实例实际通过，完整ACK/尾部撤销/空批3项review缺口关闭；之后该会话/测试源码未改 |
+| 原生服务联合 | `build/areachain-record-workspace-joint-result.json`：38方法/42实际实例，0fail/skip。是下述ACK修复前的联合源；初轮2012/22657为编译失败0执行，87717有1个旧Task策略期望失败，日志均保留。旧测试先固定A脏稿拒绝/无写入，再用B验证原请求重试，不删旧CAS目的 |
+| CUA后修复 | 真实命令已保存Table但clean editor未刷新，原失败留在 `build/areachain-record-cua-observed-failure.json`。修后32923四服务Suite34方法/36实例实际通过、0fail/skip；包含双owner即时/真实noChange回执、晚到dirty保同pointer/旧CAS、A pending不留下B孤儿submission、执行B明确open读B。见 `build/areachain-record-ack-refresh-targeted-result.json`，不把前42当后修全源结果 |
+| 原生布局/输入 | `areachain-record-current-list-rendering-result.json`：4语言/主题参数实例，每例查task/record与正常/最小窗，共16状态；输入报告同前缀 `-input-result.json` 为task/record两实例，程序化markedText期间⌘Return不提交、单次明确插入undo/redo与绑定同步、各一次保存。这两份在上述6源修复之前，不声称后修整套重跑；共享控件/视觉未变，后修另有服务与CUA。两张真实宿主PNG导出于 `build/native-record-evidence/current-list/manifest.json`，均已实际view_image，不冒充CUA本地截图 |
+| 静态与脚本 | `build/areachain-record-native-static-final.json`：37 changed Swift严格lint、安全/注释/差异/性能契约及workflow14通过，1411输入执行前后61d7摘要一致；之后仅本次文档更新，App源未再变。35个脚本/Config/lint输入与旧390证据逐字节一致，独立静态阶段复用旧390；随后默认静态文档门禁自身又实际执行390例并通过（8.857秒）。旧stable/workflow-observed失败与既有未改全仓长行warning保留，最终文档门禁另核 |
+
+最新interactive产物（88996）验明独立身份/模式、签名及仅sandbox/get-task-allow；1277实际App/测试/产品依赖在构建后与CUA后无漂移，见 `build/areachain-record-ack-refresh-interactive-identity.json`、`build/areachain-record-native-cua.json`。包Tests/Probe不作App依赖混入该范围，另由包175源/365覆盖；无改门禁缩范围。所有构建/测试沿原锁串行。
+
+CUA沿原schema4显式合成会话5E237A21执行：打开clean editor后用完整命令新增“Fresh record ACK 71209”/“Fresh task ACK 71209”，未重开就即时出现，preview/返回仍一致；Record格文字经按钮增行列成3×3、UI及draft-save保存，dirty覆盖命令拒绝而输入保留，读取/返回未丢稿。Task↔Record引用与各1条当前反链可真实定位；fixed保存后改目标，点击明确不可用且不跳新头，改回current可读新正文。窗口关闭/恢复仍同PID；显式task reconnect后同库权威回读通过；71209正常退出，再以同描述重启72307，正文/格/结构/引用均保留，最终正常退出。另实测UI title-only记录：非法日期失败保输入且未新增，清日期按今日创建后列表2条。CUA两部分均按工具completion_summary收尾，未强杀或换库绕过原触发。
+
+尚未访问的引用在重启后可暂显示 `↗`，点击按真实身份定位，命名显示后续优化；普通搜索仅当前已加载列表。真人IME、整段IME自动undo分组、强杀/断电、三代OS、生产profiles/真实普通或私密库、密钥/云/安装、完整事项/整组与整体验收仍未通过。当前是本机合成QA链路，不是生产替换；包、早期原生、后修与CUA证据分别保留，不推送、不安装、不发布。后续继续完整功能与互联，不追加可选视觉打磨。
 
 ### 恢复上下文的方法
 
@@ -356,7 +377,7 @@ U01–U14 得出结论后，就地更新对应条目的结论、依据与状态�
 | 真实计划区间 | 支持计划开始—结束区间，日历、甘特和命令使用同一份安排；截止时间、提醒与实际完成时间单独表达 |
 | 计划与截止状态 | 区分计划已过与截止逾期；只有超过明确截止才叫逾期，无截止不虚构截止，二者都可进入待处理视图 |
 | 补做与连击 | 补做可以恢复连续完成的连击；实际迟完成事实保留，准时率单独计算，不因恢复连击而提高 |
-| 搜索与命令模式 | 普通文字搜索，以 / 进入命令模式；补全或选中候选只准备调用，明确提交才执行 |
+| 搜索与命令模式 | 普通文字搜索，以 / 进入命令模式；补全或选中候选只准备调用，明确提交才执行。2026-11-14 已确认后续搜索仅匹配对象自身标题/正文，不因直接引用目标的标题使来源命中，关联内容通过backlinks查看；这是已定方向，当前普通搜索仍受上述已加载范围限制 |
 | 流程设备离线 | 指定执行设备离线时默认等待原设备恢复或由用户手动接力，切换前核对已完成步骤，不自动换端重复执行 |
 | 流程失败默认行为 | 保留已成功步骤的成果，停止后续步骤并等待处理；修复后继续未完成部分，撤销另行明确发起且受实际可恢复范围约束 |
 | 截图与图片工具范围 | 区域、窗口、全屏截图，裁剪、旋转、文字箭头标注、实色遮挡及 OCR 纳入设计；录屏和专业修图不默认纳入这份范围 |

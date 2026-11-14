@@ -14,18 +14,23 @@ final class CoreTaskSession {
     private(set) var next: OccurrenceRef?
     private(set) var pendingRequest: LocalTaskRequest?
     private var pendingOrigin: CoreTaskDraftOrigin?
+    private var pendingCommand: CoreCommandSubmission?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
     private(set) var editing: OccurrenceRef?
     private(set) var messageKey = "core.tasks.ready"
     var createTitle = ""
     var createBody = ""
     var query = ""
-    var commandDraft = ""
+    let commandBuffer: CoreCommandBuffer
+    var commandDraft: String { get { commandBuffer.text } set { commandBuffer.text = newValue } }
+    @ObservationIgnored var revealEditor: (() -> Void)?
+    @ObservationIgnored var commandRouter: ((String) -> Bool)?
     let registry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
 
     init(port: any TaskAggregatePersistencePort, library: LibraryID,
-         reconnect: (() throws -> any TaskAggregatePersistencePort)? = nil) {
+         reconnect: (() throws -> any TaskAggregatePersistencePort)? = nil, commandBuffer: CoreCommandBuffer? = nil) {
         self.port = port; self.library = library; self.reconnect = reconnect
+        self.commandBuffer = commandBuffer ?? CoreCommandBuffer()
         registry.register(StandardActionCatalog.coreTaskActions(session: self))
     }
 
@@ -37,6 +42,7 @@ final class CoreTaskSession {
     var activeEditDraft: CoreTaskEditDraft? { editing.flatMap { editDrafts[$0] } }
 
     func installReconnect(_ reconnect: @escaping () throws -> any TaskAggregatePersistencePort) { self.reconnect = reconnect }
+    func reportFeedback(_ key: String) { messageKey = key }
 
     func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
         let snapshot = try port.readTarget(lookup)
@@ -52,12 +58,12 @@ final class CoreTaskSession {
     }
 
     func beginEditing(_ item: TaskAggregateSnapshot) {
-        guard item.document.blocks.count <= 1,
-              item.document.blocks.first.map({ if case .paragraph = $0.content { return true }; return false }) ?? true else {
-            messageKey = "core.tasks.invalid"; return
-        }
         let reference = item.occurrence.reference
-        if editDrafts[reference] == nil { editDrafts[reference] = CoreTaskEditDraft(item) }
+        if let draft = editDrafts[reference] {
+            if !draft.isDirty, draft.document.pending == nil, draft.baseline != item {
+                editDrafts[reference] = CoreTaskEditDraft(item)
+            }
+        } else { editDrafts[reference] = CoreTaskEditDraft(item) }
         editing = reference
     }
 
@@ -74,9 +80,17 @@ final class CoreTaskSession {
             origin: .composer(title: createTitle, body: createBody)))
     }
 
-    @discardableResult func save(_ draft: CoreTaskEditDraft) -> Bool {
-        invoke(.edit, input: .init(fields: ["title": draft.title, "body": draft.body], target: draft.baseline.occurrence.reference,
-            origin: .editor(reference: draft.baseline.occurrence.reference, id: draft.id, title: draft.title, body: draft.body)))
+    @discardableResult func save(_ draft: CoreTaskEditDraft, command: CoreCommandSubmission? = nil) -> Bool {
+        guard pendingRequest == nil else { messageKey = "core.tasks.uncertain"; return false }
+        guard draft.rejectedPlainText == nil else { messageKey = "content.rich.required"; return false }
+        do {
+            let submission = try draft.document.prepareSubmission()
+            let result = invoke(.edit, input: .init(fields: ["title": draft.title], target: draft.baseline.occurrence.reference,
+                documentSubmission: submission, commandSubmission: command, origin: .editor(reference: draft.baseline.occurrence.reference,
+                    id: draft.id, title: draft.title, document: submission)))
+            if !result, pendingRequest == nil { draft.document.rejected(submission) }
+            return result
+        } catch { messageKey = "core.tasks.uncertain"; return false }
     }
 
     @discardableResult
@@ -89,8 +103,10 @@ final class CoreTaskSession {
             return true
         } catch {
             switch error {
-            case CoreTaskFailure.rejected: break
+            case CoreTaskFailure.rejected, CoreTaskFailure.reportedFailure: break
             case CoreTaskFailure.unresolvedRequest: messageKey = "core.tasks.uncertain"
+            case CoreContentFailure.dirtyDraft: messageKey = "content.draft.commandBlocked"
+            case CoreContentFailure.richBody, CoreRecordFailure.richBody: messageKey = "content.rich.required"
             case is CoreTaskFailure: messageKey = "core.tasks.invalid"
             default: messageKey = "core.tasks.failed"
             }
@@ -100,6 +116,7 @@ final class CoreTaskSession {
 
     @discardableResult
     func submitCommand() -> Bool {
+        if let commandRouter { return commandRouter(commandDraft) }
         do {
             switch try CommandParser.parse(commandDraft) {
             case .search(let query): self.query = query; return true
@@ -111,7 +128,7 @@ final class CoreTaskSession {
                     throw CoreTaskFailure.invalidInput
                 }
                 var prepared = try input(for: step)
-                prepared.origin = .command(source: commandDraft)
+                prepared.origin = .command(source: commandDraft, submission: commandBuffer.capture(commandDraft))
                 return invoke(operation, input: prepared)
             }
         } catch { messageKey = "core.tasks.invalid"; return false }
@@ -119,6 +136,22 @@ final class CoreTaskSession {
 
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
+        case .open:
+            guard let item = input.snapshot else { throw CoreTaskFailure.invalidInput }
+            let current: TaskAggregateSnapshot
+            if case .command = input.origin { current = item }
+            else { current = try readTarget(.occurrence(item.occurrence.reference)) }
+            beginEditing(current); revealEditor?()
+        case .draftSave:
+            guard let ref = input.target, let draft = editDrafts[ref] else { throw CoreTaskFailure.invalidInput }
+            let command: CoreCommandSubmission?
+            if case .command(_, let submitted) = input.origin { command = submitted } else { command = nil }
+            guard save(draft, command: command) else { throw CoreTaskFailure.reportedFailure }
+        case .draftDiscard:
+            guard let ref = input.target, editDrafts[ref] != nil else { throw CoreTaskFailure.invalidInput }
+            if case .editor(let pendingRef, _, _, _) = pendingOrigin, pendingRef == ref { throw CoreTaskFailure.unresolvedRequest }
+            editDrafts.removeValue(forKey: ref)
+            if editing == ref { editing = nil }
         case .refresh: try refresh()
         case .more: try loadMore()
         case .reconnect:
@@ -140,9 +173,14 @@ final class CoreTaskSession {
             } else if item == nil, let reference = input.target {
                 item = try readTarget(.occurrence(reference))
             }
-            let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item, library: library)
+            if operation == .edit, case .command = input.origin, let item,
+               editDrafts.values.contains(where: { $0.baseline.definition.reference.object == item.definition.reference.object && $0.isDirty }) {
+                throw CoreContentFailure.dirtyDraft
+            }
+            let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item,
+                library: library, document: input.documentSubmission)
             let request = LocalTaskRequest(reference: .init(library: library, invocation: .fresh(), request: .fresh()), mutation: mutation)
-            pendingRequest = request; pendingOrigin = input.origin
+            pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
             try accept(port.commit(request))
         }
         if ![.create, .edit, .complete, .reopen].contains(operation) { finishCommand(input.origin) }
@@ -184,38 +222,49 @@ final class CoreTaskSession {
         case .committed(let receipt), .alreadyCommitted(let receipt): output = receipt.output
         case .noChange(let receipt): output = receipt.output
         case .rejected:
-            pendingRequest = nil; pendingOrigin = nil; messageKey = "core.tasks.conflict"
+            if case .editor(let reference, let id, _, let document) = pendingOrigin,
+               let draft = editDrafts[reference], draft.id == id { draft.document.rejected(document) }
+            pendingRequest = nil; pendingOrigin = nil; pendingCommand = nil; messageKey = "core.tasks.conflict"
             throw CoreTaskFailure.rejected
         case .indeterminate:
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
-        finishDraft(after: output)
-        pendingRequest = nil; pendingOrigin = nil
+        try finishDraft(after: output)
+        pendingRequest = nil; pendingOrigin = nil; pendingCommand = nil
         // 刷新失败仍明确保留提交成功的事实，不把重试变成第二次业务操作。
         do { try refresh(); messageKey = "core.tasks.saved" }
         catch { messageKey = "core.tasks.savedRefreshFailed" }
     }
 
-    private func finishDraft(after output: TaskAggregateSnapshot) {
+    private func finishDraft(after output: TaskAggregateSnapshot) throws {
+
         switch pendingOrigin {
         case .composer(let title, let body):
             if createTitle.utf8.elementsEqual(title.utf8), createBody.utf8.elementsEqual(body.utf8) {
                 createTitle = ""; createBody = ""
             }
-        case .editor(let reference, let id, let title, let body):
+        case .editor(let reference, let id, let title, let document):
             guard let draft = editDrafts[reference], draft.id == id else { return }
-            if draft.title.utf8.elementsEqual(title.utf8), draft.body.utf8.elementsEqual(body.utf8) {
+            try draft.acknowledge(output, submission: document)
+            if draft.title.utf8.elementsEqual(title.utf8) { draft.title = output.definition.title }
+            if !draft.isDirty {
                 editDrafts.removeValue(forKey: reference)
                 if editing == reference { editing = nil }
-            } else { draft.rebase(after: output) }
-        case .command: finishCommand(pendingOrigin)
+            }
+        case .command:
+            let reference = output.occurrence.reference
+            if let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != output {
+                editDrafts[reference] = CoreTaskEditDraft(output)
+            }
+            finishCommand(pendingOrigin)
         case nil: break
         }
+        if let pendingCommand { commandBuffer.acknowledge(pendingCommand) }
     }
 
     private func finishCommand(_ origin: CoreTaskDraftOrigin?) {
-        if case .command(let source) = origin, commandDraft.utf8.elementsEqual(source.utf8) { commandDraft = "" }
+        if case .command(_, let submission) = origin, let submission { commandBuffer.acknowledge(submission) }
     }
 }
 
-enum CoreTaskFailure: Error { case invalidInput, unresolvedRequest, rejected }
+enum CoreTaskFailure: Error { case invalidInput, unresolvedRequest, rejected, reportedFailure }
