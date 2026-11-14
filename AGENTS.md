@@ -57,6 +57,8 @@
 
 事项与记录聚合的当前边界见[架构](docs/architecture.md#记录聚合与共用结构化正文)：ApplicationCore 声明窄端口与领域准备，临时 GRDB schema7 将聚合元数据、正文/资源版本、OCR作业结果及请求事实同库事务保存；task/record/resource/ocr 共用 requests 身份，错 kind 的 commit/resolve 明确 mismatch。GRDB 旧 DocumentPort 记录创建/修改均 metadataRequired 拒绝，不猜元数据；CoreData 仍 schema2，不支持 Record/Resource/OCR/聚合及新对象投影端口。普通合成范围拒绝私密旧值/提议，不构成授权或加密实现；资源stage不等于发布，受管字节先校验/同步再登记，缺字节只在逐资源打开报不可用，DB元数据/历史损坏仍拒准入。64MiB仅内联预算，分块入口不以此限制资源总大小；资源App全链另行验收，见[资源边界](docs/architecture.md#普通合成资源与受管字节)。OCR结果基础边界见[架构](docs/architecture.md#普通合成ocr作业与固定版本读取)：固定源同FD有界读取、逐页状态/人工修订及不可覆盖的目标请求关联，不自动写入目标、不以读取句柄充当生产授权；后续原生限定证据见[OCR验收](docs/redesign.md#普通合成ocr的原生验收)，明确输出才绑定/提交原目标请求。捕获成果准备只在受管bytes与完整request journal确认耐久后返回prepared，同header恢复忽略新source、重拍须新身份；publication不是当前字节可读性凭据，见[捕获包边界](docs/architecture.md#捕获成果的耐久准备与发布)。旧格式只读拒绝保留，不迁移真实库，也不自动安装或发行。
 
+截图原生入口仍限显式交互QA：默认三模式来源为自绘合成，真实SCK候选只接本次登记的自有opaque QA窗口，普通testing宿主拒绝登记；`currentProcess`不是单窗授权，不据来源ID或包测试推导权限。成果保存/恢复直接使用CapturedImportPort原journal，未接真实显示器/区域或生产权限，具体证据与失败见[截图原生验收](docs/redesign.md#截图资源的原生验收)。
+
 ## 原生界面任务的技能协作
 
 - `ui-ux-pro-max` 的规则以网页和触屏为主，只在新界面、视觉重塑或可访问性/复杂交互有未决问题时使用：局部问题做聚焦检索，实现建议按 `swiftui` 检索，返回结果仍需核对 macOS 适用性，不能因 iOS 或网页建议就重写现有 AppKit 输入、焦点或窗口管理。文案、间距、令牌替换和已知原因的焦点修复直接按 Daybook 令牌与现有组件实施，不必检索。

@@ -41,7 +41,7 @@ AreaChain 既是菜单栏上的轻量随手待办本，也是支持沉浸规划�
 
 重复导入同字节会生成独立资源对象；在引用选择器选已有资源才共用对象。current跟随当前版本，fixed只读确切字节版本，缺失不会跳到当前；移除引用不删除资源。搜索只资源自身名称/备注，不搜索文件字节/PDF全文/OCR。图片、PDF指定页和有界纯文本可预览，其它格式或超内联预算明确显示预览能力不足，不外部打开或当作空文件。64MiB仅内联预算，来源导入支持分块，不是资源总大小上限。
 
-同对象脏稿先保存或明确丢弃；未知提交用 `resource.resolve/retry` 核原请求，不重造对象。`resource.abandon` 仅在明确尚未形成提交请求且不在处理中时可用，解除该prepare而保留草稿；来源变化可重新选择后再保存，unknown不能通过放弃绕过核对。PDF翻页后按钮/完整 `content.close` 返回原查询/结果。该资源单元没有替换生产附件路径；OCR限定接入见下节，截图捕获、回收/永久删除、跨重启资源pending恢复及持久业务撤销仍未接；实际证据见[资源原生验收](redesign.md#普通合成资源的原生验收)。
+同对象脏稿先保存或明确丢弃；未知提交用 `resource.resolve/retry` 核原请求，不重造对象。`resource.abandon` 仅在明确尚未形成提交请求且不在处理中时可用，解除该prepare而保留草稿；来源变化可重新选择后再保存，unknown不能通过放弃绕过核对。PDF翻页后按钮/完整 `content.close` 返回原查询/结果。该资源单元没有替换生产附件路径；OCR限定接入见下节，回收/永久删除、跨重启普通资源pending恢复及持久业务撤销仍未接；实际证据见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 ### 显式本机OCR QA
 
@@ -62,7 +62,26 @@ recognize的--pages是各来源的页范围；page/revise的--page是按输入�
 
 新建记录明确合并为一条，按来源/页标题分段并附fixed资源引用；这些引用固定版本，不是PDF页锚。新事项标题必填；追加保原正文/表格，目标或OCR草稿已变/dirty时先处理冲突。原观察与人工修订分开，尚未保存修订不会被默默当最新基线。失败/取消保前页结果，resume仅继续未完成页；无文字是有效结果。
 
-输出结果未知时先核原请求，勿重新发新建/追加。每条持久输出行显示目标/源修订/完整请求身份，normal reopen后默认未核对，使用“核对原输出/重试原输出”仍消费原payload；后修订不会重算旧请求。完整命令可用 `ocr output-resolve/output-retry @current --request <Request UUID> --invocation <Invocation UUID>`，请求UUID歧义必须限定；OCR自身未知用 `ocr resolve/retry`。旧UI来源与读取晚回调不取消新意图，关闭未完成的揭示不会把旧页拉回。实际范围/失败与限制见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。以下章节继续描述原生产运行路径。
+输出结果未知时先核原请求，勿重新发新建/追加。每条持久输出行显示目标/源修订/完整请求身份，normal reopen后默认未核对，使用“核对原输出/重试原输出”仍消费原payload；后修订不会重算旧请求。完整命令可用 `ocr output-resolve/output-retry @current --request <Request UUID> --invocation <Invocation UUID>`，请求UUID歧义必须限定；OCR自身未知用 `ocr resolve/retry`。旧UI来源与读取晚回调不取消新意图，关闭未完成的揭示不会把旧页拉回。实际范围/失败与限制见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。截图限定入口见下节。
+
+### 显式截图 QA
+
+同一“资源”页只有一个截图面板。默认来源为自绘合成display/window/region；区域是一张保位置/空隙的合成图，低密度重采样不增加原生细节，超预算拒绝。以下命令仅在显式QA资料库执行：
+
+```text
+/capture display 1
+/capture window 500
+/capture region "-800,-100,1620,450"
+/capture save --name "截图名称" --notes "备注"
+/capture list
+/capture more
+/capture resolve <Request UUID> --invocation <Invocation UUID>
+/capture retry <Request UUID> --invocation <Invocation UUID>
+```
+
+捕获后尚未创建资源，需明确保存；取消不建资源，未保存可明确discard，未知准备保留原请求且不能冒充成功。恢复列表显示完整原请求，重开核对/重试不会重拍。普通name输入支持Return/⌘Return保存，组合文本期间保护提交与原生undo/redo。保存后使用原固定预览、引用和明确OCR入口；识别本身不自动写记录或事项。
+
+interactive还提供显式 `capture own-window`（中文“截图 自有窗口”）：仅本次固定opaque自绘QA窗，非任意本软件窗口；普通testing拒绝登记。该限定单窗已真实捕获、保存并本机OCR，未申请系统屏幕权限、未采他窗/真实显示器或区域，不能代替完整三模式/生产验收。实际证据、旧失败和限制见[截图原生验收](redesign.md#截图资源的原生验收)。以下章节继续描述原生产运行路径。
 
 ## 1. 启动与呼出
 

@@ -83,7 +83,15 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 [CapturedImportStore](../Packages/AreaChainCore/Sources/LocalData/CapturedImportStore.swift) 与 [CaptureJournalRecord](../Packages/AreaChainCore/Sources/LocalData/CaptureJournalRecord.swift) 保持队列/audit私有；publish/resolve只接ref、使用原resource ledger/payload，不接受捕获器，也不嵌套公开事务。read/list按完整原request核publication，nil仅无发布回执，不等bytes-ready；published后blob缺失仍保原receipt，openCapturedImport单独核对并报缺损。关库重开可发现准备项并发布原bytes，不读原场景/路径。旧schema6先只读拒绝保库/WAL/目录，不迁移；新表/编码进入完整准入和受控资格，CoreData2不支持。
 
-437包例/231源及编译0、几何overflow red、并发边界见[捕获包证据](redesign.md#普通合成捕获成果包证据)。包fixture是合成opaque bytes，不证明PNG尺寸或来源与像素一致；App真实合成PNG桥7方法9实例、几何3仅各自中间轮，不代表按钮/命令/真实SCK完整验收。此包没有调用真实屏幕/权限，不扩钥匙串/云/真实文件或生产访问；没有进程崩溃/断电、图像质量或性能结论。
+437包例/231源及编译0、几何overflow red、并发边界见[捕获包证据](redesign.md#普通合成捕获成果包证据)。包fixture是合成opaque bytes，不证明PNG尺寸或来源与像素一致；App真实合成PNG桥7方法9实例、几何3是各自中间轮；后续限定原生证据见[截图原生验收](redesign.md#截图资源的原生验收)，不把包opaque bytes当像素证明。此包没有调用真实屏幕/权限，不扩钥匙串/云/真实文件或生产访问；没有进程崩溃/断电、图像质量或性能结论。
+
+### 截图的显式QA装配
+
+[CoreCaptureSession](../AreaChain/Services/CoreCaptureSession.swift) 仅持一次运行时像素和冻结目标；[CoreCapturedResourceBridge](../AreaChain/Services/CoreCapturedResourceBridge.swift) 把真实PNG及模式/piece/原scale交原CapturedImportPort，App不另存journal。CoreCaptureWorkspace在同步动作边界冻结batch/name/notes及共享buffer代次，异步开始不作成功；prepare明确拒绝或提交前失败保像素且可明确弃，unknown保原ref/bytes，已耐久项重开由journal发现。列表按原cursor分页，旧More代次拒绝，核对/重试只发布原请求而不调用捕获器；发布回执与字节可用性分开。
+
+CoreCaptureCompositor以相关源最高密度生成一张canvas，保相对位置、透明空隙、每piece原采样和实际仿射；预算超出明确拒绝，不降质量或把插值称新增细节。控制窗ID由宿主注入，明确选择本软件窗口只豁免该目标ID。当前真实平台只在interactive双编译门禁下接受CoreCaptureQATargetWindow自绘opaque窗，construct/show/layout/display后登记PID/完整bundle/windowID和代次，currentProcess唯一匹配、capture前后严格几何验证，不回退其它来源。普通testing只验证拒分支或注入来源，display/region的系统接入仍未完成；无权限请求、他窗/真实桌面采集或生产承诺。
+
+CoreSCKCaptureDiagnostic只在QA局部保稳定阶段/原因、系统allowlist domain/code及已唯一匹配自有目标的有限expected/actual SC rect，附直接owned清理事实，不含标题、目录或错误描述。原两次live失败与后续单次成功分别留证；自绘窗禁动画和显示完成是受控变量消除，不构成已证根因。原资源页唯一面板、统一动作和后续明确OCR/引用沿现有资源能力，见[动作](unified-actions.md#截图成果动作)及[验收](redesign.md#截图资源的原生验收)。
 
 ### 资源的显式QA装配
 
@@ -95,7 +103,7 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 [CoreResourcePreviewDecoder](../AreaChain/Services/CoreResourcePreview.swift) 仅消费已核受管字节：图片缩略图、PDF指定页栅格与有界UTF-8文本；PDF无外部链接/执行路径。超内联预算的verified metadata-only与不支持格式、受保护、损坏、版本不可用分别反馈，不把nil bytes当空成功。fixed固定确切内容版本，不等于历史元数据快照，缺旧版本不回current。[CoreResourcePreviewView](../AreaChain/Features/Content/CoreResourcePreviewView.swift) 的翻页按钮绑定当前presentation身份；过期按钮/旧searchSource先拒，不取消新意图。显式资源或正文open在发起点失效旧search-open；后发search-open失效旧资源job，按用户意图发起顺序而非IO完成顺序决定发布。PDF翻页及按钮/完整content.close保原query与结果来源。
 
-原 [CoreReferencePickerView](../AreaChain/Features/Content/CoreReferencePickerView.swift)、对象预览和正文 `to-owner resource` 走真实resource分支；事项/记录可current或fixed引用同一ObjectRef，解除出现关系不删除资源。原搜索结果页按资源名称/备注命中与resourceVersion复核，资源不生成假正文、不索引字节/文件名/PDF全文/OCR；收藏、截图捕获/资源OCR完整原生入口、父回收与物理清理仍未验；OCR结果包基础见下节。运行与失败证据集中见[资源原生验收](redesign.md#普通合成资源的原生验收)。
+原 [CoreReferencePickerView](../AreaChain/Features/Content/CoreReferencePickerView.swift)、对象预览和正文 `to-owner resource` 走真实resource分支；事项/记录可current或fixed引用同一ObjectRef，解除出现关系不删除资源。原搜索结果页按资源名称/备注命中与resourceVersion复核，资源不生成假正文、不索引字节/文件名/PDF全文/OCR；收藏、父回收与物理清理仍未验；截图与OCR的后续限定入口分别见对应原生验收，完整生产入口仍未完成；OCR结果包基础见下节。运行与失败证据集中见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 ### 普通合成OCR作业与固定版本读取
 

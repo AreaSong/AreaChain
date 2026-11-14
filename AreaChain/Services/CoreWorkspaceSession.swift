@@ -26,6 +26,7 @@ final class CoreWorkspaceSession {
     let records: CoreRecordSession
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
+    let capture: CoreCaptureWorkspace?
     let resourceSourceReader: CoreResourceSourceReader?
     var resourcePreview: CoreResourcePresentation?
     var resourceWork: Task<Void, Never>?
@@ -54,9 +55,9 @@ final class CoreWorkspaceSession {
 
     init(tasks: CoreTaskSession, records: CoreRecordSession, objects: any DocumentObjectPersistencePort,
          navigation: WorkspaceNavigation, searchPort: (any ContentSearchPort)? = nil,
-         resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil) {
+         resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil, capture: CoreCaptureWorkspace? = nil) {
         self.tasks = tasks; self.records = records; self.objects = objects; self.navigation = navigation
-        self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr
+        self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr; self.capture = capture
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .diary
         }))
@@ -64,6 +65,15 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
         if resources != nil { registry.register(StandardActionCatalog.coreResourceActions(workspace: self)) }
+        if let capture {
+            registry.register(StandardActionCatalog.coreCaptureActions(workspace: self))
+            capture.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+            capture.onPublished = { [weak self] value, intent in
+                guard let self else { return }
+                _ = self.resources?.refresh()
+                if let intent, self.previewIntentID == intent { self.startResourcePreview(.fixed(value.content.reference)) }
+            }
+        }
         if let ocr {
             registry.register(StandardActionCatalog.coreOCRActions(workspace: self))
             registry.register(StandardActionCatalog.coreOCROutputActions(workspace: self))
@@ -314,6 +324,7 @@ final class CoreWorkspaceSession {
         guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }
         if let resources, !resources.prepareToClose() { tasks.reportFeedback(resources.messageKey); return false }
         if let ocr, !ocr.prepareToClose() { tasks.reportFeedback(ocr.messageKey); return false }
+        if let capture, !capture.prepareToClose() { tasks.reportFeedback(capture.messageKey); return false }
         search?.cancel(); dismissPreview()
         return true
     }
@@ -334,6 +345,13 @@ final class CoreWorkspaceSession {
               ocr.completedReadOperation == operation, let input = ocr.activeJob?.definition.pages.first else { return false }
         startResourcePreview(.fixed(input.source), page: input.page)
         return true
+    }
+
+    @discardableResult func invokeCapture(_ operation: CoreCaptureOperation, input: CoreCaptureActionInput = .init()) -> Bool {
+        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreCaptureAction else { return false }
+        let result = action.invoke(input)
+        tasks.reportFeedback(result.messageKey)
+        return result.success
     }
 
     @discardableResult func invokeOCR(_ operation: CoreOCROperation, input: CoreOCRActionInput = .init()) -> Bool {

@@ -106,7 +106,7 @@
 
 - 资源复用ObjectRef/ContentVersionRef/RelationRef及全局requests，不把旧AttachmentItem路径当独立资源。ResourcePort受管stage先分块验证/sync，再同事务登记metadata/不可变版本/结果；同bytes新对象共blob，重放先原结果，缺blob逐资源不可用与DB历史损坏分开。64MiB仅inline预算，stream支持更大文件；来源冻结由宿主证据核对，hash不是权限。readContentObject/search使用真实ResourceRead/版本，不能造Doc或把nil inline当空文件；唯一定点CryptoKit/Darwin许可见[项目规则](AGENTS.md)。398/391包与脚本不代替App全链、父回收/清理/私密/云/性能验收，见[资源边界](docs/architecture.md#普通合成资源与受管字节)。
 
-- 捕获来源事实复用ResourceContentVersion.capture，不存权限/SC句柄/窗口正文；piece变换、原scale及输出密度如实记录，插值不当原细节。CapturedImportPort仅已有bytes，schema7 bytes+journal确认后prepared，恢复同header忽略新source、重拍新意图；publish/resolve按原resource request，不接capture器，publication与bytes可用性分开。global身份在IMMEDIATE内复核，旧6只读拒绝保原件，CoreData不支持；437包/231源与App中间轮边界见[捕获包证据](docs/redesign.md#普通合成捕获成果包证据)，不能据包过开真实屏幕或宣称截图UI/SCK全链完成。
+- 捕获来源事实复用ResourceContentVersion.capture，不存权限/SC句柄/窗口正文；piece变换、原scale及输出密度如实记录，插值不当原细节。CapturedImportPort仅已有bytes，schema7 bytes+journal确认后prepared，恢复同header忽略新source、重拍新意图；publish/resolve按原resource request，不接capture器，publication与bytes可用性分开。global身份在IMMEDIATE内复核，旧6只读拒绝保原件，CoreData不支持；437包/231源与App中间轮边界见[捕获包证据](docs/redesign.md#普通合成捕获成果包证据)，不能据包通过推导权限或完整截图平台验收。App沿CoreCaptureSession/原资源页/统一动作接真实journal，合成三模式与interactive仅登记自有opaque窗的单次SCK证据分别见[截图原生验收](docs/redesign.md#截图资源的原生验收)；真实显示器/区域、他窗、生产与其它OS仍未完成。
 
 - OCR复用fixed资源读取、DocumentEdit及全局requests：同FD完整校验后有界读取，核心只存作业/页状态/observations与人工修订，不导Vision/AppKit或用OCR文字执行命令。schema6逐页失败保前页、明确resume，按指定fixed source发现而非跨版本历史聚合。bindings保旧完整目标请求/OCR源修订，后修订/新明确输出不覆盖unknown；单Record分源页+fixed引用只准备payload，真实保存走既有aggregate/CAS/resolve。PDF页号不是新增Relation页锚；424/220及FIFO red见[OCR包证据](docs/redesign.md#普通合成ocr结果包证据)，后续App73/导航19、native4+1及CUA范围见[OCR原生验收](docs/redesign.md#普通合成ocr的原生验收)；各层不替代，不借限定样本声称任意质量/云私密/完整流程完成。
 

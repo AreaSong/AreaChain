@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 从OCR App提交 `05756b71e09c9a381fc6f2dcf1f9fdac08eab779` 干净基线接续；capture provenance/耐久prepared journal/原resource发布恢复包侧已实现，437包例通过。当前先精确保存20包路径+必要docs，提交后以HEAD该包单元接续；截图App动作/UI/SCK仍独立未完整验收，生产与整体重构未完成 |
+| 所处状态 | 从已保存捕获包 `9f9f496a88311e92d818cf7bcde64b412e62cd3d` 接续；同App原资源页已接截图统一动作/原journal恢复，合成三模式与interactive仅自建opaque单窗的真实保存/固定预览/OCR分别取证。真实display/region、其它窗口、生产及整体重构仍未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 捕获包20路径/437例/231源58014da1见[捕获包证据](#普通合成捕获成果包证据)，必要docs同精确清单保存，排App、build、截图/合成库及个人配置，不自引用hash。旧OCR包424/220源866afd与App限定原生证据按原单元解释 |
-| 验证边界 | 437实际执行含13新增，type/helper/静态及独立包复核通过；436/cfd8为角溢出修复前历史源，overflow red与23319编译0保留。App合成PNG桥7方法9实例/几何3仅中间轮，包opaque bytes不证明PNG或像素映射真实；没有真实屏幕/权限、截图UI全链、性能、强杀/断电、真实库私密云或跨OS验收 |
-| 下一项实质工作 | 完成截图来源/选择/捕获→独立资源→明确引用/OCR的真实原生链；跨屏区域一张合成图并保相对位置/各屏scale，默认隐藏控制UI但明确目标保留。新SCK/系统授权按边界核定，不用真实桌面凑证据；clipboard/自动串联、收藏/全文索引/回收清理、持久整组及完整运行时仍保留 |
+| 源码参照 | 包20路径/437例/231源58014da1见[捕获包证据](#普通合成捕获成果包证据)；App必要文件与服务/原生/实物快照及CUA见[截图原生验收](#截图资源的原生验收)。精确App/docs清单排包、build、合成库及个人配置；旧OCR/资源证据仍按原单元解释 |
+| 验证边界 | 包437复用；App恢复21实例、后续候选/诊断定向、原生4+1与真实CUA分层留证，最后1380源/467717c1与实物一致。保留编译0、像素profile红、fake屏障卡MainActor救援、两live失败及后续唯一成功，不据成功断动画根因；没有TCC/真实桌面/生产/跨OS或性能验收 |
+| 下一项实质工作 | 在原资源能力上继续真实display/region与完整选择/权限边界，仅经具体范围核定后实施；不能把本次own-window收窄成截图总目标。clipboard/自动串联、收藏/全文索引/回收清理、持久整组及完整运行时继续保留 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
@@ -424,6 +424,22 @@ CapturedImportPort首次采纳已捕bytes，受管stage验证/sync后再schema7 
 较早436/231源cfd8报告保历史，不能套角溢出修后源。`build/areachain-capture-geometry-before.json` 实1方法1失败：finite系数仍把source角映射成infinity；最小四角finite guard后定向3/3及最终437通过，允许合法clipped bbox超canvas。`build/areachain-capture-discovery-first.json`（23319）因guard第二条件缺try编译0执行，修后生命周期2/2、边界10/10分别留原产物。连接重开及DELETE busy不是进程崩溃/断电证明。
 
 包fixture为文本opaque bytes配image/png元数据，仅证明字节/请求/事实编码链，不证明真实PNG尺寸或映射与像素一致。App88364真实1600×800合成文字PNG→journal重开→发布/fixed预览/Vision，7方法9实例通过，但其1364/4d08源在后续包格式/Domain guard前；App20357几何3方法/1365/c9a8消费新Domain4ef18。两轮均为中间证据，不合并为截图动作/UI/SCK已验收。包没有调用真实屏幕/权限、钥匙串/云/真实来源；性能、图像质量、跨OS、强杀断电及完整串联仍未验。不安装、不推送、不发布。
+
+### 截图资源的原生验收
+
+本单元接续捕获包基线 `9f9f496`，复用原Resource/OCR、同registry/buffer、唯一资源页与CapturedImportPort，不复用AttachmentStore冒充对象或另建App。11个capture动作/双语文案和完整命令直接可达；一次捕获后冻结原PNG/metadata/request，保存未知仅原journal核对/重放。明确prepare拒绝或提交前失败保像素且可弃，unknown保护；原journal发现/分页与旧More代次拒绝，不靠运行时captures恢复。合成region按最高源密度一图/透明空隙/每屏原scale，超预算拒绝，不放大称原生细节；真实平台目前只有interactive登记自有opaque窗，普通testing拒绝。
+
+证据分层保留，不加成同次全量：88364合成PNG桥7方法9实例与20357几何3仍按包节旧快照；99676真实服务/命令7方法21实例（201 journal、known/unknown准备、原request/close出口、坏region token）见 `build/capture-recovery-evidence.json`。后续2118候选/Session9方法11实例；最新81666有限矩形诊断/原factory fake/登记拒绝/opaque-none共8方法12实例通过，见 `build/capture-stable-window-corrected-evidence.json`，1380源8499b681前后0差。之后仅装配调用拆行等价，interactive9915及最后CUA消费1380源 `467717c12ddb559534ebd34b449950934163dafed05e6a6e67bdc5737202cc47`，见 `build/capture-stable-interactive-input.json`；旧检查不冒称重跑。
+
+恢复面板render四个语言/主题组合参数各查正常/最小窗口、完整原Ref/核对与重试按钮，22465及17721中相应四参数实际通过；宿主PNG已导出查看，不冒称CUA导出。36819独立输入1/1，同1379/0b961源：程序化markedText防提交、稳定后单次insert/undo/redo绑定与明确真保存，不是真人IME。后续变化只有QA阶段诊断、候选无动画/显示完成及装配拆行，无新输入或面板行为；最后26个App Swift变更strict lint通过。最终必要static见 `build/capture-app-final-static.json`：workflow/diff/performance/security/comment/shell通过，脚本实际391例/8.983秒（步骤9.095秒），未重跑包437；26 App Swift strict lint另见 `build/capture-app-corrected-lint.log`。最后docs事实回填后再核workflow/diff与精确清单。
+
+真实CUA只用新schema7/B6917704显式合成库：完整region/save命令发布一张3240×900 PNG（69,314字节），fixed预览看Alpha/Beta及gap；明确OCR返回两行，明确一Record含源页标题/文字/fixedRef，再显式Task引用同资源，反链2。normal quit/reopen后从原journal完整ref核对实开原资源，见 `build/capture-first-cua-evidence.json`。不得把这些自绘来源当真实显示器或跨屏捕获。
+
+最后受控候选仅显式 `capture own-window` 一次：新建640×360全白opaque自绘窗/红蓝角标/固定两行字，currentProcess唯一登记PID/bundle/windowID/代次且前后严格SC frame；不全局枚举/权限请求/回退。实际PNG1280×720、42,479字节、SHA `b1bff81d2f744ca6589246ba15c5ee4e3d46ae08843faa79344789789267ba84` 已直接view；来源window ID378360、sourceScale2/2、outputScale2及identity变换与像素相符，固定预览和明确Vision返回两行标记。normal quit PID58868消失/工具completion后，immutable/WAL0只读DB实schema7、2resources/2versions/2journals/2OCRjobs/1record/1task/1occurrence，读前后SHA相同，owned cleanup直接记录closed=true/finish1；见 `build/capture-stable-cua-evidence.json` 与 `build/capture-stable-interactive-identity.json`，QA interactive/验签/仅sandbox+get-task-allow。没有额外重拍或自动目标写入。
+
+失败不覆盖：86757新输入参数错、68733 CGFloat.infinity重载歧义均编译0执行；46335/55032像素红因读LCD profile为sRGB，17721又把sRGB bitmap的generic NSColor做二次转换，最后先核实际bitmap sRGB再按同profile读原分量，阈值未放宽。17721 fake同步NSCondition阻塞MainActor，sample定位后只TERM自有QA53258/INT本runner53242，exit75，6方法9实例过/另2失败，不称整轮绿；Detached屏障/defer释放且忽略cancel的晚到launch在2118实过finish1/provider0。两次live失败分别generic未知与诊断targetLookup/platformFrameChanged，均未ACK/无新journal、正常明确清空失败命令再退出；后者直接cleanup true1。仅自绘窗设none/layout-display后单次成功，仍不宣称动画是已证根因。旧报告、sample、输入清单及run.log全部保留。
+
+限制：真实display/region/任意本软件或他窗、TCC/生产权限、其它OS、真实资料/私密/云、性能、真人IME、进程崩溃/断电及完整截图目标尚未完成。未知/竞态依服务故障wrapper与屏障，不称真人App中实际注入；单窗成功不证明一般截图质量。CoreGraphics PDF探测warning仍保留。未安装、推送、发布或永久删除。
 
 ### 恢复上下文的方法
 

@@ -42,6 +42,7 @@ struct CoreResourcesPage: View {
                     Text(LocalizedStringKey(workspace.messageKey)).font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("resources.feedback")
+                    if let capture = workspace.capture { CoreCapturePanel(workspace: workspace, capture: capture) }
                     pending
                     DaybookDivider()
                     list
