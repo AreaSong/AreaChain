@@ -82,6 +82,12 @@
 
 ---
 
+## 显式交互 QA 的共享事项适配
+
+同一工作台“全部事项”的交互 QA 分支通过 [CoreTaskActions.swift](../AreaChain/Services/Actions/CoreTaskActions.swift) 的 `BaseAction` 子类，由 `StandardActionCatalog.coreTaskActions` 注册到显式会话的 registry；不启动生产动作、外部权限或全局历史。`task create/edit/complete/reopen` 与刷新、分页、重连、核对、同请求重试共用动作对象，按钮和顶栏命令进入同一 `CoreTaskSession`。中英文命令路径和参数由共享 `CommandDeclaration`/`CommandBinder` 绑定；保留 `CommandWord` 引号及 `@current`、`@selected`、`occ:`、`id:` 语义，再冻结同库单目标，不把保留前缀静默当标题。
+
+这只是临时一次性事项链路，不是下列96个生产标准动作的迁移，也未接持久整组完成或完整查询；跨页候选不完整时明确拒绝，不用普通完成冒充整组完成。具体入口、原请求/草稿与覆盖边界见[架构](architecture.md#原生事项的显式-qa-装配)。
+
 ## 全软件标准 `BaseAction` 动作目录（7 大族）
 
 实际标准集合由 [`StandardActionCatalog`](../AreaChain/Services/Actions/StandardActionCatalog.swift) 在启动时装配至 `ActionRegistry.shared`。以下为历史登记表，存在与源码不一致的条目，具体差异与当前完整 ID 集合见[能力去向盘点](redesign-inventory.md#标准动作的静态集合)。运行时目录仍从注册定义派生，不手写第二份命令表。

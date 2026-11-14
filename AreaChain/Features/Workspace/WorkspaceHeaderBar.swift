@@ -6,7 +6,8 @@ struct WorkspaceHeaderBar: View {
     var tags: [TagItem]
     var searchController: UnifiedSearchController?
     var content = WorkspaceHeaderContent()
-    var vault: PrivacyVault = .shared
+    var vault: PrivacyVault? = .shared
+    var coreTasks: CoreTaskSession?
     @State private var showsHelp = false
 
     var body: some View {
@@ -29,7 +30,7 @@ struct WorkspaceHeaderBar: View {
     }
 
     @ViewBuilder private var privacyStatus: some View {
-        if vault.isUnlocked {
+        if let vault, vault.isUnlocked {
             WorkspacePrivacyUnlockedButton(vault: vault, navigation: navigation)
         } else {
             Color.clear.frame(width: 0, height: 0)
@@ -39,7 +40,9 @@ struct WorkspaceHeaderBar: View {
     /// 锚点让标题栏双击缩放避开搜索框（AppWindows.interactiveAnchorIDs），也是尺寸测试的测量入口。
     @ViewBuilder private var search: some View {
         Group {
-            if let searchController {
+            if let coreTasks {
+                CoreTaskCommandInput(session: coreTasks, minimumWidth: WorkspaceLayout.searchMinWidth)
+            } else if let searchController {
                 UnifiedSearchWorkspaceInput(controller: searchController, minimumWidth: WorkspaceLayout.searchMinWidth)
                     .environment(\.daybookChromelessWhenIdle, searchController.buffer.text.isEmpty)
             } else {

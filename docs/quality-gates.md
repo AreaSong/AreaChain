@@ -157,9 +157,9 @@ CI 与本地统一调用 `scripts/quality_gate.py`，不维护第二套检查逻
 
 ## 环境、配置与依赖
 
-- 最低要求以 [README](../README.md#构建与运行) 为准：macOS 14+、Xcode 16+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。
-- 工程中的 `SWIFT_VERSION = 5.0` 是语言模式，不是本机编译器版本。`MACOSX_DEPLOYMENT_TARGET = 14.0` 也不证明已在 macOS 14 真机运行。
-- 当前工程未声明第三方 Swift Package 产品依赖，脚本使用 Python 标准库。未来引入依赖时才维护对应清单/锁文件，并核对传递依赖、构建脚本、许可证、平台和升级/回退；不为“工程化”添加空包配置。
+- 最低要求以 [README](../README.md#构建与运行) 为准：macOS 15+、Xcode 16.3+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。
+- 工程中的 `SWIFT_VERSION = 5.0` 是语言模式，不是本机编译器版本。`MACOSX_DEPLOYMENT_TARGET = 15.0` 也不证明已在 macOS 15 真机运行。
+- App/测试目标已链接本地 AreaChainCore 的 CoreContracts、Domain、ApplicationCore、LocalData，间接使用固定 GRDB；包与 Xcode workspace 各保留对应 Package.resolved，Widget 不链接这些产品。脚本仍只使用 Python 标准库；依赖来源、锁定、许可证与真实 CI 运行分别核对。
 - 配置隔离仍沿 `Config/Signing.xcconfig` 和未入库的个人配置；本手册及检查器不读取个人签名内容、凭据或用户数据库。实际构建/验签由签名工具按授权读取必要有效参数。
 - 每次需要环境证据时在当前环境重新查询 `python3 --version`、`xcodebuild -version`、`xcrun swift --version`；构建证据还须关联源码、配置及产物，不只记录工具存在。
 - 当前工程默认版本为 `1.0.0` / build `1`；在打上发行标签之前不把构建号当成发布史。仓库根 `LICENSE` 使用 Apache-2.0；若要更换，替换该文件即可，不同时保留第二份许可证。

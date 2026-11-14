@@ -8,6 +8,8 @@
     <string>$(AREACHAIN_BUILD_ROLE)</string>
     <key>AreaChainQABundleIdentifier</key>
     <string>$(AREACHAIN_QA_BUNDLE_IDENTIFIER)</string>
+    <key>AreaChainQAExecutionMode</key>
+    <string>$(AREACHAIN_QA_EXECUTION_MODE)</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

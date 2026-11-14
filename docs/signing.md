@@ -69,6 +69,10 @@ python3 -B -m unittest discover -s scripts/tests -v
 
 完整非钥匙串 QA 使用 `./scripts/build.sh qa-compile --qa-batch cm2` 或定向 `qa --qa-batch cm2 --only-testing AreaChainTests/AppStartupTests`。批次参数只允许1～40位小写字母、数字及连字符，生成独立目录和精确QA标识；缺省保留原PrivacyQA。它显式使用 `Config/QA.xcconfig`，不读取个人配置来决定QA签名身份。编译、`qa_identity.py --expected-identifier` 和测试在同一原锁内依次执行；验签复用本文件的local沙盒／无受限钥匙串权限策略，并额外交叉核对编译符号与签名plist。QA仍无系统解锁或发行资格，源码全集／有界进程观察须由调用方补齐。边界和模板见[隔离验收](architecture.md#隔离验收与真实启用门禁)。
 
+显式交互 QA 用 `./scripts/build.sh qa-compile --qa-interactive`：仅普通 build、不启动或安装，独立目录 `build/PrivacyQA-interactive` 与完整标识 `com.areachain.privacy-qa.interactive`；可加批次，但非交互批次拒绝 `interactive` 和任何 `-interactive` 后缀，避免产物碰撞。`AREACHAIN_QA_MODE` 经 xcconfig 间接映射到签名 Info；`qa_identity.py --mode interactive` 交叉核对编译符号、Info模式/身份与最终签名，仅允许 sandbox/get-task-allow，拒绝测试插件及测试临时权限。测试模式仍 build-for-testing，只接受实测精确的 Xcode 测试宿主例外；它不能仅靠启动参数转成交互产物。
+
+只有已授权且验明上述产物后，才可直接运行其 `Contents/MacOS/AreaChain --qa-create-session <UUID>`；该准备动作在 QA 进程自己的系统临时目录独占创建会话并退出，输出 `session.json` 的路径。后续必须用 `--qa-session <明确描述路径>` 打开同库，不猜 shell 的 `/tmp`，不回退真实库、另建库或内存成功。身份、路径、描述或参数不符时早期退出78；连接重开、窗口再开与正常进程重启分别验收。授权与当前本机证据见[接续入口](redesign.md#接续入口与当前状态)，不是长期自动启动或安装授权。
+
 `scripts/signing.py` 只读核对：
 
 - 实际应用标识、签名团队和沙盒／Hardened Runtime。

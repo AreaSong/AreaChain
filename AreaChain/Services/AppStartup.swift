@@ -11,12 +11,22 @@ func areaChainQABuildIdentityV1() -> Int32 { 1 }
 func areaChainApplicationBuildIdentityV1() -> Int32 { 1 }
 #endif
 
+#if AREACHAIN_INTERACTIVE_QA
+@_cdecl("AreaChainInteractiveQABuildIdentityV1")
+func areaChainInteractiveQABuildIdentityV1() -> Int32 { 1 }
+#endif
+
 /// 在 SwiftUI App（包括属性包装器）构造前冻结决策。这里只读取身份，不接业务单例。
 enum AppStartup {
     #if AREACHAIN_QA
     static let compiledForQA = areaChainQABuildIdentityV1() == 1
     #else
     static let compiledForQA = areaChainApplicationBuildIdentityV1() != 1
+    #endif
+    #if AREACHAIN_INTERACTIVE_QA
+    static let compiledForInteractiveQA = areaChainInteractiveQABuildIdentityV1() == 1
+    #else
+    static let compiledForInteractiveQA = false
     #endif
 
     static let evidence = AppLaunchPolicy.Evidence(
@@ -30,7 +40,10 @@ enum AppStartup {
             guard let name = _dyld_get_image_name(index) else { return false }
             return String(cString: name).hasSuffix(
                 "/Platforms/MacOSX.platform/Developer/usr/lib/libXCTestBundleInject.dylib")
-        }
+        },
+        interactiveSessionRequested: InteractiveQASessionDescriptor.hasQAIntent(in: ProcessInfo.processInfo.arguments),
+        interactiveBuild: compiledForInteractiveQA,
+        executionMode: Bundle.main.object(forInfoDictionaryKey: "AreaChainQAExecutionMode") as? String
     )
     static let policy = AppLaunchPolicy.evaluate(evidence)
 
@@ -41,7 +54,17 @@ enum AppStartup {
             message.withCString { _ = fputs($0, stderr) }
             exit(78)
         }
+        if policy == .interactiveQA, case .failure = interactiveSession {
+            fputs("AreaChain startup rejected: interactiveSession [78]\n", stderr)
+            exit(78)
+        }
         return policy
+    }
+
+    static let interactiveSession: Result<InteractiveQASessionDescriptor, Error> = Result {
+        guard policy == .interactiveQA,
+              let identifier = evidence.bundleIdentifier else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
+        return try InteractiveQASessionDescriptor.request(in: ProcessInfo.processInfo.arguments, identifier: identifier)
     }
 
     @MainActor static func memoryContainer() throws -> ModelContainer {

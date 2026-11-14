@@ -84,6 +84,7 @@ class BuildCommandTests(unittest.TestCase):
                 self.assertEqual(args[-1], "build-for-testing")
                 self.assertIn("Config/QA.xcconfig", args)
                 self.assertIn("AREACHAIN_QA_IDENTIFIER=com.areachain.privacy-qa", args)
+                self.assertIn("AREACHAIN_QA_ENTITLEMENTS=" + str(self.root / "Config/QA.entitlements"), args)
                 self.assertTrue(args[args.index("-derivedDataPath") + 1].endswith("/build/PrivacyQA"))
                 self.assertEqual(self.xcode_call()["qa"], {})
                 expected = ["xcodebuild", "qa_identity.py"] * (2 if command == "qa" else 1)
@@ -103,6 +104,30 @@ class BuildCommandTests(unittest.TestCase):
             else:
                 self.assertEqual(call["args"][-2:], ["--expected-identifier", "com.areachain.privacy-qa.cm2"])
                 self.assertIn("PrivacyQA-cm2/", call["args"][0])
+
+    def test_interactive_qa_only_builds_and_verifies_separate_minimal_product(self):
+        result = self.invoke("qa-compile", "--qa-interactive")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        call = self.xcode_call()["args"]
+        self.assertEqual(call[-1], "build")
+        self.assertIn("AREACHAIN_QA_IDENTIFIER=com.areachain.privacy-qa.interactive", call)
+        self.assertIn("AREACHAIN_QA_FLAGS=AREACHAIN_INTERACTIVE_QA", call)
+        self.assertIn("AREACHAIN_QA_MODE=interactive", call)
+        self.assertTrue(call[call.index("-derivedDataPath") + 1].endswith("PrivacyQA-interactive"))
+        self.assertEqual([row["tool"] for row in self.records()], ["xcodebuild", "qa_identity.py"])
+        self.assertIn("interactive", self.records()[-1]["args"])
+
+    def test_interactive_flag_cannot_run_tests_or_normal_build(self):
+        for command in ("qa", "test", "build", "release"):
+            result = self.invoke(command, "--qa-interactive")
+            self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.records(), [])
+
+    def test_testing_batch_cannot_collide_with_interactive_product_directory(self):
+        for batch in ("interactive", "foo-interactive", "foo-interactive-interactive"):
+            for command in ("qa", "qa-compile"):
+                self.assertNotEqual(self.invoke(command, "--qa-batch", batch).returncode, 0)
+        self.assertEqual(self.records(), [])
 
     def test_qa_verification_failure_never_runs_tests(self):
         self.environment["AREACHAIN_TEST_QA_VERIFY_EXIT"] = "17"

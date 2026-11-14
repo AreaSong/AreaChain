@@ -10,16 +10,18 @@ struct MainSplitWorkspaceView: View {
     /// 只给「搜索与指令」页读菜单栏宿主的处理方式；nil 时该列显示“—”。
     var menubarSearch: UnifiedSearchController?
     var hostContext: WorkspaceHostContext?
+    var coreTasks: CoreTaskSession?
     /// 隔离宿主一出现就显示搜索页；正式版由 UnifiedSearchProduction 按当前查询决定，打开工作台仍落在原页面。
     var presentsSearchOnAppear = true
 
     init(navigation: WorkspaceNavigation? = nil, search: UnifiedSearchController? = nil,
          menubarSearch: UnifiedSearchController? = nil,
-         hostContext: WorkspaceHostContext? = nil, presentsSearchOnAppear: Bool = true) {
+         hostContext: WorkspaceHostContext? = nil, coreTasks: CoreTaskSession? = nil, presentsSearchOnAppear: Bool = true) {
         self.navigation = navigation ?? .shared
         self.search = search
         self.menubarSearch = menubarSearch
         self.hostContext = hostContext
+        self.coreTasks = coreTasks
         self.presentsSearchOnAppear = presentsSearchOnAppear
     }
 
@@ -41,7 +43,7 @@ struct MainSplitWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isInspectorVisible: Bool {
-        navigation.isInspectorPresented && navigation.canInspectSelectedTask
+        coreTasks == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
     }
 
     var body: some View {
@@ -82,7 +84,8 @@ struct MainSplitWorkspaceView: View {
         WorkspaceSidebarView(
             navigation: navigation,
             tags: tags,
-            todos: todos
+            todos: todos,
+            onlyAllItems: coreTasks != nil
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -173,7 +176,9 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             searchController: search,
-            content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : content
+            content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : content,
+            vault: coreTasks == nil ? (hostContext?.vault ?? .shared) : nil,
+            coreTasks: coreTasks
         )
         .frame(height: height)
     }
@@ -249,6 +254,7 @@ struct MainSplitWorkspaceView: View {
     }
 
     private var showsBatchBar: Bool {
+        if coreTasks != nil { return false }
         guard !navigation.isSearching, !navigation.isShowingShellPreview, !navigation.selectedTaskIDs.isEmpty else { return false }
         if navigation.selectedTagID != nil { return true }
         switch navigation.selectedTab {
@@ -263,7 +269,9 @@ struct MainSplitWorkspaceView: View {
 
     @ViewBuilder
     private var detailView: some View {
-        if let search, let router = searchRouter, let contents = router.contents,
+        if let coreTasks {
+            CoreTaskItemsView(session: coreTasks)
+        } else if let search, let router = searchRouter, let contents = router.contents,
            case .content(let object) = router.destination {
             WorkspaceReadOnlyContentView(session: contents, object: object, controller: search)
         } else if navigation.isShowingShellPreview {

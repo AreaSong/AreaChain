@@ -1,4 +1,6 @@
 import CoreContracts
+import ApplicationCore
+import Domain
 
 let library: LibraryID = LibraryID.fresh()
 let object: ObjectID = ObjectID.fresh()
@@ -10,3 +12,8 @@ let reference = ObjectRef(library: library, object: object)
 let content = ContentVersionRef(object: reference, contentRevision: contentRevision)
 let expected = ExpectedState.revision(ObjectRevisionRef(object: reference, revision: objectRevision))
 let commitRequest = CommitRequestRef(library: library, invocation: invocation, request: request)
+
+func publicCommandTargets(snapshot: OccurrenceHierarchy, context: CommandTargetContext,
+                          word: CommandWord) throws -> [TaskTargetCandidate] {
+    try CommandTargetResolver(snapshot: snapshot, context: context).resolve(word)
+}

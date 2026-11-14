@@ -6,6 +6,11 @@ import SwiftUI
 enum AreaChainEntry {
     @MainActor static func main() {
         AppStartup.requireAllowed()
+        if AppStartup.policy == .interactiveQA, CommandLine.arguments.contains("--qa-create-session") {
+            guard case .success(let descriptor) = AppStartup.interactiveSession else { exit(78) }
+            print(descriptor.root.appendingPathComponent("session.json").path)
+            exit(0)
+        }
         AreaChainApp.main()
     }
 }
@@ -27,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 统一搜索 app.quit 经 confirmTerminationForCommand 走原确认；只在 application 分支设置。
     static weak var current: AppDelegate?
     private var terminationConfirmed = false
+    private var interactiveQA: InteractiveQAWorkspace?
     var terminationLocale: () -> Locale = { AppPreferences.shared.resolvedLocale }
     private var isConfirmingTermination = false
     var presentQuitConfirmation: (NSAlert) -> NSApplication.ModalResponse = { alert in
@@ -38,6 +44,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if AppStartup.requireAllowed() == .interactiveQA {
+            do {
+                let descriptor = try AppStartup.interactiveSession.get()
+                interactiveQA = try InteractiveQAWorkspace(descriptor: descriptor)
+                interactiveQA?.show()
+            } catch {
+                fputs("AreaChain QA session unavailable [78]\n", stderr)
+                exit(78)
+            }
+            return
+        }
         guard AppStartup.requireAllowed() == .application else { return }
         AppPreferences.shared.applyAppAppearance()
         PrivacyVault.shared.startLifecycle()
@@ -121,7 +138,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if terminationPolicy == .interactiveQA { interactiveQA?.show(); return false }
+        return true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if terminationPolicy == .interactiveQA {
+            do { try interactiveQA?.close(); return .terminateNow }
+            catch { interactiveQA?.show(); return .terminateCancel }
+        }
         guard terminationPolicy == .application else { return .terminateNow }
         // 指令已经走过下面同一套确认并得到同意；紧随其后的 terminate 不再重复弹窗。
         if terminationConfirmed { terminationConfirmed = false; return .terminateNow }
@@ -161,6 +187,10 @@ struct AreaChainApp: App {
 
     init() {
         do {
+            if AppStartup.requireAllowed() == .interactiveQA {
+                container = try AppStartup.memoryContainer()
+                return
+            }
             container = try AppStartup.requireAllowed().construct(application: {
                 let session = Persistence.session
                 StoreHealth.shared.apply(session)

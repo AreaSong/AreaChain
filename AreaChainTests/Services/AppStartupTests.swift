@@ -9,7 +9,7 @@ struct AppStartupTests {
         .init(compiledForQA: qa, schema: "1", role: qa ? "qa" : "application",
               qaIdentifier: qa ? "com.areachain.privacy-qa.test" : "",
               bundleIdentifier: qa ? "com.areachain.privacy-qa.test" : "com.areachain.app",
-              testMarkerPresent: marker, testInjectionLoaded: injection)
+              testMarkerPresent: marker, testInjectionLoaded: injection, executionMode: qa ? "testing" : "")
     }
 
     @Test func buildAndRuntimeMatrixNeverFallsBackFromQA() throws {

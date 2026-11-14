@@ -8,6 +8,7 @@ struct WorkspaceSidebarView: View {
 
     var tags: [TagItem]
     var todos: [TodoItem]
+    var onlyAllItems = false
 
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
@@ -30,12 +31,16 @@ struct WorkspaceSidebarView: View {
 
                 List {
                     sidebarTopSpacer
-                    overviewSection
-                    itemsSection(todayUnfinished: badges.todayUnfinished, pending: badges.pending)
-                    planningSection
-                    contentSection
-                    organizeSection
-                    systemSection
+                    if onlyAllItems {
+                        Section("sidebar.items") { tabRow(.allItems) }
+                    } else {
+                        overviewSection
+                        itemsSection(todayUnfinished: badges.todayUnfinished, pending: badges.pending)
+                        planningSection
+                        contentSection
+                        organizeSection
+                        systemSection
+                    }
                 }
                 .listStyle(.sidebar)
                 .scrollIndicators(.hidden)

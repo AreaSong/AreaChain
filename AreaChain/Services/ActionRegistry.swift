@@ -91,8 +91,8 @@ final class ActionRegistry {
 
     /// 自动生成统一搜索框命令行帮助概览文本。
     func generateHelpGuide() -> String {
-        exportedCatalogGroups().map { group in
-            let lines = group.actions.map { desc in
+        exportedCatalogGroups().map { group -> String in
+            let lines = group.actions.map { desc -> String in
                 let cmds = desc.commandNames.map { "/\($0)" }.joined(separator: ", ")
                 return "  \(cmds) — \(desc.chineseTitle) (\(desc.englishTitle))"
             }.joined(separator: "\n")

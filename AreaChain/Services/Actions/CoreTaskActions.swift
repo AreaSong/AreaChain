@@ -1,0 +1,70 @@
+import ApplicationCore
+import Foundation
+
+enum CoreTaskOperation: String, CaseIterable {
+    case create = "task.create", edit = "task.edit", complete = "task.complete", reopen = "task.reopen"
+    case refresh = "task.refresh", more = "task.more", reconnect = "task.reconnect", resolve = "task.resolve", retry = "task.retry"
+
+    var names: [String] {
+        switch self {
+        case .create: ["create", "新建"]
+        case .edit: ["edit", "编辑"]
+        case .complete: ["complete", "完成"]
+        case .reopen: ["reopen", "重开"]
+        case .refresh: ["refresh", "刷新"]
+        case .more: ["more", "更多"]
+        case .reconnect: ["reconnect", "重新连接"]
+        case .resolve: ["resolve", "核对结果"]
+        case .retry: ["retry", "重试"]
+        }
+    }
+
+    var registration: CommandRegistration {
+        var parameters: [CommandParameter] = []
+        if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
+        if [.edit, .complete, .reopen].contains(self) {
+            parameters.append(.init(key: "target", type: .target, required: true, positional: true))
+        }
+        if self == .edit { parameters.append(.init(key: "title", type: .text, required: true)) }
+        if self == .create || self == .edit { parameters.append(.init(key: "body", type: .text, required: self == .edit)) }
+        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
+            paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
+    }
+}
+
+/// 元数据与执行对象共用注册来源；该动作只持有显式临时事项会话，不取得生产访问资格。
+@MainActor final class CoreTaskAction: BaseAction {
+    private weak var session: CoreTaskSession?
+    let operation: CoreTaskOperation
+
+    init(_ operation: CoreTaskOperation, session: CoreTaskSession) {
+        self.operation = operation; self.session = session
+        super.init(id: ActionID(operation.rawValue), titleKey: "core." + operation.rawValue,
+            englishTitle: operation.names[0], chineseTitle: operation.names[1],
+            commandNames: ["task " + operation.names[0], "事项 " + operation.names[1]], category: .task, recordsUndo: false)
+    }
+
+    func invoke(_ input: CoreTaskActionInput) throws {
+        guard let session else { throw CoreTaskFailure.invalidInput }
+        try session.execute(operation, input: input)
+    }
+
+    override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
+        guard let session, case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else {
+            throw CoreTaskFailure.invalidInput
+        }
+        let bound = try CommandBinder.bind(syntax, registrations: CoreTaskOperation.allCases.map(\.registration))
+        guard bound.steps.count == 1, let step = bound.steps.first,
+              step.registration.contract.id == operation.rawValue else { throw CoreTaskFailure.invalidInput }
+        var input = try session.input(for: step)
+        input.origin = .command(source: arguments.rawInput)
+        try invoke(input)
+        return .init(message: L10n.string(String.LocalizationValue(session.messageKey), locale: .current))
+    }
+}
+
+extension StandardActionCatalog {
+    static func coreTaskActions(session: CoreTaskSession) -> [BaseAction] {
+        CoreTaskOperation.allCases.map { CoreTaskAction($0, session: session) }
+    }
+}

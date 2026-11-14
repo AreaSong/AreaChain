@@ -12,12 +12,17 @@ public struct CommandTargetContext: Equatable, Sendable {
     }
 }
 
-/// 只在宿主提供的读快照内解析；名字、调用方上下文及 ID 都不证明访问资格。
-struct CommandTargetResolver {
+/// 只在宿主提供的读快照内解析候选；调用方仍须冻结选择、校验覆盖与动作基数。
+/// 名字、调用方上下文及 ID 都不证明访问资格。
+public struct CommandTargetResolver {
     let snapshot: OccurrenceHierarchy
     let context: CommandTargetContext
 
-    func resolve(_ word: CommandWord) throws -> [TaskTargetCandidate] {
+    public init(snapshot: OccurrenceHierarchy, context: CommandTargetContext) {
+        self.snapshot = snapshot; self.context = context
+    }
+
+    public func resolve(_ word: CommandWord) throws -> [TaskTargetCandidate] {
         if !word.isQuoted {
             if word.value == "@current" { return try contextual(context.current, marker: word.value) }
             if word.value == "@selected" { return try contextual(context.selected, marker: word.value) }

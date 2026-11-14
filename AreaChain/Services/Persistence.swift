@@ -15,7 +15,7 @@ enum Persistence {
         let startup = AppStartup.requireAllowed()
         let schema = Schema(AreaChainSchema.models)
         // App.init 早于 AppDelegate 的测试保护；测试宿主不得先触碰真实磁盘库。
-        if startup == .testing {
+        if startup == .testing || startup == .interactiveQA {
             return memorySession(schema: schema, openError: nil)
         }
         AppGroup.migrateStoreIfNeeded()

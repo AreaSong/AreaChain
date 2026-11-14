@@ -22,6 +22,7 @@ usage() {
   --only-testing 标识            test / qa：限制测试范围，可重复指定；缺省命令时自动推导为 test
   --skip-testing 标识            test / qa：排除测试，可重复指定；用于把后台套件和前台套件分两轮跑
   --qa-batch 名称                qa / qa-compile：本批小写字母数字/连字符，隔离目录与应用标识
+  --qa-interactive               仅 qa-compile：独立交互QA身份/目录，普通构建且不启动、不安装
   --keep-front / --no-keep-front 仅 qa：测试期间用户空闲 5 秒以上时把 QA 应用切回前台。默认开启；
                                  只选中后台套件（.backgroundWindow）时自动关闭，不打扰用户
   --no-wait                      多会话竞争构建锁时不自动排队等待，直接退出
@@ -43,6 +44,7 @@ wait_for_lock="YES"
 keep_front="AUTO"
 test_filters=()
 qa_batch=""
+qa_interactive="NO"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -57,6 +59,7 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || fail "--skip-testing 缺少参数。"
             test_filters+=("-skip-testing:$2"); shift 2 ;;
         --no-wait) wait_for_lock="NO"; shift ;;
+        --qa-interactive) qa_interactive="YES"; shift ;;
         --keep-front) keep_front="YES"; shift ;;
         --no-keep-front) keep_front="NO"; shift ;;
         --qa-batch)
@@ -99,6 +102,8 @@ if [[ "$allow_provisioning" == "YES" && "$command_name" != "build" && "$command_
 fi
 [[ "$command_name" == "test" || "$command_name" == "qa" || ${#test_filters[@]} -eq 0 ]] || fail "--only-testing / --skip-testing 仅用于 test / qa。"
 [[ -z "$qa_batch" || "$command_name" == "qa" || "$command_name" == "qa-compile" ]] || fail "--qa-batch 仅用于 qa / qa-compile。"
+[[ "$qa_interactive" == "NO" || "$command_name" == "qa-compile" ]] || fail "--qa-interactive 仅用于 qa-compile。"
+[[ "$qa_interactive" == "YES" || ( "$qa_batch" != "interactive" && "$qa_batch" != *-interactive ) ]] || fail "interactive 为交互QA专用目录后缀。"
 # 只对 QA 独立标识切前台；开发宿主与日用应用同一标识，绝不能被守护激活。
 [[ "$keep_front" == "AUTO" || "$command_name" == "qa" ]] || fail "--keep-front / --no-keep-front 仅用于 qa。"
 if [[ "$command_name" == "qa" && "$keep_front" == "AUTO" ]]; then
@@ -130,6 +135,14 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
     if [[ -n "$qa_batch" ]]; then
         derived_data="$derived_data-$qa_batch"
         qa_identifier="$qa_identifier.$qa_batch"
+    fi
+    qa_mode="testing"
+    qa_flags=""
+    if [[ "$qa_interactive" == "YES" ]]; then
+        derived_data="$derived_data-interactive"
+        qa_identifier="$qa_identifier.interactive"
+        qa_mode="interactive"
+        qa_flags="AREACHAIN_INTERACTIVE_QA"
     fi
 fi
 candidate_app="$derived_data/Build/Products/$configuration/AreaChain.app"
@@ -213,7 +226,9 @@ if [[ "$allow_provisioning" == "YES" ]]; then
 fi
 
 if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
-    build_arguments+=(-xcconfig Config/QA.xcconfig "AREACHAIN_QA_IDENTIFIER=$qa_identifier")
+    build_arguments+=(-xcconfig Config/QA.xcconfig "AREACHAIN_QA_IDENTIFIER=$qa_identifier"
+                      "AREACHAIN_QA_ENTITLEMENTS=$project_root/Config/QA.entitlements"
+                      "AREACHAIN_QA_MODE=$qa_mode" "AREACHAIN_QA_FLAGS=$qa_flags")
     if [[ ${#test_filters[@]} -gt 0 ]]; then build_arguments+=("${test_filters[@]}"); fi
     # 编译、身份/权限核验、无重编运行共享原锁；未验明的新产物不能先运行。
     run_with_lock "$wait_for_lock" env -u AREACHAIN_SYSTEM_KEYCHAIN_QA -u AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID \
@@ -221,9 +236,11 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
         -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_PHASE \
         bash -c '
             set -euo pipefail
-            action="$1"; app="$2"; identifier="$3"; keep="$4"; shift 4
-            xcodebuild "$@" -parallel-testing-enabled NO build-for-testing
-            python3 -B scripts/qa_identity.py "$app" --expected-identifier "$identifier"
+            action="$1"; app="$2"; identifier="$3"; keep="$4"; mode="$5"; shift 5
+            build_action="build-for-testing"
+            if [[ "$mode" == "interactive" ]]; then build_action="build"; fi
+            xcodebuild "$@" -parallel-testing-enabled NO "$build_action"
+            python3 -B scripts/qa_identity.py "$app" --mode "$mode" --expected-identifier "$identifier"
             if [[ "$action" == "qa" ]]; then
                 keeper=""
                 if [[ "$keep" == "YES" ]]; then
@@ -235,9 +252,9 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
                 xcodebuild "$@" -parallel-testing-enabled NO test-without-building || status=$?
                 if [[ -n "$keeper" ]]; then kill "$keeper" 2>/dev/null || true; wait "$keeper" 2>/dev/null || true; fi
                 [[ "$status" -eq 0 ]] || exit "$status"
-                python3 -B scripts/qa_identity.py "$app" --expected-identifier "$identifier"
+                python3 -B scripts/qa_identity.py "$app" --mode "$mode" --expected-identifier "$identifier"
             fi
-        ' qa "$command_name" "$candidate_app" "$qa_identifier" "$keep_front" "${build_arguments[@]}"
+        ' qa "$command_name" "$candidate_app" "$qa_identifier" "$keep_front" "$qa_mode" "${build_arguments[@]}"
 elif [[ "$command_name" == "test" ]]; then
     if [[ ${#test_filters[@]} -gt 0 ]]; then build_arguments+=("${test_filters[@]}"); fi
     mkdir -p "$derived_data/phase1-logs"

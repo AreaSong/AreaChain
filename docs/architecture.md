@@ -21,7 +21,7 @@ README.md                  项目快速入门
 
 ## 共享核心的当前边界
 
-[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前包含 `CoreContracts`、仅依赖它的 `Domain`、依赖这两者的 `ApplicationCore`、依赖三层及固定 GRDB 的 `LocalData`、同值端口的 `CoreDataCandidate` library target、非产品 `TaskStoreCoding` 及 `AreaChainCoreTests`。CoreContracts 提供强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值；Domain 提供事项定义、稳定执行身份、当前执行状态转换、独立计划/截止/绝对提醒及显式适用性/冻结去重规则；本轮新增独立的事项/执行单父无环层级与整组完成候选值计算。前三层不实现具体仓储、访问资格、数据库事务、加密或同步；新增 LocalData 只验证临时目录的 SQLite/GRDB 保存边界，不替换下面的现有 SwiftData 架构。CoreContracts 源码仅导入 Foundation，Domain 仅导入 Foundation/CoreContracts，ApplicationCore 仅导入 Foundation/CoreContracts/Domain，类型和 UUID 不构成安全授权。整组规则只消费调用方声明的同库活执行闭合快照：冻结根及后代，不完整或未知覆盖直接拒绝，已完成/跳过/取消逐项保留，变更项复用单项完成规则。它不证明来源完整、访问资格或持久原子性。ApplicationCore 既有完成动作层包含单项/整组完成的声明、类型化草稿和纯准备：使用真实 Domain 规则计算预览，保留显式目标、覆盖及完整基线，定义候选以完整绑定快照判断唯一并核对候选一致性；本轮公共命令词法/解析、声明驱动参数与管道端口预检及 TextCommandPreparer 接入这两个动作的纯准备；命令只返回搜索、帮助、准备预览或结构化错误，当前完成预览输出不能绑定为下一步执行目标，且尚无管道运行器。既有完成准备的按钮等价由测试夹具验证；本轮另增加下文的窄聚合端口及临时 GRDB 提交，不等于完整动作接纳、授权、认证或系统副作用。App 接入在独立未提交单元中推进，原生运行尚未验收。其余动作文本绑定、完整命令交互及动作提交运行时、重复规则生成、统计、整组持久提交与撤销等仍是[重构设计](redesign.md#共享核心接口草案)中的目标；本轮不新增应用动作或改写现有 App 的父子完成行为；旧 `SwiftDataTaskRepository.completeTodo` 仍会级联完成子项，尚未接入新 Domain。
+[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前包含 `CoreContracts`、仅依赖它的 `Domain`、依赖这两者的 `ApplicationCore`、依赖三层及固定 GRDB 的 `LocalData`、同值端口的 `CoreDataCandidate` library target、非产品 `TaskStoreCoding` 及 `AreaChainCoreTests`。CoreContracts 提供强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值；Domain 提供事项定义、稳定执行身份、当前执行状态转换、独立计划/截止/绝对提醒及显式适用性/冻结去重规则；本轮新增独立的事项/执行单父无环层级与整组完成候选值计算。前三层不实现具体仓储、访问资格、数据库事务、加密或同步；新增 LocalData 只验证临时目录的 SQLite/GRDB 保存边界，不替换下面的现有 SwiftData 架构。CoreContracts 源码仅导入 Foundation，Domain 仅导入 Foundation/CoreContracts，ApplicationCore 仅导入 Foundation/CoreContracts/Domain，类型和 UUID 不构成安全授权。整组规则只消费调用方声明的同库活执行闭合快照：冻结根及后代，不完整或未知覆盖直接拒绝，已完成/跳过/取消逐项保留，变更项复用单项完成规则。它不证明来源完整、访问资格或持久原子性。ApplicationCore 既有完成动作层包含单项/整组完成的声明、类型化草稿和纯准备：使用真实 Domain 规则计算预览，保留显式目标、覆盖及完整基线，定义候选以完整绑定快照判断唯一并核对候选一致性；本轮公共命令词法/解析、声明驱动参数与管道端口预检及 TextCommandPreparer 接入这两个动作的纯准备；命令只返回搜索、帮助、准备预览或结构化错误，当前完成预览输出不能绑定为下一步执行目标，且尚无管道运行器。既有完成准备的按钮等价由测试夹具验证；本轮另增加下文的窄聚合端口及临时 GRDB 提交，不等于完整动作接纳、授权、认证或系统副作用。显式交互 QA 已接下文的窄事项原生链路并取得本机证据，生产运行路径仍未替换。其余动作文本绑定、完整命令交互及动作提交运行时、重复规则生成、统计、整组持久提交与撤销等仍是[重构设计](redesign.md#共享核心接口草案)中的目标；本轮不改生产动作目录或现有 App 的父子完成行为；旧 `SwiftDataTaskRepository.completeTodo` 仍会级联完成子项，尚未接入新 Domain。
 
 LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePort`，仅接受已存在的系统临时子目录，数据库句柄不在端口暴露。Domain 快照重建复用单项纯转换判据校验完整事实序列与终态，不重放历史命令读取状态；LocalData 编码当前状态、时间及事实，通过 Domain 修改后在本地事务中保存。已有库先只读检查 FK；执行读取同事务验证 scope 与可解码父定义，受控写审计或完整回退核对关系，损坏关系拒绝且不自动修补；实验规模证据见重构接续记录，生产规模门槛仍未完成。旧 TaskPersistencePort 不提供聚合请求去重；新增本地请求结果见下文，仍不是生产装配、授权/加密、Outbox、同步或资源文件原子协议，临时库结果不能当作 U02 全部选型门槛通过。
 
@@ -45,11 +45,21 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [TaskAggregatePersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePersistencePort.swift) 是一次性事项的窄应用端口，投影直接组合 TaskDefinition、显式 TaskOccurrence 与 taskDescription ContentDocument。`readTask` 在一个读取事务内返回完整聚合，缺说明明确报 incompleteAggregate；`listTasks` 按稳定事项/执行引用做有界 keyset 读取（1…200），每页独立一致，不把 UI 已见 ID 当权威列表，也不承诺跨页冻结。
 
+[CommandTargetResolver](../Packages/AreaChainCore/Sources/ApplicationCore/CommandTargets.swift) 公开既有 init/resolve，宿主传入共享 binder 保留的 CommandWord，统一区分引号字面值、上下文与完整引用；返回值仍是候选，必须继续 freeze、来源覆盖/动作基数检查，再进入同一聚合提交链，不能充当授权或最终准备。
+
 [TaskAggregatePreparation](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePreparation.swift) 复用 Domain 编辑/状态规则；LocalData 在同一 IMMEDIATE 事务创建定义、执行、初始正文与请求结果，或先核定义/正文双修订再原子编辑。完成/重开仅修改明确执行。标题与请求输入按 UTF-8 字面处理。LocalTaskRequest 绑定 CommitRequestRef，同身份同输入返回历史 committed/noChange；错输入拒绝，后续目标变化不会令原请求重新执行。COMMIT 结果不确定返回 indeterminate，调用方保留原请求并 resolve；未找到结果与读取失败分开表达。
 
 [TaskRequestRecord](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift) 保存请求、必要基线、结果与提交身份，并按原领域规则核对历史结果；[专用编码](../Packages/AreaChainCore/Sources/TaskStoreCoding/TaskAggregateCoding.swift) 仅用于临时合成库，含正文，不是产品保护或日志格式。GRDB 仅新建 schema3，task_requests 表和完整记录校验纳入只读准入/全审计及受控写资格的 schema 边界；旧 schema2 拒绝并保留原件，不迁移。CoreData 仍为原 schema2，未实现新聚合端口。
 
 聚合提交完整前后审计，不借用旧单对象固定行数快速资格；`TemporaryTaskStore` 的 ownedQueue/audit 保持 private，四个公开聚合入口与队列同文件，内部 SQL/编码拆文件，借出 queue 仍永久失格。该单库事务不承担跨服务一致性、生产访问/加密、Outbox、同步或整组持久提交。328例实际包证据及连接重开、COMMIT busy、分页的覆盖限制见[重构接续](redesign.md#事项聚合与本地请求结果证据)；App/交互式QA接入属于独立进行中的单元，不能据包通过宣称原生已运行。
+
+### 原生事项的显式 QA 装配
+
+同一 App 的 [InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 只在通过早期身份门禁的交互 QA 分支构造：显式系统临时合成库供 LocalData 使用，旧 SwiftData 只建立无自动保存的内存外壳。不经过生产启动服务、App Group 资料库、钥匙串、云、通知或日历。App/测试链接本地共享包，工程部署下限为15；生产运行路径仍沿旧实现，不能把编译链接或 QA 接入写成已迁移生产。
+
+现有“全部事项”宿主注入 [CoreTaskSession](../AreaChain/Services/CoreTaskSession.swift)，按钮与顶栏命令共用 `StandardActionCatalog.coreTaskActions` / `CoreTaskAction`，文本走共享 parser/binder/目标 resolver 与 Domain freeze，再提交真实聚合端口。`CoreTaskEditDraft` 按对象保留输入和双 CAS 基线；原请求身份与来源保留到结果确定，resolve/retry 只结束对应提交，期间新输入按 UTF-8 字面比较保留。未提交命令与唯一草稿阻止正常退出并显示反馈，窗口关闭不销毁会话；不宣称拦截强杀或实现草稿灾难恢复。
+
+当前仅一次性事项创建、已加载列表/详情编辑、普通完成和重开；原生正文编辑只接受空正文或单段落，富块/表格/引用编辑明确拒绝，富正文UI尚未交付。未接持久整组完成、循环事项、完整查询/动作运行时。跨页 live 列表不冒充完整候选；不能证明名称/定义唯一时拒绝，精确引用也只绑定实际读到的对象。下一步需同库同读事务的权威目标查询，并去掉执行阶段对 `items` 缓存的依赖；不能通过截断、静默选首项或表单跳转缩减完整命令目标。运行证据与缺口见[原生单元记录](redesign.md#显式交互qa事项链路与原生验收)。
 
 ## 应用架构分层
 
@@ -216,9 +226,9 @@ AreaChain/
 
 该入口统一传递 [Config/QA.xcconfig](../Config/QA.xcconfig) 与 `AREACHAIN_QA_IDENTIFIER`，在原 `build/.build.lock` 单次最多900秒的同一锁内先 `build-for-testing`、核验精确身份／沙盒／无受限钥匙串权限，再串行 `test-without-building`，结束后重新验包。六项真实钥匙串授权（含 `TEST_RUNNER_` 形式）均清除；不修改个人签名。省略批次时仍为原 PrivacyQA 目录与标识。源码全集前／锁后／执行后核对仍由调用方完成；性能期限、进程身份与测试命中需本批外层记录，不因 build.sh 返回零就推断运行验收。
 
-`AreaChainEntry.main` 在 SwiftUI App 及其属性包装器构造、持久化之前调用 `AppStartup.requireAllowed()`；App.init、Delegate 和 Commands 复用同一冻结决策。编译符号与签名 plist 的 schema／role／QA identifier 必须一致；合法 XCTest 要求标志存在（允许空值）且 dyld 已加载测试注入库。拒绝为无内容类别诊断及退出码78，不退生产依赖；合法测试仅建立无自动保存的内存容器。正常 application 身份保持默认生产路径，用注入工厂验证兼容，不能启动日用应用验证该分支。旧包不能追认；该门禁防止 QA 启动偏离，不是抗恶意代码注入的认证机制。
+`AreaChainEntry.main` 在 SwiftUI App/属性包装器构造及持久化之前调用 `AppStartup.requireAllowed()`，所有宿主复用冻结决策。生产、测试QA、交互QA的编译标识、签名Info模式与完整Bundle ID必须一致；任何QA前缀错拼/额外参数不得回退生产。XCTest仍要求marker与实际dyld注入并只建无自动保存内存容器；交互QA不能转入testing，测试host也不能靠flags转交互。交互会话严格校验显式描述/实际系统临时目录、库与身份，既有根/symlink独占创建失败保留原件；拒绝以固定类别退出78，不初始化生产工厂。具体构建/准备步骤见[签名门禁](signing.md#验签门禁)，这不是抗恶意进程注入的认证协议。
 
-自动化系统探测只查询随机不存在的钥匙串条目，禁止提示和写入；它不是实际创建、读取、撤销的证明。QA 使用 `AreaChain.entitlements`，不具备受限钥匙串访问组，因此上述命令只适合非钥匙串 PrivacyQA。隔离真实钥匙串须走开发签名注入的 `AreaChain.SystemUnlock.entitlements`。真实启用前应另行确认系统密钥、取消、重启／重编译与签名兼容，再确认真实数据迁移；不得为通过验收改变访问控制或默默改签名／权限。上述命令不安装应用，普通 `build.sh` 仍只构建验签；安装入口另见签名说明。
+自动化系统探测只查询随机不存在的钥匙串条目，禁止提示和写入；它不是实际创建、读取、撤销的证明。QA 使用 `Config/QA.entitlements`，不继承日用 App Group、日历、iCloud 或受限钥匙串访问组，因此上述命令只适合非钥匙串 PrivacyQA。隔离真实钥匙串须走开发签名注入的 `AreaChain.SystemUnlock.entitlements`。真实启用前应另行确认系统密钥、取消、重启／重编译与签名兼容，再确认真实数据迁移；不得为通过验收改变访问控制或默默改签名／权限。上述命令不安装应用，普通 `build.sh` 仍只构建验签；安装入口另见签名说明。
 
 `SystemVaultIntegrationTests` 是默认跳过的真实钥匙串入口，须同时提供 QA Bundle ID、显式授权标志、随机 UUID 和测试阶段。它使用独立服务名，按创建、读取、主动取消、重编译后读取、清理分阶段运行；取消阶段必须收到用户取消，不能把程序超时计为通过。只持久化测试标识、密钥摘要和初始构建版本，不保存明文测试密钥。普通测试不得开启该入口；临时验收配置运行后关闭授权标志。
 

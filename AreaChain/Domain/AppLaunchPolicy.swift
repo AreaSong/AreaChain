@@ -4,9 +4,10 @@ import Foundation
 enum AppLaunchPolicy: Equatable {
     case application
     case testing
+    case interactiveQA
     case rejected(Rejection)
 
-    enum Rejection: String, Error { case buildIdentity, testRuntime }
+    enum Rejection: String, Error { case buildIdentity, testRuntime, interactiveSession }
 
     struct Evidence {
         var compiledForQA: Bool
@@ -16,6 +17,9 @@ enum AppLaunchPolicy: Equatable {
         var bundleIdentifier: String?
         var testMarkerPresent: Bool
         var testInjectionLoaded: Bool
+        var interactiveSessionRequested = false
+        var interactiveBuild = false
+        var executionMode: String? = nil
     }
 
     static func evaluate(_ evidence: Evidence) -> Self {
@@ -24,12 +28,23 @@ enum AppLaunchPolicy: Equatable {
         }
         let qaNamespace = identifier == "com.areachain.privacy-qa" || identifier.hasPrefix("com.areachain.privacy-qa.")
         if evidence.compiledForQA {
-            guard evidence.role == "qa", qaNamespace, evidence.qaIdentifier == identifier else {
+            guard evidence.role == "qa", qaNamespace, evidence.qaIdentifier == identifier,
+                  evidence.executionMode == (evidence.interactiveBuild ? "interactive" : "testing"),
+                  identifier.hasSuffix(".interactive") == evidence.interactiveBuild else {
                 return .rejected(.buildIdentity)
             }
-        } else if evidence.role != "application" || qaNamespace || !(evidence.qaIdentifier ?? "").isEmpty {
+        } else if evidence.role != "application" || qaNamespace || !(evidence.qaIdentifier ?? "").isEmpty ||
+                    evidence.interactiveBuild || !(evidence.executionMode ?? "").isEmpty {
             return .rejected(.buildIdentity)
         }
+        if evidence.interactiveSessionRequested {
+            guard evidence.compiledForQA, evidence.interactiveBuild, identifier.hasSuffix(".interactive"),
+                  !evidence.testMarkerPresent, !evidence.testInjectionLoaded else {
+                return .rejected(.interactiveSession)
+            }
+            return .interactiveQA
+        }
+        if evidence.interactiveBuild { return .rejected(.testRuntime) }
         // 空 marker 是当前 Xcode 的合法情况；运行时同时要求 dyld 已实际载入测试注入库。
         if evidence.testMarkerPresent && evidence.testInjectionLoaded { return .testing }
         if evidence.compiledForQA || evidence.testMarkerPresent || evidence.testInjectionLoaded {
@@ -42,6 +57,7 @@ enum AppLaunchPolicy: Equatable {
         switch self {
         case .application: return try application()
         case .testing: return try testing()
+        case .interactiveQA: throw Rejection.interactiveSession
         case .rejected(let reason): throw reason
         }
     }
