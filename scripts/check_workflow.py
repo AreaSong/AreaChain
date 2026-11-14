@@ -456,6 +456,8 @@ def check_domain(root):
         imports = IMPORT if module is None else re.compile(
             r"\bimport\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?(\w+)")
         for match in imports.finditer(content):
+            if path == source / "LocalData/ResourceByteStore.swift" and match.group(1) in {"CryptoKit", "Darwin"}:
+                continue
             if module and match.group(1) in shared_modules[module]:
                 continue
             issues.append(issue(path, f"{module or 'Domain'} 不允许导入 {match.group(1)}。",

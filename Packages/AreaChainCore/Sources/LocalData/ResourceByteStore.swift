@@ -1,0 +1,133 @@
+import ApplicationCore
+import CoreContracts
+import CryptoKit
+import Darwin
+import Domain
+import Foundation
+import TaskStoreCoding
+
+/// 受管字节路径不出端口；暂存不等于发布，只有明确提交才建立逻辑资源。
+struct ResourceByteStore: Sendable {
+    let root: URL
+    let scope: LibraryScope
+    private let chunkSize = 1024 * 1024
+
+    func stage(_ input: ResourceStageInput) throws -> ResourceContentVersion {
+        guard input.data.count <= ResourceStageInput.maximumInlineByteCount else { throw ResourceValidation.byteBudget }
+        return try stage(.init(request: input.request, version: input.version, filename: input.filename,
+            mediaType: input.mediaType, source: InlineSource(data: input.data)))
+    }
+    func stage(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
+        guard input.request.library == scope.library, input.version.object.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        let declaredByteCount = input.source.byteCount
+        guard declaredByteCount >= 0 else { throw ResourceValidation.invalidVersion }
+        try ensureDirectory()
+        let temporary = try checkedURL("pending-" + UUID().uuidString)
+        try Data().write(to: temporary, options: .withoutOverwriting)
+        let writer = try FileHandle(forWritingTo: temporary)
+        defer { try? writer.close() }
+        var hash = SHA256(), offset = 0
+        while offset < declaredByteCount {
+            let maximum = min(chunkSize, declaredByteCount - offset)
+            let chunk = try input.source.read(offset: offset, maximumByteCount: maximum)
+            guard !chunk.isEmpty, chunk.count <= maximum else { throw ResourceValidation.invalidVersion }
+            try writer.write(contentsOf: chunk); hash.update(data: chunk); offset += chunk.count
+        }
+        guard try input.source.read(offset: offset, maximumByteCount: 1).isEmpty else { throw ResourceValidation.invalidVersion }
+        try writer.synchronize(); try synchronize(temporary)
+        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let version = try ResourceContentVersion(reference: input.version, filename: input.filename,
+            mediaType: input.mediaType, byteCount: offset, digest: digest)
+        let target = try blobURL(version)
+        if FileManager.default.fileExists(atPath: target.path) { _ = try read(version) }
+        else {
+            do { try FileManager.default.linkItem(at: temporary, to: target) }
+            catch { guard FileManager.default.fileExists(atPath: target.path) else { throw error } }
+        }
+        _ = try read(version); try synchronize(target); try synchronize(root)
+        let association = try associationURL(input.request), encoded = try ResourceSnapshotCoding.encode(version)
+        if FileManager.default.fileExists(atPath: association.path) {
+            guard try Data(contentsOf: association) == encoded else { throw ResourceValidation.invalidVersion }
+        } else { try publish(encoded, at: association) }
+        // 只删除本操作的临时硬链接；未登记的正式字节和其它stage保留供恢复，不按零引用清理。
+        try FileManager.default.removeItem(at: temporary)
+        return version
+    }
+    func validateStage(_ version: ResourceContentVersion, request: CommitRequestRef) throws {
+        let association = try associationURL(request)
+        guard FileManager.default.fileExists(atPath: association.path),
+              try Data(contentsOf: association) == ResourceSnapshotCoding.encode(version) else { throw ResourceValidation.invalidVersion }
+        _ = try read(version)
+    }
+    func read(_ version: ResourceContentVersion) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: root.path) else { throw ResourceValidation.missingBytes }
+        let url = try blobURL(version)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ResourceValidation.missingBytes }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.fileSize == version.byteCount else { throw ResourceValidation.corruptBytes }
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let reader = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? reader.close() }
+        var hash = SHA256(), count = 0
+        var inline: Data? = version.byteCount <= ResourceStageInput.maximumInlineByteCount ? Data() : nil
+        while let chunk = try reader.read(upToCount: chunkSize), !chunk.isEmpty {
+            guard chunk.count <= version.byteCount - count else { throw ResourceValidation.corruptBytes }
+            hash.update(data: chunk); count += chunk.count; inline?.append(chunk)
+        }
+        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        guard count == version.byteCount, digest == version.digest else { throw ResourceValidation.corruptBytes }
+        return inline
+    }
+    private func ensureDirectory() throws {
+        if !FileManager.default.fileExists(atPath: root.path) {
+            do { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false) }
+            catch { guard FileManager.default.fileExists(atPath: root.path) else { throw error } }
+            try synchronize(root.deletingLastPathComponent())
+        }
+        try validateDirectory()
+    }
+    private func validateDirectory() throws {
+        guard root.resolvingSymlinksInPath().standardizedFileURL.path == root.standardizedFileURL.path,
+              (try root.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw ResourceValidation.invalidLocation }
+    }
+    private func checkedURL(_ name: String) throws -> URL {
+        try validateDirectory()
+        let value = root.appendingPathComponent(name)
+        guard value.resolvingSymlinksInPath().standardizedFileURL.path == value.standardizedFileURL.path,
+              value.deletingLastPathComponent().path == root.path else { throw ResourceValidation.invalidLocation }
+        return value
+    }
+    private func blobURL(_ version: ResourceContentVersion) throws -> URL {
+        guard version.reference.object.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        return try checkedURL("blob-" + version.digest)
+    }
+    private func associationURL(_ request: CommitRequestRef) throws -> URL {
+        guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        return try checkedURL("stage-" + request.invocation.rawValue.uuidString + "-" + request.request.rawValue.uuidString)
+    }
+    private func publish(_ data: Data, at destination: URL) throws {
+        let temporary = try checkedURL("pending-" + UUID().uuidString)
+        try data.write(to: temporary, options: .withoutOverwriting); try synchronize(temporary)
+        do { try FileManager.default.linkItem(at: temporary, to: destination) }
+        catch {
+            guard FileManager.default.fileExists(atPath: destination.path), try Data(contentsOf: destination) == data else { throw error }
+        }
+        try synchronize(root); try FileManager.default.removeItem(at: temporary)
+    }
+    private func synchronize(_ url: URL) throws {
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { _ = Darwin.close(descriptor) }
+        guard Darwin.fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+}
+
+private struct InlineSource: ResourceByteSource {
+    let data: Data
+    var byteCount: Int { data.count }
+    func read(offset: Int, maximumByteCount: Int) throws -> Data {
+        guard offset >= 0, offset <= data.count, maximumByteCount > 0 else { throw ResourceValidation.invalidVersion }
+        return data.subdata(in: offset..<min(offset + maximumByteCount, data.count))
+    }
+}

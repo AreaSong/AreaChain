@@ -21,10 +21,21 @@ public struct LocatedDocumentSnapshot: Equatable, Sendable {
 }
 
 public enum DocumentObjectReadError: Error, Equatable, Sendable { case missingObject, versionUnavailable, missingLocation }
+public enum ContentObjectRead: Equatable, Sendable {
+    case document(LocatedDocumentSnapshot)
+    case resource(ResourceRead)
+}
 
 public protocol DocumentObjectPersistencePort: Sendable {
+    func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead
     func readObjectDocument(_ reference: ObjectRef) throws -> ObjectDocumentSnapshot?
     func readLocation(_ target: ContentReference, position: BodyLocation.Position) throws -> LocatedDocumentSnapshot
     /// 仅当前正文的实际出现关系；请求历史和旧回执不能增加反向引用计数。
     func readBacklinks(to reference: ObjectRef) throws -> [RelationRef]
+}
+
+extension DocumentObjectPersistencePort {
+    public func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead {
+        .document(try readLocation(reference, position: position))
+    }
 }

@@ -1,0 +1,56 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import GRDB
+
+extension TemporaryTaskStore {
+    func validate(_ reference: ObjectRef) throws {
+        guard scope.library == reference.library else { throw TaskPersistenceError.wrongLibrary }
+    }
+    func resource(_ reference: ObjectRef, in db: Database) throws -> ResourceSnapshot? {
+        let kind = try objectKind(reference, in: db)
+        if let kind, kind != "resource" { throw DocumentPersistenceError.wrongOwnerKind }
+        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resources WHERE library=? AND object=?",
+            arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString]) else {
+            guard kind == nil else { throw TaskPersistenceError.corruptRecord }; return nil
+        }
+        let metadata = try ResourceStoreValidation.metadata(row, scope: scope)
+        guard let version = try resourceVersion(.init(object: reference,
+            contentRevision: .init(validating: row["current_revision"])), in: db) else { throw TaskPersistenceError.corruptRecord }
+        return try .init(metadata: metadata, content: version)
+    }
+    func resourceVersion(_ reference: ContentVersionRef, in db: Database) throws -> ResourceContentVersion? {
+        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resource_versions WHERE library=? AND object=? AND revision=?",
+            arguments: [reference.object.library.rawValue.uuidString, reference.object.object.rawValue.uuidString,
+                reference.contentRevision.rawValue.uuidString]) else { return nil }
+        return try ResourceStoreValidation.version(row, scope: scope)
+    }
+    func resourceTarget(_ lookup: ResourceTargetLookup, in db: Database) throws -> ResourceSnapshot {
+        switch lookup {
+        case .reference(let reference):
+            try validate(reference)
+            guard let value = try resource(reference, in: db) else { throw TaskTargetLookupError.missingTarget }; return value
+        case .name(let name):
+            let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM resources WHERE library=? ORDER BY object",
+                arguments: [scope.library.rawValue.uuidString])
+            var found: ObjectRef?
+            while let row = try cursor.next() {
+                let value = try ResourceStoreValidation.metadata(row, scope: scope)
+                if value.name == name {
+                    guard found == nil else { throw TaskTargetLookupError.ambiguousName }; found = value.reference.object
+                }
+            }
+            guard let found, let value = try resource(found, in: db) else { throw TaskTargetLookupError.missingTarget }; return value
+        }
+    }
+    func resourcePage(limit: Int, after: ObjectID?, in db: Database) throws -> ResourcePage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        let rows = try Row.fetchAll(db, sql: "SELECT object FROM resources WHERE library=? AND object>? ORDER BY object LIMIT ?",
+            arguments: [scope.library.rawValue.uuidString, after?.rawValue.uuidString ?? "", limit + 1])
+        let items = try rows.prefix(limit).map { row -> ResourceSnapshot in
+            let reference = try ObjectRef(library: scope.library, object: ObjectID(validating: row["object"]))
+            guard let value = try resource(reference, in: db) else { throw TaskPersistenceError.corruptRecord }; return value
+        }
+        return .init(items: items, next: rows.count > limit ? items.last?.metadata.reference.object.object : nil)
+    }
+}

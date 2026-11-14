@@ -1,0 +1,82 @@
+import CoreContracts
+import Domain
+import Foundation
+
+public struct ResourceSnapshot: Equatable, Sendable {
+    public let metadata: ResourceMetadata
+    public let content: ResourceContentVersion
+    public init(metadata: ResourceMetadata, content: ResourceContentVersion) throws {
+        guard metadata.reference.object == content.reference.object else { throw ResourceValidation.invalidVersion }
+        self.metadata = metadata; self.content = content
+    }
+}
+
+public struct ResourceStageInput: Sendable {
+    public static let maximumInlineByteCount = 64 * 1024 * 1024
+    public let request: CommitRequestRef
+    public let version: ContentVersionRef
+    public let filename: String
+    public let mediaType: String
+    public let data: Data
+    public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, data: Data) {
+        self.request = request; self.version = version; self.filename = filename; self.mediaType = mediaType; self.data = data
+    }
+}
+
+/// 宿主冻结的运行时来源，不可序列化成权限或本机路径。读取必须有界且保持同一份来源。
+public protocol ResourceByteSource: Sendable {
+    var byteCount: Int { get }
+    func read(offset: Int, maximumByteCount: Int) throws -> Data
+}
+public struct ResourceStreamStageInput: Sendable {
+    public let request: CommitRequestRef
+    public let version: ContentVersionRef
+    public let filename: String
+    public let mediaType: String
+    public let source: any ResourceByteSource
+    public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, source: any ResourceByteSource) {
+        self.request = request; self.version = version; self.filename = filename; self.mediaType = mediaType; self.source = source
+    }
+}
+
+public struct ResourceEdit: Equatable, Sendable {
+    public let metadata: ResourceMetadata
+    public let expectedRevision: ObjectRevision
+    public let content: ResourceContentVersion
+    public init(metadata: ResourceMetadata, expectedRevision: ObjectRevision, content: ResourceContentVersion) {
+        self.metadata = metadata; self.expectedRevision = expectedRevision; self.content = content
+    }
+}
+public enum LocalResourceMutation: Equatable, Sendable { case create(ResourceSnapshot), edit(ResourceEdit) }
+public struct LocalResourceRequest: Equatable, Sendable {
+    public let reference: CommitRequestRef
+    public let mutation: LocalResourceMutation
+    public init(reference: CommitRequestRef, mutation: LocalResourceMutation) { self.reference = reference; self.mutation = mutation }
+}
+public enum ResourceTargetLookup: Equatable, Sendable { case reference(ObjectRef), name(String) }
+public struct ResourcePage: Equatable, Sendable {
+    public let items: [ResourceSnapshot]
+    public let next: ObjectID?
+    public init(items: [ResourceSnapshot], next: ObjectID?) { self.items = items; self.next = next }
+}
+public struct ResourceRead: Equatable, Sendable {
+    public let snapshot: ResourceSnapshot
+    public let content: ResourceContentVersion
+    /// nil表示实际分块校验通过但超出内联处理预算，不能解释成空文件或缺失字节。
+    public let bytes: Data?
+    public init(snapshot: ResourceSnapshot, content: ResourceContentVersion, bytes: Data?) {
+        self.snapshot = snapshot; self.content = content; self.bytes = bytes
+    }
+}
+
+/// 普通临时合成资料库；stage只准备字节，commit才发布资源/版本/请求事实。
+public protocol ResourcePersistencePort: Sendable {
+    func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion
+    func stageResource(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion
+    func readResource(_ reference: ObjectRef) throws -> ResourceSnapshot?
+    func readResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot
+    func listResources(limit: Int, after: ObjectID?) throws -> ResourcePage
+    func openResource(_ reference: ContentReference) throws -> ResourceRead
+    func commitResource(_ request: LocalResourceRequest) throws -> CommitOutcome<ResourceSnapshot>
+    func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>?
+}

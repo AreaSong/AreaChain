@@ -3,9 +3,9 @@ import CoreContracts
 import Domain
 import GRDB
 
-enum LocalRequestKind: String { case task, record }
+enum LocalRequestKind: String { case task, record, resource }
 
-/// 两类业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
+/// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         guard let text = try String.fetchOne(db, sql: "SELECT kind FROM requests WHERE library=? AND invocation=? AND request=?",
@@ -23,6 +23,9 @@ enum LocalRequestLedger {
             switch row["kind"] as String {
             case "task": _ = try TaskRequestRecord(row: row, scope: scope)
             case "record": _ = try RecordRequestRecord(row: row, scope: scope)
+            case "resource":
+                let record = try ResourceRequestRecord(row: row, scope: scope)
+                try ResourceStoreValidation.validateHistory(record, in: db, scope: scope)
             default: throw TaskPersistenceError.corruptRecord
             }
         }

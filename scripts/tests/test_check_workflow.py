@@ -345,6 +345,17 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
                 file.unlink()
 
+    def test_resource_byte_store_digest_is_the_only_local_crypto_import(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        self.write("Packages/AreaChainCore/Sources/LocalData/ResourceByteStore.swift", "import CryptoKit\nimport Darwin\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        for relative in ("Other.swift", "Nested/ResourceByteStore.swift"):
+            for statement in ("import CryptoKit\n", "import Darwin\n"):
+                with self.subTest(path=relative, statement=statement):
+                    path = self.write("Packages/AreaChainCore/Sources/LocalData/" + relative, statement)
+                    self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+                    path.unlink()
+
     def test_probe_fingerprint_crypto_import_cannot_leak_to_other_layers(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         self.write("Packages/AreaChainCore/Sources/TaskStoreProcessProbe/Fingerprint.swift", "import CryptoKit\n")

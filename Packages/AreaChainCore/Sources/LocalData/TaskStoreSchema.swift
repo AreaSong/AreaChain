@@ -7,10 +7,10 @@ import TaskStoreCoding
 
 enum TaskStoreSchema {
     static let statements = [
-        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 4))",
+        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 5))",
         """
         CREATE TABLE objects (
-            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record')),
+            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource')),
             PRIMARY KEY(library, object), UNIQUE(library, object, kind), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """
@@ -42,8 +42,21 @@ enum TaskStoreSchema {
             FOREIGN KEY(library, record) REFERENCES records(library, object))
         """,
         """
+        CREATE TABLE resources (
+            library TEXT NOT NULL, object TEXT NOT NULL, revision TEXT NOT NULL, current_revision TEXT NOT NULL,
+            created_at REAL NOT NULL, payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'resource' CHECK(kind = 'resource'),
+            PRIMARY KEY(library, object), FOREIGN KEY(library, object, kind) REFERENCES objects(library, object, kind),
+            FOREIGN KEY(library, object, current_revision) REFERENCES resource_versions(library, object, revision) DEFERRABLE INITIALLY DEFERRED)
+        """,
+        """
+        CREATE TABLE resource_versions (
+            library TEXT NOT NULL, object TEXT NOT NULL, revision TEXT NOT NULL, digest TEXT NOT NULL, byte_count INTEGER NOT NULL,
+            payload BLOB NOT NULL, PRIMARY KEY(library, object, revision),
+            FOREIGN KEY(library, object) REFERENCES resources(library, object))
+        """,
+        """
         CREATE TABLE requests (
-            library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record')),
+            library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """
@@ -54,18 +67,18 @@ enum TaskStoreSchema {
         if tables.isEmpty {
             guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { throw TaskPersistenceError.unsupportedStore }
             for statement in statements { try db.execute(sql: statement) }
-            try db.execute(sql: "PRAGMA user_version = 4")
-            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 4)", arguments: [scope.library.rawValue.uuidString])
+            try db.execute(sql: "PRAGMA user_version = 5")
+            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 5)", arguments: [scope.library.rawValue.uuidString])
         }
         try validateExisting(db, scope: scope)
     }
 
     static func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-        guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests"]),
-              try Int.fetchOne(db, sql: "PRAGMA user_version") == 4,
+        guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests", "resources", "resource_versions"]),
+              try Int.fetchOne(db, sql: "PRAGMA user_version") == 5,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
-              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 4 else { throw TaskPersistenceError.unsupportedStore }
+              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 5 else { throw TaskPersistenceError.unsupportedStore }
         guard try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString else {
             throw TaskPersistenceError.wrongLibrary
         }
@@ -82,7 +95,7 @@ enum TaskStoreSchema {
         do {
             guard try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
                   try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString,
-                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 4 else { throw TaskPersistenceError.corruptRecord }
+                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 5 else { throw TaskPersistenceError.corruptRecord }
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
@@ -97,13 +110,16 @@ enum TaskStoreSchema {
                 SELECT 1 FROM objects o WHERE
                     (o.kind = 'task' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.library=o.library AND t.object=o.object)) OR
                     (o.kind = 'record' AND (NOT EXISTS (SELECT 1 FROM records r WHERE r.library=o.library AND r.object=o.object) OR
-                        NOT EXISTS (SELECT 1 FROM documents d WHERE d.library=o.library AND d.object=o.object AND d.kind='record')))
+                        NOT EXISTS (SELECT 1 FROM documents d WHERE d.library=o.library AND d.object=o.object AND d.kind='record'))) OR
+                    (o.kind = 'resource' AND NOT EXISTS (SELECT 1 FROM resources r WHERE r.library=o.library AND r.object=o.object))
                 LIMIT 1
                 """) == nil else { throw TaskPersistenceError.corruptRecord }
             try validateDocuments(db, cancellation: cancellation)
             try RecordStoreValidation.validate(db, scope: scope, cancellation: cancellation)
+            try ResourceStoreValidation.validate(db, scope: scope, cancellation: cancellation)
             try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }
+        catch ResourceValidation.unsupportedProtection { throw ResourceValidation.unsupportedProtection }
         catch RecordValidation.unsupportedProtection { throw RecordValidation.unsupportedProtection }
         catch { throw TaskPersistenceError.corruptRecord }
     }
@@ -112,6 +128,7 @@ enum TaskStoreSchema {
         let cursor = try Row.fetchCursor(db, sql: """
             SELECT library, object FROM objects UNION ALL SELECT library, object FROM tasks
             UNION ALL SELECT library, object FROM documents UNION ALL SELECT library, object FROM records
+            UNION ALL SELECT library, object FROM resources UNION ALL SELECT library, object FROM resource_versions
             """)
         while let row = try cursor.next() {
             try cancellation?.check()

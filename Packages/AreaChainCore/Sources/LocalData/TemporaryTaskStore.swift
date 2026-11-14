@@ -12,6 +12,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     public enum JournalMode: String, Sendable { case wal = "wal", rollbackDelete = "delete" }
     private let ownedQueue: DatabaseQueue
     private let audit = WriteAuditState()
+    private let resourceBytes: ResourceByteStore
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()
@@ -28,62 +29,12 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
 
     init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
          busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
-        let url = try Self.location(root: temporaryRoot, filename: filename)
+        let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename)
         guard busyTimeout.isFinite, busyTimeout >= 0 else { throw TaskPersistenceError.invalidLocation }
         self.scope = scope
-        var configuration = Configuration()
-        configuration.foreignKeysEnabled = true
-        configuration.journalMode = journal == .wal ? .wal : .default
-        configuration.busyMode = .timeout(busyTimeout)
-        configuration.publicStatementArguments = false
-        if let auditTrace {
-            configuration.prepareDatabase { db in
-                db.trace { if case .statement(let statement) = $0 { auditTrace.record(statement.sql, role: .writer) } }
-            }
-        }
-        var admissionAudits = 0
-        do {
-            if FileManager.default.fileExists(atPath: url.path) {
-                var readOnly = Configuration()
-                readOnly.readonly = true
-                readOnly.publicStatementArguments = false
-                if let auditTrace {
-                    readOnly.prepareDatabase { db in
-                        db.trace { if case .statement(let statement) = $0 { auditTrace.record(statement.sql, role: .readOnlyAdmission) } }
-                    }
-                }
-                let probe = try DatabaseQueue(path: url.path, configuration: readOnly)
-                defer { try? probe.close() }
-                try probe.read { try TaskStoreSchema.validateExisting($0, scope: scope) }
-                admissionAudits += 1
-                guard try probe.read({ try String.fetchOne($0, sql: "PRAGMA journal_mode") }) == journal.rawValue else {
-                    throw TaskPersistenceError.unsupportedStore
-                }
-            }
-            ownedQueue = try DatabaseQueue(path: url.path, configuration: configuration)
-            if journal == .rollbackDelete {
-                try ownedQueue.writeWithoutTransaction {
-                    guard try String.fetchOne($0, sql: "PRAGMA journal_mode=DELETE") == "delete" else { throw TaskPersistenceError.unsupportedStore }
-                }
-            }
-            // GRDB 开启 WAL 时会先设置 NORMAL，必须在该初始化完成后恢复本候选声明的 FULL。
-            try ownedQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA synchronous = FULL") }
-            audit.didAdmissionAudits(admissionAudits)
-            try ownedQueue.writeWithoutTransaction { db in
-                var stamp: WriteAuditStamp?
-                do {
-                    try db.inTransaction(.immediate) {
-                        try TaskStoreSchema.prepare(db, scope: scope)
-                        audit.didInitialAudit()
-                        stamp = try WriteAuditStamp.capture(db)
-                        return .commit
-                    }
-                    // writer 自己完成验证；不能把只读准入连接的 data_version 转作资格。
-                    audit.configure(stamp!)
-                    audit.committed(stamp)
-                } catch { audit.invalidate(); throw error }
-            }
-        } catch { throw Self.mapped(error) }
+        resourceBytes = .init(root: url.appendingPathExtension("resources"), scope: scope)
+        ownedQueue = try TemporaryStoreOpening.open(url: url, scope: scope, busyTimeout: busyTimeout, journal: journal,
+                                                   audit: audit, auditTrace: auditTrace)
     }
 
     package func readConnectionSettings() throws -> TemporaryConnectionSettings {
@@ -173,15 +124,11 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         guard document.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
         try validate(document.owner.object)
         do {
-            try controlledWrite(changes: document.owner.kind == .record ? 2...2 : 1...1, verify: { db, _ in
+            try controlledWrite(changes: 1...1, verify: { db, _ in
                 guard try self.document(document.owner, in: db) == document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
                 let owner = document.owner
                 try validateDocumentOwner(owner, in: db)
-                if owner.kind == .record {
-                    try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'record')",
-                        arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString])
-                }
                 try db.execute(sql: """
                     INSERT INTO documents(library, object, kind, object_kind, task, revision, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString, documentKind(owner),
@@ -291,26 +238,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         try TaskStoreSchema.validateRelations(db, scope: scope)
         audit.didFullAudit()
     }
-
-    private static func location(root: URL, filename: String) throws -> URL {
-        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
-        let actualRoot = root.resolvingSymlinksInPath().standardizedFileURL
-        let actualFile = actualRoot.appendingPathComponent(filename).resolvingSymlinksInPath().standardizedFileURL
-        var directory: ObjCBool = false
-        guard root.isFileURL, !filename.isEmpty, ![".", ".."].contains(filename),
-              !filename.contains("/"), actualRoot.pathComponents.count > temporary.pathComponents.count,
-              actualRoot.pathComponents.starts(with: temporary.pathComponents),
-              actualFile.deletingLastPathComponent() == actualRoot,
-              FileManager.default.fileExists(atPath: actualRoot.path, isDirectory: &directory), directory.boolValue else {
-            throw TaskPersistenceError.invalidLocation
-        }
-        return actualFile
-    }
-
-    func validate(_ reference: ObjectRef) throws {
-        guard scope.library == reference.library else { throw TaskPersistenceError.wrongLibrary }
-    }
-
 }
 
 extension TemporaryTaskStore: TaskAggregatePersistencePort {
@@ -484,7 +411,87 @@ extension TemporaryTaskStore: ContentSearchPort {
         guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
         try validate(object)
         do { return try ownedQueue.read { db in
-            try validateAggregateRead(db); return try openedSearchHit(snapshot, object: object, location: location, in: db)
+            try validateAggregateRead(db); return try openedSearchHit(snapshot, object: object, location: location, bytes: resourceBytes, in: db)
         } } catch { throw Self.mapped(error) }
+    }
+}
+
+extension TemporaryTaskStore: ResourcePersistencePort {
+    public func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead {
+        do { if try readResource(reference.object) != nil {
+            guard position == .object else { throw DocumentObjectReadError.missingLocation }; return .resource(try openResource(reference))
+        } } catch DocumentPersistenceError.wrongOwnerKind { /* 正文对象交原定位端口，不伪造成资源。 */ }
+        return .document(try readLocation(reference, position: position))
+    }
+    public func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion {
+        try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input)
+    }
+    public func stageResource(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
+        try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input)
+    }
+    private func validateResourceStage(_ request: CommitRequestRef, version: ContentVersionRef) throws {
+        try validate(version.object)
+        guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        try ownedQueue.read { db in
+            try validateAggregateRead(db)
+            if let kind = try LocalRequestLedger.kind(request, in: db), kind != .resource { throw ResourceValidation.invalidVersion }
+        }
+    }
+    public func readResource(_ reference: ObjectRef) throws -> ResourceSnapshot? {
+        try validate(reference)
+        return try ownedQueue.read { db in try validateAggregateRead(db); return try resource(reference, in: db) }
+    }
+    public func readResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot {
+        try ownedQueue.read { db in try validateAggregateRead(db); return try resourceTarget(lookup, in: db) }
+    }
+    public func listResources(limit: Int, after: ObjectID? = nil) throws -> ResourcePage {
+        try ownedQueue.read { db in try validateAggregateRead(db); return try resourcePage(limit: limit, after: after, in: db) }
+    }
+    public func openResource(_ reference: ContentReference) throws -> ResourceRead {
+        try validate(reference.object)
+        return try ownedQueue.read { db in
+            try validateAggregateRead(db)
+            guard let snapshot = try resource(reference.object, in: db) else { throw DocumentObjectReadError.missingObject }
+            let content: ResourceContentVersion
+            if case .fixed(let version) = reference {
+                guard let value = try resourceVersion(version, in: db) else { throw ResourceValidation.versionUnavailable }; content = value
+            } else { content = snapshot.content }
+            return try .init(snapshot: snapshot, content: content, bytes: resourceBytes.read(content))
+        }
+    }
+    public func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {
+        guard reference.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        return try ownedQueue.read { db in
+            try validateAggregateRead(db)
+            if let kind = try LocalRequestLedger.kind(reference, in: db), kind != .resource { return .rejected(.requestIdentityMismatch) }
+            return try ResourceRequestRecord.read(reference, in: db, scope: scope)?.outcome
+        }
+    }
+    public func commitResource(_ request: LocalResourceRequest) throws -> CommitOutcome<ResourceSnapshot> {
+        guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
+        let input = try ResourceSnapshotCoding.encode(request)
+        return try ownedQueue.writeWithoutTransaction { db in
+            audit.invalidate()
+            var result: CommitOutcome<ResourceSnapshot>?, stamp: WriteAuditStamp?
+            var commitAttempted = false
+            do {
+                try db.inTransaction(.immediate) {
+                    try validateAggregateRead(db); audit.didFullAudit()
+                    if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .resource {
+                        result = .rejected(.requestIdentityMismatch)
+                    } else if let old = try ResourceRequestRecord.read(request.reference, in: db, scope: scope) {
+                        result = try ResourceSnapshotCoding.encode(old.request) == input ? old.outcome : .rejected(.requestIdentityMismatch)
+                    } else { result = try commitNewResource(request, bytes: resourceBytes, in: db) }
+                    try validateAggregateRead(db); audit.didFullAudit()
+                    stamp = try WriteAuditStamp.capture(db); commitAttempted = true; return .commit
+                }
+                audit.committed(stamp); return result!
+            } catch {
+                audit.invalidate()
+                if commitAttempted || db.isInsideTransaction { return .indeterminate(request.reference) }
+                if let rejection = aggregateRejection(error) { return .rejected(rejection) }
+                throw Self.mapped(error)
+            }
+        }
     }
 }

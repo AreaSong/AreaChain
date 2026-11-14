@@ -9,6 +9,7 @@ private struct SearchObjectValue {
     let kind: ContentSearchObjectKind
     let title: String?
     let document: ContentDocument?
+    var resource: ResourceSnapshot?
 }
 
 extension TemporaryTaskStore {
@@ -25,8 +26,10 @@ extension TemporaryTaskStore {
                 guard scanned < request.budget.maxObjects else { return snapshot(.partial(.objectBudget)) }
                 let reference = try searchReference(row)
                 guard let value = try searchObject(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
-                let hit = try ContentSearchMatching.hit(object: value.revision, kind: value.kind, title: value.title,
-                    document: value.document, query: request.query, cancellation: cancellation)
+                let hit: ContentSearchHit?
+                if let resource = value.resource { hit = resourceHit(resource, query: request.query) }
+                else { hit = try ContentSearchMatching.hit(object: value.revision, kind: value.kind, title: value.title,
+                    document: value.document, query: request.query, cancellation: cancellation) }
                 scanned += 1
                 if let hit {
                     guard hits.count < request.budget.maxMatches else { return snapshot(.partial(.matchBudget)) }
@@ -39,13 +42,18 @@ extension TemporaryTaskStore {
     }
 
     func openedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
-                         location: ContentSearchLocation, in db: Database) throws -> ContentSearchOpened {
+                         location: ContentSearchLocation, bytes: ResourceByteStore, in db: Database) throws -> ContentSearchOpened {
         guard snapshot.status != .cancelled else { throw ContentSearchError.cancelled }
         guard let hit = snapshot.hit(for: object) else { throw ContentSearchError.unknownHit }
         guard hit.locations.contains(location) else { throw ContentSearchError.invalidLocation }
         guard let value = try searchObject(object, in: db), value.revision == hit.object, value.kind == hit.kind,
-              RecordMetadata.literalTitleEqual(value.title, hit.title), value.document?.version == hit.documentVersion else {
+              RecordMetadata.literalTitleEqual(value.title, hit.title), value.document?.version == hit.documentVersion,
+              value.resource?.content.reference == hit.resourceVersion else {
             throw ContentSearchError.staleHit
+        }
+        if let resource = value.resource {
+            return try .init(hit: hit, location: nil,
+                resource: .init(snapshot: resource, content: resource.content, bytes: bytes.read(resource.content)))
         }
         guard let document = value.document else {
             guard location == .title, value.kind == .task else { throw ContentSearchError.staleHit }
@@ -54,6 +62,7 @@ extension TemporaryTaskStore {
         let position: BodyLocation.Position
         switch location {
         case .title: position = .object
+        case .notes: throw ContentSearchError.invalidLocation
         case .body(let body):
             guard body.owner == object, document.contains(body) else { throw ContentSearchError.staleHit }
             position = body.position
@@ -71,9 +80,22 @@ extension TemporaryTaskStore {
         case "record":
             guard let value = try recordAggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
             return .init(revision: value.metadata.reference, kind: .record, title: value.metadata.title, document: value.document)
+        case "resource":
+            guard let value = try resource(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            return .init(revision: value.metadata.reference, kind: .resource, title: value.metadata.name, document: nil, resource: value)
         case nil: return nil
         default: throw TaskPersistenceError.corruptRecord
         }
+    }
+
+    private func resourceHit(_ value: ResourceSnapshot, query: ContentSearchQuery) -> ContentSearchHit? {
+        var locations: [ContentSearchLocation] = []
+        if ContentSearchMatching.contains(value.metadata.name, query: query) { locations.append(.title) }
+        if ContentSearchMatching.contains(value.metadata.notes, query: query) { locations.append(.notes) }
+        guard !locations.isEmpty else { return nil }
+        let preview = locations.first == .title ? value.metadata.name : value.metadata.notes
+        return .init(object: value.metadata.reference, kind: .resource, title: value.metadata.name, documentVersion: nil,
+            locations: locations, preview: String(preview.prefix(160)), resourceVersion: value.content.reference)
     }
 
     private func searchReference(_ row: Row) throws -> ObjectRef {

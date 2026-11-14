@@ -28,8 +28,8 @@ public struct ContentSearchRequest: Equatable, Sendable {
     public init(query: ContentSearchQuery, budget: ContentSearchBudget = .init()) { self.query = query; self.budget = budget }
 }
 
-public enum ContentSearchObjectKind: Equatable, Sendable { case task, record }
-public enum ContentSearchLocation: Equatable, Sendable { case title, body(BodyLocation) }
+public enum ContentSearchObjectKind: Equatable, Sendable { case task, record, resource }
+public enum ContentSearchLocation: Equatable, Sendable { case title, notes, body(BodyLocation) }
 public enum ContentSearchLimit: Equatable, Sendable { case objectBudget, matchBudget }
 public enum ContentSearchStatus: Equatable, Sendable { case complete, partial(ContentSearchLimit), cancelled }
 public enum ContentSearchError: Error, Equatable, Sendable {
@@ -41,16 +41,19 @@ public struct ContentSearchHit: Equatable, Sendable {
     public let kind: ContentSearchObjectKind
     public let title: String?
     public let documentVersion: ContentVersionRef?
+    public let resourceVersion: ContentVersionRef?
     public let locations: [ContentSearchLocation]
     public let preview: String
     package init(object: ObjectRevisionRef, kind: ContentSearchObjectKind, title: String?, documentVersion: ContentVersionRef?,
-                 locations: [ContentSearchLocation], preview: String) {
+                 locations: [ContentSearchLocation], preview: String, resourceVersion: ContentVersionRef? = nil) {
         self.object = object; self.kind = kind; self.title = title; self.documentVersion = documentVersion
         self.locations = locations; self.preview = preview
+        self.resourceVersion = resourceVersion
     }
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.object == rhs.object && lhs.kind == rhs.kind && RecordMetadata.literalTitleEqual(lhs.title, rhs.title) &&
-            lhs.documentVersion == rhs.documentVersion && lhs.locations == rhs.locations && lhs.preview.utf8.elementsEqual(rhs.preview.utf8)
+            lhs.documentVersion == rhs.documentVersion && lhs.resourceVersion == rhs.resourceVersion &&
+            lhs.locations == rhs.locations && lhs.preview.utf8.elementsEqual(rhs.preview.utf8)
     }
 }
 
@@ -104,9 +107,12 @@ public final class ContentSearchCancellation: @unchecked Sendable {
 
 public struct ContentSearchOpened: Equatable, Sendable {
     public let hit: ContentSearchHit
-    /// nil仅表示合法无说明任务；不能补造正文或ContentRevision来满足预览器。
+    /// nil表示没有正文投影：合法无说明任务或独立resource投影，不能补造正文/ContentRevision。
     public let location: LocatedDocumentSnapshot?
-    package init(hit: ContentSearchHit, location: LocatedDocumentSnapshot?) { self.hit = hit; self.location = location }
+    public let resource: ResourceRead?
+    package init(hit: ContentSearchHit, location: LocatedDocumentSnapshot?, resource: ResourceRead? = nil) {
+        self.hit = hit; self.location = location; self.resource = resource
+    }
 }
 
 public protocol ContentSearchPort: Sendable {

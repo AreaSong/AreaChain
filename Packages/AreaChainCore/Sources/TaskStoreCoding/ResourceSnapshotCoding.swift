@@ -1,0 +1,95 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+
+package enum ResourceSnapshotCoding {
+    package static func encode(_ value: ResourceMetadata) throws -> Data { try canonical(Metadata(value)) }
+    package static func encode(_ value: ResourceContentVersion) throws -> Data { try canonical(Version(value)) }
+    package static func encode(_ value: ResourceSnapshot) throws -> Data { try canonical(Snapshot(value)) }
+    package static func encode(_ value: LocalResourceRequest) throws -> Data { try canonical(Request(value)) }
+    package static func metadata(from data: Data) throws -> ResourceMetadata {
+        let value = try StoreCoding.decode(Metadata.self, from: data).value()
+        guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }; return value
+    }
+    package static func version(from data: Data) throws -> ResourceContentVersion {
+        let value = try StoreCoding.decode(Version.self, from: data).value()
+        guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }; return value
+    }
+    package static func snapshot(from data: Data) throws -> ResourceSnapshot {
+        let value = try StoreCoding.decode(Snapshot.self, from: data).value()
+        guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }; return value
+    }
+    package static func request(from data: Data) throws -> LocalResourceRequest {
+        let value = try StoreCoding.decode(Request.self, from: data).value()
+        guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }; return value
+    }
+    private static func canonical<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(value)
+    }
+}
+
+private struct Metadata: Codable {
+    let library: String, object: String, revision: String, name: String, notes: String, protection: String
+    let created: Double, modified: Double
+    init(_ value: ResourceMetadata) {
+        library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
+        revision = value.reference.revision.rawValue.uuidString; name = value.name; notes = value.notes; protection = value.protection.rawValue
+        created = value.createdAt.value.timeIntervalSinceReferenceDate; modified = value.modifiedAt.value.timeIntervalSinceReferenceDate
+    }
+    func value() throws -> ResourceMetadata {
+        guard let protection = ResourceProtection(rawValue: protection) else { throw TaskPersistenceError.corruptRecord }
+        return try .init(reference: .init(object: StoreCoding.object(library: library, object: object),
+            revision: .init(rawValue: StoreCoding.uuid(revision))), name: name, notes: notes,
+            createdAt: Instant(Date(timeIntervalSinceReferenceDate: created)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)),
+            protection: protection)
+    }
+}
+private struct Version: Codable {
+    let library: String, object: String, revision: String, filename: String, mediaType: String, digest: String
+    let byteCount: Int
+    init(_ value: ResourceContentVersion) {
+        library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
+        revision = value.reference.contentRevision.rawValue.uuidString; filename = value.filename; mediaType = value.mediaType
+        digest = value.digest; byteCount = value.byteCount
+    }
+    func value() throws -> ResourceContentVersion {
+        try .init(reference: .init(object: StoreCoding.object(library: library, object: object),
+            contentRevision: .init(rawValue: StoreCoding.uuid(revision))), filename: filename, mediaType: mediaType, byteCount: byteCount, digest: digest)
+    }
+}
+private struct Snapshot: Codable {
+    let metadata: Metadata
+    let content: Version
+    init(_ value: ResourceSnapshot) { metadata = Metadata(value.metadata); content = Version(value.content) }
+    func value() throws -> ResourceSnapshot { try .init(metadata: metadata.value(), content: content.value()) }
+}
+private struct Request: Codable {
+    let library: String, invocation: String, request: String
+    let mutation: Mutation
+    init(_ value: LocalResourceRequest) {
+        library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
+        request = value.reference.request.rawValue.uuidString; mutation = Mutation(value.mutation)
+    }
+    func value() throws -> LocalResourceRequest {
+        try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), invocation: .init(rawValue: StoreCoding.uuid(invocation)),
+            request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
+    }
+}
+private enum Mutation: Codable {
+    case create(Snapshot), edit(Metadata, String, Version)
+    init(_ value: LocalResourceMutation) {
+        switch value {
+        case .create(let value): self = .create(Snapshot(value))
+        case .edit(let value): self = .edit(Metadata(value.metadata), value.expectedRevision.rawValue.uuidString, Version(value.content))
+        }
+    }
+    func value() throws -> LocalResourceMutation {
+        switch self {
+        case .create(let value): return try .create(value.value())
+        case .edit(let metadata, let expected, let version):
+            return try .edit(.init(metadata: metadata.value(), expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), content: version.value()))
+        }
+    }
+}

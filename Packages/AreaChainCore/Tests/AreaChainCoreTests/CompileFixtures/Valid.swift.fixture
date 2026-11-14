@@ -49,3 +49,16 @@ func publicContentSearch(port: any ContentSearchPort, library: LibraryID, object
     }
     cancellation.cancel()
 }
+
+func publicResourcePorts(port: any ResourcePersistencePort, objects: any DocumentObjectPersistencePort,
+                         inline: ResourceStageInput, stream: ResourceStreamStageInput, request: LocalResourceRequest) throws {
+    _ = ResourceStageInput.maximumInlineByteCount
+    _ = try port.stageResource(inline)
+    _ = try port.stageResource(stream)
+    _ = try port.commitResource(request)
+    _ = try port.resolveResource(request.reference)
+    _ = try port.listResources(limit: 20, after: nil)
+    let read = try port.openResource(.fixed(inline.version))
+    _ = read.bytes
+    _ = try objects.readContentObject(.current(inline.version.object), position: .object)
+}
