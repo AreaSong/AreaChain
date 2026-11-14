@@ -45,13 +45,15 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [TaskAggregatePersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePersistencePort.swift) 是一次性事项的窄应用端口，投影直接组合 TaskDefinition、显式 TaskOccurrence 与 taskDescription ContentDocument。`readTask` 在一个读取事务内返回完整聚合，缺说明明确报 incompleteAggregate；`listTasks` 按稳定事项/执行引用做有界 keyset 读取（1…200），每页独立一致，不把 UI 已见 ID 当权威列表，也不承诺跨页冻结。
 
-[CommandTargetResolver](../Packages/AreaChainCore/Sources/ApplicationCore/CommandTargets.swift) 公开既有 init/resolve，宿主传入共享 binder 保留的 CommandWord，统一区分引号字面值、上下文与完整引用；返回值仍是候选，必须继续 freeze、来源覆盖/动作基数检查，再进入同一聚合提交链，不能充当授权或最终准备。
+[CommandTargetResolver](../Packages/AreaChainCore/Sources/ApplicationCore/CommandTargets.swift) 公开 init/resolve 与共用 classify，宿主传入共享 binder 保留的 CommandWord，统一区分引号字面值、上下文与完整引用；旧 resolve 复用同一分类，不另建 UI 字符串解析。上下文仍须 freeze、作用域及动作基数检查，再权威读取并进入同一提交链，不能充当授权或最终准备。
+
+`readTarget` 接受 [TaskTargetLookup](../Packages/AreaChainCore/Sources/ApplicationCore/TaskTargetLookup.swift) 的 occurrence/definition/name，返回定义、明确执行、正文及真实修订。LocalData 在同一个 read 事务完成准入、唯一性判断及聚合组装；[TaskTargetReads](../Packages/AreaChainCore/Sources/LocalData/TaskTargetReads.swift) 对名称扫描绑定库内全部定义并复用既有解码校验，沿用公共解析器的 Swift String==（含 Unicode 规范等价、区分大小写），不改 SQL collation/LIKE。零匹配、名称歧义、定义多执行分开拒绝；两执行已足以证明歧义，不能 LIMIT 1 选首项。显式 occ:/id: 不依赖显示页；@current/@selected 由宿主冻结引用并核作用域/基数后再读取，不伪造完整页或访问能力。查询之后的写入仍走编辑双 CAS 或执行 CAS，不增加无关字段依赖；schema3/私有队列和准入未改变，CoreData 不实现该端口。345包证据见[当前单元](redesign.md#跨分页命令的权威目标查询)。
 
 [TaskAggregatePreparation](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePreparation.swift) 复用 Domain 编辑/状态规则；LocalData 在同一 IMMEDIATE 事务创建定义、执行、初始正文与请求结果，或先核定义/正文双修订再原子编辑。完成/重开仅修改明确执行。标题与请求输入按 UTF-8 字面处理。LocalTaskRequest 绑定 CommitRequestRef，同身份同输入返回历史 committed/noChange；错输入拒绝，后续目标变化不会令原请求重新执行。COMMIT 结果不确定返回 indeterminate，调用方保留原请求并 resolve；未找到结果与读取失败分开表达。
 
 [TaskRequestRecord](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift) 保存请求、必要基线、结果与提交身份，并按原领域规则核对历史结果；[专用编码](../Packages/AreaChainCore/Sources/TaskStoreCoding/TaskAggregateCoding.swift) 仅用于临时合成库，含正文，不是产品保护或日志格式。GRDB 仅新建 schema3，task_requests 表和完整记录校验纳入只读准入/全审计及受控写资格的 schema 边界；旧 schema2 拒绝并保留原件，不迁移。CoreData 仍为原 schema2，未实现新聚合端口。
 
-聚合提交完整前后审计，不借用旧单对象固定行数快速资格；`TemporaryTaskStore` 的 ownedQueue/audit 保持 private，四个公开聚合入口与队列同文件，内部 SQL/编码拆文件，借出 queue 仍永久失格。该单库事务不承担跨服务一致性、生产访问/加密、Outbox、同步或整组持久提交。328例实际包证据及连接重开、COMMIT busy、分页的覆盖限制见[重构接续](redesign.md#事项聚合与本地请求结果证据)；App/交互式QA接入属于独立进行中的单元，不能据包通过宣称原生已运行。
+聚合提交完整前后审计，不借用旧单对象固定行数快速资格；`TemporaryTaskStore` 的 ownedQueue/audit 保持 private，公开聚合入口与队列同文件，内部 SQL/编码拆文件，借出 queue 仍永久失格。该单库事务不承担跨服务一致性、生产访问/加密、Outbox、同步或整组持久提交。328例实际包证据及连接重开、COMMIT busy、分页的覆盖限制见[重构接续](redesign.md#事项聚合与本地请求结果证据)；App/交互式QA接入属于独立进行中的单元，不能据包通过宣称原生已运行。
 
 ### 原生事项的显式 QA 装配
 
@@ -59,7 +61,7 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 现有“全部事项”宿主注入 [CoreTaskSession](../AreaChain/Services/CoreTaskSession.swift)，按钮与顶栏命令共用 `StandardActionCatalog.coreTaskActions` / `CoreTaskAction`，文本走共享 parser/binder/目标 resolver 与 Domain freeze，再提交真实聚合端口。`CoreTaskEditDraft` 按对象保留输入和双 CAS 基线；原请求身份与来源保留到结果确定，resolve/retry 只结束对应提交，期间新输入按 UTF-8 字面比较保留。未提交命令与唯一草稿阻止正常退出并显示反馈，窗口关闭不销毁会话；不宣称拦截强杀或实现草稿灾难恢复。
 
-当前仅一次性事项创建、已加载列表/详情编辑、普通完成和重开；原生正文编辑只接受空正文或单段落，富块/表格/引用编辑明确拒绝，富正文UI尚未交付。未接持久整组完成、循环事项、完整查询/动作运行时。跨页 live 列表不冒充完整候选；不能证明名称/定义唯一时拒绝，精确引用也只绑定实际读到的对象。下一步需同库同读事务的权威目标查询，并去掉执行阶段对 `items` 缓存的依赖；不能通过截断、静默选首项或表单跳转缩减完整命令目标。运行证据与缺口见[原生单元记录](redesign.md#显式交互qa事项链路与原生验收)。
+当前仅一次性事项创建、列表/详情编辑、普通完成和重开；原生正文编辑只接受空正文或单段落，富块/表格/引用编辑明确拒绝，富正文UI尚未交付。未接持久整组完成、循环事项、完整查询/动作运行时。显示列表仍为 live 分页；本单元的命令绑定/执行改接上述 readTarget 权威快照，去掉对 `items` 的依赖，不拼页宣称完整候选。该路径8新服务例与9会话回归已实际通过，201项只加载首100仍可操作未加载目标。上下文保留冻结执行身份，按钮旧草稿与查询后CAS分别验证；普通搜索仍只筛已加载列表，不把345包/17服务例当完整搜索引擎或新CUA；也不能通过截断、静默选首项或表单跳转缩减完整目标。前单元运行证据与缺口见[原生记录](redesign.md#显式交互qa事项链路与原生验收)。
 
 ## 应用架构分层
 

@@ -82,6 +82,8 @@ public struct TaskAggregatePage: Equatable, Sendable {
 /// 仅合成临时库的本地原子组；不承担生产访问、安全、同步或外部效果。
 public protocol TaskAggregatePersistencePort: Sendable {
     func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot?
+    /// 同一读取事务内完成同库目标唯一性判断与聚合组装，不依赖已加载的界面页。
+    func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot
     /// 每页是独立一致读取；期间发生增删时须重新读取，不承诺跨页冻结。
     func listTasks(limit: Int, after: OccurrenceRef?) throws -> TaskAggregatePage
     func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot>

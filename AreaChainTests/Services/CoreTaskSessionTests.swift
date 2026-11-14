@@ -134,17 +134,18 @@ struct CoreTaskSessionTests {
         #expect(fixture.session.prepareToClose())
     }
 
-    @Test func livePagesNeverClaimACompleteNameSnapshot() throws {
+    @Test func livePagesDoNotLimitAuthoritativeNameLookup() throws {
         let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
         for index in 0..<101 { _ = try fixture.seed("Task \(index)") }
         #expect(fixture.session.next != nil)
-        let item = try #require(fixture.session.items.first)
+        let loaded = Set(fixture.session.items.map { $0.occurrence.reference })
+        let page = try fixture.store.listTasks(limit: 200, after: nil)
+        let item = try #require(page.items.first { !loaded.contains($0.occurrence.reference) })
         fixture.session.commandDraft = "/task complete \"\(item.definition.title)\""
-        #expect(!fixture.session.submitCommand())
+        #expect(fixture.session.submitCommand())
+        #expect(try fixture.store.readTask(item.occurrence.reference)?.occurrence.state == .completed)
         #expect(fixture.session.invoke(.more))
         #expect(fixture.session.next == nil)
-        #expect(!fixture.session.nameResolutionComplete)
-        #expect(!fixture.session.submitCommand())
         #expect(fixture.session.invoke(.complete, input: .init(target: item.occurrence.reference)))
     }
 
@@ -207,13 +208,26 @@ final class CoreTaskFaultPort: TaskAggregatePersistencePort, @unchecked Sendable
     private let store: TemporaryTaskStore
     private var configured: Behavior = .normal
     private var recorded: [LocalTaskRequest] = []
+    private var reads: [TaskTargetLookup] = []
+    private var nextTargetRead: (() throws -> Void)?
     var behavior: Behavior {
         get { lock.lock(); defer { lock.unlock() }; return configured }
         set { lock.lock(); defer { lock.unlock() }; configured = newValue }
     }
     var requests: [LocalTaskRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
+    var targetReads: [TaskTargetLookup] { lock.lock(); defer { lock.unlock() }; return reads }
+    func afterNextTargetRead(_ action: @escaping () throws -> Void) {
+        lock.lock(); defer { lock.unlock() }; nextTargetRead = action
+    }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? { try store.readTask(reference) }
+    func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
+        lock.lock(); reads.append(lookup); lock.unlock()
+        let snapshot = try store.readTarget(lookup)
+        lock.lock(); let action = nextTargetRead; nextTargetRead = nil; lock.unlock()
+        try action?()
+        return snapshot
+    }
     func listTasks(limit: Int, after: OccurrenceRef?) throws -> TaskAggregatePage { try store.listTasks(limit: limit, after: after) }
     func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? { try store.resolve(request) }
     func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {

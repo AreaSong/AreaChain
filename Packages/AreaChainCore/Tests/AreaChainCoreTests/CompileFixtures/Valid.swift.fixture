@@ -17,3 +17,11 @@ func publicCommandTargets(snapshot: OccurrenceHierarchy, context: CommandTargetC
                           word: CommandWord) throws -> [TaskTargetCandidate] {
     try CommandTargetResolver(snapshot: snapshot, context: context).resolve(word)
 }
+
+func publicTaskTargetLookup(port: any TaskAggregatePersistencePort, word: CommandWord,
+                            scope: LibraryScope) throws -> TaskAggregateSnapshot? {
+    switch try CommandTargetResolver.classify(word, in: scope) {
+    case .lookup(let lookup): return try port.readTarget(lookup)
+    case .current, .selected: return nil
+    }
+}

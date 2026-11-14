@@ -340,7 +340,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     static func mapped(_ error: Error) -> Error {
         if let error = error as? TaskPersistenceError { return error }
         if let error = error as? DomainValidation { return error }
-        if error is DocumentValidation || error is DocumentPersistenceError || error is TaskAggregateError { return error }
+        if error is DocumentValidation || error is DocumentPersistenceError || error is TaskAggregateError || error is TaskTargetLookupError { return error }
         if error is OccurrenceSnapshotValidation { return TaskPersistenceError.corruptRecord }
         if let error = error as? DatabaseError {
             if error.resultCode == .SQLITE_BUSY || error.resultCode == .SQLITE_LOCKED { return TaskPersistenceError.busy }
@@ -360,6 +360,16 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             return try ownedQueue.read { db in
                 try validateAggregateRead(db)
                 return try aggregate(reference, in: db)
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
+        try validateTargetScope(lookup)
+        do {
+            return try ownedQueue.read { db in
+                try validateAggregateRead(db)
+                return try targetAggregate(lookup, in: db)
             }
         } catch { throw Self.mapped(error) }
     }

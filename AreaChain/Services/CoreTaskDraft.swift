@@ -38,5 +38,6 @@ enum CoreTaskDraftOrigin {
 struct CoreTaskActionInput {
     var fields: [String: String] = [:]
     var target: OccurrenceRef?
+    var snapshot: TaskAggregateSnapshot?
     var origin: CoreTaskDraftOrigin?
 }

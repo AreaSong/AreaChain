@@ -88,7 +88,7 @@
 
 - `Packages/AreaChainCore` 的纯值改动仍走同一个 `--profile swift` 入口；包/App 按实际路径分别选择 SwiftPM 与隔离 QA。包发现数、逐例 XCTest 实际执行/跳过/失败数及源码摘要必须取证；零测试或未到达不能通过。具体命令与锁边界见[共享包检查](docs/quality-gates.md#共享包检查)。
 - 共享 Domain 层级与整组完成入口见[组件目录](docs/component-catalog.md#共享纯值契约与包验证)；复用单项完成规则，包测试验证冻结成员、覆盖拒绝及逐项终态，持久提交/撤销与 App 消费者另行验收。
-- ApplicationCore 的结构化准备只消费 Foundation/CoreContracts/Domain；声明与类型化草稿共用同一领域准备入口，公共文本解析只绑定两个完成动作的纯准备，按钮等价仍由测试夹具模拟；原生目标解析复用公开CommandTargetResolver并保留CommandWord引号/上下文/完整引用，候选继续freeze及覆盖/动作基数检查，不复制字符串目标解析；其余公共动作绑定、完整提交运行时及授权资格未实现；另有下述临时聚合端口，不能据纯预览宣称业务已完成。
+- ApplicationCore 的结构化准备只消费 Foundation/CoreContracts/Domain；声明与类型化草稿共用同一领域准备入口，公共文本解析只绑定两个完成动作的纯准备，按钮等价仍由测试夹具模拟；原生目标解析复用CommandTargetResolver.classify并保留CommandWord引号/上下文/完整引用；上下文先freeze/核作用域及基数，命令目标走聚合端口readTarget同库一致查询快照，不回UI分页缓存找目标，不复制字符串解析或拼页冒充完整；其余公共动作绑定、完整提交运行时及授权资格未实现；另有下述临时聚合端口，不能据纯预览宣称业务已完成。
 
 - LocalData 临时持久候选沿现有包门禁验证，真实临时数据库与两连接争用不能用内存 fake 替代；固定依赖解析与最终冻结门禁分开，端口/快照及存储行为变化须独立只读复核，不延伸到生产库/授权/云写入。
 
@@ -100,7 +100,7 @@
 
 - 正文临时持久化复用同一 DocumentPersistencePort/codec 与 Domain 编辑，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 
-- 一次性事项聚合复用 TaskAggregatePersistencePort/TaskAggregatePreparation 与原 Domain；一致读、创建/双CAS编辑/单执行状态、本地请求结果由临时GRDB同事务实现，UTF8输入绑定、重放/noChange/indeterminate/resolve分别验收。schema3旧2拒绝保原件，CoreData2不实现此端口；聚合提交完整前后审计，ownedQueue/audit保持private且借出仍永久失格。具体入口与限制见[架构](docs/architecture.md#事项聚合与本地请求结果)和[组件目录](docs/component-catalog.md#共享纯值契约与包验证)，不推导生产权限、跨服务一致性或App运行已通过。
+- 一次性事项聚合复用 TaskAggregatePersistencePort/TaskAggregatePreparation 与原 Domain；一致读、创建/双CAS编辑/单执行状态、本地请求结果由临时GRDB同事务实现，UTF8输入绑定、重放/noChange/indeterminate/resolve分别验收。权威readTarget在一次读取事务完成显式目标/全库名称歧义及聚合，查询后仍按原编辑双CAS/执行CAS提交，不扩大为全聚合锁；显示分页与目标读取分开验收。schema3旧2拒绝保原件，CoreData2不实现此端口；聚合提交完整前后审计，ownedQueue/audit保持private且借出仍永久失格。具体入口与限制见[架构](docs/architecture.md#事项聚合与本地请求结果)和[组件目录](docs/component-catalog.md#共享纯值契约与包验证)，不推导生产权限、跨服务一致性或App运行已通过。
 
 - 存储规模探索显式选择 `quality_gate.py --profile swift --storage-experiment-scale 10|100|1000|10000|100000`，共享包配置用`--package-configuration debug|release`，engine/journal显式选择（大档与DELETE仅GRDB）；默认不跑，保持原锁/strict resolved/源码身份。种库wall、单次Port、构造器、结果核对分别解释；硬/软预算、未到达与原始失败保留，不以小档替代1万/10万或通过统计选定生产后端。
 

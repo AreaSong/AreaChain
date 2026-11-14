@@ -12,7 +12,6 @@ final class CoreTaskSession {
     let library: LibraryID
     private(set) var items: [TaskAggregateSnapshot] = []
     private(set) var next: OccurrenceRef?
-    private(set) var nameResolutionComplete = false
     private(set) var pendingRequest: LocalTaskRequest?
     private var pendingOrigin: CoreTaskDraftOrigin?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
@@ -38,6 +37,19 @@ final class CoreTaskSession {
     var activeEditDraft: CoreTaskEditDraft? { editing.flatMap { editDrafts[$0] } }
 
     func installReconnect(_ reconnect: @escaping () throws -> any TaskAggregatePersistencePort) { self.reconnect = reconnect }
+
+    func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
+        let snapshot = try port.readTarget(lookup)
+        try LibraryScope(library: library).validate(snapshot.definition.reference.object)
+        let matches: Bool
+        switch lookup {
+        case .occurrence(let reference): matches = snapshot.occurrence.reference == reference
+        case .definition(let reference): matches = snapshot.definition.reference.object == reference
+        case .name(let title): matches = snapshot.definition.title == title
+        }
+        guard matches else { throw CoreTaskFailure.invalidInput }
+        return snapshot
+    }
 
     func beginEditing(_ item: TaskAggregateSnapshot) {
         guard item.document.blocks.count <= 1,
@@ -118,12 +130,15 @@ final class CoreTaskSession {
             try accept(port.commit(request))
         case .create, .edit, .complete, .reopen:
             guard pendingRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
-            var item = input.target.flatMap { reference in items.first { $0.occurrence.reference == reference } }
+            var item = input.snapshot
+            if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
             if case .editor(let reference, let id, _, _) = input.origin {
                 guard let draft = editDrafts[reference], draft.id == id, reference == input.target else {
                     throw CoreTaskFailure.invalidInput
                 }
                 item = draft.baseline
+            } else if item == nil, let reference = input.target {
+                item = try readTarget(.occurrence(reference))
             }
             let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item, library: library)
             let request = LocalTaskRequest(reference: .init(library: library, invocation: .fresh(), request: .fresh()), mutation: mutation)
@@ -136,7 +151,6 @@ final class CoreTaskSession {
     func refresh() throws {
         let page = try port.listTasks(limit: 100, after: nil)
         items = page.items; next = page.next
-        nameResolutionComplete = page.next == nil
         messageKey = pendingRequest == nil ? "core.tasks.ready" : "core.tasks.uncertain"
     }
 
@@ -156,7 +170,6 @@ final class CoreTaskSession {
         let existing = Set(items.map { $0.occurrence.reference })
         items += page.items.filter { !existing.contains($0.occurrence.reference) }
         self.next = page.next
-        nameResolutionComplete = false
     }
 
     private func resolve() throws {

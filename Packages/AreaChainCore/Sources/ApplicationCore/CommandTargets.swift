@@ -22,15 +22,40 @@ public struct CommandTargetResolver {
         self.snapshot = snapshot; self.context = context
     }
 
-    public func resolve(_ word: CommandWord) throws -> [TaskTargetCandidate] {
+    public static func classify(_ word: CommandWord, in scope: LibraryScope) throws -> CommandTargetSelection {
         if !word.isQuoted {
-            if word.value == "@current" { return try contextual(context.current, marker: word.value) }
-            if word.value == "@selected" { return try contextual(context.selected, marker: word.value) }
-            if word.value.hasPrefix("occ:") { return [try occurrence(word.value)] }
-            if word.value.hasPrefix("id:") { return [try object(word.value)] }
+            if word.value == "@current" { return .current }
+            if word.value == "@selected" { return .selected }
+            if word.value.hasPrefix("occ:") {
+                let ids = try parts(word.value, prefix: 4, count: 3)
+                let object = ObjectRef(library: .init(rawValue: ids[0]), object: .init(rawValue: ids[1]))
+                try scope.validate(object)
+                return .lookup(.occurrence(.init(task: object, occurrence: .init(rawValue: ids[2]))))
+            }
+            if word.value.hasPrefix("id:") {
+                let ids = try parts(word.value, prefix: 3, count: 2)
+                let reference = ObjectRef(library: .init(rawValue: ids[0]), object: .init(rawValue: ids[1]))
+                try scope.validate(reference)
+                return .lookup(.definition(reference))
+            }
         }
-        let matches = context.definitions.filter { $0.title == word.value }
-        return [try definition(unique(matches, text: word.value))]
+        return .lookup(.name(word.value))
+    }
+
+    public func resolve(_ word: CommandWord) throws -> [TaskTargetCandidate] {
+        switch try Self.classify(word, in: snapshot.scope) {
+        case .current: return try contextual(context.current, marker: word.value)
+        case .selected: return try contextual(context.selected, marker: word.value)
+        case .lookup(.occurrence(let reference)):
+            guard let member = snapshot.members.first(where: { $0.reference == reference }) else {
+                throw CommandIssue.missingTarget(word.value)
+            }
+            return [.occurrence(member)]
+        case .lookup(.definition(let reference)):
+            return [try definition(unique(context.definitions.filter { $0.reference.object == reference }, text: word.value))]
+        case .lookup(.name(let name)):
+            return [try definition(unique(context.definitions.filter { $0.title == name }, text: name))]
+        }
     }
 
     private func contextual(_ candidates: [TaskTargetCandidate], marker: String) throws -> [TaskTargetCandidate] {
@@ -38,29 +63,11 @@ public struct CommandTargetResolver {
         return candidates
     }
 
-    private func parts(_ text: String, prefix: Int, count: Int) throws -> [UUID] {
+    private static func parts(_ text: String, prefix: Int, count: Int) throws -> [UUID] {
         let parts = text.dropFirst(prefix).split(separator: "/", omittingEmptySubsequences: false)
         let ids = parts.compactMap { UUID(uuidString: String($0)) }
         guard parts.count == count, ids.count == count else { throw CommandIssue.invalidReference(text) }
         return ids
-    }
-
-    private func occurrence(_ text: String) throws -> TaskTargetCandidate {
-        let ids = try parts(text, prefix: 4, count: 3)
-        let object = ObjectRef(library: .init(rawValue: ids[0]), object: .init(rawValue: ids[1]))
-        try snapshot.scope.validate(object)
-        let reference = OccurrenceRef(task: object, occurrence: .init(rawValue: ids[2]))
-        guard let member = snapshot.members.first(where: { $0.reference == reference }) else {
-            throw CommandIssue.missingTarget(text)
-        }
-        return .occurrence(member)
-    }
-
-    private func object(_ text: String) throws -> TaskTargetCandidate {
-        let ids = try parts(text, prefix: 3, count: 2)
-        let reference = ObjectRef(library: .init(rawValue: ids[0]), object: .init(rawValue: ids[1]))
-        try snapshot.scope.validate(reference)
-        return try definition(unique(context.definitions.filter { $0.reference.object == reference }, text: text))
     }
 
     private func unique(_ definitions: [TaskDefinition], text: String) throws -> TaskDefinition {
