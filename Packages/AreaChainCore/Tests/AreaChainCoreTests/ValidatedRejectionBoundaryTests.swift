@@ -16,7 +16,7 @@ final class ValidatedRejectionBoundaryTests: XCTestCase {
         defer { try? store.close() }
         let original = try fixture.seed(store)
         let document = try DocumentPersistenceExamples.rich(.init(object: original.reference.task, kind: .taskDescription))
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         let replacement = try TaskDefinition(reference: .init(object: original.reference.task, revision: DomainExamples.changedRevision),
                                              title: "新版", kind: .oneTime)
         let missing = try DomainExamples.definition(object: DomainExamples.childTask)
@@ -30,12 +30,12 @@ final class ValidatedRejectionBoundaryTests: XCTestCase {
             command: .complete, context: DomainExamples.edit(), fact: DomainExamples.fact(100))) {
             XCTAssertEqual($0 as? TaskPersistenceError, .missingObject)
         }
-        XCTAssertThrowsError(try store.applyDocument([], context: .init(owner: document.owner,
+        XCTAssertThrowsError(try store.fixtureApplyDocument([], context: .init(owner: document.owner,
             expectedRevision: ContractExamples.nextRevision, newRevision: ContractExamples.revision))) {
             XCTAssertEqual($0 as? TaskPersistenceError, .staleRevision)
         }
         let absent = DocumentOwner(object: DomainExamples.childTask, kind: .record)
-        XCTAssertThrowsError(try store.applyDocument([], context: DocumentExamples.context(owner: absent))) {
+        XCTAssertThrowsError(try store.fixtureApplyDocument([], context: DocumentExamples.context(owner: absent))) {
             XCTAssertEqual($0 as? TaskPersistenceError, .missingObject)
         }
         XCTAssertTrue(store.auditSnapshot.hasCommittedRecord)
@@ -55,7 +55,7 @@ final class ValidatedRejectionBoundaryTests: XCTestCase {
         let other = try fixture.open()
         defer { try? other.close() }
         let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try other.createDocument(document)
+        try other.fixtureCreateDocument(document)
         for _ in 0..<2 {
             XCTAssertThrowsError(try store.applyOccurrence(original.reference, command: .complete,
                 context: DomainExamples.edit(from: DomainExamples.taskRevision), fact: DomainExamples.fact(100))) {
@@ -100,7 +100,7 @@ final class ValidatedRejectionBoundaryTests: XCTestCase {
         defer { try? store.close() }
         let original = try fixture.seed(store)
         let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         try fixture.sql("""
             CREATE TRIGGER ignore_update BEFORE UPDATE ON occurrences BEGIN
                 UPDATE documents SET payload=x'0001'; SELECT RAISE(IGNORE); END

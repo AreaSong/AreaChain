@@ -45,13 +45,13 @@ final class DocumentIntegrityTests: XCTestCase {
             case .grdb:
                 let store = try fixture.open(); defer { try? store.close() }
                 try store.createTask(DomainExamples.definition(object: alphabeticObject), occurrence: DomainExamples.occurrence(object: alphabeticObject))
-                try store.createDocument(document)
+                try store.fixtureCreateDocument(document)
                 var configuration = Configuration(); configuration.foreignKeysEnabled = false
                 let external = try DatabaseQueue(path: fixture.url.path, configuration: configuration)
                 defer { try? external.close() }
                 try external.write { try $0.execute(sql: "PRAGMA ignore_check_constraints=ON; UPDATE documents SET object=lower(object)") }
                 XCTAssertThrowsError(try store.readDocument(owner)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
-                XCTAssertThrowsError(try store.applyDocument([], context: DocumentExamples.context(owner: owner))) {
+                XCTAssertThrowsError(try store.fixtureApplyDocument([], context: DocumentExamples.context(owner: owner))) {
                     XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
                 }
                 XCTAssertThrowsError(try fixture.open()) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
@@ -60,7 +60,7 @@ final class DocumentIntegrityTests: XCTestCase {
                 let store = try TemporaryCoreDataTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope)
                 defer { try? store.close() }
                 try store.createTask(DomainExamples.definition(object: alphabeticObject), occurrence: DomainExamples.occurrence(object: alphabeticObject))
-                try store.createDocument(document)
+                try store.fixtureCreateDocument(document)
                 let external = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
                 external.persistentStoreCoordinator = store.coordinator
                 let lowered = alphabeticObject.object.rawValue.uuidString.lowercased()
@@ -71,7 +71,7 @@ final class DocumentIntegrityTests: XCTestCase {
                     try external.save()
                 }
                 XCTAssertThrowsError(try store.readDocument(owner)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
-                XCTAssertThrowsError(try store.applyDocument([], context: DocumentExamples.context(owner: owner))) {
+                XCTAssertThrowsError(try store.fixtureApplyDocument([], context: DocumentExamples.context(owner: owner))) {
                     XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
                 }
                 XCTAssertThrowsError(try TemporaryCoreDataTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope)) {
@@ -86,14 +86,14 @@ final class DocumentIntegrityTests: XCTestCase {
         let store = try fixture.open()
         defer { try? store.close() }
         let original = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try store.createDocument(original)
+        try store.fixtureCreateDocument(original)
         var configuration = Configuration(); configuration.foreignKeysEnabled = false
         let external = try DatabaseQueue(path: fixture.url.path, configuration: configuration)
         defer { try? external.close() }
         let before = try external.read { try Data.fetchOne($0, sql: "SELECT payload FROM documents") }
         try external.write { try $0.execute(sql: "DELETE FROM objects") }
         XCTAssertThrowsError(try store.readDocument(original.owner)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
-        XCTAssertThrowsError(try store.applyDocument([.remove(DocumentExamples.block(0))], context: DocumentExamples.context())) {
+        XCTAssertThrowsError(try store.fixtureApplyDocument([.remove(DocumentExamples.block(0))], context: DocumentExamples.context())) {
             XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
         }
         XCTAssertEqual(try external.read { try Data.fetchOne($0, sql: "SELECT payload FROM documents") }, before)

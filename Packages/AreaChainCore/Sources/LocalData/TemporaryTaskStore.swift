@@ -5,35 +5,7 @@ import Foundation
 import GRDB
 import TaskStoreCoding
 
-final class SQLAuditTrace: @unchecked Sendable {
-    enum Role: Sendable, Equatable { case readOnlyAdmission, writer }
-    struct Entry: Sendable { let role: Role; let sql: String }
-    struct Snapshot: Sendable { let entries: [Entry]; let truncated: Bool }
-    private let lock = NSLock()
-    private var entries: [Entry] = []
-    private var truncated = false
-
-    var snapshot: Snapshot {
-        lock.lock(); defer { lock.unlock() }
-        return .init(entries: entries, truncated: truncated)
-    }
-
-    fileprivate func record(_ sql: String, role: Role) {
-        lock.lock(); defer { lock.unlock() }
-        guard entries.count < 10_000 else { truncated = true; return }
-        entries.append(.init(role: role, sql: sql))
-    }
-}
-
 private struct ValidatedRejection: Error { let reason: TaskPersistenceError }
-
-/// 只读观测当前临时连接的配置值，不暴露原生句柄或授予访问资格。
-package struct TemporaryConnectionSettings: Equatable, Sendable {
-    package let busyMilliseconds: Int
-    package let journal: String
-    package let synchronous: Int
-    package let foreignKeys: Bool
-}
 
 /// 只接受已有的独立临时目录；不是生产路径、访问控制或通用数据库装配入口。
 public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistencePort, Sendable {
@@ -198,6 +170,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
 
     public func createDocument(_ document: ContentDocument) throws {
+        guard document.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
         try validate(document.owner.object)
         do {
             try controlledWrite(changes: document.owner.kind == .record ? 2...2 : 1...1, verify: { db, _ in
@@ -219,6 +192,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
 
     public func applyDocument(_ edits: [DocumentEdit], context: DocumentEditContext) throws -> DocumentMutation {
+        guard context.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
         try validate(context.owner.object)
         do {
             return try controlledWrite(changes: 0...1, verify: { db, result in
@@ -337,20 +311,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         guard scope.library == reference.library else { throw TaskPersistenceError.wrongLibrary }
     }
 
-    static func mapped(_ error: Error) -> Error {
-        if let error = error as? TaskPersistenceError { return error }
-        if let error = error as? DomainValidation { return error }
-        if error is DocumentValidation || error is DocumentPersistenceError || error is TaskAggregateError || error is TaskTargetLookupError { return error }
-        if error is OccurrenceSnapshotValidation { return TaskPersistenceError.corruptRecord }
-        if let error = error as? DatabaseError {
-            if error.resultCode == .SQLITE_BUSY || error.resultCode == .SQLITE_LOCKED { return TaskPersistenceError.busy }
-            if error.extendedResultCode == .SQLITE_CONSTRAINT_PRIMARYKEY || error.extendedResultCode == .SQLITE_CONSTRAINT_UNIQUE {
-                return TaskPersistenceError.duplicateIdentity
-            }
-            if error.resultCode == .SQLITE_CONSTRAINT { return TaskPersistenceError.invalidOccurrence }
-        }
-        return TaskPersistenceError.unavailable
-    }
 }
 
 extension TemporaryTaskStore: TaskAggregatePersistencePort {
@@ -377,23 +337,10 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
     public func listTasks(limit: Int, after: OccurrenceRef? = nil) throws -> TaskAggregatePage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
         if let after { try validate(after.task) }
-        do {
-            return try ownedQueue.read { db in
-                try validateAggregateRead(db)
-                let task = after?.task.object.rawValue.uuidString ?? ""
-                let occurrence = after?.occurrence.rawValue.uuidString ?? ""
-                let rows = try Row.fetchAll(db, sql: """
-                    SELECT task, occurrence FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
-                    ORDER BY task, occurrence LIMIT ?
-                    """, arguments: [scope.library.rawValue.uuidString, task, task, occurrence, limit + 1])
-                let items = try rows.prefix(limit).map { row in
-                    let reference = try occurrenceReference(row)
-                    guard let value = try aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
-                    return value
-                }
-                return .init(items: items, next: rows.count > limit ? items.last?.occurrence.reference : nil)
-            }
-        } catch { throw Self.mapped(error) }
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db)
+            return try taskPage(limit: limit, after: after, in: db)
+        } } catch { throw Self.mapped(error) }
     }
 
     public func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? {
@@ -401,6 +348,7 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         do {
             return try ownedQueue.read { db in
                 try validateAggregateRead(db)
+                if let kind = try LocalRequestLedger.kind(request, in: db), kind != .task { return .rejected(.requestIdentityMismatch) }
                 return try TaskRequestRecord.read(request, in: db, scope: scope)?.outcome
             }
         } catch { throw Self.mapped(error) }
@@ -419,7 +367,9 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             do {
                 try db.inTransaction(.immediate) {
                     try validateAggregateRead(db)
-                    if let stored = try TaskRequestRecord.read(request.reference, in: db, scope: scope) {
+                    if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .task {
+                        result = .rejected(.requestIdentityMismatch)
+                    } else if let stored = try TaskRequestRecord.read(request.reference, in: db, scope: scope) {
                         result = try TaskAggregateCoding.encode(stored.request) == input ? stored.outcome : .rejected(.requestIdentityMismatch)
                     } else {
                         result = try commitNew(request, in: db)
@@ -439,4 +389,79 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         }
     }
 
+}
+
+extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePort {
+    public func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? {
+        try validate(reference)
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try recordAggregate(reference, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+    public func readRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot {
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try recordTarget(lookup, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+    public func listRecords(limit: Int, after: RecordListCursor? = nil) throws -> RecordPage {
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try recordPage(limit: limit, after: after, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+    public func resolveRecord(_ request: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? {
+        guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db)
+            if let kind = try LocalRequestLedger.kind(request, in: db), kind != .record { return .rejected(.requestIdentityMismatch) }
+            return try RecordRequestRecord.read(request, in: db, scope: scope)?.outcome
+        } } catch { throw Self.mapped(error) }
+    }
+    public func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot> {
+        guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
+        let input = try RecordSnapshotCoding.encode(request)
+        return try ownedQueue.writeWithoutTransaction { db in
+            audit.invalidate()
+            var result: CommitOutcome<RecordAggregateSnapshot>?
+            var commitAttempted = false
+            var stamp: WriteAuditStamp?
+            do {
+                try db.inTransaction(.immediate) {
+                    try validateAggregateRead(db); audit.didFullAudit()
+                    if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .record {
+                        result = .rejected(.requestIdentityMismatch)
+                    } else if let old = try RecordRequestRecord.read(request.reference, in: db, scope: scope) {
+                        result = try RecordSnapshotCoding.encode(old.request) == input ? old.outcome : .rejected(.requestIdentityMismatch)
+                    } else { result = try commitNewRecord(request, in: db) }
+                    try validateAggregateRead(db); audit.didFullAudit()
+                    stamp = try WriteAuditStamp.capture(db); commitAttempted = true
+                    return .commit
+                }
+                audit.committed(stamp)
+                return result!
+            } catch {
+                audit.invalidate()
+                if commitAttempted || db.isInsideTransaction { return .indeterminate(request.reference) }
+                if let rejection = aggregateRejection(error) { return .rejected(rejection) }
+                throw documentError(error)
+            }
+        }
+    }
+    public func readObjectDocument(_ reference: ObjectRef) throws -> ObjectDocumentSnapshot? {
+        try validate(reference)
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try objectDocument(reference, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+    public func readLocation(_ target: ContentReference, position: BodyLocation.Position) throws -> LocatedDocumentSnapshot {
+        try validate(target.object)
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try locatedDocument(target, position: position, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+    public func readBacklinks(to reference: ObjectRef) throws -> [RelationRef] {
+        try validate(reference)
+        do { return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try currentBacklinks(to: reference, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
 }

@@ -40,13 +40,14 @@ extension StorageExperiment {
     static func measureStaleAndCAS(_ store: ExperimentLease, current: ContentDocument, input: StorageExperimentInput,
                                    root: URL, library: LibraryID, evidence: inout StorageExperimentEvidence) throws -> ContentDocument {
         evidence.phase = "staleRejectedViaRealPort"; evidence.seconds = []
-        for _ in 0..<input.samples {
+        for index in 0..<input.samples {
             try emit("operationStarted", evidence: evidence)
+            let proposal = try recordProposal(current.owner, index: index)
             let start = now()
             do {
                 try autoreleasepool {
-                    _ = try store.documents.applyDocument([], context: .init(owner: current.owner,
-                        expectedRevision: StorageExperimentCorpus.revision, newRevision: current.revision))
+                    _ = try store.applyCorpusDocument([], context: .init(owner: current.owner,
+                        expectedRevision: StorageExperimentCorpus.revision, newRevision: current.revision), proposal: proposal)
                 }
                 throw TaskPersistenceError.unavailable
             } catch TaskPersistenceError.staleRevision { }
@@ -72,13 +73,14 @@ extension StorageExperiment {
         evidence.secondWriterSettings = try checkedWriterSettings(second, input: input)
         let firstSettings = try store.grdbStore?.readConnectionSettings()
         let secondSettings = try second.grdbStore?.readConnectionSettings()
+        let proposals = try (0..<2).map { try recordProposal(current.owner, index: $0) }
         let start = now()
         DispatchQueue.concurrentPerform(iterations: 2) { index in
             do {
                 try autoreleasepool {
                     let target = index == 0 ? store : second
-                    let mutation = try target.documents.applyDocument([.replaceText(block, original + "\ncas=\(index)")],
-                        context: .init(owner: current.owner, expectedRevision: current.revision, newRevision: revision))
+                    let mutation = try target.applyCorpusDocument([.replaceText(block, original + "\ncas=\(index)")],
+                        context: .init(owner: current.owner, expectedRevision: current.revision, newRevision: revision), proposal: proposals[index])
                     guard case .changed(let changed) = mutation else { throw TaskPersistenceError.unavailable }
                     results.success(changed.document)
                 }

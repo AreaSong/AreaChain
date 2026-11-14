@@ -21,7 +21,7 @@ final class TemporaryConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(sealed.connectionExposed)
         XCTAssertEqual(try store.readConnectionSettings(), settings)
         XCTAssertEqual(store.auditSnapshot, sealed)
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.task))
         XCTAssertEqual(store.auditSnapshot.fullAudits, 0)
         XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 2)
     }

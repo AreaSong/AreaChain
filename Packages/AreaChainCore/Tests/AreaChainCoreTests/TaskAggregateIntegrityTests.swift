@@ -17,7 +17,7 @@ final class TaskAggregateIntegrityTests: XCTestCase {
             let initial = try TaskAggregateExamples.snapshot()
             let request = TaskAggregateExamples.request(.create(initial))
             _ = try store.commit(request)
-            try fixture.sql("UPDATE task_requests SET \(mutation)")
+            try fixture.sql("UPDATE requests SET \(mutation)")
             XCTAssertThrowsError(try store.resolve(request.reference)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
             XCTAssertThrowsError(try store.readTask(initial.occurrence.reference)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
             XCTAssertThrowsError(try store.commit(request)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
@@ -38,7 +38,7 @@ final class TaskAggregateIntegrityTests: XCTestCase {
         _ = try store.commit(request)
         let incorrect = try TaskAggregateExamples.snapshot(title: "另一份合法标题", body: "另一份合法正文")
         try store.queue.write { db in
-            try db.execute(sql: "UPDATE task_requests SET output = ? WHERE request = ?",
+            try db.execute(sql: "UPDATE requests SET output = ? WHERE request = ?",
                 arguments: [TaskAggregateCoding.encode(incorrect), request.reference.request.rawValue.uuidString])
         }
         XCTAssertThrowsError(try store.resolve(request.reference)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
@@ -53,12 +53,12 @@ final class TaskAggregateIntegrityTests: XCTestCase {
         _ = try store.commit(request)
         try store.queue.writeWithoutTransaction { db in
             try db.execute(sql: "PRAGMA foreign_keys=OFF")
-            try db.execute(sql: "UPDATE task_requests SET library = ?", arguments: [UUID().uuidString])
+            try db.execute(sql: "UPDATE requests SET library = ?", arguments: [UUID().uuidString])
         }
         XCTAssertThrowsError(try store.resolve(request.reference)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
         try store.queue.writeWithoutTransaction { db in
-            try db.execute(sql: "UPDATE task_requests SET library = ?", arguments: [DomainExamples.scope.library.rawValue.uuidString])
-            try db.execute(sql: "CREATE TEMP TABLE task_requests(value TEXT)")
+            try db.execute(sql: "UPDATE requests SET library = ?", arguments: [DomainExamples.scope.library.rawValue.uuidString])
+            try db.execute(sql: "CREATE TEMP TABLE requests(value TEXT)")
         }
         XCTAssertThrowsError(try store.resolve(request.reference)) { XCTAssertEqual($0 as? TaskPersistenceError, .unsupportedStore) }
         XCTAssertThrowsError(try store.commit(request)) { XCTAssertEqual($0 as? TaskPersistenceError, .unsupportedStore) }
@@ -70,15 +70,17 @@ final class TaskAggregateIntegrityTests: XCTestCase {
         defer { try? store.close() }
         let initial = try TaskAggregateExamples.snapshot()
         _ = try store.commit(TaskAggregateExamples.request(.create(initial)))
-        let record = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try store.createDocument(record)
+        let other = DomainExamples.numberedObject(800)
+        try store.createTask(DomainExamples.definition(object: other), occurrence: DomainExamples.occurrence(object: other))
+        let owner = DocumentOwner(object: other, kind: .taskDescription)
+        let document = try DocumentPersistenceExamples.rich(owner)
+        try store.fixtureCreateDocument(document)
         XCTAssertTrue(store.auditSnapshot.hasCommittedRecord)
-        try fixture.sql("UPDATE task_requests SET output=x'0001'")
-        XCTAssertThrowsError(try store.applyDocument([.replaceText(DocumentExamples.block(0), "不应保存")], context: DocumentExamples.context())) {
-            XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
-        }
+        try fixture.sql("UPDATE requests SET output=x'0001'")
+        XCTAssertThrowsError(try store.fixtureApplyDocument([.replaceText(DocumentExamples.block(0), "不应保存")],
+            context: DocumentExamples.context(owner: owner))) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
-        XCTAssertEqual(try store.readDocument(record.owner), record)
+        XCTAssertEqual(try store.readDocument(owner), document)
     }
 
     func testSchemaThreeRefusesRealSchemaTwoAndKeepsBytesAndValues() throws {
@@ -86,7 +88,7 @@ final class TaskAggregateIntegrityTests: XCTestCase {
         let legacy = try DatabaseQueue(path: fixture.url.path)
         let initial = try TaskAggregateExamples.snapshot()
         try legacy.write { db in
-            for statement in TaskStoreSchema.statements.dropLast() {
+            for statement in LegacyRecordSchema.version3.dropLast() {
                 try db.execute(sql: statement.replacingOccurrences(of: "format = 3", with: "format = 2"))
             }
             try db.execute(sql: "PRAGMA user_version=2")

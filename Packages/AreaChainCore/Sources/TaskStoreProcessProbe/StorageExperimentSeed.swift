@@ -62,7 +62,7 @@ extension StorageExperiment {
                 let itemStart = now()
                 try emit("operationStarted", evidence: evidence)
                 if let task = item.task, let occurrence = item.occurrence { try store.tasks.createTask(task, occurrence: occurrence); evidence.tasks += 1 }
-                try store.documents.createDocument(item.document)
+                try store.createCorpusDocument(item.document, metadata: recordMetadata(item.document, index: index))
                 evidence.documents += 1; evidence.completed += 1
                 evidence.seededPayloadBytes += fingerprint.encodedBytes
                 evidence.records = evidence.documents - evidence.tasks; evidence.occurrences = evidence.tasks

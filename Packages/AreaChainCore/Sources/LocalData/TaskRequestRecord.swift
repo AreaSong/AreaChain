@@ -33,7 +33,7 @@ struct TaskRequestRecord {
                 commitID = .init(rawValue: id)
             } else { commitID = nil }
             let reference = request.reference
-            guard reference.library == scope.library, request.mutation.target.task.library == scope.library,
+            guard row["kind"] as String == "task", reference.library == scope.library, request.mutation.target.task.library == scope.library,
                   row["library"] as String == reference.library.rawValue.uuidString,
                   row["invocation"] as String == reference.invocation.rawValue.uuidString,
                   row["request"] as String == reference.request.rawValue.uuidString else { throw TaskPersistenceError.corruptRecord }
@@ -45,12 +45,8 @@ struct TaskRequestRecord {
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
-    static func validateAll(_ db: Database, scope: LibraryScope) throws {
-        for row in try Row.fetchAll(db, sql: "SELECT * FROM task_requests") { _ = try Self(row: row, scope: scope) }
-    }
-
     static func read(_ reference: CommitRequestRef, in db: Database, scope: LibraryScope) throws -> Self? {
-        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM task_requests WHERE library = ? AND invocation = ? AND request = ?",
+        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM requests WHERE library = ? AND invocation = ? AND request = ?",
             arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString]) else {
             return nil
         }
@@ -66,7 +62,7 @@ struct TaskRequestRecord {
     func insert(in db: Database) throws {
         let reference = request.reference
         try db.execute(sql: """
-            INSERT INTO task_requests(library, invocation, request, input, baseline, output, commit_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO requests(library, invocation, request, kind, input, baseline, output, commit_id) VALUES (?, ?, ?, 'task', ?, ?, ?, ?)
             """, arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                               try TaskAggregateCoding.encode(request), try baseline.map { try TaskAggregateCoding.encode($0) },
                               try TaskAggregateCoding.encode(output), commitID?.rawValue.uuidString])

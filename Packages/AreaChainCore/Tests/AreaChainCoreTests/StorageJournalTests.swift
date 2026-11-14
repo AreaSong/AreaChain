@@ -23,13 +23,13 @@ final class StorageJournalTests: XCTestCase {
         let fixture = try TaskStoreExamples()
         let first = try TemporaryTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, journal: .rollbackDelete)
         let original = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try first.createDocument(original)
+        try first.fixtureCreateDocument(original)
         let second = try TemporaryTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, journal: .rollbackDelete)
         defer { try? first.close(); try? second.close() }
         let attempts = Attempts()
         DispatchQueue.concurrentPerform(iterations: 2) { index in
             do {
-                _ = try (index == 0 ? first : second).applyDocument([.replaceText(DocumentExamples.block(0), "DELETE cas=\(index)")],
+                _ = try (index == 0 ? first : second).fixtureApplyDocument([.replaceText(DocumentExamples.block(0), "DELETE cas=\(index)")],
                     context: DocumentExamples.context())
                 attempts.success()
             } catch { attempts.failure(error) }
@@ -43,7 +43,7 @@ final class StorageJournalTests: XCTestCase {
         defer { try? external.close() }
         try external.write { try $0.execute(sql: "DELETE FROM objects") }
         XCTAssertThrowsError(try first.readDocument(original.owner)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
-        XCTAssertThrowsError(try second.applyDocument([], context: DocumentExamples.context(expected: saved.revision))) {
+        XCTAssertThrowsError(try second.fixtureApplyDocument([], context: DocumentExamples.context(expected: saved.revision))) {
             XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
         }
     }
@@ -52,7 +52,7 @@ final class StorageJournalTests: XCTestCase {
         let fixture = try TaskStoreExamples()
         let store = try TemporaryTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, journal: .rollbackDelete)
         try fixture.sql("CREATE TRIGGER fail_delete_experiment BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT,'synthetic'); END")
-        XCTAssertThrowsError(try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))) {
+        XCTAssertThrowsError(try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))) {
             XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument)
         }
         XCTAssertEqual(try store.queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM objects") }, 0)
@@ -67,15 +67,15 @@ final class StorageJournalTests: XCTestCase {
         let store = try TemporaryTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, journal: .rollbackDelete)
         try store.createTask(DomainExamples.definition(), occurrence: DomainExamples.occurrence())
         let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         try store.queue.read {
             XCTAssertEqual(try String.fetchOne($0, sql: "PRAGMA journal_mode"), "delete")
             XCTAssertEqual(try Int.fetchOne($0, sql: "PRAGMA synchronous"), 2)
             XCTAssertEqual(try Int.fetchOne($0, sql: "PRAGMA foreign_keys"), 1)
         }
-        let mutation = try store.applyDocument([.replaceText(DocumentExamples.block(0), "DELETE 字面\n")], context: DocumentExamples.context())
+        let mutation = try store.fixtureApplyDocument([.replaceText(DocumentExamples.block(0), "DELETE 字面\n")], context: DocumentExamples.context())
         XCTAssertEqual(mutation.document.revision, ContractExamples.nextRevision)
-        XCTAssertThrowsError(try store.applyDocument([], context: DocumentExamples.context())) {
+        XCTAssertThrowsError(try store.fixtureApplyDocument([], context: DocumentExamples.context())) {
             XCTAssertEqual($0 as? TaskPersistenceError, .staleRevision)
         }
         try store.close()

@@ -15,7 +15,7 @@ final class ValidatedRejectionTraceTests: XCTestCase {
         let first = try fixture.open()
         let original = try fixture.seed(first)
         let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try first.createDocument(document)
+        try first.fixtureCreateDocument(document)
         try first.close()
         let trace = SQLAuditTrace()
         let store = try TemporaryTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, auditTrace: trace)

@@ -81,14 +81,14 @@ final class DocumentConcurrencyTests: XCTestCase {
         for engine in PersistenceEngine.allCases {
             let fixture = try TaskStoreExamples()
             let first = try DocumentPersistenceExamples.open(engine, root: fixture.root)
-            try first.documents.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+            try first.documents.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
             let second = try DocumentPersistenceExamples.open(engine, root: fixture.root)
             defer { try? first.close(); try? second.close() }
             let results = Results()
             DispatchQueue.concurrentPerform(iterations: 2) { index in
                 do {
                     let text = index == 0 ? "第一候选" : "第二候选"
-                    let result = try (index == 0 ? first : second).documents.applyDocument([.replaceText(DocumentExamples.block(0), text)],
+                    let result = try (index == 0 ? first : second).documents.fixtureApplyDocument([.replaceText(DocumentExamples.block(0), text)],
                         context: DocumentExamples.context())
                     if case .changed = result { results.success(text) } else { results.failure(TaskPersistenceError.unavailable) }
                 } catch { results.failure(error) }
@@ -117,7 +117,7 @@ final class DocumentConcurrencyTests: XCTestCase {
             DispatchQueue.concurrentPerform(iterations: 2) { index in
                 do {
                     if index == 0 { try first.tasks.createTask(definition, occurrence: occurrence) }
-                    else { try second.documents.createDocument(document) }
+                    else { try second.documents.fixtureCreateDocument(document) }
                     results.success(index == 0 ? "task" : "record")
                 } catch { results.failure(error) }
             }
@@ -157,6 +157,6 @@ final class DocumentConcurrencyTests: XCTestCase {
             context.rollback()
         }
         XCTAssertEqual(try store.operation { try store.rows("ObjectRoot", context: $0).count }, 0)
-        try store.createDocument(DocumentPersistenceExamples.rich(.init(object: ContractExamples.task, kind: .record)))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(.init(object: ContractExamples.task, kind: .record)))
     }
 }

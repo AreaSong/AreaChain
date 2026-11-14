@@ -37,6 +37,11 @@ extension TemporaryTaskStore {
             default: return nil
             }
         }
+        if let error = error as? ContractViolation {
+            if case .libraryMismatch = error { return .scopeMismatch }
+            return .invalidInput
+        }
+        if let error = error as? RecordValidation, error != .unsupportedProtection { return .invalidInput }
         if let error = error as? DomainValidation, error == .staleRevision { return .expectedStateMismatch }
         if error is DomainValidation || error is DocumentValidation || error is TaskAggregateError { return .invalidInput }
         return nil

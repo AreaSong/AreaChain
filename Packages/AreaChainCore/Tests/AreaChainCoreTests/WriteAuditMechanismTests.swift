@@ -16,7 +16,7 @@ final class WriteAuditMechanismTests: XCTestCase {
         _ = store.queue
         XCTAssertTrue(store.auditSnapshot.connectionExposed)
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
         XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
     }

@@ -68,7 +68,7 @@ final class CoreDataJournalAdmissionTests: XCTestCase {
     private func seeded(_ fixture: TaskStoreExamples, mode: TemporaryCoreDataTaskStore.JournalMode) throws -> TemporaryCoreDataTaskStore {
         let store = try TemporaryCoreDataTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, experimentalJournal: mode)
         try store.createTask(DomainExamples.definition(), occurrence: DomainExamples.occurrence())
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         return store
     }
 

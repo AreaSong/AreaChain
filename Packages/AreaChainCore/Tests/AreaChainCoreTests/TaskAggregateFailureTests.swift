@@ -8,7 +8,7 @@ import XCTest
 
 final class TaskAggregateFailureTests: XCTestCase {
     func testCreationFailureAtBodyOrReceiptRollsBackEveryAggregatePart() throws {
-        for table in ["documents", "task_requests"] {
+        for table in ["documents", "requests"] {
             let fixture = try TaskStoreExamples()
             let store = try fixture.open()
             defer { try? store.close() }
@@ -26,7 +26,7 @@ final class TaskAggregateFailureTests: XCTestCase {
     }
 
     func testBodyOrReceiptFailureDuringCombinedEditKeepsTitleBodyAndRevisions() throws {
-        for target in [("documents", "UPDATE"), ("task_requests", "INSERT")] {
+        for target in [("documents", "UPDATE"), ("requests", "INSERT")] {
             let fixture = try TaskStoreExamples()
             let store = try fixture.open()
             defer { try? store.close() }
@@ -58,7 +58,7 @@ final class TaskAggregateFailureTests: XCTestCase {
                     title: "另一窗口标题", kind: .oneTime)
                 try second.updateDefinition(replacement, expectedRevision: initial.definition.reference.revision)
             } else {
-                _ = try second.applyDocument([.replaceText(DocumentExamples.block(0), "另一窗口正文")],
+                _ = try second.fixtureApplyDocument([.replaceText(DocumentExamples.block(0), "另一窗口正文")],
                     context: .init(owner: initial.document.owner, expectedRevision: initial.document.revision, newRevision: .fresh()))
             }
             let before = try first.readTask(initial.occurrence.reference)
@@ -107,8 +107,8 @@ final class TaskAggregateFailureTests: XCTestCase {
         let initial = try TaskAggregateExamples.snapshot()
         let request = TaskAggregateExamples.request(.create(initial))
         try fixture.sql("""
-            CREATE TRIGGER move_receipt AFTER INSERT ON task_requests BEGIN
-                UPDATE task_requests SET request='00000000-0000-4000-8000-999999999999'; END
+            CREATE TRIGGER move_receipt AFTER INSERT ON requests BEGIN
+                UPDATE requests SET request='00000000-0000-4000-8000-999999999999'; END
             """)
         XCTAssertThrowsError(try store.commit(request)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
         XCTAssertNil(try store.readDefinition(initial.definition.reference.object))

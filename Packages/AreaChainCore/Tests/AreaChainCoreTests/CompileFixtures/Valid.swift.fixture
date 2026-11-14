@@ -25,3 +25,13 @@ func publicTaskTargetLookup(port: any TaskAggregatePersistencePort, word: Comman
     case .current, .selected: return nil
     }
 }
+
+func publicRecordPorts(records: any RecordPersistencePort, objects: any DocumentObjectPersistencePort,
+                       request: LocalRecordRequest, reference: ObjectRef) throws {
+    _ = try records.commitRecord(request)
+    _ = try records.resolveRecord(request.reference)
+    _ = try records.readRecordTarget(.reference(reference))
+    _ = try records.listRecords(limit: 20, after: nil)
+    _ = try objects.readLocation(.current(reference), position: .object)
+    _ = try objects.readBacklinks(to: reference)
+}

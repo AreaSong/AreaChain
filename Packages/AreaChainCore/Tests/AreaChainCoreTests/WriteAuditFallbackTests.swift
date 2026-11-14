@@ -12,7 +12,7 @@ final class WriteAuditFallbackTests: XCTestCase {
         let store = try fixture.open()
         defer { try? store.close() }
         let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         try store.queue.write { try $0.execute(sql: "CREATE TEMP TRIGGER damage AFTER INSERT ON main.tasks BEGIN UPDATE documents SET payload=x'0001'; END") }
         let object = DomainExamples.numberedObject(9_200)
         XCTAssertThrowsError(try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object))) {
@@ -31,7 +31,7 @@ final class WriteAuditFallbackTests: XCTestCase {
             defer { try? store.close() }
             _ = try fixture.seed(store)
             try fixture.sql(sql)
-            try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+            try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.task))
             XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
             XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 1)
             XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
@@ -46,7 +46,7 @@ final class WriteAuditFallbackTests: XCTestCase {
         try fixture.sql("CREATE VIEW unknown_object AS SELECT 1")
         let store = try fixture.open()
         defer { try? store.close() }
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
         XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 0)
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
@@ -59,7 +59,7 @@ final class WriteAuditFallbackTests: XCTestCase {
             defer { try? store.close() }
             _ = try fixture.seed(store)
             try store.queue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA \(setting)") }
-            try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+            try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
             XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
             XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
             XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 1)
@@ -91,14 +91,14 @@ final class WriteAuditFallbackTests: XCTestCase {
         }
         defer { release.signal() }
         XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
-        let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        XCTAssertThrowsError(try store.createDocument(document)) { XCTAssertEqual($0 as? TaskPersistenceError, .busy) }
+        let document = try DocumentPersistenceExamples.rich(DocumentExamples.task)
+        XCTAssertThrowsError(try store.fixtureCreateDocument(document)) { XCTAssertEqual($0 as? TaskPersistenceError, .busy) }
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
         release.signal()
         XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
         XCTAssertNil(result.error)
         XCTAssertNil(try store.readDocument(document.owner))
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
         XCTAssertEqual(try store.readDocument(document.owner), document)
     }

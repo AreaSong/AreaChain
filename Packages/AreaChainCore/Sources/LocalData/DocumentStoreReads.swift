@@ -28,6 +28,9 @@ extension TemporaryTaskStore {
     func validateDocumentOwner(_ owner: DocumentOwner, in db: Database) throws {
         let expected = owner.kind == .record ? "record" : "task"
         if let kind = try objectKind(owner.object, in: db), kind != expected { throw DocumentPersistenceError.wrongOwnerKind }
+        if owner.kind == .record, try objectKind(owner.object, in: db) != nil {
+            guard try recordMetadata(owner.object, in: db) != nil else { throw TaskPersistenceError.corruptRecord }
+        }
         if owner.kind == .taskDescription {
             guard try definition(owner.object, in: db) != nil else { throw DocumentPersistenceError.missingTask }
         }

@@ -14,6 +14,7 @@ public enum DocumentEdit: Equatable, Sendable {
     case remove(BodyBlockID)
     case move(BodyBlockID, before: BodyBlockID?)
     case replaceText(BodyBlockID, String)
+    case replaceReference(BodyBlockID, target: ContentReference)
     case setChecklist(BodyBlockID, checked: Bool)
     case table(BodyBlockID, DocumentTableEdit)
 
@@ -24,6 +25,8 @@ public enum DocumentEdit: Equatable, Sendable {
         case (.move(let left, let anchor), .move(let right, let other)): return left == right && anchor == other
         case (.replaceText(let left, let text), .replaceText(let right, let other)):
             return left == right && DocumentText.equal(text, other)
+        case (.replaceReference(let id, let target), .replaceReference(let otherID, let otherTarget)):
+            return id == otherID && target == otherTarget
         case (.setChecklist(let left, let checked), .setChecklist(let right, let other)): return left == right && checked == other
         case (.table(let left, let edit), .table(let right, let other)): return left == right && edit == other
         default: return false
@@ -85,6 +88,11 @@ extension ContentDocument {
         case .replaceText(let id, let text):
             let position = try index(id, in: blocks)
             blocks[position] = try blocks[position].replacingText(text)
+        case .replaceReference(let id, let target):
+            let position = try index(id, in: blocks)
+            guard case .reference(let kind, let relation) = blocks[position].content else { throw DocumentValidation.notText }
+            let changed = try RelationRef(id: relation.id, source: relation.source, target: target)
+            blocks[position] = try ContentBlock(id: id, content: .reference(kind: kind, relation: changed))
         case .setChecklist(let id, let checked):
             let position = try index(id, in: blocks)
             guard case .listItem(.checklist, let text) = blocks[position].content else { throw DocumentValidation.notText }

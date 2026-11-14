@@ -9,7 +9,7 @@ enum TaskTargetLookupExamples {
         try (0..<count).map { index in
             let snapshot = try TaskAggregateExamples.snapshot(index, title: "Task \(index)")
             try store.createTask(snapshot.definition, occurrence: snapshot.occurrence)
-            try store.createDocument(snapshot.document)
+            try store.fixtureCreateDocument(snapshot.document)
             return snapshot
         }
     }

@@ -4,7 +4,7 @@ import Foundation
 
 enum StoredDocumentEdit: Codable {
     case insert(StoredBlock, String?), remove(String), move(String, String?), text(String, String), checklist(String, Bool)
-    case table(String, StoredTableEdit)
+    case reference(String, StoredContentReference), table(String, StoredTableEdit)
 
     init(_ edit: DocumentEdit) {
         switch edit {
@@ -12,6 +12,7 @@ enum StoredDocumentEdit: Codable {
         case .remove(let id): self = .remove(id.rawValue.uuidString)
         case .move(let id, let anchor): self = .move(id.rawValue.uuidString, anchor?.rawValue.uuidString)
         case .replaceText(let id, let text): self = .text(id.rawValue.uuidString, text)
+        case .replaceReference(let id, let target): self = .reference(id.rawValue.uuidString, StoredContentReference(target))
         case .setChecklist(let id, let checked): self = .checklist(id.rawValue.uuidString, checked)
         case .table(let id, let edit): self = .table(id.rawValue.uuidString, StoredTableEdit(edit))
         }
@@ -24,6 +25,7 @@ enum StoredDocumentEdit: Codable {
         case .remove(let id): return try .remove(block(id))
         case .move(let id, let anchor): return try .move(block(id), before: anchor.map(block))
         case .text(let id, let text): return try .replaceText(block(id), text)
+        case .reference(let id, let target): return try .replaceReference(block(id), target: target.value())
         case .checklist(let id, let checked): return try .setChecklist(block(id), checked: checked)
         case .table(let id, let edit): return try .table(block(id), edit.value())
         }

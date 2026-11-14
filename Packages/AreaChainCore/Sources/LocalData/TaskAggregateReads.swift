@@ -25,4 +25,17 @@ extension TemporaryTaskStore {
         }
         return .init(task: .init(library: scope.library, object: .init(rawValue: task)), occurrence: .init(rawValue: occurrence))
     }
+    func taskPage(limit: Int, after: OccurrenceRef?, in db: Database) throws -> TaskAggregatePage {
+        let task = after?.task.object.rawValue.uuidString ?? "", occurrence = after?.occurrence.rawValue.uuidString ?? ""
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT task, occurrence FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
+            ORDER BY task, occurrence LIMIT ?
+            """, arguments: [scope.library.rawValue.uuidString, task, task, occurrence, limit + 1])
+        let items = try rows.prefix(limit).map { row -> TaskAggregateSnapshot in
+            let reference = try occurrenceReference(row)
+            guard let value = try aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }; return value
+        }
+        return .init(items: items, next: rows.count > limit ? items.last?.occurrence.reference : nil)
+    }
+
 }

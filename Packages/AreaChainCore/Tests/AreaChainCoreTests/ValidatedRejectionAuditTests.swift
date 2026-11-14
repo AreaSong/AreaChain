@@ -39,7 +39,7 @@ final class ValidatedRejectionAuditTests: XCTestCase {
         let store = try fixture.open()
         defer { try? store.close() }
         let original = try fixture.seed(store)
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         try fixture.sql("UPDATE documents SET payload=x'0001'")
         XCTAssertThrowsError(try store.applyOccurrence(original.reference, command: .complete,
             context: DomainExamples.edit(from: DomainExamples.taskRevision), fact: DomainExamples.fact(100))) {

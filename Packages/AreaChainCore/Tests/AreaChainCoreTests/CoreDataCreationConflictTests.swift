@@ -34,7 +34,7 @@ final class CoreDataCreationConflictTests: XCTestCase {
         pending.persistentStoreCoordinator = first.coordinator; pending.mergePolicy = NSMergePolicy.error
         try stage(kind, store: first, context: pending)
         let record = try DocumentPersistenceExamples.rich(.init(object: ContractExamples.task, kind: .record))
-        if committed == .record { try second.createDocument(record) }
+        if committed == .record { try second.fixtureCreateDocument(record) }
         else { try second.createTask(DomainExamples.definition(), occurrence: DomainExamples.occurrence()) }
         if damage != .none { try damageStored(damage, kind: committed, store: second) }
         try pending.performAndWait {

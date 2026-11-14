@@ -81,7 +81,7 @@ final class TaskTargetLookupTests: XCTestCase {
         defer { try? store.close() }
         let snapshots = try [TaskAggregateExamples.snapshot(0, title: "é"), TaskAggregateExamples.snapshot(1, title: "e\u{301}"),
                              TaskAggregateExamples.snapshot(2, title: "A"), TaskAggregateExamples.snapshot(3, title: "a")]
-        for value in snapshots { try store.createTask(value.definition, occurrence: value.occurrence); try store.createDocument(value.document) }
+        for value in snapshots { try store.createTask(value.definition, occurrence: value.occurrence); try store.fixtureCreateDocument(value.document) }
         for name in ["é", "e\u{301}"] {
             XCTAssertThrowsError(try store.readTarget(.name(name))) { XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousName) }
         }
@@ -97,7 +97,7 @@ final class TaskTargetLookupTests: XCTestCase {
         let occurrence = CommandExamples.reference(actual.occurrence), object = CommandExamples.object(actual.definition)
         let names = ["@current", "@selected", "occ:bad", occurrence, object]
         let literals = try names.enumerated().map { try TaskAggregateExamples.snapshot($0.offset + 10, title: $0.element) }
-        for literal in literals { try store.createTask(literal.definition, occurrence: literal.occurrence); try store.createDocument(literal.document) }
+        for literal in literals { try store.createTask(literal.definition, occurrence: literal.occurrence); try store.fixtureCreateDocument(literal.document) }
         XCTAssertEqual(try CommandTargetResolver.classify(TaskTargetLookupExamples.word("@current"), in: DomainExamples.scope), .current)
         XCTAssertEqual(try CommandTargetResolver.classify(TaskTargetLookupExamples.word("@selected"), in: DomainExamples.scope), .selected)
         for (index, name) in names.enumerated() {
@@ -117,7 +117,7 @@ final class TaskTargetLookupTests: XCTestCase {
         let foreign = OccurrenceRef(task: .init(library: .fresh(), object: .fresh()), occurrence: .fresh())
         let text = "occ:\(foreign.task.library.rawValue.uuidString)/\(foreign.task.object.rawValue.uuidString)/\(foreign.occurrence.rawValue.uuidString)"
         let literal = try TaskAggregateExamples.snapshot(title: text)
-        try store.createTask(literal.definition, occurrence: literal.occurrence); try store.createDocument(literal.document)
+        try store.createTask(literal.definition, occurrence: literal.occurrence); try store.fixtureCreateDocument(literal.document)
         XCTAssertThrowsError(try TaskTargetLookupExamples.read(text, from: store)) {
             XCTAssertEqual($0 as? ContractViolation, .libraryMismatch(expected: DomainExamples.scope.library, actual: foreign.task.library))
         }
@@ -153,7 +153,7 @@ final class TaskTargetLookupTests: XCTestCase {
                       .name(original.definition.title)] {
             XCTAssertThrowsError(try store.readTarget(query)) { XCTAssertEqual($0 as? TaskAggregateError, .incompleteAggregate) }
         }
-        try store.createDocument(original.document)
+        try store.fixtureCreateDocument(original.document)
         let before = store.auditSnapshot
         XCTAssertEqual(try store.readTarget(.name(original.definition.title)), original)
         XCTAssertEqual(store.auditSnapshot, before)

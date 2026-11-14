@@ -24,6 +24,7 @@ struct StorageExperimentEvidence: Encodable {
     let actualBuild = StorageExperimentInput.Build.actual.rawValue
     var actualJournal: String?
     var runtime: StorageExperimentRuntime?
+    let recordAdapterContract = "GRDBSchema4Aggregate/CoreDataSchema2DocumentOnly"
     let corpusStrategy = "indexRegeneratedTwoPassV1"
     let fingerprintEncoding = "sharedCodecJSONSortedKeysSHA256NotRawStorageBytes"
     var generated = 0
@@ -134,10 +135,11 @@ enum StorageExperiment {
             let revision = ContentRevision(rawValue: StorageExperimentCorpus.id(80 + index))
             let text = try target.text(at: .init(owner: target.owner.object, position: .block(.init(rawValue: StorageExperimentCorpus.id(30)))))
             let edit = DocumentEdit.replaceText(.init(rawValue: StorageExperimentCorpus.id(30)), text + "\nedit=\(index)")
+            let proposal = try recordProposal(target.owner, index: index)
             let sample = now()
             let result = try autoreleasepool {
-                try store.documents.applyDocument([edit], context: .init(owner: target.owner,
-                    expectedRevision: current.revision, newRevision: revision))
+                try store.applyCorpusDocument([edit], context: .init(owner: target.owner,
+                    expectedRevision: current.revision, newRevision: revision), proposal: proposal)
             }
             self.sample(elapsed(sample), evidence: &evidence)
             guard case .changed(let changed) = result, changed.document.revision == revision else { throw TaskPersistenceError.corruptRecord }
@@ -147,12 +149,13 @@ enum StorageExperiment {
         }
         try emit("operationFinished", evidence: evidence)
         evidence.phase = "noChangeViaRealPort"; evidence.seconds = []
-        for _ in 0..<input.samples {
+        for index in 0..<input.samples {
             try emit("operationStarted", evidence: evidence)
+            let proposal = try recordProposal(current.owner, index: index)
             let sample = now()
             try autoreleasepool {
-                guard try store.documents.applyDocument([], context: .init(owner: current.owner,
-                    expectedRevision: current.revision, newRevision: current.revision)) == .noChange(current) else {
+                guard try store.applyCorpusDocument([], context: .init(owner: current.owner,
+                    expectedRevision: current.revision, newRevision: current.revision), proposal: proposal) == .noChange(current) else {
                     throw TaskPersistenceError.corruptRecord
                 }
             }

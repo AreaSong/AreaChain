@@ -53,9 +53,9 @@ final class LocalDataValidationWorkTests: XCTestCase {
         for index in 0..<tasks {
             let object = DomainExamples.numberedObject(2_000 + index)
             try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object))
-            try store.createDocument(DocumentPersistenceExamples.rich(.init(object: object, kind: .taskDescription)))
+            try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(.init(object: object, kind: .taskDescription)))
         }
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         return store
     }
 

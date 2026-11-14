@@ -18,24 +18,24 @@ final class DocumentFailureTests: XCTestCase {
             case .grdb:
                 let store = try fixture.open(); defer { try? store.close() }
                 try fixture.sql("CREATE TRIGGER fail_document BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT,'synthetic'); END")
-                XCTAssertThrowsError(try store.createDocument(document)) { XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument) }
+                XCTAssertThrowsError(try store.fixtureCreateDocument(document)) { XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument) }
                 try store.queue.read {
                     XCTAssertEqual(try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM objects"), 0)
                     XCTAssertEqual(try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM documents"), 0)
                 }
                 try fixture.sql("DROP TRIGGER fail_document")
-                try store.createDocument(document)
+                try store.fixtureCreateDocument(document)
                 XCTAssertEqual(try store.readDocument(document.owner), document)
             case .coreData:
                 let store = try TemporaryCoreDataTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope)
                 defer { try? store.close() }
                 store.omitNextDocumentPayload = true
-                XCTAssertThrowsError(try store.createDocument(document)) { XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument) }
+                XCTAssertThrowsError(try store.fixtureCreateDocument(document)) { XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument) }
                 try store.operation {
                     XCTAssertEqual(try store.rows("ObjectRoot", context: $0).count, 0)
                     XCTAssertEqual(try store.rows("Document", context: $0).count, 0)
                 }
-                try store.createDocument(document)
+                try store.fixtureCreateDocument(document)
                 XCTAssertEqual(try store.readDocument(document.owner), document)
             }
         }
@@ -53,7 +53,7 @@ final class DocumentFailureTests: XCTestCase {
                 XCTAssertThrowsError(try fixture.seed(store)) { XCTAssertEqual($0 as? TaskPersistenceError, .invalidOccurrence) }
                 XCTAssertEqual(try store.queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM objects") }, 0)
                 try fixture.sql("DROP TRIGGER fail_occurrence")
-                try store.createDocument(document)
+                try store.fixtureCreateDocument(document)
                 XCTAssertEqual(try store.readDocument(owner), document)
             case .coreData:
                 let store = try TemporaryCoreDataTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope)
@@ -63,7 +63,7 @@ final class DocumentFailureTests: XCTestCase {
                     XCTAssertEqual($0 as? TaskPersistenceError, .invalidOccurrence)
                 }
                 XCTAssertEqual(try store.operation { try store.rows("ObjectRoot", context: $0).count }, 0)
-                try store.createDocument(document)
+                try store.fixtureCreateDocument(document)
                 XCTAssertEqual(try store.readDocument(owner), document)
             }
         }
@@ -77,17 +77,17 @@ final class DocumentFailureTests: XCTestCase {
             switch engine {
             case .grdb:
                 let store = try fixture.open(); defer { try? store.close() }
-                try store.createDocument(original)
+                try store.fixtureCreateDocument(original)
                 try fixture.sql("CREATE TRIGGER fail_document_update AFTER UPDATE ON documents BEGIN SELECT RAISE(ABORT,'synthetic'); END")
-                XCTAssertThrowsError(try store.applyDocument([edit], context: DocumentExamples.context())) {
+                XCTAssertThrowsError(try store.fixtureApplyDocument([edit], context: DocumentExamples.context())) {
                     XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument)
                 }
                 XCTAssertEqual(try store.readDocument(original.owner), original)
             case .coreData:
                 let store = try TemporaryCoreDataTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope)
                 defer { try? store.close() }
-                try store.createDocument(original); store.omitNextDocumentPayload = true
-                XCTAssertThrowsError(try store.applyDocument([edit], context: DocumentExamples.context())) {
+                try store.fixtureCreateDocument(original); store.omitNextDocumentPayload = true
+                XCTAssertThrowsError(try store.fixtureApplyDocument([edit], context: DocumentExamples.context())) {
                     XCTAssertEqual($0 as? DocumentPersistenceError, .invalidDocument)
                 }
                 XCTAssertEqual(try store.readDocument(original.owner), original)
@@ -102,7 +102,7 @@ final class DocumentFailureTests: XCTestCase {
                 let original = try DocumentPersistenceExamples.rich(DocumentExamples.record)
                 let store = try DocumentPersistenceExamples.open(engine, root: fixture.root)
                 defer { try? store.close() }
-                try store.documents.createDocument(original)
+                try store.documents.fixtureCreateDocument(original)
                 var data = Data([0, 1])
                 if wrongKind {
                     var json = try XCTUnwrap(JSONSerialization.jsonObject(with: TaskSnapshotCoding.encode(original)) as? [String: Any])
@@ -111,7 +111,7 @@ final class DocumentFailureTests: XCTestCase {
                 }
                 try replacePayload(data, engine: engine, fixture: fixture)
                 XCTAssertThrowsError(try store.documents.readDocument(original.owner)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
-                XCTAssertThrowsError(try store.documents.applyDocument([.remove(DocumentExamples.block(0))], context: DocumentExamples.context())) {
+                XCTAssertThrowsError(try store.documents.fixtureApplyDocument([.remove(DocumentExamples.block(0))], context: DocumentExamples.context())) {
                     XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
                 }
                 XCTAssertThrowsError(try DocumentPersistenceExamples.open(engine, root: fixture.root)) {

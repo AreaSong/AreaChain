@@ -15,7 +15,7 @@ final class ControlledWriteAuditTests: XCTestCase {
         for index in 0..<20 {
             let object = DomainExamples.numberedObject(9_000 + index)
             try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object))
-            try store.createDocument(DocumentPersistenceExamples.rich(.init(object: object, kind: .taskDescription)))
+            try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(.init(object: object, kind: .taskDescription)))
         }
         XCTAssertEqual(store.auditSnapshot.fullAudits, 0)
         XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 40)
@@ -30,7 +30,7 @@ final class ControlledWriteAuditTests: XCTestCase {
         defer { try? store.close() }
         let original = try fixture.seed(store)
         let document = try DocumentPersistenceExamples.rich(.init(object: original.reference.task, kind: .taskDescription))
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         let replacement = try TaskDefinition(reference: .init(object: original.reference.task, revision: DomainExamples.changedRevision),
                                              title: "新模板", kind: .oneTime, allowsSkipping: true)
         try store.updateDefinition(replacement, expectedRevision: DomainExamples.taskRevision)
@@ -39,8 +39,8 @@ final class ControlledWriteAuditTests: XCTestCase {
         XCTAssertEqual(try store.applyOccurrence(original.reference, command: .complete,
             context: DomainExamples.edit(from: completed.revision, to: DomainExamples.nextRevision), fact: DomainExamples.fact(900)), .noChange(completed))
         let context = DocumentExamples.context(owner: document.owner)
-        let changed = try store.applyDocument([.replaceText(DocumentExamples.block(0), "新正文e\u{301}\n")], context: context).document
-        let unchanged = try store.applyDocument([], context: .init(owner: document.owner,
+        let changed = try store.fixtureApplyDocument([.replaceText(DocumentExamples.block(0), "新正文e\u{301}\n")], context: context).document
+        let unchanged = try store.fixtureApplyDocument([], context: .init(owner: document.owner,
             expectedRevision: changed.revision, newRevision: ContractExamples.revision))
         XCTAssertEqual(unchanged, .noChange(changed))
         XCTAssertEqual(try store.readDefinition(original.reference.task), replacement)
@@ -55,7 +55,7 @@ final class ControlledWriteAuditTests: XCTestCase {
         let fixture = try TaskStoreExamples()
         let store = try fixture.open()
         defer { try? store.close() }
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         try fixture.sql("UPDATE documents SET payload=x'0001'")
         let object = DomainExamples.numberedObject(9_100)
         XCTAssertThrowsError(try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object))) {
@@ -69,7 +69,9 @@ final class ControlledWriteAuditTests: XCTestCase {
         let fixture = try TaskStoreExamples()
         let store = try fixture.open()
         defer { try? store.close() }
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        _ = try fixture.seed(store)
+        // 资格专测仍走旧受控正文写；记录聚合则另测完整前后审计。
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.task))
         XCTAssertTrue(store.auditSnapshot.hasCommittedRecord)
         try store.queue.writeWithoutTransaction { db in
             let rowid = try Int64.fetchOne(db, sql: "SELECT rowid FROM documents")!
@@ -88,7 +90,7 @@ final class ControlledWriteAuditTests: XCTestCase {
             XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
         }
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
-        XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 1)
+        XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 2)
     }
 
     func testTriggerMutatingNonTargetDocumentUsesFullPostAndRollsBackEverything() throws {
@@ -96,7 +98,7 @@ final class ControlledWriteAuditTests: XCTestCase {
         let store = try fixture.open()
         defer { try? store.close() }
         let document = try DocumentPersistenceExamples.rich(DocumentExamples.record)
-        try store.createDocument(document)
+        try store.fixtureCreateDocument(document)
         try fixture.sql("CREATE TRIGGER damage AFTER INSERT ON tasks BEGIN UPDATE documents SET payload=x'0001'; END")
         let object = DomainExamples.numberedObject(9_102)
         XCTAssertThrowsError(try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object))) {
@@ -114,7 +116,7 @@ final class ControlledWriteAuditTests: XCTestCase {
         _ = try fixture.seed(store)
         XCTAssertThrowsError(try fixture.seed(store)) { XCTAssertEqual($0 as? TaskPersistenceError, .duplicateIdentity) }
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
-        try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
+        try store.fixtureCreateDocument(DocumentPersistenceExamples.rich(DocumentExamples.task))
         XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
         try store.close()
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
