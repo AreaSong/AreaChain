@@ -3,7 +3,7 @@ import CoreContracts
 import Domain
 import GRDB
 
-enum LocalRequestKind: String { case task, record, resource }
+enum LocalRequestKind: String { case task, record, resource, ocr }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -26,6 +26,9 @@ enum LocalRequestLedger {
             case "resource":
                 let record = try ResourceRequestRecord(row: row, scope: scope)
                 try ResourceStoreValidation.validateHistory(record, in: db, scope: scope)
+            case "ocr":
+                let record = try OCRRequestRecord(row: row, scope: scope)
+                try OCRStoreValidation.validateHistory(record, in: db, scope: scope)
             default: throw TaskPersistenceError.corruptRecord
             }
         }

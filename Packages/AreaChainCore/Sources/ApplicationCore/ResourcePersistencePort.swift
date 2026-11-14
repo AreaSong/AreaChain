@@ -69,6 +69,14 @@ public struct ResourceRead: Equatable, Sendable {
     }
 }
 
+/// 已核对固定内容的本机有界读取，不是生产访问授权，也不暴露受管路径。
+public struct ResourceVersionRead: Sendable {
+    public static let maximumReadByteCount = 1024 * 1024
+    public let content: ResourceContentVersion
+    public let source: any ResourceByteSource
+    public init(content: ResourceContentVersion, source: any ResourceByteSource) { self.content = content; self.source = source }
+}
+
 /// 普通临时合成资料库；stage只准备字节，commit才发布资源/版本/请求事实。
 public protocol ResourcePersistencePort: Sendable {
     func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion
@@ -77,6 +85,7 @@ public protocol ResourcePersistencePort: Sendable {
     func readResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot
     func listResources(limit: Int, after: ObjectID?) throws -> ResourcePage
     func openResource(_ reference: ContentReference) throws -> ResourceRead
+    func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead
     func commitResource(_ request: LocalResourceRequest) throws -> CommitOutcome<ResourceSnapshot>
     func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>?
 }

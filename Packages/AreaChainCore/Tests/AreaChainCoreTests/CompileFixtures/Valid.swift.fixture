@@ -62,3 +62,17 @@ func publicResourcePorts(port: any ResourcePersistencePort, objects: any Documen
     _ = read.bytes
     _ = try objects.readContentObject(.current(inline.version.object), position: .object)
 }
+
+func publicOCRPorts(port: any OCRPersistencePort, resources: any ResourcePersistencePort,
+                    reference: OCRJobRef, request: LocalOCRRequest, source: ContentVersionRef) throws {
+    let fixed = try resources.openResourceVersion(source)
+    _ = try fixed.source.read(offset: 0, maximumByteCount: ResourceVersionRead.maximumReadByteCount)
+    _ = try port.commitOCR(request)
+    _ = try port.resolveOCR(request.reference)
+    _ = try port.listOCRJobs(source: source, limit: 20, after: nil)
+    if let job = try port.readOCRJob(reference), job.isComplete {
+        _ = job.bindings.map(\.sourceRevision)
+        _ = try OCRRecordPreparation.appendEdits(job: job, owner: source.object,
+            sectionTitles: job.pages.map { "Page \($0.input.page)" })
+    }
+}

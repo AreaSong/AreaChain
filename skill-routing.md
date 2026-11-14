@@ -98,13 +98,15 @@
 
 - 共享正文/表格纯规则优先复用 CoreContracts 的稳定位置、current/fixed 和出现关系；按稳定ID/版本拒绝过期错位、批内身份重用及非法部分操作。UI、格式转换、持久提交、资源可读性/权限及同步合并分别验收，不能据纯值测试标记接入。
 
-- 正文规则与编码继续共用；GRDB schema5 的 DocumentPersistencePort 仅保留事项说明 primitive 写，record 创建/修改必须走 RecordPersistencePort，CoreData2只保留旧正文端口，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
+- 正文规则与编码继续共用；GRDB schema6 的 DocumentPersistencePort 仅保留事项说明 primitive 写，record 创建/修改必须走 RecordPersistencePort，CoreData2只保留旧正文端口，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 
-- 一次性事项聚合复用 TaskAggregatePersistencePort/TaskAggregatePreparation 与原 Domain；一致读、创建/双CAS编辑/单执行状态、本地请求结果由临时GRDB同事务实现，UTF8输入绑定、重放/noChange/indeterminate/resolve分别验收。权威readTarget在一次读取事务完成显式目标/全库名称歧义及聚合，查询后仍按原编辑双CAS/执行CAS提交，不扩大为全聚合锁；显示分页与目标读取分开验收。当前schema5旧4及更早格式只读拒绝保原件，CoreData2不实现新聚合端口；聚合提交完整前后审计，ownedQueue/audit保持private且借出仍永久失格。具体入口与限制见[架构](docs/architecture.md#事项聚合与本地请求结果)和[组件目录](docs/component-catalog.md#共享纯值契约与包验证)，不推导生产权限、跨服务一致性或App运行已通过。
+- 一次性事项聚合复用 TaskAggregatePersistencePort/TaskAggregatePreparation 与原 Domain；一致读、创建/双CAS编辑/单执行状态、本地请求结果由临时GRDB同事务实现，UTF8输入绑定、重放/noChange/indeterminate/resolve分别验收。权威readTarget在一次读取事务完成显式目标/全库名称歧义及聚合，查询后仍按原编辑双CAS/执行CAS提交，不扩大为全聚合锁；显示分页与目标读取分开验收。当前schema6旧5及更早格式只读拒绝保原件，CoreData2不实现新聚合端口；聚合提交完整前后审计，ownedQueue/audit保持private且借出仍永久失格。具体入口与限制见[架构](docs/architecture.md#事项聚合与本地请求结果)和[组件目录](docs/component-catalog.md#共享纯值契约与包验证)，不推导生产权限、跨服务一致性或App运行已通过。
 
-- 记录聚合复用 ContentDocument/DocumentEdit，不建第二正文模型；元数据标题可空、必有CivilDate、创建/修改Instant，日期时间在prepare冻结，noChange/重放不推进修改时刻。schema5沿用records+统一requests同事务，task/record跨kind同身份须mismatch（resolve不可伪装nil）；引用替换保Block/RelationID，定位只用current/当前可得fixed版本，反链只计当前正文不计请求历史。普通范围拒private旧/新值，CoreData2不支持新端口；边界见[架构](docs/architecture.md#记录聚合与共用结构化正文)。
+- 记录聚合复用 ContentDocument/DocumentEdit，不建第二正文模型；元数据标题可空、必有CivilDate、创建/修改Instant，日期时间在prepare冻结，noChange/重放不推进修改时刻。schema6沿用records+统一requests同事务，task/record跨kind同身份须mismatch（resolve不可伪装nil）；引用替换保Block/RelationID，定位只用current/当前可得fixed版本，反链只计当前正文不计请求历史。普通范围拒private旧/新值，CoreData2不支持新端口；边界见[架构](docs/architecture.md#记录聚合与共用结构化正文)。
 
 - 资源复用ObjectRef/ContentVersionRef/RelationRef及全局requests，不把旧AttachmentItem路径当独立资源。ResourcePort受管stage先分块验证/sync，再同事务登记metadata/不可变版本/结果；同bytes新对象共blob，重放先原结果，缺blob逐资源不可用与DB历史损坏分开。64MiB仅inline预算，stream支持更大文件；来源冻结由宿主证据核对，hash不是权限。readContentObject/search使用真实ResourceRead/版本，不能造Doc或把nil inline当空文件；唯一定点CryptoKit/Darwin许可见[项目规则](AGENTS.md)。398/391包与脚本不代替App全链、父回收/清理/私密/云/性能验收，见[资源边界](docs/architecture.md#普通合成资源与受管字节)。
+
+- OCR复用fixed资源读取、DocumentEdit及全局requests：同FD完整校验后有界读取，核心只存作业/页状态/observations与人工修订，不导Vision/AppKit或用OCR文字执行命令。schema6逐页失败保前页、明确resume，按指定fixed source发现而非跨版本历史聚合。bindings保旧完整目标请求/OCR源修订，后修订/新明确输出不覆盖unknown；单Record分源页+fixed引用只准备payload，真实保存走既有aggregate/CAS/resolve。PDF页号不是新增Relation页锚；424/220及FIFO red、App中间轮/未覆盖范围见[OCR包证据](docs/redesign.md#普通合成ocr结果包证据)，不得借包过声称原生/质量/云私密/流程全链完成。
 
 - 普通资料库搜索复用 ContentSearchPort/ContentSearchSnapshot，Task definition与Record按ObjectRef合并自身标题/当前正文，不展开引用目标；同read事务完成准入/扫描，分页只切冻结快照且cursor绑定库/query/locale/snapshot。元数据与可空正文版本分开，metadata-only任务不造正文、不选执行；open必须权威复核版本/位置。partial/cancelled不冒充完整空结果，查询不写库/标签；App复用CoreSearchSession/单结果View，后台取消、job及渲染来源代次分别验证，旧q1不取消q2、UI不消费别的命令；metadata-only与只读预览不造Doc，CoreDocumentLocationReveal按真实祖先clip/visibleRect一次显露，不用sleep或持续回拉。包与原生证据分开，见[原生搜索](docs/redesign.md#当前资料库搜索的原生验收)。入口、匹配与范围见[组件目录](docs/component-catalog.md#共享纯值契约与包验证)和[架构](docs/architecture.md#当前资料库自身文字搜索)；该377/原生搜索单元未验资源，资源名称/备注包扩展由上条另证，App资源全链与收藏/FTS/性能仍后续验收。
 

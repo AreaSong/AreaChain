@@ -13,6 +13,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let ownedQueue: DatabaseQueue
     private let audit = WriteAuditState()
     private let resourceBytes: ResourceByteStore
+    private let ocrStore: OCRLocalStore
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()
@@ -35,6 +36,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         resourceBytes = .init(root: url.appendingPathExtension("resources"), scope: scope)
         ownedQueue = try TemporaryStoreOpening.open(url: url, scope: scope, busyTimeout: busyTimeout, journal: journal,
                                                    audit: audit, auditTrace: auditTrace)
+        ocrStore = .init(queue: ownedQueue, scope: scope, audit: audit)
     }
 
     package func readConnectionSettings() throws -> TemporaryConnectionSettings {
@@ -54,26 +56,13 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
 
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
-        try validate(definition.reference.object)
-        try validate(occurrence.reference.task)
-        guard occurrence.reference.task == definition.reference.object, occurrence.definitionRevision == definition.reference,
-              occurrence.allowsSkipping == definition.allowsSkipping, occurrence.state == .pending, occurrence.facts.isEmpty,
-              definition.availability == .active else { throw TaskPersistenceError.invalidOccurrence }
-        _ = try TaskOccurrence(restoring: occurrence.snapshot)
+        try validatePrimitiveTask(definition, occurrence: occurrence)
         do {
             try controlledWrite(changes: 3...3, verify: { db, _ in
                 guard try self.definition(definition.reference.object, in: db) == definition,
                       try self.occurrence(occurrence.reference, in: db) == occurrence else { throw TaskPersistenceError.corruptRecord }
             }) { db in
-                try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
-                    arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString])
-                try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
-                    arguments: [scope.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString,
-                                definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(definition)])
-                try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
-                    arguments: [scope.library.rawValue.uuidString, occurrence.reference.task.object.rawValue.uuidString,
-                                occurrence.reference.occurrence.rawValue.uuidString, occurrence.revision.rawValue.uuidString,
-                                TaskSnapshotCoding.encode(occurrence)])
+                try insertPrimitiveTask(definition, occurrence: occurrence, in: db)
             }
         } catch { throw Self.mapped(error) }
     }
@@ -127,13 +116,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             try controlledWrite(changes: 1...1, verify: { db, _ in
                 guard try self.document(document.owner, in: db) == document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
-                let owner = document.owner
-                try validateDocumentOwner(owner, in: db)
-                try db.execute(sql: """
-                    INSERT INTO documents(library, object, kind, object_kind, task, revision, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString, documentKind(owner),
-                        owner.kind == .record ? "record" : "task", owner.kind == .record ? nil : owner.object.object.rawValue.uuidString,
-                        document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
+                try insertPrimitiveDocument(document, in: db)
             }
         } catch { throw documentError(error) }
     }
@@ -417,6 +400,14 @@ extension TemporaryTaskStore: ContentSearchPort {
 }
 
 extension TemporaryTaskStore: ResourcePersistencePort {
+    public func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead {
+        try validate(reference.object)
+        return try ownedQueue.read { db in
+            try validateAggregateRead(db)
+            guard let version = try resourceVersion(reference, in: db) else { throw ResourceValidation.versionUnavailable }
+            return try resourceBytes.openVersion(version)
+        }
+    }
     public func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead {
         do { if try readResource(reference.object) != nil {
             guard position == .object else { throw DocumentObjectReadError.missingLocation }; return .resource(try openResource(reference))
@@ -494,4 +485,13 @@ extension TemporaryTaskStore: ResourcePersistencePort {
             }
         }
     }
+}
+
+extension TemporaryTaskStore: OCRPersistencePort {
+    public func readOCRJob(_ reference: OCRJobRef) throws -> OCRJobSnapshot? { try ocrStore.readOCRJob(reference) }
+    public func listOCRJobs(source: ContentVersionRef, limit: Int, after: InvocationID?) throws -> OCRJobPage {
+        try ocrStore.listOCRJobs(source: source, limit: limit, after: after)
+    }
+    public func commitOCR(_ request: LocalOCRRequest) throws -> CommitOutcome<OCRJobSnapshot> { try ocrStore.commitOCR(request) }
+    public func resolveOCR(_ reference: CommitRequestRef) throws -> CommitOutcome<OCRJobSnapshot>? { try ocrStore.resolveOCR(reference) }
 }

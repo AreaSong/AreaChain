@@ -12,6 +12,26 @@ struct ResourceByteStore: Sendable {
     let scope: LibraryScope
     private let chunkSize = 1024 * 1024
 
+    func openVersion(_ version: ResourceContentVersion) throws -> ResourceVersionRead {
+        guard FileManager.default.fileExists(atPath: root.path) else { throw ResourceValidation.missingBytes }
+        let url = try blobURL(version)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ResourceValidation.missingBytes }
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let source: ManagedVersionSource
+        do { source = try ManagedVersionSource(descriptor: descriptor, byteCount: version.byteCount) }
+        catch { _ = Darwin.close(descriptor); throw error }
+        var hash = SHA256(), offset = 0
+        while offset < source.byteCount {
+            let data = try source.read(offset: offset, maximumByteCount: min(chunkSize, source.byteCount - offset))
+            guard !data.isEmpty else { throw ResourceValidation.corruptBytes }
+            hash.update(data: data); offset += data.count
+        }
+        guard try source.read(offset: offset, maximumByteCount: 1).isEmpty,
+              hash.finalize().map({ String(format: "%02x", $0) }).joined() == version.digest else { throw ResourceValidation.corruptBytes }
+        return .init(content: version, source: source)
+    }
+
     func stage(_ input: ResourceStageInput) throws -> ResourceContentVersion {
         guard input.data.count <= ResourceStageInput.maximumInlineByteCount else { throw ResourceValidation.byteBudget }
         return try stage(.init(request: input.request, version: input.version, filename: input.filename,
@@ -47,7 +67,7 @@ struct ResourceByteStore: Sendable {
         _ = try read(version); try synchronize(target); try synchronize(root)
         let association = try associationURL(input.request), encoded = try ResourceSnapshotCoding.encode(version)
         if FileManager.default.fileExists(atPath: association.path) {
-            guard try Data(contentsOf: association) == encoded else { throw ResourceValidation.invalidVersion }
+            guard try matches(encoded, at: association) else { throw ResourceValidation.invalidVersion }
         } else { try publish(encoded, at: association) }
         // 只删除本操作的临时硬链接；未登记的正式字节和其它stage保留供恢复，不按零引用清理。
         try FileManager.default.removeItem(at: temporary)
@@ -56,7 +76,7 @@ struct ResourceByteStore: Sendable {
     func validateStage(_ version: ResourceContentVersion, request: CommitRequestRef) throws {
         let association = try associationURL(request)
         guard FileManager.default.fileExists(atPath: association.path),
-              try Data(contentsOf: association) == ResourceSnapshotCoding.encode(version) else { throw ResourceValidation.invalidVersion }
+              try matches(ResourceSnapshotCoding.encode(version), at: association) else { throw ResourceValidation.invalidVersion }
         _ = try read(version)
     }
     func read(_ version: ResourceContentVersion) throws -> Data? {
@@ -65,8 +85,12 @@ struct ResourceByteStore: Sendable {
         guard FileManager.default.fileExists(atPath: url.path) else { throw ResourceValidation.missingBytes }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true, values.fileSize == version.byteCount else { throw ResourceValidation.corruptBytes }
-        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var actual = stat()
+        guard fstat(descriptor, &actual) == 0, actual.st_mode & S_IFMT == S_IFREG, actual.st_size == version.byteCount else {
+            _ = Darwin.close(descriptor); throw ResourceValidation.corruptBytes
+        }
         let reader = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? reader.close() }
         var hash = SHA256(), count = 0
@@ -111,15 +135,75 @@ struct ResourceByteStore: Sendable {
         try data.write(to: temporary, options: .withoutOverwriting); try synchronize(temporary)
         do { try FileManager.default.linkItem(at: temporary, to: destination) }
         catch {
-            guard FileManager.default.fileExists(atPath: destination.path), try Data(contentsOf: destination) == data else { throw error }
+            guard FileManager.default.fileExists(atPath: destination.path), try matches(data, at: destination) else { throw error }
         }
         try synchronize(root); try FileManager.default.removeItem(at: temporary)
     }
     private func synchronize(_ url: URL) throws {
-        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { _ = Darwin.close(descriptor) }
+        var actual = stat()
+        guard fstat(descriptor, &actual) == 0, [S_IFREG, S_IFDIR].contains(actual.st_mode & S_IFMT) else {
+            throw ResourceValidation.invalidLocation
+        }
         guard Darwin.fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+    private func matches(_ expected: Data, at url: URL) throws -> Bool {
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let source: ManagedVersionSource
+        do { source = try .init(descriptor: descriptor, byteCount: expected.count) }
+        catch { _ = Darwin.close(descriptor); throw error }
+        var offset = 0
+        while offset < expected.count {
+            let count = min(chunkSize, expected.count - offset)
+            guard try source.read(offset: offset, maximumByteCount: count) == expected.subdata(in: offset..<offset + count) else { return false }
+            offset += count
+        }
+        return try source.read(offset: offset, maximumByteCount: 1).isEmpty
+    }
+}
+
+/// FD在完整hash之前捕获，后续只在同一FD上pread；同长度修改也核mtime/ctime，不能重开路径冒充同版本。
+private final class ManagedVersionSource: ResourceByteSource, @unchecked Sendable {
+    let byteCount: Int
+    private let descriptor: Int32
+    private let captured: stat
+    private let lock = NSLock()
+    init(descriptor: Int32, byteCount: Int) throws {
+        var value = stat()
+        guard fstat(descriptor, &value) == 0, value.st_mode & S_IFMT == S_IFREG, value.st_size == byteCount else {
+            throw ResourceValidation.corruptBytes
+        }
+        self.descriptor = descriptor; self.byteCount = byteCount; captured = value
+    }
+    deinit { _ = Darwin.close(descriptor) }
+    func read(offset: Int, maximumByteCount: Int) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        guard offset >= 0, offset <= byteCount, (1...ResourceVersionRead.maximumReadByteCount).contains(maximumByteCount) else {
+            throw ResourceValidation.byteBudget
+        }
+        try validate()
+        let count = min(maximumByteCount, byteCount - offset)
+        var data = Data(count: count), received = 0
+        while received < count {
+            let size = data.withUnsafeMutableBytes { raw in
+                Darwin.pread(descriptor, raw.baseAddress!.advanced(by: received), count - received, off_t(offset + received))
+            }
+            if size < 0, errno == EINTR { continue }
+            guard size > 0 else { throw ResourceValidation.corruptBytes }; received += size
+        }
+        try validate(); return data
+    }
+    private func validate() throws {
+        var value = stat()
+        guard fstat(descriptor, &value) == 0, value.st_dev == captured.st_dev, value.st_ino == captured.st_ino,
+              value.st_size == captured.st_size, value.st_mode == captured.st_mode,
+              value.st_mtimespec.tv_sec == captured.st_mtimespec.tv_sec, value.st_mtimespec.tv_nsec == captured.st_mtimespec.tv_nsec,
+              value.st_ctimespec.tv_sec == captured.st_ctimespec.tv_sec, value.st_ctimespec.tv_nsec == captured.st_ctimespec.tv_nsec else {
+            throw ResourceValidation.corruptBytes
+        }
     }
 }
 
