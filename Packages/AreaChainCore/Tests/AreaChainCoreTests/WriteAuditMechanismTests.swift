@@ -18,7 +18,7 @@ final class WriteAuditMechanismTests: XCTestCase {
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
         try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
-        XCTAssertEqual(store.auditSnapshot.fullAudits, 3)
+        XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
     }
 
     func testRealConnectionOwnCommitAndRollbackCannotUseDataVersionAlone() throws {

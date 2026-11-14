@@ -73,7 +73,7 @@ final class StorageExperimentConfigurationTests: XCTestCase {
                 XCTAssertEqual(actual.synchronous, 2)
                 XCTAssertTrue(actual.foreignKeys)
                 XCTAssertFalse(try XCTUnwrap(lease.grdbStore).auditSnapshot.connectionExposed)
-                XCTAssertFalse(try XCTUnwrap(lease.grdbStore).auditSnapshot.hasCommittedRecord)
+                XCTAssertTrue(try XCTUnwrap(lease.grdbStore).auditSnapshot.hasCommittedRecord)
             }
         }
     }

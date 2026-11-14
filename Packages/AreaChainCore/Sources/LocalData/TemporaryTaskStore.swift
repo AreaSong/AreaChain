@@ -5,6 +5,28 @@ import Foundation
 import GRDB
 import TaskStoreCoding
 
+final class SQLAuditTrace: @unchecked Sendable {
+    enum Role: Sendable, Equatable { case readOnlyAdmission, writer }
+    struct Entry: Sendable { let role: Role; let sql: String }
+    struct Snapshot: Sendable { let entries: [Entry]; let truncated: Bool }
+    private let lock = NSLock()
+    private var entries: [Entry] = []
+    private var truncated = false
+
+    var snapshot: Snapshot {
+        lock.lock(); defer { lock.unlock() }
+        return .init(entries: entries, truncated: truncated)
+    }
+
+    fileprivate func record(_ sql: String, role: Role) {
+        lock.lock(); defer { lock.unlock() }
+        guard entries.count < 10_000 else { truncated = true; return }
+        entries.append(.init(role: role, sql: sql))
+    }
+}
+
+private struct ValidatedRejection: Error { let reason: TaskPersistenceError }
+
 /// 只读观测当前临时连接的配置值，不暴露原生句柄或授予访问资格。
 package struct TemporaryConnectionSettings: Equatable, Sendable {
     package let busyMilliseconds: Int
@@ -26,8 +48,14 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
     let scope: LibraryScope
 
-    public init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
-                busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal) throws {
+    public convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
+                            busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal) throws {
+        try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope,
+                      busyTimeout: busyTimeout, journal: journal, auditTrace: nil)
+    }
+
+    init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
+         busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
         let url = try Self.location(root: temporaryRoot, filename: filename)
         guard busyTimeout.isFinite, busyTimeout >= 0 else { throw TaskPersistenceError.invalidLocation }
         self.scope = scope
@@ -36,13 +64,26 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         configuration.journalMode = journal == .wal ? .wal : .default
         configuration.busyMode = .timeout(busyTimeout)
         configuration.publicStatementArguments = false
+        if let auditTrace {
+            configuration.prepareDatabase { db in
+                db.trace { if case .statement(let statement) = $0 { auditTrace.record(statement.sql, role: .writer) } }
+            }
+        }
+        var admissionAudits = 0
         do {
             if FileManager.default.fileExists(atPath: url.path) {
                 var readOnly = Configuration()
                 readOnly.readonly = true
+                readOnly.publicStatementArguments = false
+                if let auditTrace {
+                    readOnly.prepareDatabase { db in
+                        db.trace { if case .statement(let statement) = $0 { auditTrace.record(statement.sql, role: .readOnlyAdmission) } }
+                    }
+                }
                 let probe = try DatabaseQueue(path: url.path, configuration: readOnly)
                 defer { try? probe.close() }
                 try probe.read { try TaskStoreSchema.validateExisting($0, scope: scope) }
+                admissionAudits += 1
                 guard try probe.read({ try String.fetchOne($0, sql: "PRAGMA journal_mode") }) == journal.rawValue else {
                     throw TaskPersistenceError.unsupportedStore
                 }
@@ -55,8 +96,21 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }
             // GRDB 开启 WAL 时会先设置 NORMAL，必须在该初始化完成后恢复本候选声明的 FULL。
             try ownedQueue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA synchronous = FULL") }
-            try ownedQueue.write { try TaskStoreSchema.prepare($0, scope: scope) }
-            try ownedQueue.writeWithoutTransaction { audit.configure(try WriteAuditStamp.capture($0)) }
+            audit.didAdmissionAudits(admissionAudits)
+            try ownedQueue.writeWithoutTransaction { db in
+                var stamp: WriteAuditStamp?
+                do {
+                    try db.inTransaction(.immediate) {
+                        try TaskStoreSchema.prepare(db, scope: scope)
+                        audit.didInitialAudit()
+                        stamp = try WriteAuditStamp.capture(db)
+                        return .commit
+                    }
+                    // writer 自己完成验证；不能把只读准入连接的 data_version 转作资格。
+                    audit.configure(stamp!)
+                    audit.committed(stamp)
+                } catch { audit.invalidate(); throw error }
+            }
         } catch { throw Self.mapped(error) }
     }
 
@@ -110,8 +164,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 _ = try self.document(.init(object: replacement.reference.object, kind: .taskDescription), in: db)
             }) { db in
                 let reference = replacement.reference.object
-                guard let current = try definition(reference, in: db) else { throw TaskPersistenceError.missingObject }
-                guard current.reference.revision == expectedRevision else { throw TaskPersistenceError.staleRevision }
+                guard let current = try definition(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
+                guard current.reference.revision == expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
                     arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
                                 scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expectedRevision.rawValue.uuidString])
@@ -127,8 +181,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             return try controlledWrite(changes: 0...1, verify: { db, result in
                 guard try self.occurrence(reference, in: db) == result.occurrence else { throw TaskPersistenceError.corruptRecord }
             }) { db in
-                guard let current = try occurrence(reference, in: db) else { throw TaskPersistenceError.missingObject }
-                guard current.revision == context.expectedRevision else { throw TaskPersistenceError.staleRevision }
+                guard let current = try occurrence(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
+                guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let result = try current.applying(command, context: context, fact: fact)
                 guard case .changed(let changed) = result else { return result }
                 try db.execute(sql: """
@@ -170,8 +224,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             return try controlledWrite(changes: 0...1, verify: { db, result in
                 guard try self.document(context.owner, in: db) == result.document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
-                guard let current = try document(context.owner, in: db) else { throw TaskPersistenceError.missingObject }
-                guard current.revision == context.expectedRevision else { throw TaskPersistenceError.staleRevision }
+                guard let current = try document(context.owner, in: db) else { throw ValidatedRejection(reason: .missingObject) }
+                guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let mutation = try current.applying(edits, context: context)
                 guard case .changed(let changed) = mutation else { return mutation }
                 try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
@@ -222,11 +276,22 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         try ownedQueue.writeWithoutTransaction { db in
             var result: Value?
             var stamp: WriteAuditStamp?
+            var rejection: TaskPersistenceError?
             do {
                 try db.inTransaction(.immediate) {
                     let before = try WriteAuditStamp.capture(db)
                     if !audit.matches(before) { try fullAudit(db) }
-                    result = try body(db)
+                    do { result = try body(db) }
+                    catch let refused as ValidatedRejection {
+                        let after = try WriteAuditStamp.capture(db)
+                        guard audit.allowsControlledPost(before), audit.allowsControlledPost(after), before == after else {
+                            throw refused.reason
+                        }
+                        // 只有私有的 DML 前拒绝可以走空提交；同错误码的 SQL 后拒绝仍失效。
+                        rejection = refused.reason
+                        stamp = after
+                        return .commit
+                    }
                     let after = try WriteAuditStamp.capture(db)
                     if audit.allowsControlledPost(before), audit.allowsControlledPost(after),
                        before.externalVersion == after.externalVersion,
@@ -237,13 +302,14 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                     stamp = after
                     return .commit
                 }
-                // 使用事务内记录，不能用提交后新 data_version 为旧检查结果盖章。
                 audit.committed(stamp)
-                return result!
             } catch {
                 audit.invalidate()
                 throw error
             }
+            // COMMIT 失败优先抛出真实错误；成功后的语义拒绝不进入失效 catch。
+            if let rejection { throw rejection }
+            return result!
         }
     }
 

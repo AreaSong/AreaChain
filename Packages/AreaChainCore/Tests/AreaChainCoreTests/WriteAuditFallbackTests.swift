@@ -32,7 +32,7 @@ final class WriteAuditFallbackTests: XCTestCase {
             _ = try fixture.seed(store)
             try fixture.sql(sql)
             try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
-            XCTAssertEqual(store.auditSnapshot.fullAudits, 3)
+            XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
             XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 1)
             XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
         }
@@ -60,7 +60,7 @@ final class WriteAuditFallbackTests: XCTestCase {
             _ = try fixture.seed(store)
             try store.queue.writeWithoutTransaction { try $0.execute(sql: "PRAGMA \(setting)") }
             try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
-            XCTAssertEqual(store.auditSnapshot.fullAudits, 3)
+            XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
             XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
             XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 1)
         }
@@ -99,7 +99,7 @@ final class WriteAuditFallbackTests: XCTestCase {
         XCTAssertNil(result.error)
         XCTAssertNil(try store.readDocument(document.owner))
         try store.createDocument(document)
-        XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
+        XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
         XCTAssertEqual(try store.readDocument(document.owner), document)
     }
 }

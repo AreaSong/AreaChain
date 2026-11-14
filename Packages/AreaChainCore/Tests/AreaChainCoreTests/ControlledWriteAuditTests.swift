@@ -17,11 +17,11 @@ final class ControlledWriteAuditTests: XCTestCase {
             try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object))
             try store.createDocument(DocumentPersistenceExamples.rich(.init(object: object, kind: .taskDescription)))
         }
-        XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
+        XCTAssertEqual(store.auditSnapshot.fullAudits, 0)
         XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 40)
         XCTAssertTrue(store.auditSnapshot.hasCommittedRecord)
         XCTAssertNotNil(try store.readDocument(.init(object: DomainExamples.numberedObject(9_019), kind: .taskDescription)))
-        XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
+        XCTAssertEqual(store.auditSnapshot.fullAudits, 0)
     }
 
     func testEveryControlledMutationAndNoChangeKeepsOneFullAuditAndExactValues() throws {
@@ -46,7 +46,7 @@ final class ControlledWriteAuditTests: XCTestCase {
         XCTAssertEqual(try store.readDefinition(original.reference.task), replacement)
         XCTAssertEqual(try store.readOccurrence(original.reference), completed)
         XCTAssertEqual(try store.readDocument(document.owner), changed)
-        XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
+        XCTAssertEqual(store.auditSnapshot.fullAudits, 0)
         XCTAssertEqual(store.auditSnapshot.controlledPostChecks, 7)
         XCTAssertTrue(store.auditSnapshot.hasCommittedRecord)
     }
@@ -115,12 +115,14 @@ final class ControlledWriteAuditTests: XCTestCase {
         XCTAssertThrowsError(try fixture.seed(store)) { XCTAssertEqual($0 as? TaskPersistenceError, .duplicateIdentity) }
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
         try store.createDocument(DocumentPersistenceExamples.rich(DocumentExamples.record))
-        XCTAssertEqual(store.auditSnapshot.fullAudits, 2)
+        XCTAssertEqual(store.auditSnapshot.fullAudits, 1)
         try store.close()
         XCTAssertFalse(store.auditSnapshot.hasCommittedRecord)
         let reopened = try fixture.open()
         defer { try? reopened.close() }
-        XCTAssertFalse(reopened.auditSnapshot.hasCommittedRecord)
+        XCTAssertTrue(reopened.auditSnapshot.hasCommittedRecord)
+        XCTAssertEqual(reopened.auditSnapshot.admissionFullAudits, 1)
+        XCTAssertEqual(reopened.auditSnapshot.initialFullAudits, 1)
     }
 
     func testReadsRejectTemporaryShadowAndAttachedDatabaseWithoutCleaningThem() throws {

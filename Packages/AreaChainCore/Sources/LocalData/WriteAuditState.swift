@@ -46,6 +46,8 @@ struct WriteAuditStamp: Equatable {
 struct WriteAuditSnapshot: Equatable {
     let connectionExposed: Bool
     let hasCommittedRecord: Bool
+    let admissionFullAudits: Int
+    let initialFullAudits: Int
     let fullAudits: Int
     let controlledPostChecks: Int
 }
@@ -56,13 +58,17 @@ final class WriteAuditState: @unchecked Sendable {
     private var exposed = false
     private var closed = false
     private var record: WriteAuditStamp?
+    private var admissionFullAudits = 0
+    private var initialFullAudits = 0
     private var fullAudits = 0
     private var controlledPostChecks = 0
     private var baseline: WriteAuditStamp?
 
     var snapshot: WriteAuditSnapshot {
         lock.lock(); defer { lock.unlock() }
-        return .init(connectionExposed: exposed, hasCommittedRecord: record != nil, fullAudits: fullAudits, controlledPostChecks: controlledPostChecks)
+        return .init(connectionExposed: exposed, hasCommittedRecord: record != nil,
+                     admissionFullAudits: admissionFullAudits, initialFullAudits: initialFullAudits,
+                     fullAudits: fullAudits, controlledPostChecks: controlledPostChecks)
     }
 
     func configure(_ stamp: WriteAuditStamp) {
@@ -94,6 +100,16 @@ final class WriteAuditState: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         exposed = true
         record = nil
+    }
+
+    func didAdmissionAudits(_ count: Int) {
+        lock.lock(); defer { lock.unlock() }
+        admissionFullAudits += count
+    }
+
+    func didInitialAudit() {
+        lock.lock(); defer { lock.unlock() }
+        initialFullAudits += 1
     }
 
     func didFullAudit() {
