@@ -25,7 +25,7 @@ final class WriteAuditFallbackTests: XCTestCase {
     }
 
     func testChangedPersistentConfigurationAndUnknownSchemaNeverGetControlledQualification() throws {
-        for sql in ["PRAGMA user_version=3", "PRAGMA application_id=33", "CREATE VIEW unknown_object AS SELECT 1"] {
+        for sql in ["PRAGMA user_version=99", "PRAGMA application_id=33", "CREATE VIEW unknown_object AS SELECT 1"] {
             let fixture = try TaskStoreExamples()
             let store = try fixture.open()
             defer { try? store.close() }

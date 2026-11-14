@@ -1,0 +1,58 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+import GRDB
+import TaskStoreCoding
+
+extension TemporaryTaskStore {
+    func writeAggregate(_ snapshot: TaskAggregateSnapshot, replacing baseline: TaskAggregateSnapshot?, in db: Database) throws {
+        if let baseline {
+            try updateAggregate(snapshot, baseline: baseline, in: db)
+        } else {
+            let task = snapshot.definition.reference.object
+            try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
+                arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString])
+            try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
+                arguments: definitionArguments(snapshot.definition))
+            let occurrence = snapshot.occurrence
+            try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
+                arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, occurrence.reference.occurrence.rawValue.uuidString,
+                            occurrence.revision.rawValue.uuidString, TaskSnapshotCoding.encode(occurrence)])
+            try db.execute(sql: """
+                INSERT INTO documents(library, object, kind, object_kind, task, revision, payload)
+                VALUES (?, ?, 'taskDescription', 'task', ?, ?, ?)
+                """, arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, task.object.rawValue.uuidString,
+                                  snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document)])
+        }
+    }
+
+    private func updateAggregate(_ snapshot: TaskAggregateSnapshot, baseline: TaskAggregateSnapshot, in db: Database) throws {
+        let task = snapshot.definition.reference.object
+        if snapshot.definition.reference.revision != baseline.definition.reference.revision {
+            try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+                arguments: [snapshot.definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.definition),
+                            task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.definition.reference.revision.rawValue.uuidString])
+            guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        }
+        if snapshot.document.revision != baseline.document.revision {
+            try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+                arguments: [snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document),
+                            task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.document.revision.rawValue.uuidString])
+            guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        }
+        if snapshot.occurrence.revision != baseline.occurrence.revision {
+            try db.execute(sql: """
+                UPDATE occurrences SET revision = ?, payload = ? WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
+                """, arguments: [snapshot.occurrence.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.occurrence),
+                                  task.library.rawValue.uuidString, task.object.rawValue.uuidString,
+                                  snapshot.occurrence.reference.occurrence.rawValue.uuidString, baseline.occurrence.revision.rawValue.uuidString])
+            guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        }
+    }
+
+    private func definitionArguments(_ definition: TaskDefinition) throws -> StatementArguments {
+        [definition.reference.object.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString,
+         definition.reference.revision.rawValue.uuidString, try TaskSnapshotCoding.encode(definition)]
+    }
+}

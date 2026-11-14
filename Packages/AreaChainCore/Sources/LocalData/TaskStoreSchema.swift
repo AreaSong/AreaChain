@@ -7,7 +7,7 @@ import TaskStoreCoding
 
 enum TaskStoreSchema {
     static let statements = [
-        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 2))",
+        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 3))",
         """
         CREATE TABLE objects (
             library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record')),
@@ -33,6 +33,12 @@ enum TaskStoreSchema {
                   (kind = 'taskDescription' AND object_kind = 'task' AND task IS NOT NULL AND task = object)),
             FOREIGN KEY(library, object, object_kind) REFERENCES objects(library, object, kind),
             FOREIGN KEY(library, task) REFERENCES tasks(library, object))
+        """,
+        """
+        CREATE TABLE task_requests (
+            library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
+            input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
+            PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """
     ]
 
@@ -41,18 +47,18 @@ enum TaskStoreSchema {
         if tables.isEmpty {
             guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { throw TaskPersistenceError.unsupportedStore }
             for statement in statements { try db.execute(sql: statement) }
-            try db.execute(sql: "PRAGMA user_version = 2")
-            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 2)", arguments: [scope.library.rawValue.uuidString])
+            try db.execute(sql: "PRAGMA user_version = 3")
+            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 3)", arguments: [scope.library.rawValue.uuidString])
         }
         try validateExisting(db, scope: scope)
     }
 
     static func validateExisting(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-        guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "documents"]),
-              try Int.fetchOne(db, sql: "PRAGMA user_version") == 2,
+        guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "documents", "task_requests"]),
+              try Int.fetchOne(db, sql: "PRAGMA user_version") == 3,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
-              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 2 else { throw TaskPersistenceError.unsupportedStore }
+              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 3 else { throw TaskPersistenceError.unsupportedStore }
         guard try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString else {
             throw TaskPersistenceError.wrongLibrary
         }
@@ -68,7 +74,7 @@ enum TaskStoreSchema {
         do {
             guard try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
                   try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString,
-                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 2 else { throw TaskPersistenceError.corruptRecord }
+                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 3 else { throw TaskPersistenceError.corruptRecord }
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
@@ -85,6 +91,7 @@ enum TaskStoreSchema {
                 LIMIT 1
                 """) == nil else { throw TaskPersistenceError.corruptRecord }
             try validateDocuments(db)
+            try TaskRequestRecord.validateAll(db, scope: scope)
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 

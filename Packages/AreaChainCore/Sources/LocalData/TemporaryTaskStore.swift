@@ -340,7 +340,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     static func mapped(_ error: Error) -> Error {
         if let error = error as? TaskPersistenceError { return error }
         if let error = error as? DomainValidation { return error }
-        if error is DocumentValidation || error is DocumentPersistenceError { return error }
+        if error is DocumentValidation || error is DocumentPersistenceError || error is TaskAggregateError { return error }
         if error is OccurrenceSnapshotValidation { return TaskPersistenceError.corruptRecord }
         if let error = error as? DatabaseError {
             if error.resultCode == .SQLITE_BUSY || error.resultCode == .SQLITE_LOCKED { return TaskPersistenceError.busy }
@@ -351,4 +351,82 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         }
         return TaskPersistenceError.unavailable
     }
+}
+
+extension TemporaryTaskStore: TaskAggregatePersistencePort {
+    public func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? {
+        try validate(reference.task)
+        do {
+            return try ownedQueue.read { db in
+                try validateAggregateRead(db)
+                return try aggregate(reference, in: db)
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func listTasks(limit: Int, after: OccurrenceRef? = nil) throws -> TaskAggregatePage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        if let after { try validate(after.task) }
+        do {
+            return try ownedQueue.read { db in
+                try validateAggregateRead(db)
+                let task = after?.task.object.rawValue.uuidString ?? ""
+                let occurrence = after?.occurrence.rawValue.uuidString ?? ""
+                let rows = try Row.fetchAll(db, sql: """
+                    SELECT task, occurrence FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
+                    ORDER BY task, occurrence LIMIT ?
+                    """, arguments: [scope.library.rawValue.uuidString, task, task, occurrence, limit + 1])
+                let items = try rows.prefix(limit).map { row in
+                    let reference = try occurrenceReference(row)
+                    guard let value = try aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+                    return value
+                }
+                return .init(items: items, next: rows.count > limit ? items.last?.occurrence.reference : nil)
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? {
+        guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        do {
+            return try ownedQueue.read { db in
+                try validateAggregateRead(db)
+                return try TaskRequestRecord.read(request, in: db, scope: scope)?.outcome
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        guard request.reference.library == scope.library, request.mutation.target.task.library == scope.library else {
+            return .rejected(.scopeMismatch)
+        }
+        let input = try TaskAggregateCoding.encode(request)
+        // 聚合提交完整审计请求历史，不借用旧单对象固定行数的快速资格。
+        return try ownedQueue.writeWithoutTransaction { db in
+            audit.invalidate()
+            var result: CommitOutcome<TaskAggregateSnapshot>?
+            var commitAttempted = false
+            do {
+                try db.inTransaction(.immediate) {
+                    try validateAggregateRead(db)
+                    if let stored = try TaskRequestRecord.read(request.reference, in: db, scope: scope) {
+                        result = try TaskAggregateCoding.encode(stored.request) == input ? stored.outcome : .rejected(.requestIdentityMismatch)
+                    } else {
+                        result = try commitNew(request, in: db)
+                    }
+                    try validateAggregateRead(db)
+                    commitAttempted = true
+                    return .commit
+                }
+                guard let result else { throw TaskPersistenceError.unavailable }
+                return result
+            } catch {
+                // COMMIT 报错时不猜测耐久结果；调用者按原身份 resolve，不能另建请求盲目重放。
+                if commitAttempted || db.isInsideTransaction { return .indeterminate(request.reference) }
+                if let rejection = aggregateRejection(error) { return .rejected(rejection) }
+                throw Self.mapped(error)
+            }
+        }
+    }
+
 }

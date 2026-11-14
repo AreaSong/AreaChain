@@ -1,0 +1,60 @@
+import CoreContracts
+import Domain
+
+package struct PreparedLocalTaskChange: Equatable, Sendable {
+    package let snapshot: TaskAggregateSnapshot
+    package let changed: Bool
+}
+
+/// 提交与落盘结果校验使用同一领域规则；不执行 IO 或建立访问能力。
+package enum TaskAggregatePreparation {
+    package static func apply(_ mutation: LocalTaskMutation, current: TaskAggregateSnapshot?) throws -> PreparedLocalTaskChange {
+        switch mutation {
+        case .create(let value):
+            guard current == nil else { throw TaskPersistenceError.duplicateIdentity }
+            guard value.definition.availability == .active, value.occurrence.state == .pending,
+                  value.occurrence.facts.isEmpty, value.occurrence.definitionRevision == value.definition.reference,
+                  value.occurrence.allowsSkipping == value.definition.allowsSkipping else { throw TaskAggregateError.invalidAggregate }
+            _ = try TaskOccurrence(restoring: value.occurrence.snapshot)
+            return .init(snapshot: value, changed: true)
+        case .edit(let edit): return try editing(edit, current: required(current, reference: edit.reference))
+        case .state(let edit):
+            let current = try required(current, reference: edit.reference)
+            guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
+            let result = try current.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
+            let snapshot = try TaskAggregateSnapshot(definition: current.definition, occurrence: result.occurrence, document: current.document)
+            if case .changed = result { return .init(snapshot: snapshot, changed: true) }
+            return .init(snapshot: snapshot, changed: false)
+        }
+    }
+
+    private static func required(_ current: TaskAggregateSnapshot?, reference: OccurrenceRef) throws -> TaskAggregateSnapshot {
+        guard let current else { throw TaskPersistenceError.missingObject }
+        guard current.occurrence.reference == reference else { throw TaskAggregateError.invalidAggregate }
+        return current
+    }
+
+    private static func editing(_ edit: TaskAggregateEdit, current: TaskAggregateSnapshot) throws -> PreparedLocalTaskChange {
+        guard current.definition.reference.revision == edit.expectedDefinition else { throw DomainValidation.staleRevision }
+        guard edit.documentContext.owner == current.document.owner else { throw TaskAggregateError.invalidAggregate }
+        let titleChanged = !current.definition.title.utf8.elementsEqual(edit.title.utf8)
+        if titleChanged && edit.newDefinition == edit.expectedDefinition { throw DomainValidation.unchangedRevision }
+        let definition = try TaskDefinition(reference: .init(object: current.definition.reference.object,
+            revision: titleChanged ? edit.newDefinition : edit.expectedDefinition), title: edit.title, kind: current.definition.kind,
+            availability: current.definition.availability, allowsSkipping: current.definition.allowsSkipping)
+        let document = try current.document.applying(edit.documentEdits, context: edit.documentContext)
+        let snapshot = try TaskAggregateSnapshot(definition: definition, occurrence: current.occurrence, document: document.document)
+        if case .changed = document { return .init(snapshot: snapshot, changed: true) }
+        return .init(snapshot: snapshot, changed: titleChanged)
+    }
+}
+
+extension LocalTaskMutation {
+    package var target: OccurrenceRef {
+        switch self {
+        case .create(let value): value.occurrence.reference
+        case .edit(let value): value.reference
+        case .state(let value): value.reference
+        }
+    }
+}

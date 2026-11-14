@@ -1,0 +1,44 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+import GRDB
+import TaskStoreCoding
+
+extension TemporaryTaskStore {
+    func commitNew(_ request: LocalTaskRequest, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        let baseline: TaskAggregateSnapshot?
+        if case .create = request.mutation {
+            guard try definition(request.mutation.target.task, in: db) == nil else { throw TaskPersistenceError.duplicateIdentity }
+            baseline = nil
+        } else { baseline = try aggregate(request.mutation.target, in: db) }
+        let change = try TaskAggregatePreparation.apply(request.mutation, current: baseline)
+        if change.changed { try writeAggregate(change.snapshot, replacing: baseline, in: db) }
+        let record = TaskRequestRecord(request: request, baseline: baseline, change: change)
+        try record.insert(in: db)
+        guard let persisted = try TaskRequestRecord.read(request.reference, in: db, scope: scope), try record.matches(persisted) else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        guard let saved = try aggregate(request.mutation.target, in: db),
+              try TaskAggregateCoding.encode(saved) == TaskAggregateCoding.encode(change.snapshot) else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        if let commit = record.commitID {
+            return .committed(.init(request: request.reference, commit: commit, output: record.output))
+        }
+        return record.outcome
+    }
+
+    func aggregateRejection(_ error: Error) -> CommitRejection? {
+        if let error = error as? TaskPersistenceError {
+            switch error {
+            case .missingObject, .staleRevision, .duplicateIdentity: return .expectedStateMismatch
+            case .busy, .unavailable: return .unavailable
+            default: return nil
+            }
+        }
+        if let error = error as? DomainValidation, error == .staleRevision { return .expectedStateMismatch }
+        if error is DomainValidation || error is DocumentValidation || error is TaskAggregateError { return .invalidInput }
+        return nil
+    }
+}

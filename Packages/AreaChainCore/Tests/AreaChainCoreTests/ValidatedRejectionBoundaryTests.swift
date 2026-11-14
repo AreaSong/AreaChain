@@ -118,7 +118,7 @@ final class ValidatedRejectionBoundaryTests: XCTestCase {
     }
 
     func testUnknownObjectsOrConfigurationNeverAuthorizeEmptyCommit() throws {
-        for mutation in ["CREATE VIEW extra AS SELECT 1", "PRAGMA user_version=3", "PRAGMA application_id=33"] {
+        for mutation in ["CREATE VIEW extra AS SELECT 1", "PRAGMA user_version=99", "PRAGMA application_id=33"] {
             let fixture = try TaskStoreExamples()
             let trace = SQLAuditTrace()
             let store = try TemporaryTaskStore(temporaryRoot: fixture.root, scope: DomainExamples.scope, auditTrace: trace)

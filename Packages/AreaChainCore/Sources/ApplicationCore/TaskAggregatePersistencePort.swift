@@ -1,0 +1,90 @@
+import CoreContracts
+import Domain
+
+/// 一次性事项的当前定义、明确执行与说明；不代表访问资格或跨页冻结快照。
+public struct TaskAggregateSnapshot: Equatable, Sendable {
+    public let definition: TaskDefinition
+    public let occurrence: TaskOccurrence
+    public let document: ContentDocument
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.definition == rhs.definition && lhs.definition.title.utf8.elementsEqual(rhs.definition.title.utf8) &&
+            lhs.occurrence == rhs.occurrence && lhs.document == rhs.document
+    }
+
+    public init(definition: TaskDefinition, occurrence: TaskOccurrence, document: ContentDocument) throws {
+        guard definition.kind == .oneTime, occurrence.reference.task == definition.reference.object,
+              document.owner == DocumentOwner(object: definition.reference.object, kind: .taskDescription) else {
+            throw TaskAggregateError.invalidAggregate
+        }
+        self.definition = definition; self.occurrence = occurrence; self.document = document
+    }
+}
+
+public enum TaskAggregateError: Error, Equatable, Sendable {
+    case invalidAggregate, incompleteAggregate, invalidPageSize
+}
+
+public struct TaskAggregateEdit: Equatable, Sendable {
+    public let reference: OccurrenceRef
+    public let title: String
+    public let expectedDefinition: ObjectRevision
+    public let newDefinition: ObjectRevision
+    public let documentContext: DocumentEditContext
+    public let documentEdits: [DocumentEdit]
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.reference == rhs.reference && lhs.title.utf8.elementsEqual(rhs.title.utf8) &&
+            lhs.expectedDefinition == rhs.expectedDefinition && lhs.newDefinition == rhs.newDefinition &&
+            lhs.documentContext == rhs.documentContext && lhs.documentEdits == rhs.documentEdits
+    }
+
+    public init(reference: OccurrenceRef, title: String, expectedDefinition: ObjectRevision,
+                newDefinition: ObjectRevision, documentContext: DocumentEditContext, documentEdits: [DocumentEdit]) {
+        self.reference = reference; self.title = title; self.expectedDefinition = expectedDefinition
+        self.newDefinition = newDefinition; self.documentContext = documentContext; self.documentEdits = documentEdits
+    }
+}
+
+public struct TaskAggregateStateEdit: Equatable, Sendable {
+    public let reference: OccurrenceRef
+    public let command: OccurrenceCommand
+    public let context: OccurrenceEditContext
+    public let fact: OccurrenceFactInput
+
+    public init(reference: OccurrenceRef, command: OccurrenceCommand, context: OccurrenceEditContext, fact: OccurrenceFactInput) {
+        self.reference = reference; self.command = command; self.context = context; self.fact = fact
+    }
+}
+
+public enum LocalTaskMutation: Equatable, Sendable {
+    case create(TaskAggregateSnapshot)
+    case edit(TaskAggregateEdit)
+    case state(TaskAggregateStateEdit)
+}
+
+public struct LocalTaskRequest: Equatable, Sendable {
+    public let reference: CommitRequestRef
+    public let mutation: LocalTaskMutation
+
+    public init(reference: CommitRequestRef, mutation: LocalTaskMutation) {
+        self.reference = reference; self.mutation = mutation
+    }
+}
+
+public struct TaskAggregatePage: Equatable, Sendable {
+    public let items: [TaskAggregateSnapshot]
+    public let next: OccurrenceRef?
+
+    public init(items: [TaskAggregateSnapshot], next: OccurrenceRef?) { self.items = items; self.next = next }
+}
+
+/// 仅合成临时库的本地原子组；不承担生产访问、安全、同步或外部效果。
+public protocol TaskAggregatePersistencePort: Sendable {
+    func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot?
+    /// 每页是独立一致读取；期间发生增删时须重新读取，不承诺跨页冻结。
+    func listTasks(limit: Int, after: OccurrenceRef?) throws -> TaskAggregatePage
+    func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot>
+    /// nil 明确表示本次读取未找到结果；读取失败必须抛错，不能伪装成未提交。
+    func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>?
+}

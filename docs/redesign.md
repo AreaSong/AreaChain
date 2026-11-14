@@ -12,16 +12,16 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | CoreContracts、事项/执行 Domain、ApplicationCore 完成准备与文本绑定、两临时存储候选、正文/表格规则及持久化、跨进程与存储探索基线已本地提交；最近提交单元为 Release 大档与显式配置取证。本轮仅复用 GRDB writer 构造审计及 DML 前语义拒绝资格，Debug/Release 各309例通过，代码关键路径独立只读复核通过；1万 WAL/DELETE 完整，10万两模式均硬限 warning。当前 Mac App 仍沿旧架构，未接入共享包；生产门槛未关闭 |
+| 所处状态 | 既有纯值/领域、完成准备与文本绑定、两临时存储候选、正文/表格及存储实验基线已本地提交；构造审计复用单元已保存为 `e1133a2b201b3d692042dbbe5ac0629e8bffd0ba`。当前事项聚合与本地请求结果已实现，Debug 328例通过且独立只读复核通过，包源码与相关文档按授权保存为本地单元（以实际 HEAD 核对）；原生 App/QA 接入在另一组未提交变更中推进，尚未完成运行验收；生产门槛未关闭 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 本单元从 `4493d4676e0ca2eaba979283b1f4242cb1e42afe` 接续；收尾核对有11个未提交包文件（LocalData 两源码、五个既有测试、四个新增 ValidatedRejection 测试），并就地回填本页；后续以实际 HEAD、未提交差异和文件责任恢复，不能只靠旧提交号 |
-| 验证边界 | 各历史基线及整改证据保留如下；当前135源摘要一致，Debug/Release 各309发现/执行、失败/跳过/未到达0，脚本384及类型正反例通过。Release GRDB 1万 WAL/DELETE passed；10万 WAL 重开仅3/5、DELETE 重开0/5，均180秒硬限 warning，不能称十万完整负载通过；CoreData 大档未运行，旧1000 warning保留。App、原生运行、多设备同步、安全恢复及生产选型尚未验收 |
-| 下一项实质工作 | 停止继续堆叠存储优化，沿现有共享契约贯通真实事项操作链路：先同库同事务的事项聚合与本地请求结果，再原生接线，不扩通用框架；使用合成资料库，具体实施与验收按有界任务派发。交互式隔离 QA 已获下述明确授权，但入口尚未实现/启动；默认 WAL、真实库、钥匙串与云边界不变，不把当前单元通过当作整体交付 |
+| 源码参照 | 聚合单元从前置基线 `e1133a2b201b3d692042dbbe5ac0629e8bffd0ba` 接续，包源码/测试及本页等文档属于其后的当前本地提交单元，以实际 HEAD 核对；App、工程、Config 与 QA 脚本属于另一执行者的未提交变更。恢复时核对实际 HEAD、全部差异和文件责任，不把进行中的原生接线当已验收或一并暂存 |
+| 验证边界 | 当前聚合包 Debug 328发现/执行，失败/跳过/未到达0，148文件源码摘要一致，类型正反例/helper及包静态检查通过；详见[聚合证据](#事项聚合与本地请求结果证据)。旧309例 Debug/Release 与规模实验作为原源码历史证据保留，不转作 schema3 性能证据；10万完整负载未通过，CoreData 大档未运行。App/交互式QA、多设备同步、安全恢复及生产选型尚未验收 |
+| 下一项实质工作 | 聚合包与文档单元完成后，继续完成既有 Mac App 的事项创建→列表/详情→编辑→完成/重开原生接线及实际验收；按钮与完整命令走同一链路，失败保留输入，不另建演示 App。交互式QA沿下述授权实现，当前不声称已启动/通过；不继续堆叠存储优化，不扩真实库、钥匙串、云或安装边界 |
 
-2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。本单元只记录此授权，尚未实现该事项接入或启动交互式 QA；后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
+2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。当前原生接入与交互启动处于独立未提交实现中，尚未完成运行验收；本页的包证据不证明已启动或通过交互式 QA。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
 ### CoreContracts 基线证据
 
@@ -252,6 +252,18 @@ journal仅有限兼容实证：两候选默认仍WAL；GRDB显式临时DELETE/FU
 
 独立代码关键路径只读复核通过，无阻断问题，逐135源SHA与报告对应已核实；复核仍保留限制：trace专测没有覆盖带正文写入的语句路径，空COMMIT的物理IO失败未注入，COMMIT附近关闭的全部调度及main/TEMP trigger下DML前stale未逐点专测，现有代码与回滚证据不能冒称这些运行分支全部验收。旧10万WAL casBusy/DELETE硬限、CoreData1000 warning及旧测量均保留；本轮10万完整工作负载仍未通过，不选定生产后端或关闭系统SQLite补丁、WAL/跨模式恢复、断电耐久、安全与同步门槛。App/真实资料库/钥匙串/云均未接入，不安装、不推送、不发布，完整goal尚未完成。
 
+### 事项聚合与本地请求结果证据
+
+2026-11-14 从 `e1133a2b201b3d692042dbbe5ac0629e8bffd0ba` 接续。新增 ApplicationCore 的 `TaskAggregatePersistencePort`、聚合值与窄领域准备，LocalData 实现一致详情、每页独立一致的有界 keyset 列表（1…200）、一次性事项定义/明确执行/初始说明的原子创建、标题与正文双 CAS 原子编辑及单执行完成/重开。正文继续用 ContentDocument/DocumentEdit，状态继续用 TaskOccurrence.applying；旧 Task/Document Port 的独立写语义与 CoreData 实现没有被冒充为聚合事务。
+
+`LocalTaskRequest` 使用既有 CommitRequestRef/CommitOutcome，同一库内请求输入、必要基线、结果与业务状态在同一 IMMEDIATE 事务保存。请求输入确定性编码并按 UTF-8 字面绑定；公开聚合/标题编辑相等性也区分组合字符形式。同身份同输入返回原 committed/noChange 结果，目标后来变更也不重做；错载荷拒绝，COMMIT 阶段不能确定结果时返回 indeterminate，沿原身份 resolve，不另造成功或普通失败。历史记录按原基线重新核对领域结果，而非重放到当前对象。请求载荷含合成正文，仅限临时库，不作为普通日志或生产保护格式。
+
+GRDB 仅新建 schema3，新增 task_requests 表及其完整准入/审计；旧 schema2 只读拒绝并保留原件，不做迁移。CoreData 仍为原 schema2，只支持旧 Task/Document Port，未实现新聚合端口。聚合提交完整前后审计，不借用旧单对象固定行数快速资格；ownedQueue/audit 保持 private，公开入口位于同文件扩展（432行），借出 queue 仍永久失去受控资格。具体边界与复用入口见[架构](architecture.md#事项聚合与本地请求结果)、[组件目录](component-catalog.md#共享纯值契约与包验证)。
+
+本轮沿 `quality_gate.py` 既有 `swift_package_gate.run_checks` 委派执行包阶段，使用原 build/.build.lock、同 build/AreaChainCore、strict resolved、Debug；未新增执行器，也未据此宣称整次 App 混合门禁通过。真实发现/逐例执行328例，失败/跳过/未到达0，新增 Lifecycle5、Failure6、Concurrency3、Integrity5 共19例；旧309全部回归，类型1正3反与 helper执行前后身份通过。148文件源码三次摘要一致为 `734e8bcf835618f1fcecdd8f2b93ad575d4d20a8212da0321750dfe5697276b3`，范围取报告 sourceFiles（全部包非生成文件和六个门禁/配置来源）；137个 Swift 源文件的包静态扫描是另一范围，SwiftLint、安全与注释检查均通过。产物 `build/areachain-task-aggregate-package.json` 及同名前缀 stdout/stderr、`build/areachain-task-aggregate-static.json` 不进入 Git。前两轮测试编译失败均为0执行，整改后上述最终证据才有效。
+
+新增实际场景覆盖两连接同请求仅一次提交、独立请求竞争双 CAS、定义或正文单边过期、正文/结果写入失败整组回滚、错库/错载荷/坏历史拒绝、旧格式保留、noChange 后目标变化仍返回原结果、连接关闭重开及反馈丢失后 resolve。独立最终只读复核通过，无必修，148源摘要与报告对应。连接重开不等于进程崩溃，DELETE 模式 COMMIT busy 不等于物理 I/O 故障；分页尚未专测另一连接在页内/页间变化，跨页不承诺冻结。新聚合操作尚无独立 SIGKILL/断电、Release/规模、生产授权/加密、Outbox、同步或多平台证据；旧探针/实验不能转作这些新路径的证明。App/工程/交互式QA 接入仍在独立未提交单元中，未完成运行验收；本包及相关文档按授权作为当前本地提交单元保存，实际身份以 HEAD 核对；不安装、不推送、不发布。
+
 ### 恢复上下文的方法
 
 1. 从 [项目规则](../AGENTS.md)和[技能路由](../skill-routing.md)进入本节，再读[已确认方向](#已确认的产品方向)、[协作约定](#主对话与子代理协作)、[未决事项](#未决事项与后续证据)及本次任务相关章节。
@@ -332,7 +344,7 @@ U01–U14 得出结论后，就地更新对应条目的结论、依据与状态�
 | 完整工程闭环 | 产品、架构、实现、测试、文档、Skills、复核、交付与维护共同重设计 |
 | 交付受众 | 完整重构先面向自己的设备和明确邀请的测试者，公开发行另作决定；不因此缩减功能或验收标准 |
 | 独立 Mac 更新默认行为 | 默认提示新版本，由用户选择安装；普通兼容版本自动安装只能作为明确开启的选项，不据此接管商店/TestFlight 的系统更新策略 |
-| 主对话统筹与子代理协作 | 当前对话继续统筹调度与结果决策，不另开项目聊天；阅读、修改、测试及证据回填交执行子代理，执行与独立只读复核子代理均采用 gpt-6.1-sol 与 medium 推理强度；不改变主模型或全局配置；最终相关验证后保留独立关键路径复核 |
+| 主对话统筹与子代理协作 | 当前对话继续统筹调度与结果决策，不另开项目聊天；阅读、修改、测试及证据回填交执行子代理，执行与独立只读复核子代理均采用 gpt-6.1-sol 与 high 推理强度；不改变主模型或全局配置；最终相关验证后保留独立关键路径复核 |
 
 “唯一”指同一职责有唯一来源，不要求所有逻辑放入一个类，也不要求所有窗口共用同一份临时状态。“唯一页面”指同一功能有权威内容定义和路由；不同平台与宿主可以复用内容并分别布局。
 
@@ -665,7 +677,7 @@ protocol AccessPort {
 
 #### 建议代码落点与文件责任
 
-建议先以单个 Packages/AreaChainCore 组织 CoreContracts、Domain、ApplicationCore 三个相互有向依赖的目标，后续具体存储/同步适配在职责验证后接入；当前已创建 CoreContracts、仅依赖它的 Domain 与测试 target；本轮新增仅依赖这两者的 ApplicationCore 结构化准备层，具体存储/平台适配尚未创建。应用继续是各平台原生宿主，不因共享包而改成服务端或 Web。以下列出最小接口交接的候选路径，不要求为每个 ID 或动作单独建文件，也不预先新增所有实现。
+建议先以单个 Packages/AreaChainCore 组织 CoreContracts、Domain、ApplicationCore 三个相互有向依赖的目标，后续具体存储/同步适配在职责验证后接入；当前已创建 CoreContracts、Domain、ApplicationCore、两个临时存储候选、共用编码与测试 target；聚合端口及 GRDB 本地请求结果已验证，平台原生接入另行推进。应用继续是各平台原生宿主，不因共享包而改成服务端或 Web。以下列出最小接口交接的候选路径，不要求为每个 ID 或动作单独建文件，也不预先新增所有实现。
 
 | 候选路径，均相对仓库 | 唯一责任 | 本次接口交接要证明什么 |
 |---|---|---|
@@ -674,23 +686,24 @@ protocol AccessPort {
 | Packages/AreaChainCore/Sources/Domain/TaskDefinition.swift；TaskOccurrence.swift；OccurrenceTransitions.swift；TaskPlanning.swift；TaskTargetSelection.swift；DomainValidation.swift | 本轮领域负责人 | 当前实现稳定事项/执行、独立时间值、状态转换及冻结选择；只使用 CoreContracts/Foundation |
 | Packages/AreaChainCore/Sources/Domain/TaskHierarchy.swift；OccurrenceHierarchy.swift；GroupCompletion.swift | 本轮领域负责人 | 定义与执行层级分离；同库单父无环；冻结根及活后代、拒绝不完整覆盖、逐项保留终态，复用单项完成规则；不接持久提交或 App |
 | Packages/AreaChainCore/Sources/Domain/ContentContracts.swift；MutationContracts.swift；QueryContracts.swift | 领域契约负责人 | 代表性对象/表格/关系值、合法修改和查询含义；不从当前 SwiftData 模型复制持久化实体作为接口 |
-| Packages/AreaChainCore/Sources/ApplicationCore/ActionContracts.swift；CompletionInputs.swift；CompletionPlans.swift；CompletionPreparer.swift | 统一调用负责人 | 当前实现单项/整组完成的类型化声明、草稿和领域预览；命令/按钮等价准备仅由测试夹具验证；无文本解析、提交接纳、真实授权或业务写入 |
+| Packages/AreaChainCore/Sources/ApplicationCore/ActionContracts.swift；CompletionInputs.swift；CompletionPlans.swift；CompletionPreparer.swift | 统一调用负责人 | 既有单项/整组完成的类型化声明、草稿和领域预览及独立文本解析；本行不是新聚合端口的提交入口，完整动作运行时/真实授权尚未实现 |
+| Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePersistencePort.swift；TaskAggregatePreparation.swift；Packages/AreaChainCore/Sources/LocalData/TaskAggregateCommit.swift；TaskAggregateReads.swift；TaskAggregateWrites.swift；TaskRequestRecord.swift；Packages/AreaChainCore/Sources/TaskStoreCoding/TaskAggregateCoding.swift；StoredDocumentEdits.swift | 事项聚合负责人 | 已实现临时 GRDB 一致读、原子聚合与本地请求结果，328例及独立复核通过；不冒称 CoreData、新整组提交、App或生产安全运行时已接入 |
 | Packages/AreaChainCore/Sources/ApplicationCore/RuntimeContext.swift；Ports.swift | 运行时与端口负责人 | 本机能力、访问/提交/资源/查询端口及失效边界；不会因声明 handle 就宣称真实授权安全 |
 | Packages/AreaChainCore/Tests/AreaChainCoreTests/ContractExamples.swift | 独立预期与夹具负责人 | 固定上表输入、预期和禁止效果；不导入被测实现来生成正确答案 |
 | 同一测试目录的 IdentityContractTests.swift、InvocationContractTests.swift、CommitAndQueryContractTests.swift、ResourceContractTests.swift | 对应实现责任人，交集由主对话协调 | 适用值规则和 fake 契约用例实际发现/执行，明确未覆盖磁盘/安全/真实系统 |
 | scripts/quality_gate.py、scripts/swift_test_scope.py、scripts/check_workflow.py 及各自 scripts/tests 测试 | 现有门禁负责人 | 新包路径、实际测试到达和依赖检查纳入唯一入口；不能沿旧路径匹配后把零测试当通过 |
 | AreaChain.xcodeproj/project.pbxproj、AreaChain/App 下实际启动装配文件、相关文档/三个项目技能 | 主对话指定的单一集成负责人 | 只有接入步骤明确后改动，保持现状/目标与运行环境一致，不为添加普通文件机械改工程 |
 
-表中同一行后续短文件名属于该行首个目录。实际派发前将选中的路径逐个展开、核对存在性/他人改动并指定具体负责人；本轮执行子代理已按单一文件责任分别实现 Packages 纯值包与现有门禁；App/工程及高风险系统边界仍未改变。新路径是否适合由共享编译与工程实验验证，若调整则就地更新本表，不维持两套平行核心。
+表中同一行后续短文件名属于该行首个目录。实际派发前将选中的路径逐个展开、核对存在性/他人改动并指定具体负责人；当前聚合单元已实现并验证 Packages 窄端口与临时GRDB；App/工程/QA接入属于独立未提交单元，运行证据另行验收，高风险系统边界不扩大。新路径是否适合由共享编译与工程实验验证，若调整则就地更新本表，不维持两套平行核心。
 
 允许开始相应实现后，公共身份和独立样例先成为共同输入，领域值与应用端口据此协作；实际数据、安全与平台适配按后文验证依赖进入。实现者负责本职责测试，最终相关编辑后由主对话调度验证并交不同责任的代理只读复核；接口草案通过审阅不等于这些代码已经实现。
 
 #### 最短实施交接
 
-- 当前单元：构造审计与DML前拒绝资格复用，文件与同源309例、1万通过/10万未完成证据见[本单元记录](#构造审计与写入前拒绝的资格复用)；不继续扩大存储优化或调整实验预算。
-- 后续范围：先贯通同库同事务的事项聚合与本地请求结果，再做原生接线；沿既有值端口、Domain规则和临时候选推进，不扩通用框架。具体文件责任与可执行验收由主对话有界派发，不把本条当作全部模块修改授权。
+- 当前单元：事项聚合与同事务本地请求结果，文件与同源328例、独立复核及限制见[聚合记录](#事项聚合与本地请求结果证据)；源码与文档按授权作为当前本地提交单元保存，不继续扩大存储优化或调整实验预算。
+- 后续范围：完成进行中的原生事项接线，验证按钮与完整命令同一业务链、草稿保留及结果核对；复用新聚合端口，不嵌套旧公开写入口，不扩通用框架。App/工程/QA 文件属于另一执行者，本包单元不一并暂存。
 - 验收：声明真实编译、相关用例实际执行且无跳过，报告发现/执行/失败/未到达数；事项链路检查成功、重复请求、过期修订、事务失败与结果保留，普通完成只改当前执行、整组保持冻结范围与闭合校验，不伪造部分成功。
-- 原生边界：交互式隔离QA已有[明确授权与限制](#接续入口与当前状态)，仍待实现；只用独立身份和显式临时合成资料库，不接日用数据/钥匙串/云、不自动安装，真实界面结果另行取证。
+- 原生边界：交互式隔离QA已有[明确授权与限制](#接续入口与当前状态)，原生实现及验收仍在进行；只用独立身份和显式临时合成资料库，不接日用数据/钥匙串/云、不自动安装，真实界面结果另行取证。
 - 收尾：最终源码适用门禁后由未参与实现者独立只读复核关键路径；有必修则整改、重验并复核，结果就地回填后按授权精确本地提交。长实验warning、旧失败及未验证能力不能被局部通过覆盖。
 - 整体交付：继续满足[完整重构条件](#整体交付的完成条件)，当前包测试和临时库证据不证明生产选型、App接入、安全/同步/恢复、多平台或完整范围已交付。
 
