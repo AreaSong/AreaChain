@@ -18,7 +18,8 @@ struct CoreObjectPreviewView: View {
                     CoreResourcePreviewView(workspace: workspace, presentation: resource)
                     backlinkList
                 }
-            }.accessibilityIdentifier("content.object.preview")
+            }.accessibilityElement(children: .contain)
+            .accessibilityIdentifier("content.object.preview")
         } else if let preview = workspace.preview {
             DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
                 HStack(alignment: .firstTextBaseline, spacing: DaybookSpacing.sm) {

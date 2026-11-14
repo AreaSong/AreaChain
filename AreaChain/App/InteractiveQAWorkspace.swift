@@ -13,6 +13,7 @@ import SwiftUI
     let tasks: CoreTaskSession
     let records: CoreRecordSession
     let resources: CoreResourceSession
+    let ocr: CoreOCRSession
     let workspace: CoreWorkspaceSession
 
     init(descriptor: InteractiveQASessionDescriptor) throws {
@@ -24,6 +25,8 @@ import SwiftUI
         tasks = CoreTaskSession(port: opened, library: library)
         records = try CoreRecordSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
         resources = CoreResourceSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
+        ocr = CoreOCRSession(port: opened, resources: opened, library: library, commandBuffer: tasks.commandBuffer,
+            outputs: CoreOCROutputs(tasks: opened, records: opened))
         let sourceRoot = descriptor.root.appendingPathComponent("ResourceSources", isDirectory: true)
         try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
         let sourceInfo = try sourceRoot.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
@@ -32,7 +35,7 @@ import SwiftUI
             throw InteractiveQASessionDescriptor.Failure.invalidSession
         }
         workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened,
-            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot))
+            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr)
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -40,13 +43,15 @@ import SwiftUI
                 path: self.descriptor.root.appendingPathComponent("session.json").path,
                 identifier: self.descriptor.bundleIdentifier)
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
-            guard self.workspace.resourceWork == nil else { throw CoreResourceFailure.unresolvedRequest }
+            guard self.workspace.resourceWork == nil, !self.ocr.isBusy else { throw CoreResourceFailure.unresolvedRequest }
             self.workspace.cancelSearchBeforeStoreClose()
             try self.store.close()
             let next = try TemporaryTaskStore(temporaryRoot: current.root, scope: .init(library: library))
             self.store = next
             self.records.replacePort(next)
             self.resources.replacePort(next)
+            self.ocr.replace(port: next, resources: next)
+            self.ocr.outputs?.replace(tasks: next, records: next)
             self.workspace.replaceObjectPort(next)
             self.workspace.replaceSearchPort(next)
             _ = self.records.refresh(); _ = self.resources.refresh()

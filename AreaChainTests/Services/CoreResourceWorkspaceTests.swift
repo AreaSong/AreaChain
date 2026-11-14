@@ -302,8 +302,11 @@ struct CoreResourceWorkspaceTests {
     let resourcePort: CoreResourceWorkspacePort
     let searchPort: CoreSearchBarrierPort
     let workspace: CoreWorkspaceSession
+    let ocr: CoreOCRSession?
     let sourceRoot: URL
-    init() throws {
+    init(ocr enabled: Bool = false, ocrPort: ((TemporaryTaskStore) -> any OCRPersistencePort)? = nil,
+         ocrResources: ((TemporaryTaskStore) -> any ResourcePersistencePort)? = nil,
+         outputRecords: ((TemporaryTaskStore) -> any RecordPersistencePort)? = nil) throws {
         task = try CoreTaskSessionFixture()
         sourceRoot = task.root.appendingPathComponent("ResourceSources")
         try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: false)
@@ -311,9 +314,12 @@ struct CoreResourceWorkspaceTests {
         searchPort = CoreSearchBarrierPort(task.store)
         resourcePort = CoreResourceWorkspacePort(task.store)
         resources = CoreResourceSession(port: resourcePort, library: task.library, commandBuffer: task.session.commandBuffer)
+        ocr = enabled ? CoreOCRSession(port: ocrPort?(task.store) ?? task.store, resources: ocrResources?(task.store) ?? task.store,
+            library: task.library, commandBuffer: task.session.commandBuffer,
+            outputs: CoreOCROutputs(tasks: task.port, records: outputRecords?(task.store) ?? task.store)) : nil
         workspace = CoreWorkspaceSession(tasks: task.session, records: records, objects: task.store,
             navigation: WorkspaceNavigation(boardSelection: BoardSelection()), searchPort: searchPort,
-            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot))
+            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr)
         workspace.navigation.selectedTab = .attachments
     }
     func command(_ source: String) -> Bool { task.session.commandDraft = source; return task.session.submitCommand() }
@@ -357,6 +363,7 @@ final class CoreResourceWorkspacePort: ResourcePersistencePort, @unchecked Senda
         let barrier = CoreSearchBarrier(); openings[object] = barrier; barriers.append(barrier); return barrier
     }
     func releaseAll() { lock.lock(); let values = barriers; lock.unlock(); values.forEach { $0.release() } }
+    func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead { try store.openResourceVersion(reference) }
     func openResource(_ reference: ContentReference) throws -> ResourceRead {
         lock.lock(); let barrier = openings.removeValue(forKey: reference.object); lock.unlock()
         let value = try store.openResource(reference); barrier?.pause(); return value

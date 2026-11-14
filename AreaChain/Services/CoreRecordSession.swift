@@ -303,11 +303,15 @@ final class CoreRecordSession {
             if draft.title.utf8.elementsEqual(title.utf8) { draft.title = saved.metadata.title ?? "" }
             if draft.dayText == day { draft.dayText = CoreRecordDates.key(saved.metadata.day) }
         case .command(let source):
-            let reference = saved.metadata.reference.object
-            if let draft = drafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != saved {
-                drafts[reference] = try CoreRecordEditDraft(saved)
-            }
+            try synchronizeCleanDraft(saved)
             commandBuffer.acknowledge(source)
+        }
+    }
+
+    func synchronizeCleanDraft(_ saved: RecordAggregateSnapshot) throws {
+        let reference = saved.metadata.reference.object
+        if let draft = drafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != saved {
+            drafts[reference] = try CoreRecordEditDraft(saved)
         }
     }
 

@@ -41,7 +41,28 @@ AreaChain 既是菜单栏上的轻量随手待办本，也是支持沉浸规划�
 
 重复导入同字节会生成独立资源对象；在引用选择器选已有资源才共用对象。current跟随当前版本，fixed只读确切字节版本，缺失不会跳到当前；移除引用不删除资源。搜索只资源自身名称/备注，不搜索文件字节/PDF全文/OCR。图片、PDF指定页和有界纯文本可预览，其它格式或超内联预算明确显示预览能力不足，不外部打开或当作空文件。64MiB仅内联预算，来源导入支持分块，不是资源总大小上限。
 
-同对象脏稿先保存或明确丢弃；未知提交用 `resource.resolve/retry` 核原请求，不重造对象。`resource.abandon` 仅在明确尚未形成提交请求且不在处理中时可用，解除该prepare而保留草稿；来源变化可重新选择后再保存，unknown不能通过放弃绕过核对。PDF翻页后按钮/完整 `content.close` 返回原查询/结果。此能力尚未替换生产附件路径，不含资源OCR、截图捕获、回收/永久删除、跨重启pending恢复或持久业务撤销；实际证据见[资源原生验收](redesign.md#普通合成资源的原生验收)。以下章节继续描述原生产运行路径。
+同对象脏稿先保存或明确丢弃；未知提交用 `resource.resolve/retry` 核原请求，不重造对象。`resource.abandon` 仅在明确尚未形成提交请求且不在处理中时可用，解除该prepare而保留草稿；来源变化可重新选择后再保存，unknown不能通过放弃绕过核对。PDF翻页后按钮/完整 `content.close` 返回原查询/结果。该资源单元没有替换生产附件路径；OCR限定接入见下节，截图捕获、回收/永久删除、跨重启资源pending恢复及持久业务撤销仍未接；实际证据见[资源原生验收](redesign.md#普通合成资源的原生验收)。
+
+### 显式本机OCR QA
+
+在原资源预览选择“识别当前页/所有页面”，或以多个资源名发完整命令。只读取固定受管版本，不访问原文件路径；识别/修正本身不会创建记录或事项，文字中的命令/链接也不会自动执行或访问。
+
+```text
+/ocr recognize "图片A" "扫描PDF"
+/ocr recognize "扫描PDF" --pages 2
+/ocr page @current --page 3
+/ocr revise @current --page 3 --text "明确修正后的文字"
+/ocr new-record @current --title "合并结果"
+/ocr new-task @current --title "明确事项标题"
+/ocr append-record @current --target "已有记录"
+/ocr append-task @current --target "已有事项"
+```
+
+recognize的--pages是各来源的页范围；page/revise的--page是按输入顺序展开后的第N个结果，行中另显示其来源自己的页码。默认优先简中/英文混合，实际引擎/配置随结果保存；当前实现整图、EXIF归一及有界PDF栅格，不承诺任意语料无错/专业表格/自然阅读顺序。结果页选择会同步固定来源及实际页预览，源不可用显示错误，缺旧版不回current。
+
+新建记录明确合并为一条，按来源/页标题分段并附fixed资源引用；这些引用固定版本，不是PDF页锚。新事项标题必填；追加保原正文/表格，目标或OCR草稿已变/dirty时先处理冲突。原观察与人工修订分开，尚未保存修订不会被默默当最新基线。失败/取消保前页结果，resume仅继续未完成页；无文字是有效结果。
+
+输出结果未知时先核原请求，勿重新发新建/追加。每条持久输出行显示目标/源修订/完整请求身份，normal reopen后默认未核对，使用“核对原输出/重试原输出”仍消费原payload；后修订不会重算旧请求。完整命令可用 `ocr output-resolve/output-retry @current --request <Request UUID> --invocation <Invocation UUID>`，请求UUID歧义必须限定；OCR自身未知用 `ocr resolve/retry`。旧UI来源与读取晚回调不取消新意图，关闭未完成的揭示不会把旧页拉回。实际范围/失败与限制见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。以下章节继续描述原生产运行路径。
 
 ## 1. 启动与呼出
 

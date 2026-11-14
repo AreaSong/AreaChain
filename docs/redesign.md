@@ -8,18 +8,18 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 ## 接续入口与当前状态
 
-更新日期：2026-11-14。此节用于主对话、子代理或接续对话恢复工作，目标与决定仍以本页对应章节为唯一来源。接续时先核对当前用户指令和工作区；这里的状态记录不是永久有效的执行授权或验证结果。
+更新日期：2026-11-15。此节用于主对话、子代理或接续对话恢复工作，目标与决定仍以本页对应章节为唯一来源。接续时先核对当前用户指令和工作区；这里的状态记录不是永久有效的执行授权或验证结果。
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 从资源App提交 `21ecf30391a0fe012664712a2ad1c54f631009a0` 干净基线接续；OCR结果/修订/恢复及fixed有界读取包侧已实现，424包例通过。当前先保存28包路径与必要文档，提交后以HEAD该包单元接续；OCR App目标/UI全链仍独立dirty未最终验收，生产与完整重构未完成 |
+| 所处状态 | OCR包已在 `5fa7342431603226457f0df35c5ff2bbec3761b1` 独立保存；后续同App本机识别/逐页修订/明确目标/原请求恢复已有服务、原生与同库CUA限定证据，App单元正精确本地收尾。见[OCR原生验收](#普通合成ocr的原生验收)；生产与完整重构仍未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | OCR包28路径/424例/220源866afd及helper证据见[OCR包证据](#普通合成ocr结果包证据)；必要既有文档同精确清单保存，排除App、build、截图、合成库和个人配置，不自引用hash。原资源398/200源a17e、脚本391及App1391/98e855原生证据按旧单元解释 |
-| 验证边界 | 当前424实际执行含26新增，type/helper/静态及独立包复核通过；FIFO red与20922编译0保留。OCR App62263的19实例仅中间轮，目标/UI完整链未最终验收；原资源59服务+4渲染+1输入/CUA正常重开证据不移作OCR通过。无OCR质量/性能/跨OS、真人IME、强杀/断电、真实库/私密云或完整流程验收 |
-| 下一项实质工作 | 完成OCR本机识别→逐页结果/人工修订→明确目标保存/unknown恢复的真实原生链；显式多页新建一条Record、分来源页并保fixed引用，识别不隐式写目标。截图/clipboard/自动串联、收藏、全文索引、回收清理、持久整组及完整动作运行时仍保留；真实库/钥匙串/云/安装边界不变 |
+| 源码参照 | 包424/220源866afd按已提交单元复用；OCR App服务73的1350/ec204与修后导航19/原生4+1/CUA的1352/b77c分别记录，不拼成单次全源通过。最终精确App/资源/测试/docs清单排除已提交包、build/截图/合成库/个人配置，不自引用hash |
+| 验证边界 | 包424与App服务73、修后定向19、受影响原生4+1及真实CUA各自实过，旧AX red/编译0/页错位partial保留。简中/英文/混合及67,113,170-byte TIFF是明确合成样本证据，不保证任意语料质量、性能或跨OS；unknown仅受控wrapper，真人IME/强杀断电/真实库私密云/完整流程仍未验 |
+| 下一项实质工作 | 限定OCR链本地保存后，继续已确认截图→独立Resource→明确引用Task/Record→显式OCR；捕获权限/来源选择与目标写入另按边界核定，不触真实屏幕凑证据。clipboard、自动串联、收藏、全文索引、回收清理、持久整组和完整动作运行时仍待；真实库/钥匙串/云/安装边界不变 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
@@ -393,7 +393,25 @@ bindings不可覆盖地保存完整目标请求及OCR源修订，后修订仍可
 
 旧 `build/areachain-ocr-reader-fifo-before.json` 实1方法失败：无writer FIFO卡在阻塞open，prompt超时后仅本测试救援writer解除并join，1.259秒正常退出，不靠900秒外层timeout或当pass；修后3入口FIFO实际passed。旧 `build/areachain-ocr-complete-targeted.json`（20922）为新增测试3处try缺失、编译0执行，修后26才是完整新增回归；较早14通过仅其当时源，不套最终220源。连接重开与DELETE busy不称进程崩溃/断电。
 
-OCR App62263实际19实例仅中间轮，后续目标/动作/UI仍独立dirty未最终验收；包不验证Vision语言质量、原生输入或真实串联。仅普通合成来源，无网络识别、私密转换、真人文件权限、云/密钥、生产迁移、性能/大规模或跨OS验收。截图/clipboard、OCR普通全文索引、自动串联及完整流程继续后续接同契约；不安装、不推送、不发布。
+该包提交时OCR App62263实际19实例仅中间轮；后续限定本机链见[OCR原生验收](#普通合成ocr的原生验收)，不倒填成包已验证Vision质量、原生输入或真实串联。仅普通合成来源，无网络识别、私密转换、真人文件权限、云/密钥、生产迁移、性能/大规模或跨OS验收。截图/clipboard、OCR普通全文索引、自动串联及完整流程继续后续接同契约；不安装、不推送、不发布。
+
+### 普通合成OCR的原生验收
+
+2026-11-15 从包基线 `5fa7342` 接续，仅在同App显式合成QA贯通真实Vision→持久结果/修订→明确Task/Record→原请求恢复；原Resource预览中18动作/两个结果面板，不另建App/页面，不自动把文字当命令或新建对象。本机实际query支持accurate/revision3的zh-Hans/en-US，简中、英文及混合自生成图、扫描型两页PDF分别识别。原confidence/归一左下位置/engineSequence与配置/来源版本保留，不伪造阅读顺序；整图/EXIF归一实现不冒充区域/额外旋转、多帧或专业表格支持，见[装配](architecture.md#ocr的显式qa装配)。
+
+严格服务44983实际59方法/73实例全过、零跳过失败，覆盖adapter/session/outputs/recovery及受typed clean ACK影响的原Task/Record/DocumentEditor消费者；1350前置输入 `ec204e3beb79de8dedcba3e1e863106c73dd276ac6e905ff935c3a714b5f67a1` 前后无变化，见 `build/ocr-service-union-evidence.json`。包括回baseline新输入代次、真实外连接页/仅job修订旧CAS、明确rejected且job缺失出口、source/More来源隔离、未知resume冻结投影、bind已存/未存unknown时target0、完整原payload后修不重算、unknown未核对先关库后fresh Store/Session/Outputs从source发现恢复且不重复、双owner clean/lateDirty及历史receipt读当前R2不降、请求UUID跨Invocation拒歧义。平台SHA绑定/精确Int/像素与rowBytes溢出先拒反例亦保留。
+
+真正4096²未压缩TIFF编码及入库均67,113,170 bytes，超64MiB时ResourceRead.bytes=nil；固定受管随机读取仍真实识别LARGE FIXED RESOURCE，像素4096²，非2048预览降采样。实际附件 `build/ocr-native-first-attachments/94597B3A-2BA3-4823-83B0-DD4C258BFFD8.json` 保存bytes/digest/fixed来源/页/真实配置；88857 adapter10方法/12实例实过。这不是性能或任意大小OCR承诺；当前300DPI/24MP/12000边能力不足明确budget，不静默降质或整文件Data/原路径fallback。
+
+CUA原9FE304A7-E109-4F03-B39D-E26E85A4FE13会话最初发现：点PDF2只切文字却仍看Alpha。保留partial且正常退出94048（exit0/completion），53886两真实导航反例实2失败后窄修完整OCRInputPage/fixed/page与visibleSource、previewID/selection generation、独立job-read viewGeneration和success/error/close待揭示门禁。修后98460导航6+受影响Session10/Recovery3共18方法/19实例全过；1352前置 `b77cfe5b120484e8d7c0b19db7729ddac3c77cf02e33bd89def07cc7d6c886a9` 前后无变化，见 `build/ocr-navigation-green-evidence.json`。实际read+visual PDF2/count2、首explicit2/open、旧成功/错误、完成回调已读未揭示close、源不可用不留旧图/回current及OCR数据不变均触达；此后未重旧73，按未变实现范围复用。
+
+当前源原生2235四语言主题参数（每例正常/最小尺寸与持久binding unverified/完整身份/恢复按钮）及单独69093输入1例均实过，1352/b77c前后/current无漂移，见 `build/ocr-navigation-native-rendering-evidence.json`、`build/ocr-navigation-native-input-evidence.json`。markedText防提交、独立原生insert/undo/redo/明确修订保存为程序化AppKit，不称真人IME；原生宿主PNG已实际查看，flat AX dump只证四命名AXGroup/子按钮可达，不声明具体四层parent链。
+
+新interactive20413实物校验见 `build/ocr-navigation-interactive-identity.json`：exe `a84634f523e13f96b19adbde287e3332b916c752d14f5b935cb8b728ca9ea019` /debug dylib `e9fa1483ac237069817ded9603811f1fe1d196856d66924afba2b4e89c2a5237`，QA/interactive/仅sandbox+get-task-allow。真实CUA在原9FE同库（不换库避错）重选PDF2，正确显示Two page PDF/Page2of2及第二页中文栅格；完整命令修正第三结果，原OCR保留；显式new-record只建Combined OCR QA一条，三源页heading/三fixed引用、修正文中/task仍纯数据，点击Alpha引用打开原图。normal quit96176 exit0后同库重开91214，从来源结果列表发现原job/binding，默认未核对、原Invocation/Request/sourceRevision不变；实际按钮Check/Retry确认原结果不重复。最后normal quit/exit0、精确会话无PID/completion完成。退出后只读实证schema6：resources2/jobs1/records1/tasks0/occurrences0；binding1、payload SHA `0d9b1a8cdc41220540e77f97f9c3a3128cdf532cfea0952e2fe75e5c5f0ee2b2` 与原target ledger/记录吻合，1352/b77c后验0变化，见 `build/ocr-final-cua-evidence.json`。CUA截图inline实际看，与本地宿主PNG分开；CoreGraphics PDF探测warning保留。
+
+中间red不改写：20828嵌套throwing宏、27444误RequestID类型均编译0；27212中间26通过但没有完整前置source清单，不当最终严格证据。88857/22671四渲染参数均缺AX子树，但实际PNG面板已显示；按逻辑分区暴露真实contain组/保子按钮后29968中间4过，未伪补其缺的前置identity。64087额外诊断表达式类型检查超时0执行，撤回额外诊断后13744严格4过/70892输入1过；页导航后又按影响重2235/69093，不混源拼总数。上述73、19、12、4+1/CUA各层不相加冒充一次全量。
+
+限制：仅明确临时普通合成来源，不接真实库/屏幕、网络识别、私密转换、钥匙串/云/生产迁移或安装发布；CoreData无OCR，跨OS/任意语料质量/性能/强杀断电未验。真实unknown/延迟竞态靠real-store受控port wrapper/屏障而非CUA故障注入；本轮没有新故障面板。fixed引用仅版本无PDF页锚，页号在正文标题。当前fixed-source发现不等于跨版本历史聚合，OCR作业不进普通全文索引；截图/clipboard/自动串联、专业表格/阅读顺序/翻译总结仍后续。包424/220源及helper按已提交单元同源复用；最终App docs/static `build/ocr-app-final-quality.json` 全过，实际又运行391脚本（8.596秒）通过；随后仅事实回填再核workflow/diff，不写成重跑424。
 
 ### 恢复上下文的方法
 
@@ -831,8 +849,8 @@ protocol AccessPort {
 
 #### 最短实施交接
 
-- 当前单元：OCR包28路径/424例/220源866afd已验证，精确包+必要docs本地收尾，见[OCR包证据](#普通合成ocr结果包证据)；App19实例仅中间轮，排除独立dirty，不追加视觉优化。
-- 后续范围：完成OCR识别/逐页修订→明确目标→原请求恢复的原生全链，再接截图/clipboard/自动串联及完整事项互联；多页显式新Record一条分源页+fixed引用，不隐式写入。保留旧CAS、失败输入及旧bindings，各单元证据不互相替代。
+- 当前单元：OCR包已在5fa7342独立保存，App服务73/修后导航19、原生4+1与同库CUA已分别取证，见[OCR原生验收](#普通合成ocr的原生验收)。实现冻结，精确App/必要docs本地收尾，不追加视觉优化。
+- 后续范围：继续截图→独立Resource→明确引用Task/Record→显式OCR，捕获权限/来源与目标写入另核；clipboard/自动串联及完整事项互联保留。多页显式新Record一条分源页+fixed引用，识别不隐式写入；保留旧CAS/失败输入/旧binding，各层证据不替代。
 - 验收：声明真实编译、相关用例实际执行且无跳过，报告发现/执行/失败/未到达数；事项链路检查成功、重复请求、过期修订、事务失败与结果保留，普通完成只改当前执行、整组保持冻结范围与闭合校验，不伪造部分成功。
 - 原生边界：交互式隔离QA已有[明确授权与限制](#接续入口与当前状态)，本机限定证据已取得，整体缺口仍保留；只用独立身份和显式临时合成资料库，不接日用数据/钥匙串/云、不自动安装，真实界面结果另行取证。
 - 收尾：最终源码适用门禁后由未参与实现者独立只读复核关键路径；有必修则整改、重验并复核，结果就地回填后按授权精确本地提交。长实验warning、旧失败及未验证能力不能被局部通过覆盖。

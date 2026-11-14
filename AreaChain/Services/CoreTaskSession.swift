@@ -252,14 +252,18 @@ final class CoreTaskSession {
                 if editing == reference { editing = nil }
             }
         case .command:
-            let reference = output.occurrence.reference
-            if let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != output {
-                editDrafts[reference] = CoreTaskEditDraft(output)
-            }
+            synchronizeCleanDraft(output)
             finishCommand(pendingOrigin)
         case nil: break
         }
         if let pendingCommand { commandBuffer.acknowledge(pendingCommand) }
+    }
+
+    func synchronizeCleanDraft(_ output: TaskAggregateSnapshot) {
+        let reference = output.occurrence.reference
+        if let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != output {
+            editDrafts[reference] = CoreTaskEditDraft(output)
+        }
     }
 
     private func finishCommand(_ origin: CoreTaskDraftOrigin?) {

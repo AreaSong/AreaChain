@@ -97,7 +97,19 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 bindings追加保存OCR源修订和完整typed目标请求，旧payload不可覆盖；后续人工修订产生新的OCR修订，明确新输出用新目标请求追加关联，不永久锁死结果或要求重跑OCR。bind本身不写目标，原目标unknown先核对，不能拿后修文字重建已发payload。[OCRRecordPreparation](../Packages/AreaChainCore/Sources/ApplicationCore/OCRRecordPreparation.swift) 仅准备一条新记录或append-only DocumentEdit：按调用方冻结的来源/页标题分段，保fixed资源引用，不复制bytes、不覆盖notes/已有正文。新标题/归属日/时刻由明确准备输入固定；追加仍须原aggregate双CAS。页号保存在结果及标题，RelationRef仍只对象/版本，没有PDF页锚，不宣称点击直达该PDF页。
 
-424包例/220源及FIFO red、编译0边界见[OCR包证据](redesign.md#普通合成ocr结果包证据)。App62263仅19实例中间轮，OCR目标/UI全链仍独立dirty未最终验收。仅普通临时合成资料与本机处理，未接云/私密转换、真实来源权限、通用流程引擎、OCR普通全文索引或生产授权；截图/clipboard/自动串联完整目标继续保留，性能、跨OS、强杀/断电未验。
+424包例/220源及FIFO red、编译0边界见[OCR包证据](redesign.md#普通合成ocr结果包证据)。App62263的19实例是历史中间轮；后续限定本机链见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。仅普通临时合成资料与本机处理，未接云/私密转换、真实来源权限、通用流程引擎、OCR普通全文索引或生产授权；截图/clipboard/自动串联完整目标继续保留，性能、跨OS、强杀/断电未验。
+
+### OCR的显式QA装配
+
+[CoreOCRVisionRecognizer](../AreaChain/Services/CoreOCRVision.swift) 使用本机Vision accurate/revision3，运行时核支持revision与实际语言列表，显式优先zh-Hans/en-US，不静默换语言/版本。[CoreOCRPageRecognizer](../AreaChain/Services/CoreOCRPageRecognizer.swift) 只从ResourcePort取得固定受管版本；[CoreOCRRasterizer](../AreaChain/Services/CoreOCRRaster.swift) 解码前以≤1MiB分块核digest，用CGDataProvider随机回调供像素解码，不退原路径/整文件Data。PDF采用明确300DPI、24MP/12000边当前实现能力，超出拒绝而非按2048预览上限降质；尺寸精确转换与乘法溢出检查先于分配。图像按EXIF归一，保实际尺寸/来源方向；当前平台入口只实现整图/up输入，区域/额外旋转与多帧没有冒充支持。无文字、坏页/预算、取消分别反馈；observations保真实confidence、归一左下坐标与engineSequence，不伪造readingOrder。
+
+[CoreOCRSession](../AreaChain/Services/CoreOCRSession.swift) 在原InteractiveQAWorkspace注入同库端口与buffer，[CoreOCRResultsPanel](../AreaChain/Features/Content/CoreOCRResultsPanel.swift) 仅嵌既有资源预览。多源和页顺序/fixed版本先冻结，逐页识别并保存；失败/取消保已存页而停，明确resume只处理未完成页，重开未完成不报成功。原observations与人工修订分开；修订草稿保原job级CAS与输入代次，回baseline仍是新输入，晚ACK/外连接新修订不自动吞掉或升CAS。未知OCR提交保原请求核对；pending来源页/操作摘要在登记时冻结，后续job完成仍可见；列表及More绑定source/代次/cursor，不把A条目拼入B。
+
+结果页选择、首次指定页及open成功揭示都传完整OCRInputPage，固定版本和input.page与visibleSource同步。previewID/selection generation及独立job-read generation在入口拒旧UI、成功/错误晚回调；已完成读取但尚未揭示时close同样失效旧意图。来源不可用只显示该fixed/page错误，不留旧图/回current，亦不改变OCR/target数据。这是应用内部页导航；持久RelationRef仍无PDF页锚。
+
+[CoreOCRTargetPreparation](../AreaChain/Services/CoreOCRTargetPreparation.swift) 复用包OCRRecordPreparation与原Task/Record聚合规则；仅明确输出才冻结完整请求。默认新Record一条，按来源/页码标题分段及fixed资源引用；新Task标题显式，append保已有富正文并走原双CAS，同对象dirty拒覆盖。[CoreOCROutputs](../AreaChain/Services/CoreOCROutputs.swift) 在job耐久bind完整payload/源修订后才提交目标；bind未知尚未确认时target调用为0，核对未找到也不绕过。目标unknown用原request先resolve，不用后修文字重算，不重复append。真实成功回执单独确认效果，再读权威当前目标并复用Task/Record的clean ACK；精确Task执行/Record对象同步，晚dirty保输入旧CAS，历史回执不降级当前clean编辑器，刷新失败不抹成unknown。
+
+[CoreOCROutputPanel](../AreaChain/Features/Content/CoreOCROutputPanel.swift) 始终列出每个持久binding的目标/操作/源修订及完整Invocation+Request，重开states空仍显示未核对与同typed核对/重试入口。确认耐久的unknown意图可重开从source发现恢复；未确认OCR请求或唯一草稿仍拦关闭。结果/输出/资源预览采用实际AX逻辑组，保子按钮可达；识别文字不自动进入命令执行或普通全文索引，明确写入Task/Record后才按其既有正文检索。原生与CUA范围/失败证据见[OCR原生验收](redesign.md#普通合成ocr的原生验收)，不扩大来源授权或生产边界。
 
 ### 当前资料库自身文字搜索
 

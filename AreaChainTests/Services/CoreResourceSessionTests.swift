@@ -402,6 +402,7 @@ private final class ResourceSessionFaultPort: ResourcePersistencePort, @unchecke
     func readResource(_ reference: ObjectRef) throws -> ResourceSnapshot? { try store.readResource(reference) }
     func readResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot { try store.readResourceTarget(lookup) }
     func listResources(limit: Int, after: ObjectID?) throws -> ResourcePage { try store.listResources(limit: limit, after: after) }
+    func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead { try store.openResourceVersion(reference) }
     func openResource(_ reference: ContentReference) throws -> ResourceRead {
         lock.lock(); mainThreadIO = mainThreadIO || Thread.isMainThread; lock.unlock()
         return try store.openResource(reference)

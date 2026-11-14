@@ -1,4 +1,5 @@
 import ApplicationCore
+import CoreContracts
 import SwiftUI
 
 /// 仅展示已核受管字节；PDF显示栅格页，没有链接执行或外部打开路径。
@@ -16,6 +17,7 @@ struct CoreResourcePreviewView: View {
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 if !read.snapshot.metadata.notes.isEmpty { Text(read.snapshot.metadata.notes).font(DaybookType.body).textSelection(.enabled) }
             }
+            ocrControls
             if let key = presentation.errorKey {
                 DaybookEmptyState(title: LocalizedStringKey(key), compact: true, alignment: .leading)
             } else if let visual = presentation.visual {
@@ -24,7 +26,30 @@ struct CoreResourcePreviewView: View {
                 Text("resources.processing").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("resources.preview")
+    }
+
+    private var fixedSource: ContentVersionRef? {
+        if let read = presentation.read { return read.content.reference }
+        if case .fixed(let version) = presentation.reference { return version }
+        return nil
+    }
+
+    @ViewBuilder private var ocrControls: some View {
+        if let ocr = workspace.ocr, let source = fixedSource {
+            HStack(spacing: DaybookSpacing.sm) {
+                Button("ocr.recognizePage") {
+                    workspace.invokeOCR(.recognize, input: .init(sources: [source], pages: .explicit([presentation.page]),
+                        previewID: presentation.id))
+                }
+                Button("ocr.recognizeAll") {
+                    workspace.invokeOCR(.recognize, input: .init(sources: [source], previewID: presentation.id))
+                }
+                Button("ocr.results") { workspace.invokeOCR(.results, input: .init(sources: [source], previewID: presentation.id)) }
+            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(ocr.isBusy)
+            if ocr.visibleSource == source { CoreOCRResultsPanel(workspace: workspace, ocr: ocr, previewID: presentation.id) }
+        }
     }
 
     @ViewBuilder private func visualContent(_ visual: CoreResourceVisual) -> some View {

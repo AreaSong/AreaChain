@@ -157,6 +157,10 @@ CI 与本地统一调用 `scripts/quality_gate.py`，不维护第二套检查逻
 
 普通合成资源的本机QA已有59服务实例、原生4渲染参数/独立输入1例与同库CUA/正常重开证据。精确口径、旧错误期待/失败、同步metadata读取及unknown仅wrapper等缺口见[资源原生验收](redesign.md#普通合成资源的原生验收)。包398同源复用；脚本391在intent-static阶段复用，最终docs-static实际另跑391例通过，两轮口径不混写；生产profiles、真人IME、强杀/断电、资源OCR/截图捕获与性能仍未被覆盖。
 
+OCR App本机限定证据按快照分层：严格服务73、页联动修后定向19、原生4+1与真实CUA，见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。旧AX red、编译0、partial CUA和缺前置identity中间轮保留；只改UI/测试附件时不重有效服务或包424，按未变SHA映射复用。67,113,170-byte TIFF为真实fixed有界流样本，不是性能/总大小承诺。
+
+本工具链多次实际出现throwing测试宏与复杂组合表达式编译失败；新增测试先在普通语句try取值、单独try #require，再以局部值#expect，避免把throwing宏嵌入短路运算。此窄写法不放宽断言、不新增检查器，也不把0执行算通过。
+
 ## 环境、配置与依赖
 
 - 最低要求以 [README](../README.md#构建与运行) 为准：macOS 15+、Xcode 16.3+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。
