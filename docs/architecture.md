@@ -93,6 +93,14 @@ CoreCaptureCompositor以相关源最高密度生成一张canvas，保相对位�
 
 CoreSCKCaptureDiagnostic只在QA局部保稳定阶段/原因、系统allowlist domain/code及已唯一匹配自有目标的有限expected/actual SC rect，附直接owned清理事实，不含标题、目录或错误描述。原两次live失败与后续单次成功分别留证；自绘窗禁动画和显示完成是受控变量消除，不构成已证根因。原资源页唯一面板、统一动作和后续明确OCR/引用沿现有资源能力，见[动作](unified-actions.md#截图成果动作)及[验收](redesign.md#截图资源的原生验收)。
 
+### 固定图片顺序渲染基础
+
+独立分支 `codex/image-processing` 从已提交的 `813d9f5` 验证纯渲染基础，没有合入同目录外的主工作区平台候选。[ImageEditDefinition](../Packages/AreaChainCore/Sources/Domain/ImageEdits.swift) 固定输入 ContentVersionRef、EXIF归一后的原像素尺寸和有序操作；裁剪、90度顺时针旋转、文字、箭头及实色遮挡均使用该步当前canvas的左上像素坐标。纯值验证逐步计算尺寸、拒绝越界/溢出，文字定义保UTF8字面输入，不选择保存目标、文件格式或持久发布策略。
+
+[CoreImageEditRenderer](../AreaChain/Services/CoreImageEditRenderer.swift) 仅消费固定版本 ResourceVersionRead，经有界SHA校验后用 ImageIO完整 `CreateImageAtIndex` 解码，先核原像素/显式预算，再按EXIF八方向归一；不使用2048预览或OCR缩略图作为编辑原图。[CoreImageEditRaster](../AreaChain/Services/CoreImageEditRaster.swift) 采用明确sRGB8预乘RGBA工作像素，按定义顺序生成新内存图；原字节与版本不修改。文字使用显式字体及像素字号，记录实际字体，文字放不下则失败；箭头沿声明几何绘制；遮挡直接替换目标RGBA且alpha=255，不仅是可移除覆盖层。这不承诺原色彩/HDR/任意多帧无损编辑。
+
+[CoreResourceImageInput](../AreaChain/Services/CoreResourceImageInput.swift) 是从原OCR提取的同一有界CGDataProvider/SHA输入，供两消费者复用；OCR仍自行决定DPI/预算与缩略图策略，page/count及迟到来源核对保留旧错误映射。渲染输出包含固定来源、完整定义、原方向、实际字体和图像，尚无图片编辑动作/UI、持久处理恢复、资源新版本/另存发布或文件导出；schema仍7，保存默认及编码格式没有由本实现定案。独立包442、后台QA25实例及文字箭头12实例的范围见[验证记录](redesign.md#固定图片顺序渲染的独立验证)。
+
 ### 资源的显式QA装配
 
 [CoreResourceSession](../AreaChain/Services/CoreResourceSession.swift) 与 [CoreResourceRequests](../AreaChain/Services/CoreResourceRequests.swift) 直接使用 ResourcePersistencePort；[InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 在原工作台注入同库端口和共享 CoreCommandBuffer，生产装配保持旧路径。[CoreResourcesPage](../AreaChain/Features/Workspace/CoreResourcesPage.swift) 是该QA装配唯一资源页，不使用 AttachmentStore 冒充独立对象，也不创建资源 ContentDocument。列表/目标查询/名称备注元数据读取仍同步，不能据异步字节处理宣称所有读取已离开主线程。

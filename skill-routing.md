@@ -98,6 +98,8 @@
 
 - 共享正文/表格纯规则优先复用 CoreContracts 的稳定位置、current/fixed 和出现关系；按稳定ID/版本拒绝过期错位、批内身份重用及非法部分操作。UI、格式转换、持久提交、资源可读性/权限及同步合并分别验收，不能据纯值测试标记接入。
 
+- 图片处理基础复用 [ImageEditDefinition](Packages/AreaChainCore/Sources/Domain/ImageEdits.swift) 的固定版本/当前canvas顺序定义与 [CoreImageEditRenderer](AreaChain/Services/CoreImageEditRenderer.swift) 的完整解码和像素渲染；[CoreResourceImageInput](AreaChain/Services/CoreResourceImageInput.swift) 与OCR共享有界读取/SHA，不共用OCR缩放策略。后续工作台按钮与完整命令接同渲染入口；保存/另存、格式、持久恢复及发布另外核契约，本独立分支未据纯渲染替它们定案。验证范围见[架构](docs/architecture.md#固定图片顺序渲染基础)和[接续证据](docs/redesign.md#固定图片顺序渲染的独立验证)。
+
 - 正文规则与编码继续共用；GRDB schema7 的 DocumentPersistencePort 仅保留事项说明 primitive 写，record 创建/修改必须走 RecordPersistencePort，CoreData2只保留旧正文端口，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 
 - 一次性事项聚合复用 TaskAggregatePersistencePort/TaskAggregatePreparation 与原 Domain；一致读、创建/双CAS编辑/单执行状态、本地请求结果由临时GRDB同事务实现，UTF8输入绑定、重放/noChange/indeterminate/resolve分别验收。权威readTarget在一次读取事务完成显式目标/全库名称歧义及聚合，查询后仍按原编辑双CAS/执行CAS提交，不扩大为全聚合锁；显示分页与目标读取分开验收。当前schema7旧6及更早格式只读拒绝保原件，CoreData2不实现新聚合端口；聚合提交完整前后审计，ownedQueue/audit保持private且借出仍永久失格。具体入口与限制见[架构](docs/architecture.md#事项聚合与本地请求结果)和[组件目录](docs/component-catalog.md#共享纯值契约与包验证)，不推导生产权限、跨服务一致性或App运行已通过。
