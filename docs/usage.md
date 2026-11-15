@@ -43,6 +43,25 @@ AreaChain 既是菜单栏上的轻量随手待办本，也是支持沉浸规划�
 
 同对象脏稿先保存或明确丢弃；未知提交用 `resource.resolve/retry` 核原请求，不重造对象。`resource.abandon` 仅在明确尚未形成提交请求且不在处理中时可用，解除该prepare而保留草稿；来源变化可重新选择后再保存，unknown不能通过放弃绕过核对。PDF翻页后按钮/完整 `content.close` 返回原查询/结果。该资源单元没有替换生产附件路径；OCR限定接入见下节，回收/永久删除、跨重启普通资源pending恢复及持久业务撤销仍未接；实际证据见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
+### 固定文件与编辑结果交付 QA
+
+原资源预览有复制原文件、导出原文件、复制固定引用；编辑面板另有复制/导出编辑结果。原文件不转码，编辑结果只应用本次明确编辑，不受查看缩放或旋转影响、不自动保存资源。文件只导出本会话Exports，复制只写隔离QA剪贴板；通用剪贴板和任意目录尚未接入。
+
+```text
+/resource copy-original "资料" --version <内容版本UUID>
+/resource export-original "资料" --version <内容版本UUID> --name original.png
+/resource copy-reference "资料" --version <内容版本UUID>
+/image export-result --name edited.png
+/image copy-result --format jpeg --quality 0.8 --background 255,255,255
+/image save --format jpeg --quality 0.8 --background 255,255,255
+/delivery resolve <交付UUID>
+/delivery retry <交付UUID>
+/delivery cancel
+/delivery abandon <已确认目标冲突的交付UUID>
+```
+
+结果默认透明无损PNG。JPEG必选0…1质量与不透明R,G,B背景；切回PNG保留JPEG原输入，提交不携带隐藏参数。引用复制既有固定版本打开命令，复制本身不执行。面板显示每次交付身份、实际格式/尺寸/字节与目标；同名已存在不会覆盖。未知结果用原身份核对/重试，不受后来current或草稿变化影响。临时核对失败/取消仍待定；确认目标已变化才可明确“停止重试”，仍提示原结果未确认且不改新目标。恢复仅本次运行有效，未核定请求会阻正常关闭，不宣称跨重启恢复。证据见[接续](redesign.md#图片复制与导出的接续状态)。
+
 ### 显式本机OCR QA
 
 在原资源预览选择“识别当前页/所有页面”，或以多个资源名发完整命令。只读取固定受管版本，不访问原文件路径；识别/修正本身不会创建记录或事项，文字中的命令/链接也不会自动执行或访问。

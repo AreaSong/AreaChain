@@ -11,6 +11,11 @@ struct CoreResourceDeliveryPayload: Sendable {
     let byteCount: Int
     let digest: String
     let mediaType: String
+    func read(offset: Int, maximumByteCount: Int) throws -> Data {
+        do { return try source.read(offset: offset, maximumByteCount: maximumByteCount) }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw CoreResourceDeliveryFailure.integrity }
+    }
 }
 struct CoreResourceDeliveryReceipt: Equatable, Sendable {
     let destination: String
@@ -27,6 +32,7 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
         let digest: String
         let stage: String
         let identity: Identity
+        var published = false
     }
     let root: URL
     private let directory: Int32
@@ -35,8 +41,11 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
     private var intents: [UUID: Intent] = [:]
 
     convenience init(session: InteractiveQASessionDescriptor) throws {
-        let loaded = try InteractiveQASessionDescriptor.load(path: session.root.appendingPathComponent("session.json").path,
-            identifier: session.bundleIdentifier)
+        let loaded: InteractiveQASessionDescriptor
+        do {
+            loaded = try InteractiveQASessionDescriptor.load(path: session.root.appendingPathComponent("session.json").path,
+                identifier: session.bundleIdentifier)
+        } catch { Self.diagnose("descriptor-load", code: 0); throw error }
         guard loaded == session else { throw CoreResourceDeliveryFailure.unavailable }
         try self.init(validatedSessionRoot: session.root)
     }
@@ -57,11 +66,15 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
     private init(validatedSessionRoot: URL) throws {
         let parent = try Self.openDirectory(validatedSessionRoot)
         defer { Darwin.close(parent) }
-        if mkdirat(parent, "Exports", S_IRWXU) != 0, errno != EEXIST { throw CoreResourceDeliveryFailure.unavailable }
+        if mkdirat(parent, "Exports", S_IRWXU) != 0, errno != EEXIST {
+            Self.diagnose("mkdirat-Exports"); throw CoreResourceDeliveryFailure.unavailable
+        }
         root = validatedSessionRoot.appendingPathComponent("Exports", isDirectory: true).standardizedFileURL
         directory = try Self.openDirectory(root)
         var value = stat()
-        guard fstat(directory, &value) == 0 else { Darwin.close(directory); throw CoreResourceDeliveryFailure.unavailable }
+        guard fstat(directory, &value) == 0 else {
+            Self.diagnose("fstat-Exports"); Darwin.close(directory); throw CoreResourceDeliveryFailure.unavailable
+        }
         identity = .init(device: value.st_dev, inode: value.st_ino)
     }
     deinit { Darwin.close(directory) }
@@ -72,15 +85,14 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
         guard payload.source.byteCount == payload.byteCount, payload.byteCount >= 0 else { throw CoreResourceDeliveryFailure.integrity }
         if let existing = intents[id] {
             guard existing.name == name, existing.count == payload.byteCount, existing.digest == payload.digest else {
-                throw CoreResourceDeliveryFailure.changed
+                throw CoreResourceDeliveryFailure.invalidInput
             }
             if let receipt = try inspect(existing) { return receipt }
             try removeStage(existing); intents.removeValue(forKey: id)
         }
         var present = stat()
-        guard fstatat(directory, name, &present, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
-            throw CoreResourceDeliveryFailure.existingFile
-        }
+        if fstatat(directory, name, &present, AT_SYMLINK_NOFOLLOW) == 0 { throw CoreResourceDeliveryFailure.existingFile }
+        guard errno == ENOENT else { throw CoreResourceDeliveryFailure.unavailable }
         let stage = ".delivery-" + id.uuidString
         let descriptor = openat(directory, stage, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw CoreResourceDeliveryFailure.failed }
@@ -102,6 +114,7 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
                 throw errno == EEXIST ? CoreResourceDeliveryFailure.existingFile : CoreResourceDeliveryFailure.failed
             }
             published = true
+            var publishedIntent = intent; publishedIntent.published = true; intents[id] = publishedIntent
             guard fsync(directory) == 0 else { throw CoreResourceDeliveryFailure.uncertain }
             try removeStage(intent)
             guard fsync(directory) == 0 else { throw CoreResourceDeliveryFailure.uncertain }
@@ -118,30 +131,45 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
         try validateRoot()
         guard let intent = intents[id] else { return nil }
         guard intent.name == name, intent.count == payload.byteCount, intent.digest == payload.digest else {
-            throw CoreResourceDeliveryFailure.changed
+            throw CoreResourceDeliveryFailure.invalidInput
         }
         return try inspect(intent)
     }
     private func inspect(_ intent: Intent) throws -> CoreResourceDeliveryReceipt? {
         let descriptor = openat(directory, intent.name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else {
-            if errno == ENOENT { return nil }; throw CoreResourceDeliveryFailure.changed
+            if errno == ENOENT, !intent.published { return nil }
+            if errno == ENOENT || errno == ELOOP { throw CoreResourceDeliveryFailure.changed }
+            throw CoreResourceDeliveryFailure.unavailable
         }
         defer { Darwin.close(descriptor) }
         var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+        guard fstat(descriptor, &info) == 0 else { throw CoreResourceDeliveryFailure.unavailable }
+        guard info.st_mode & S_IFMT == S_IFREG,
               info.st_dev == intent.identity.device, info.st_ino == intent.identity.inode,
               info.st_size == intent.count else { throw CoreResourceDeliveryFailure.changed }
         try removeStage(intent)
-        guard fsync(directory) == 0, fstat(descriptor, &info) == 0, info.st_nlink == 1 else {
+        guard fsync(directory) == 0, fstat(descriptor, &info) == 0 else {
             throw CoreResourceDeliveryFailure.uncertain
         }
+        guard info.st_nlink == 1 else { throw CoreResourceDeliveryFailure.changed }
         let duplicate = dup(descriptor)
         guard duplicate >= 0 else { throw CoreResourceDeliveryFailure.failed }
         let source = CoreResourceFileSource(descriptor: duplicate, initial: info, filename: intent.name, mediaType: "application/octet-stream")
         defer { source.close() }
-        let digest = try Self.digest(source, count: intent.count)
-        guard digest == intent.digest else { throw CoreResourceDeliveryFailure.integrity }
+        let digest: String
+        do { digest = try Self.digest(source, count: intent.count) }
+        catch CoreResourceSourceError.changed {
+            var current = stat()
+            guard fstat(descriptor, &current) == 0 else { throw CoreResourceDeliveryFailure.unavailable }
+            guard current.st_dev == info.st_dev, current.st_ino == info.st_ino, current.st_size == info.st_size, current.st_nlink == 1,
+                  current.st_mtimespec.tv_sec == info.st_mtimespec.tv_sec, current.st_mtimespec.tv_nsec == info.st_mtimespec.tv_nsec,
+                  current.st_ctimespec.tv_sec == info.st_ctimespec.tv_sec, current.st_ctimespec.tv_nsec == info.st_ctimespec.tv_nsec else {
+                throw CoreResourceDeliveryFailure.changed
+            }
+            throw CoreResourceDeliveryFailure.unavailable
+        }
+        guard digest == intent.digest else { throw CoreResourceDeliveryFailure.changed }
         try validateRoot()
         return .init(destination: intent.name, byteCount: intent.count, digest: digest)
     }
@@ -155,9 +183,20 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
         guard unlinkat(directory, intent.stage, 0) == 0 else { throw CoreResourceDeliveryFailure.failed }
     }
     private func validateRoot() throws {
-        let current = try Self.openDirectory(root); defer { Darwin.close(current) }
+        let current: Int32
+        do { current = try Self.openDirectory(root) }
+        catch {
+            var value = stat()
+            let result = lstat(root.path, &value)
+            if (result != 0 && errno == ENOENT) || (result == 0 &&
+                (value.st_mode & S_IFMT != S_IFDIR || value.st_dev != identity.device || value.st_ino != identity.inode ||
+                 root.resolvingSymlinksInPath().standardizedFileURL.path != root.path)) { throw CoreResourceDeliveryFailure.changed }
+            throw error
+        }
+        defer { Darwin.close(current) }
         var value = stat()
-        guard fstat(current, &value) == 0, value.st_dev == identity.device, value.st_ino == identity.inode else {
+        guard fstat(current, &value) == 0 else { throw CoreResourceDeliveryFailure.unavailable }
+        guard value.st_dev == identity.device, value.st_ino == identity.inode else {
             throw CoreResourceDeliveryFailure.changed
         }
     }
@@ -169,23 +208,34 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
         guard url.isFileURL, url.standardizedFileURL.path == url.resolvingSymlinksInPath().standardizedFileURL.path else {
             throw CoreResourceDeliveryFailure.unavailable
         }
-        var descriptor = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { throw CoreResourceDeliveryFailure.unavailable }
+        // 沙盒只需搜索祖先，不请求读取/枚举其它目录；最终自有叶目录仍持可sync的读FD。
+        var descriptor = Darwin.open("/", O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { Self.diagnose("open-root"); throw CoreResourceDeliveryFailure.unavailable }
         do {
-            for part in url.standardizedFileURL.pathComponents.dropFirst() {
-                let next = openat(descriptor, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-                guard next >= 0 else { throw CoreResourceDeliveryFailure.unavailable }
+            let parts = Array(url.standardizedFileURL.pathComponents.dropFirst())
+            for (index, part) in parts.enumerated() {
+                let access = index == parts.count - 1 ? O_RDONLY | O_DIRECTORY : O_SEARCH
+                let next = openat(descriptor, part, access | O_NOFOLLOW | O_CLOEXEC)
+                guard next >= 0 else {
+                    Self.diagnose("openat-directory", component: index); throw CoreResourceDeliveryFailure.unavailable
+                }
                 Darwin.close(descriptor); descriptor = next
             }
             return descriptor
         } catch { Darwin.close(descriptor); throw error }
+    }
+    private static func diagnose(_ operation: String, component: Int = -1, code: Int32 = errno) {
+        #if AREACHAIN_QA
+        // 仅稳定调用类别、序号及errno，不记录目录名、资源名或正文。
+        fputs("AreaChain delivery unavailable: \(operation) component=\(component) errno=\(code)\n", stderr)
+        #endif
     }
     private static func stream(_ payload: CoreResourceDeliveryPayload, into descriptor: Int32) throws {
         var hasher = SHA256(), offset = 0
         while offset < payload.byteCount {
             try Task.checkCancellation()
             let count = min(1024 * 1024, payload.byteCount - offset)
-            let data = try payload.source.read(offset: offset, maximumByteCount: count)
+            let data = try payload.read(offset: offset, maximumByteCount: count)
             guard !data.isEmpty, data.count <= count else { throw CoreResourceDeliveryFailure.integrity }
             try data.withUnsafeBytes { buffer in
                 var written = 0
@@ -197,7 +247,7 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
             }
             hasher.update(data: data); offset += data.count
         }
-        guard try payload.source.read(offset: payload.byteCount, maximumByteCount: 1).isEmpty,
+        guard try payload.read(offset: payload.byteCount, maximumByteCount: 1).isEmpty,
               hasher.finalize().map({ String(format: "%02x", $0) }).joined() == payload.digest else {
             throw CoreResourceDeliveryFailure.integrity
         }

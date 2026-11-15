@@ -27,6 +27,7 @@ final class CoreWorkspaceSession {
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
     let imageEdits: CoreImageEditSession?
+    let resourceDelivery: CoreResourceDeliverySession?
     let imageViewer = CoreResourceImageSession()
     var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
@@ -58,9 +59,15 @@ final class CoreWorkspaceSession {
 
     init(tasks: CoreTaskSession, records: CoreRecordSession, objects: any DocumentObjectPersistencePort,
          navigation: WorkspaceNavigation, searchPort: (any ContentSearchPort)? = nil,
-         resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil, capture: CoreCaptureWorkspace? = nil, imageEdits: CoreImageEditSession? = nil) {
+         resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil, capture: CoreCaptureWorkspace? = nil, imageEdits: CoreImageEditSession? = nil,
+         resourceDelivery: CoreResourceDeliverySession? = nil) {
         self.tasks = tasks; self.records = records; self.objects = objects; self.navigation = navigation
         self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr; self.capture = capture; self.imageEdits = imageEdits
+        self.resourceDelivery = resourceDelivery
+        if let resourceDelivery {
+            registry.register(StandardActionCatalog.coreResourceDeliveryActions(workspace: self))
+            resourceDelivery.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+        }
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .diary
         }))
@@ -346,6 +353,7 @@ final class CoreWorkspaceSession {
         guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof) else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
         guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }
+        if let resourceDelivery, !resourceDelivery.canClose { tasks.reportFeedback("image.delivery.uncertain"); return false }
         if let resources, !resources.prepareToClose() { tasks.reportFeedback(resources.messageKey); return false }
         if let imageEdits, !imageEdits.prepareToClose() { tasks.reportFeedback(imageEdits.messageKey); return false }
         if let ocr, !ocr.prepareToClose() { tasks.reportFeedback(ocr.messageKey); return false }

@@ -17,6 +17,7 @@ private struct StoredImageInput: Codable {
     let library: String, invocation: String, request: String
     let definition: StoredImagePlan
     let draft: StoredImageDraftStamp?
+    let jpeg: StoredJPEGEncoding?
     let encoding: String, target: StoredImageTarget, filename: String
     let orientation: UInt32, workingPixels: String, fonts: [String], renderer: String, rendererRevision: Int
     init(_ input: ImageEditPreparationInput) throws {
@@ -24,18 +25,36 @@ private struct StoredImageInput: Codable {
         definition = StoredImagePlan(input.definition); draft = input.draftStamp.map { StoredImageDraftStamp($0) }
         library = input.reference.library.rawValue.uuidString; invocation = input.reference.invocation.rawValue.uuidString
         request = input.reference.request.rawValue.uuidString
-        encoding = input.encoding.rawValue; target = try StoredImageTarget(input.target); filename = input.filename
+        encoding = input.encoding.rawValue
+        if case .jpeg(let options) = input.encoding { jpeg = StoredJPEGEncoding(options) } else { jpeg = nil }
+        target = try StoredImageTarget(input.target); filename = input.filename
         orientation = evidence.originalOrientation; workingPixels = evidence.workingPixelFormat
         fonts = evidence.actualFontPostScriptNames; renderer = evidence.rendererIdentifier; rendererRevision = evidence.rendererRevision
     }
     func value() throws -> ImageEditPreparationInput {
         let library = try LibraryID(rawValue: StoreCoding.uuid(library))
         let definition = try definition.value()
-        guard let encoding = ImageOutputEncoding(rawValue: encoding) else { throw TaskPersistenceError.corruptRecord }
+        let format: ImageOutputEncoding
+        switch (encoding, jpeg) {
+        case ("png", nil): format = .png
+        case ("jpeg", .some(let options)): format = try .jpeg(options.value())
+        default: throw TaskPersistenceError.corruptRecord
+        }
         return try .init(reference: .init(library: library, invocation: .init(rawValue: StoreCoding.uuid(invocation)),
-            request: .init(rawValue: StoreCoding.uuid(request))), definition: definition, encoding: encoding, target: target.value(), filename: filename,
+            request: .init(rawValue: StoreCoding.uuid(request))), definition: definition, encoding: format, target: target.value(), filename: filename,
             renderEvidence: .init(originalOrientation: orientation, workingPixelFormat: workingPixels, actualFontPostScriptNames: fonts,
                 rendererIdentifier: renderer, rendererRevision: rendererRevision), draftStamp: draft?.value())
+    }
+}
+private struct StoredJPEGEncoding: Codable {
+    let quality: Double
+    let background: [UInt8]
+    init(_ value: ImageJPEGEncoding) {
+        quality = value.quality; background = [value.background.red, value.background.green, value.background.blue]
+    }
+    func value() throws -> ImageJPEGEncoding {
+        guard background.count == 3 else { throw TaskPersistenceError.corruptRecord }
+        return try .init(quality: quality, background: .init(red: background[0], green: background[1], blue: background[2], alpha: 255))
     }
 }
 private struct StoredImageTarget: Codable {

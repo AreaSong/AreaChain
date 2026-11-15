@@ -29,7 +29,7 @@ public struct ImageEditDraftStamp: Equatable, Sendable {
     }
 }
 public enum ImageEditDraftField: String, CaseIterable, Sendable {
-    case rect, color, text, font, size, points, stroke, head, headWidth, format, copyName
+    case rect, color, text, font, size, points, stroke, head, headWidth, format, copyName, jpegQuality, jpegBackground
 }
 /// 未append/可能尚不合法的控件原文也属于输入；存储不尝试解析、修剪或执行它。
 public struct ImageEditDraftFields: Equatable, Sendable {

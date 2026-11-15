@@ -117,9 +117,17 @@ CoreResourceImageViewerState只含视图几何。scale为逻辑点/归一pixel�
 
 gallery来自显式资源列表按钮或搜索结果，保存稳定有序fixed refs、来源代次及其原cursor/pageSize。资源页100条、搜索原快照分页分别继续，不扩大限额或用实时index。新查询/refresh使旧来源不可用；直接打开无结果上下文只看单图，目标缺失明确停留错误、不换首项/邻图。PDF原分页与普通文本预览保持独立。
 
+### 固定资源与编辑结果交付
+
+[CoreResourceDeliverySession](../AreaChain/Services/CoreResourceDeliverySession.swift) 只在显式QA装配，复用固定ResourceVersionRead、ImageEditDefinition、完整renderer与编码器。原文件按所选fixed源逐字节流出，不从缩略图转PNG；编辑结果同步冻结原definition/encoding，再准备一次像素/字节。复制固定引用只生成既有 `/resource open id:Library/Object --version UUID` 字面命令，不执行或自造URI。仅新版本/副本保存才写resource_outputs，交付不会发布资源版本或更改草稿/savepoint。
+
+[CoreResourceDeliveryFiles](../AreaChain/Services/CoreResourceDeliveryFiles.swift) 只接受经原会话校验的Exports：祖先O_SEARCH/逐层NOFOLLOW、固定自有叶目录FD、独占stage、有界读取/摘要、sync及无覆盖link，确认原inode/digest后回执；原文件可分块超内联预算。目录/文件链接或替换、已发布目标丢失/原位改字节均拒绝，不用原ID重造被外部删改的目标。无法open/stat是未能核验，不能猜作冲突。命名[剪贴板](../AreaChain/Services/CoreResourceDeliveryPasteboard.swift) 构造前拒通用板，仅显式QA名称；完整校验≤64MiB后才清板写唯一item/精确类型和字节，板级系统自动转换类型不冒作应用多representation。写前复查取消/changeCount，外部改板不被原请求覆盖。
+
+会话内保存原UUID、payload和目标；未知结果阻止正常关闭/重连，核对/重试先查原效果，不重读current或重渲染新草稿。探测IO失败/取消保留未知；取消一次尝试不代表撤销外部效果。明确目标身份/字节冲突才标conflicted且禁重试，显式 `delivery abandon` 只对该状态停止重试、释放pending，仍保未知提示与本会话事实，不改目标、不做补偿。普通未知不能借abandon跳过核对；重启恢复尚未实现。UI仍在原预览/编辑面板，命令与按钮共用[动作](unified-actions.md#固定资源与编辑结果交付动作)，边界与当前证据见[接续](redesign.md#图片复制与导出的接续状态)。
+
 ### 固定图片编辑与耐久草稿
 
-同一资源预览中的 [CoreImageEditPanel](../AreaChain/Features/Content/CoreImageEditPanel.swift) 调用 [CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift)，共24动作/完整中英命令；不另起页面或保存模型。[CoreImageEditSession](../AreaChain/Services/CoreImageEditSession.swift) 冻结固定source、完整操作、目标metadata基线及输入代次，异步开始不作成功。用户已确认默认“保存”为同对象新版本、current跟随新版本而fixed仍精确；另存生成独立对象。App默认选择PNG，核心ImageEditPreparationInput仍显式编码；[编码器](../AreaChain/Services/CoreImageEditEncoding.swift) 仅输出新像素，不复制源GPS/UserComment/描述/IPTC/OCR/plan，允许新尺寸/sRGB技术字段，保透明；不实现JPEG/任意原色HDR保证。
+同一资源预览中的 [CoreImageEditPanel](../AreaChain/Features/Content/CoreImageEditPanel.swift) 调用 [CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift)，共24动作/完整中英命令；不另起页面或保存模型。[CoreImageEditSession](../AreaChain/Services/CoreImageEditSession.swift) 冻结固定source、完整操作、目标metadata基线及输入代次，异步开始不作成功。用户已确认默认“保存”为同对象新版本、current跟随新版本而fixed仍精确；另存生成独立对象。App默认选择PNG，核心ImageEditPreparationInput仍显式编码；[编码器](../AreaChain/Services/CoreImageEditEncoding.swift) 仅输出新像素，不复制源GPS/UserComment/描述/IPTC/OCR/plan，允许新尺寸/sRGB技术字段，保透明；JPEG显式有限quality 0…1与不透明RGB背景，先在sRGB8预乘像素上合成背景再编码，不保证任意原色/HDR。编码参数完整进入原journal身份，裸jpeg名不能推导参数。
 
 [ImageEditPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/ImageEditPersistencePort.swift) 与capture共用一个resource_outputs表，只有capture/imageEdit两purpose；原LocalResourceRequest及全局resource ledger发布，未增加business kind。同完整header重放忽略替代bytes，换target/plan/编码/evidence/ref上下文拒绝；publish核本机expectedInput。publication与source/output bytes可读性分开，按output ContentVersionRef直接查唯一来源/plan，不全扫pending或在ResourceContentVersion复制plan。schema8旧7及更早只读拒绝保原件，不迁移；缺previousSavepoint的中间prepared值也不猜前像。
 

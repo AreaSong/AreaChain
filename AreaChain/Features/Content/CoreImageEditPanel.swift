@@ -90,6 +90,10 @@ struct CoreImageEditPanel: View {
                 Button("image.action.restore-command") { invoke(.restoreCommand, draft: draft) }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(images.isBusy)
             CoreImageEditParameter(key: "image.edit.format", text: binding(draft, .format))
+            if draft.field(.format) == "jpeg" {
+                CoreImageEditParameter(key: "image.edit.jpegQuality", text: binding(draft, .jpegQuality))
+                CoreImageEditParameter(key: "image.edit.jpegBackground", text: binding(draft, .jpegBackground))
+            }
             CoreImageEditParameter(key: "image.edit.copyName", text: binding(draft, .copyName))
             HStack {
                 Button("image.action.save-new-version") { save(.saveNewVersion, draft: draft) }
@@ -98,6 +102,14 @@ struct CoreImageEditPanel: View {
                 Button("image.action.discard") { invoke(.discard, draft: draft) }
                 Button("image.action.close") { invoke(.close, draft: draft) }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(images.isBusy)
+            if workspace.resourceDelivery != nil {
+                HStack {
+                    Button("image.delivery.action.copyResult") { deliver(.copyResult, draft: draft) }
+                        .accessibilityIdentifier("image.delivery.copyResult")
+                    Button("image.delivery.action.exportResult") { deliver(.exportResult, draft: draft) }
+                        .accessibilityIdentifier("image.delivery.exportResult")
+                }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(workspace.resourceDelivery?.isBusy == true)
+            }
         }
     }
     private func binding(_ draft: CoreImageEditDraft, _ key: ImageEditDraftField) -> Binding<String> {
@@ -115,11 +127,18 @@ struct CoreImageEditPanel: View {
         } catch { workspace.tasks.reportFeedback("image.edit.invalid") }
     }
     private func save(_ operation: CoreImageEditOperation, draft: CoreImageEditDraft) {
-        let rawFormat = draft.field(.format)
-        guard let selected = ImageOutputEncoding(rawValue: rawFormat.isEmpty ? "png" : rawFormat) else {
-            workspace.tasks.reportFeedback("image.edit.format.required"); return
-        }
-        invoke(operation, draft: draft, extra: .init(format: selected, name: draft.field(.copyName)))
+        do { invoke(operation, draft: draft, extra: .init(format: try encoding(draft), name: draft.field(.copyName))) }
+        catch { workspace.tasks.reportFeedback("image.edit.format.required") }
+    }
+    private func encoding(_ draft: CoreImageEditDraft) throws -> ImageOutputEncoding {
+        try CoreImageOutputParameters.draftEncoding(draft)
+    }
+    private func deliver(_ operation: CoreResourceDeliveryOperation, draft: CoreImageEditDraft) {
+        do {
+            let format = try encoding(draft), name = draft.field(.copyName)
+            workspace.invokeResourceDelivery(operation, input: .init(source: source, previewID: previewID, draftID: draft.id,
+                encoding: format, name: name.isEmpty ? "edited." + format.fileExtension : name))
+        } catch { workspace.tasks.reportFeedback("image.edit.format.required") }
     }
     private func originInfo(_ item: ImageEditSnapshot) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.xs) {

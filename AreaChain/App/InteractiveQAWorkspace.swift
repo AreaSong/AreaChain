@@ -43,7 +43,10 @@ import SwiftUI
             throw InteractiveQASessionDescriptor.Failure.invalidSession
         }
         workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened,
-            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture, imageEdits: imageEdits)
+            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture, imageEdits: imageEdits,
+            resourceDelivery: .init(resources: opened, library: library, commandBuffer: tasks.commandBuffer,
+                effects: .init(files: try CoreResourceDeliveryFiles(session: descriptor),
+                    pasteboard: try CoreResourceDeliveryPasteboard(name: descriptor.bundleIdentifier + ".delivery." + descriptor.sessionID.uuidString))))
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -52,7 +55,7 @@ import SwiftUI
                 identifier: self.descriptor.bundleIdentifier)
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
             guard self.workspace.resourceWork == nil, !self.ocr.isBusy, !self.capture.isBusy, !self.imageEdits.isBusy,
-                  !self.imageEdits.hasDraftPersistenceWork else {
+                  !self.imageEdits.hasDraftPersistenceWork, self.workspace.resourceDelivery?.canClose != false else {
                 throw CoreResourceFailure.unresolvedRequest
             }
             self.workspace.cancelSearchBeforeStoreClose()
@@ -65,6 +68,7 @@ import SwiftUI
             self.ocr.outputs?.replace(tasks: next, records: next)
             self.capture.bridge.replacePort(next)
             self.imageEdits.replaceResources(next)
+            self.workspace.resourceDelivery?.replaceResources(next)
             self.imageEdits.publications?.replacePort(next)
             self.imageEdits.draftPersistence?.replacePort(next)
             self.workspace.replaceObjectPort(next)

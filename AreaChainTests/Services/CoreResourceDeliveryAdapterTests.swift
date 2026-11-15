@@ -68,6 +68,16 @@ struct CoreResourceDeliveryAdapterTests {
         let changed = sink.changeCount
         await #expect(throws: CoreResourceDeliveryFailure.changed) { try await sink.write(id, payload: payload, expectedChange: before, text: true) }
         #expect(sink.changeCount == changed && board.string(forType: .string) == "external synthetic change")
+        for multipleItems in [false, true] {
+            let first = NSPasteboardItem(); first.setString("same explicit text", forType: .string)
+            let second = NSPasteboardItem(); second.setString("second item", forType: .string)
+            if !multipleItems { first.setData(Data([1, 2]), forType: .png) }
+            board.clearContents(); board.writeObjects(multipleItems ? [first, second] : [first])
+            let change = sink.changeCount
+            #expect(throws: CoreResourceDeliveryFailure.changed) { try sink.resolve(id) }
+            await #expect(throws: CoreResourceDeliveryFailure.changed) { try await sink.write(id, payload: payload, expectedChange: before, text: true) }
+            #expect(sink.changeCount == change && board.pasteboardItems?.count == (multipleItems ? 2 : 1))
+        }
     }
 
     @Test func cancellationWhileReadingDoesNotClearTheNamedBoard() async throws {
@@ -98,6 +108,17 @@ struct CoreResourceDeliveryAdapterTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: files.root.path).isEmpty)
     }
 
+    @Test func aSourceChangedErrorDoesNotMasqueradeAsAConfirmedDestinationConflict() async throws {
+        let fixture = try DeliveryAdapterFixture(); defer { fixture.close() }
+        let files = try CoreResourceDeliveryFiles.testing(session: fixture.session)
+        let payload = CoreResourceDeliveryPayload(source: DeliveryChangedSource(), byteCount: 1, digest: "none", mediaType: "image/png")
+        #expect(throws: CoreResourceDeliveryFailure.integrity) { try files.write(UUID(), name: "source.bin", payload: payload) }
+        let sink = try CoreResourceDeliveryPasteboard(name: "com.areachain.privacy-qa.delivery." + UUID().uuidString)
+        let before = sink.changeCount
+        await #expect(throws: CoreResourceDeliveryFailure.integrity) { try await sink.write(UUID(), payload: payload, expectedChange: before) }
+        #expect(sink.changeCount == before)
+    }
+
     @Test func replacedDestinationAndReplacedExportsRootCannotConfirmOriginalDelivery() throws {
         let fixture = try DeliveryAdapterFixture(); defer { fixture.close() }
         let files = try CoreResourceDeliveryFiles.testing(session: fixture.session), payload = deliveryPayload(Data("original".utf8)), id = UUID()
@@ -106,10 +127,13 @@ struct CoreResourceDeliveryAdapterTests {
         try FileManager.default.removeItem(at: destination)
         try Data("replacement".utf8).write(to: destination)
         #expect(throws: CoreResourceDeliveryFailure.changed) { try files.resolve(id, name: "owned.bin", payload: payload) }
+        try FileManager.default.removeItem(at: destination)
+        #expect(throws: CoreResourceDeliveryFailure.changed) { try files.write(id, name: "owned.bin", payload: payload) }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
         let moved = fixture.session.root.appendingPathComponent("OwnedExports")
         try FileManager.default.moveItem(at: files.root, to: moved)
         try FileManager.default.createSymbolicLink(at: files.root, withDestinationURL: moved)
-        #expect(throws: CoreResourceDeliveryFailure.unavailable) { try files.write(UUID(), name: "new.bin", payload: payload) }
+        #expect(throws: CoreResourceDeliveryFailure.changed) { try files.write(UUID(), name: "new.bin", payload: payload) }
         #expect(!FileManager.default.fileExists(atPath: moved.appendingPathComponent("new.bin").path))
     }
 }
@@ -121,6 +145,10 @@ private func deliveryPayload(_ bytes: Data) -> CoreResourceDeliveryPayload {
 private struct DeliveryOversizedSource: ResourceByteSource {
     var byteCount: Int { CoreResourceDeliveryPasteboard.maximumBytes + 1 }
     func read(offset: Int, maximumByteCount: Int) throws -> Data { throw CoreResourceDeliveryFailure.failed }
+}
+private struct DeliveryChangedSource: ResourceByteSource {
+    let byteCount = 1
+    func read(offset: Int, maximumByteCount: Int) throws -> Data { throw CoreResourceDeliveryFailure.changed }
 }
 private final class DeliveryHeldSource: ResourceByteSource, @unchecked Sendable {
     let data: Data

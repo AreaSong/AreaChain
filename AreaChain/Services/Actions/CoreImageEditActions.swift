@@ -61,7 +61,9 @@ enum CoreImageEditOperation: String, CaseIterable {
             .init(key: "size", type: .text, required: true)] }
         if self == .arrow { fields += [.init(key: "points", type: .text, required: true), .init(key: "stroke", type: .text, required: true),
             .init(key: "head", type: .text, required: true)] }
-        if [.saveCopy, .saveNewVersion].contains(self) { fields += [.init(key: "format", type: .choice(["png"]))] }
+        if [.saveCopy, .saveNewVersion].contains(self) {
+            fields += [.init(key: "format", type: .choice(["png", "jpeg"])), .init(key: "quality", type: .text), .init(key: "background", type: .text)]
+        }
         if self == .saveCopy { fields += [.init(key: "name", type: .text, required: true)] }
         if [.resolve, .retry, .adoptOutput].contains(self) {
             fields = [.init(key: "request", type: .text, required: true, positional: true), .init(key: "invocation", type: .text, required: true)]
@@ -148,8 +150,8 @@ enum CoreImageEditOperation: String, CaseIterable {
             }
             input.source = .init(object: object, contentRevision: .init(rawValue: revision))
         }
-        if let raw = fields["format"] {
-            guard let format = ImageOutputEncoding(rawValue: raw) else { throw CoreImageEditSessionFailure.invalidInput }; input.format = format
+        if [.saveCopy, .saveNewVersion].contains(operation) {
+            input.format = try CoreImageOutputParameters.encoding(format: fields["format"], quality: fields["quality"], background: fields["background"])
         }
         input.name = fields["name"]
         if let raw = fields["draft"] {

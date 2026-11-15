@@ -65674,13 +65674,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a supported image format"
+            "value": "Choose PNG, or JPEG with quality 0…1 and an opaque R,G,B background."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请选择支持的图片格式"
+            "value": "请选择 PNG；JPEG 还须填写 0…1 质量与不透明 R,G,B 背景。"
           }
         }
       }
@@ -66369,6 +66369,438 @@
           "stringUnit": {
             "state": "translated",
             "value": "图片来源已改变或目标无法打开，不能继续浏览。"
+          }
+        }
+      }
+    },
+    "image.delivery.ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to copy or export."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可复制或导出。"
+          }
+        }
+      }
+    },
+    "image.delivery.processing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing delivery…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备交付…"
+          }
+        }
+      }
+    },
+    "image.delivery.preparing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing frozen output…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备固定输出…"
+          }
+        }
+      }
+    },
+    "image.delivery.delivered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivery confirmed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付已确认。"
+          }
+        }
+      }
+    },
+    "image.delivery.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivery failed. Check the destination before retrying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付失败，请核对目标后重试。"
+          }
+        }
+      }
+    },
+    "image.delivery.uncertain": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivery is unconfirmed. Check or retry this original request before closing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付结果未确认，请在关闭前核对或重试原请求。"
+          }
+        }
+      }
+    },
+    "image.delivery.cancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivery cancelled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付已取消。"
+          }
+        }
+      }
+    },
+    "image.delivery.cancelling": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelling delivery…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在取消交付…"
+          }
+        }
+      }
+    },
+    "image.delivery.invalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid or outdated delivery input."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付参数无效或来源已过期。"
+          }
+        }
+      }
+    },
+    "image.delivery.unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivery is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付不可用。"
+          }
+        }
+      }
+    },
+    "image.delivery.scope": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exports go to this session’s Exports folder; copies use its isolated clipboard. Check and retry are available while this app remains open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件导出到本会话的 Exports 目录；复制使用隔离剪贴板。核对与重试仅在本次应用运行期间有效。"
+          }
+        }
+      }
+    },
+    "image.delivery.dimensions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld × %lld pixels"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld × %lld 像素"
+          }
+        }
+      }
+    },
+    "image.edit.jpegQuality": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPEG quality (0…1, required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPEG 质量（0…1，必填）"
+          }
+        }
+      }
+    },
+    "image.edit.jpegBackground": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPEG background R,G,B (required)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPEG 背景 R,G,B（必填）"
+          }
+        }
+      }
+    },
+    "image.delivery.action.copyOriginal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy original file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制原文件"
+          }
+        }
+      }
+    },
+    "image.delivery.action.exportOriginal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export original file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出原文件"
+          }
+        }
+      }
+    },
+    "image.delivery.action.copyReference": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy fixed reference"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制固定引用"
+          }
+        }
+      }
+    },
+    "image.delivery.action.copyResult": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy edited result"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制编辑结果"
+          }
+        }
+      }
+    },
+    "image.delivery.action.exportResult": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export edited result"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出编辑结果"
+          }
+        }
+      }
+    },
+    "image.delivery.action.resolve": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check delivery"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核对交付"
+          }
+        }
+      }
+    },
+    "image.delivery.action.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry delivery"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试交付"
+          }
+        }
+      }
+    },
+    "image.delivery.action.cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel delivery"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消交付"
+          }
+        }
+      }
+    },
+    "image.delivery.conflicted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The destination changed. The original delivery is unconfirmed; stop retrying to release this request."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标已变化，原交付结果仍未确认。可明确停止重试以结束此请求。"
+          }
+        }
+      }
+    },
+    "image.delivery.abandoned": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retries stopped. The original delivery remains unconfirmed and the changed destination was left intact."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已停止重试。原交付结果仍未确认，变化后的目标保持原样。"
+          }
+        }
+      }
+    },
+    "image.delivery.action.abandon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop retrying"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止重试"
+          }
+        }
+      }
+    },
+    "image.delivery.png": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PNG · lossless, preserves transparency"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PNG · 无损，保留透明度"
+          }
+        }
+      }
+    },
+    "image.delivery.jpeg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPEG · quality %@ · opaque background RGB %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JPEG · 质量 %@ · 不透明背景 RGB %@"
           }
         }
       }

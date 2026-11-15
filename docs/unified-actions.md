@@ -109,7 +109,7 @@
 
 ### 固定图片编辑动作
 
-[CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift) 的24动作与原资源预览按钮共用registry：`image open/crop/rotate/text/arrow/redact/undo/redo/preview/discard/close`，`save-new-version/save-copy`、输出 `list/more/resolve/retry/origin`，草稿 `save-draft/drafts/more-drafts/restore-draft/restore-command` 及 `adopt-output`；中英完整路径由同声明提供。`image save` 是同一new-version动作别名，默认PNG在App构造层补齐；copy须明确name，错误format拒绝，本轮没有JPEG。原fixed source/metadata CAS始终冻结，自己的image draft不当作冲突peer拒绝，另一个同对象metadata脏稿仍挡覆盖。
+[CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift) 的24动作与原资源预览按钮共用registry：`image open/crop/rotate/text/arrow/redact/undo/redo/preview/discard/close`，`save-new-version/save-copy`、输出 `list/more/resolve/retry/origin`，草稿 `save-draft/drafts/more-drafts/restore-draft/restore-command` 及 `adopt-output`；中英完整路径由同声明提供。`image save` 是同一new-version动作别名，默认PNG在App构造层补齐；copy须明确name，错误format拒绝；JPEG须显式 `--quality 0…1 --background R,G,B`，参数与默认PNG共用解析。原fixed source/metadata CAS始终冻结，自己的image draft不当作冲突peer拒绝，另一个同对象metadata脏稿仍挡覆盖。
 
 输出恢复以完整request+invocation定位，不按单UUID任选；fresh重开从原journal发现、只核对/发布原payload，不从当前plan重算。adopt-output只在原source、previousSavepoint、当前完整Resource仍该receipt及当前draft CAS匹配时采用已知提交，保后来raw/ops/command；不以历史回执降级新marker。草稿自动耐久与正式资源保存分开；弃稿CAS不删资源。恢复命令只回显原文，未知/不完整head及别族不抢原文，控制命令逐键前缀也不抢；完整已知head后参数未完成仍可保留。详见[图片编辑](architecture.md#固定图片编辑与耐久草稿)与[限定验收](redesign.md#固定图片编辑工作台的限定验收)。
 
@@ -118,6 +118,12 @@
 `viewer fit/actual/zoom/pan/rotate/previous/next` 与对应中文 `看图` 路径由CoreResourceImageViewActions登记；原资源预览内按钮、视口手势和仅视口获焦点后的键盘走同typed入口。zoom显式factor，pan显式x/y逻辑点；1:1是一归一图像像素对应一屏幕backing像素。查看旋转不同于image.rotate编辑，不修改资源版本、草稿操作或保存基线。完整图只读取已显示fixed版本，预算/解码失败保明确说明，不把缩略图冒作原尺寸。
 
 资源页按钮冻结有序refs、列表代次与100条游标；搜索沿原query snapshot与原pageSize继续，刷新/新查询/旧presentation回调拒绝。无结果来源上下文时前后图不可用，不从当前列表补一个首项。命令使用当前查看上下文，旧UI按钮仍须携完整来源/preview身份。目标失效停止，不换邻图；查看不隐式复制、导出或写系统剪贴板。
+
+### 固定资源与编辑结果交付动作
+
+[CoreResourceDeliveryActions](../AreaChain/Services/Actions/CoreResourceDeliveryActions.swift) 在同一registry登记9动作：`resource copy-original/export-original/copy-reference`，`image copy-result/export-result`，`delivery resolve/retry/cancel/abandon`；中英声明、完整命令及原资源预览/编辑按钮走同一实例。原始动作可显式target/--version，结果动作同步冻结当前编辑definition，导出必有--name且只写当前QA的Exports，格式默认PNG；JPEG须显式quality/background。引用只复制原fixed版本的resource open命令，不执行。
+
+每次独立外部交付有会话UUID，核对/重试以该身份取原payload+目标，不与资源发布请求混同。开始返回processing，真实回执才ACK对应buffer代次；晚到结果不替换后来的命令或草稿。unknown保关闭/重连保护，普通取消只停止尝试。实际目标变化后conflicted禁重试，明确abandon仅停止该冲突项、保留未知提示并不覆盖目标；普通unknown不可放弃。当前只进程内恢复、独立命名剪贴板和自有Exports，不接通用板/任意目录/生产权限。见[交付架构](architecture.md#固定资源与编辑结果交付)与[接续](redesign.md#图片复制与导出的接续状态)。
 
 ### 截图成果动作
 

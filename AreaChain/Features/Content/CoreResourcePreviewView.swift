@@ -18,6 +18,9 @@ struct CoreResourcePreviewView: View {
                 if !read.snapshot.metadata.notes.isEmpty { Text(read.snapshot.metadata.notes).font(DaybookType.body).textSelection(.enabled) }
             }
             ocrControls
+            if let delivery = workspace.resourceDelivery, let source = fixedSource {
+                CoreResourceDeliveryPanel(workspace: workspace, delivery: delivery, presentation: presentation, source: source)
+            }
             if let images = workspace.imageEdits, let source = fixedSource, presentation.read?.content.mediaType.hasPrefix("image/") == true {
                 CoreImageEditPanel(workspace: workspace, images: images, source: source, previewID: presentation.id)
             }

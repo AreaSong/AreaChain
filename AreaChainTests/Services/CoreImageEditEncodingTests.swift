@@ -49,7 +49,10 @@ struct CoreImageEditEncodingTests {
         let resources = try fixture.task.store.listResources(limit: 10, after: nil)
         #expect(current.bytes == bytes && current.content == saved.content && resources.items.count == 1)
     }
-    @Test func explicitPNGDoesNotCarryRealSyntheticTIFFGPSOrExifCommentMarkers() async throws {
+    @Test(arguments: [false, true])
+    func explicitEncodingDoesNotCarryRealSyntheticTIFFGPSOrExifCommentMarkers(jpeg: Bool) async throws {
+        let format: ImageOutputEncoding = jpeg ? .jpeg(try .init(quality: 0.9,
+            background: .init(red: 255, green: 255, blue: 255, alpha: 255))) : .png
         let fixture = try CoreResourceWorkspaceFixture(); defer { fixture.close() }
         let image = try CoreOCRAdapterFixture.image([], width: 80, height: 60)
         let data = try #require(CFDataCreateMutable(nil, 0))
@@ -76,7 +79,7 @@ struct CoreImageEditEncodingTests {
             operations: [.crop(.init(x: 0, y: 0, width: 40, height: 30))])
         let output = try CoreImageEditRenderer().render(definition, input: input,
             budget: .init(maximumPixels: 100_000, maximumDimension: 1000))
-        let encoded = try CoreImageEditEncoder().encode(output, format: .png)
+        let encoded = try CoreImageEditEncoder().encode(output, format: format)
         let reopened = try #require(CGImageSourceCreateWithData(encoded.bytes as CFData, nil))
         let after = try #require(CGImageSourceCopyPropertiesAtIndex(reopened, 0, nil) as? [CFString: Any])
         Attachment.record(try PropertyListSerialization.data(fromPropertyList: beforeProperties, format: .xml, options: 0),
@@ -86,7 +89,10 @@ struct CoreImageEditEncodingTests {
         #expect(after[kCGImagePropertyGPSDictionary] == nil)
         let afterExif = after[kCGImagePropertyExifDictionary] as? [CFString: Any]
         #expect(afterExif?[kCGImagePropertyExifUserComment] == nil)
-        assertTechnicalExif(after, width: 40, height: 30)
+        if format == .png { assertTechnicalExif(after, width: 40, height: 30) }
+        #expect(encoded.mediaType == format.mediaType)
+        let decoded = try #require(CGImageSourceCreateImageAtIndex(reopened, 0, nil))
+        #expect(decoded.width == 40 && decoded.height == 30)
         let unchanged = try fixture.task.store.openResource(.fixed(saved.content.reference))
         #expect(unchanged.bytes == bytes && unchanged.content == saved.content)
     }
@@ -113,6 +119,46 @@ struct CoreImageEditEncodingTests {
         #expect(raw[3] == 0 && raw[7] == 128 && raw[11] == 255)
         let original = try fixture.task.store.openResource(.fixed(saved.content.reference))
         #expect(original.bytes == bytes && encoded.mediaType == "image/png")
+    }
+    @Test func jpegExplicitBackgroundIsCompositedBeforeEncodingAndHasNoTransparentOutput() throws {
+        let input = try CoreImageEditRendererTests.input(width: 3, height: 1,
+            pixels: [0, 0, 0, 0, 64, 0, 0, 128, 0, 255, 0, 255])
+        let plan = try ImageEditDefinition(source: input.content.reference, originalSize: .init(width: 3, height: 1), operations: [])
+        let output = try CoreImageEditRenderer().render(plan, input: input, budget: .init(maximumPixels: 100, maximumDimension: 10))
+        let background = ImageRGBA8(red: 20, green: 40, blue: 60, alpha: 255)
+        let encoder = CoreImageEditEncoder(), before = try CoreImageEditRendererTests.rgba(output.image)
+        let flattened = try encoder.flattenedImage(output.image, background: background)
+        #expect(try CoreImageEditRendererTests.rgba(flattened) == [20, 40, 60, 255, 74, 20, 30, 255, 0, 255, 0, 255])
+        let encoded = try encoder.encode(output, format: .jpeg(.init(quality: 1, background: background)))
+        let source = try #require(CGImageSourceCreateWithData(encoded.bytes as CFData, nil))
+        #expect(CGImageSourceGetType(source) as String? == UTType.jpeg.identifier)
+        let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(decoded.width == 3 && decoded.height == 1)
+        #expect(decoded.alphaInfo == .none || decoded.alphaInfo == .noneSkipLast || decoded.alphaInfo == .noneSkipFirst)
+        #expect(try CoreImageEditRendererTests.rgba(output.image) == before)
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        Attachment.record(try PropertyListSerialization.data(fromPropertyList: properties, format: .xml, options: 0),
+            named: "jpeg-actual-output-properties.plist")
+    }
+    @Test func jpegQualityIsActuallyConsumedAndTransparentPixelsUseTheChosenBackground() throws {
+        let width = 64, height = 32
+        let pixels = (0..<(width * height)).flatMap { value -> [UInt8] in
+            if value % width < 32 { return [0, 0, 0, 0] }
+            return [UInt8((value * 17) % 256), UInt8((value * 31) % 256), UInt8((value * 71) % 256), 255]
+        }
+        let input = try CoreImageEditRendererTests.input(width: width, height: height, pixels: pixels)
+        let definition = try ImageEditDefinition(source: input.content.reference, originalSize: .init(width: width, height: height), operations: [])
+        let output = try CoreImageEditRenderer().render(definition, input: input, budget: .init(maximumPixels: 3000, maximumDimension: 100))
+        let background = ImageRGBA8(red: 255, green: 255, blue: 255, alpha: 255), encoder = CoreImageEditEncoder()
+        let low = try encoder.encode(output, format: .jpeg(.init(quality: 0.1, background: background)))
+        let high = try encoder.encode(output, format: .jpeg(.init(quality: 1, background: background)))
+        #expect(low.bytes != high.bytes && low.bytes.count < high.bytes.count)
+        let source = try #require(CGImageSourceCreateWithData(high.bytes as CFData, nil))
+        let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let raster = try CoreImageEditRaster(image: decoded)
+        let center = (16 * width + 16) * 4
+        #expect(Array(raster.bytes[center..<(center + 4)]) == [255, 255, 255, 255])
+        #expect(high.pixelSize == definition.outputSize && high.mediaType == "image/jpeg" && high.fileExtension == "jpeg")
     }
     private func assertTechnicalExif(_ properties: [CFString: Any], width: Int, height: Int) {
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]

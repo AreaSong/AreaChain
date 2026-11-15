@@ -1,9 +1,37 @@
 import CoreContracts
 import Domain
 
-public enum ImageOutputEncoding: String, Equatable, Sendable {
+public struct ImageJPEGEncoding: Equatable, Sendable {
+    public let quality: Double
+    public let background: ImageRGBA8
+    public init(quality: Double, background: ImageRGBA8) throws {
+        guard quality.isFinite, (0...1).contains(quality), background.alpha == 255 else {
+            throw ResourceValidation.invalidMetadata
+        }
+        self.quality = quality; self.background = background
+    }
+}
+public enum ImageOutputEncoding: Equatable, Sendable {
     case png
-    public var mediaType: String { "image/png" }
+    case jpeg(ImageJPEGEncoding)
+    /// 仅格式名，不是完整编码身份；JPEG必须另有质量和背景。
+    public var rawValue: String {
+        switch self {
+        case .png: "png"
+        case .jpeg: "jpeg"
+        }
+    }
+    public var fileExtension: String { rawValue }
+    public var mediaType: String {
+        switch self {
+        case .png: "image/png"
+        case .jpeg: "image/jpeg"
+        }
+    }
+    /// 裸JPEG名称不能推导用户尚未提供的有损参数。
+    public init?(rawValue: String) {
+        guard rawValue == "png" else { return nil }; self = .png
+    }
 }
 public struct ImageRenderEvidence: Equatable, Sendable {
     public let originalOrientation: UInt32

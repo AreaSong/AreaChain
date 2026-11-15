@@ -21,9 +21,30 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 验证边界 | 新组合15方法17实例与47方法68实例、两套render共8参数/16状态、两组Input各1及新Support/schema8合成CUA分别通过；包与未变分支实现仅复用原同源证据。真实平台目录/采样未执行，旧失败及TERM/partial均保留 |
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
+| 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及冲突停止重试候选；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，候选交互待用户反馈，生产及跨重启交付恢复未完成 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
+
+### 图片复制与导出的接续状态
+
+2026-11-15 沿 `codex/integrate-image-platform` 完成固定原文件复制/导出、冻结编辑结果复制/导出及固定引用复制的限定QA单元。adapter首个完整单元已保存 `1970b2b`；后续依赖JPEG包契约/编码、交付Session/9统一动作、原资源预览/编辑唯一面板及本文档一起保存为本地Git提交（精确HEAD以Git记录为准），不push/install/main移动。通用剪贴板、任意目录、生产、真实平台scope、跨重启交付恢复及整体重构仍未交付。
+
+包JPEG质量/opaque背景完整编码身份、原journal重放与raw字段关库重开：`build/jpeg-draft-package-tests.json` 实际486/486，源454128dc；接管时核全包摘要仍同，未重复跑。App编码仅从新像素输出，默认PNG保透明、JPEG显式quality 0…1与RGB背景；保新尺寸/sRGB技术字段，不复制源GPS/注释/IPTC/OCR/URL或缩略图。`build/delivery-dependency-identity.json` 精确记录移交6文件与包/Encoder同源核验。PNG切回保JPEG raw但提交仅当前格式；完整命令显式PNG多余参数仍拒。
+
+会话内冻结原UUID/payload/目标，unknown阻正常关闭/重连；探测IO失败/取消仍未知，晚草稿/current/输入不重算旧结果。只有目标实际changeCount、类型、字节、inode或链接变化才conflicted；`delivery abandon`仅明确停止冲突项重试，保原载荷与未知提示、不覆盖新目标、不声称撤销。这个“目标冲突后停止重试”的可操作交互候选已展示给用户，提交时仍待具体反馈，不记作用户已确认；它不允许普通unknown或取消探测绕过核对。
+
+失败与中间证据保留：原 `build/delivery-adapter-evidence.json` 为7方法8实例中的命名板 `.changed` 红灯，macOS板级自动PNG/TIFF转换类型不等于item显式多representation，改为唯一item/精确类型/原字节；`delivery-adapter-fix-evidence.json` 11方法12实例过。首服务5832为测试宏编译错误、0运行，保 `delivery-session-exit.json`；78808修后22方法26实例过，48993集中错误映射25方法30实例过。PB成功写后首次不可读必须unknown，81563受影响17方法20实例过。上述各轮只证明各自快照，不能混作最终全源一轮。
+
+真正interactive初次启动exit78，诊断 `build/delivery-runtime-diagnostic.log` 确证从/打开首祖先目录 `openat component=0 errno=1`；诊断构建30397无pre摘要，只作诊断。经独立只读复核后改为祖先O_SEARCH/每层NOFOLLOW/叶目录可sync读FD，保固定根与inode/无覆盖发布、不扩权限。最终 `build/delivery-search-fd-evidence.json` 实际18方法21实例全过/0跳过（Adapter+Session+原生Input），1622文件/806a59ad前后无漂移；覆盖源坏摘要/预算不清板、目标替换/原位等长改写/硬链、chmod临时不可读、PB write真假及nil items/data、未知原载荷重试、探测取消、JPEG→PNG真草稿重开和旧输入保护。未变Action/Encoder分别复用同源48993范围，不重跑全量包。
+
+原生Rendering `build/delivery-native-render-evidence.json` 为1方法4语言/主题参数、每参数两尺寸共8状态，真实通过且两PNG已view；底部JPEG字段由AX断言，不能把顶部截图作底部视觉证明。Input77671原1/1通过；后Files改动再由15680最终18/21中的同一Input重验。程序化输入不是所有真人IME保证。
+
+同源interactive 48260实物code d3a0aacb/dylib以 `build/delivery-interactive-search-build.log` 完整身份/签名为准，源码806a59ad不漂移。新BB277193…Support/schema8会话，63016只default synthetic display1捕一次并明确保存“Delivery QA”，ExportOriginal按钮得到capture.png12575B/SHA4a828f78，与受管原PNG800×450逐字节相等；CopyRef只产既有fixed打开命令。真实滚动既有编辑底部，看见并键入JPEG 0.8/255,255,255，明确crop命令冻结400×225；CopyResult按钮JPEG9116B/SHA1a97fa18与完整export-result命令文件逐字节等。UI改PNG后ExportResult按钮PNG6511B/SHA2bc106cb，处理文件已实际view；编码输出Exif只含新ColorSpace/尺寸技术字段，不宣称EXIF全nil。
+
+63016正常退出0，fresh63592同marker完整命令打开原fixed版本，再正常退出0，CUA completion已发。最终WAL0后immutable只读：1resource/1version/1capture output/1image draft，资源/版本/输出/草稿前后逐值相同，三个Exports字节相同；最终读前后DB SHA e8b85990不变，不将跨重开物理SHA变化说成逐字节整库一致。`build/delivery-cua-evidence.json` 保存实物、PID、旧失败、实际操作、参考文本及字节/元数据/前后核对。未读取general、真实资料、钥匙串/云/TCC/系统截图；交付历史只在进程内，重开面板不伪装已恢复旧交付请求。
+
+最终静态8项通过（含391脚本），严格变更Swift lint通过，28个变更文案键中英/格式参数齐全；见 `build/delivery-final-static.json` 与 `delivery-final-lint.json`。最后仅更新本文证据后另核workflow/diff；Swift与资源自最终有效测试后未变。独立只读复核与精确提交清单以最终交付记录为准，构建/测试/受限沙盒实操不等于生产、安装或发行。
 
 ### 独立图片编辑工作台接续状态
 
