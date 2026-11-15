@@ -42,6 +42,11 @@ import Observation
         let value = try sample ? reader.sampleText() : reader.observe(text: true)
         observations.insert(value, at: 0); feedback("clipboard.text.observed")
     }
+    func observeOriginal(_ format: CoreClipboardOriginalFormat, sample: Bool) throws {
+        guard !isBusy else { throw CoreClipboardFailure.busy }
+        let value = try sample ? reader.sampleOriginal(format) : reader.observeOriginal(format)
+        observations.insert(value, at: 0); feedback("clipboard.original.observed")
+    }
     func clearHistory() throws {
         guard canClose else { throw CoreClipboardFailure.busy }
         observations = []; feedback("clipboard.retention.cleared")
@@ -49,6 +54,16 @@ import Observation
     func retain(_ id: UUID, name: String, command: CoreCommandSubmission? = nil) throws {
         guard !isBusy else { throw CoreClipboardFailure.busy }
         guard let snapshot = observations.first(where: { $0.id == id }), snapshot.mediaType == "image/png" else { throw CoreClipboardFailure.invalidTarget }
+        try retain(snapshot, name: name, command: command)
+    }
+    func retainOriginal(_ id: UUID, name: String, command: CoreCommandSubmission? = nil) throws {
+        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard let snapshot = observations.first(where: { $0.id == id }), CoreClipboardOriginalFormat.matches(snapshot) else {
+            throw CoreClipboardFailure.invalidTarget
+        }
+        try retain(snapshot, name: name, command: command)
+    }
+    private func retain(_ snapshot: CoreClipboardSnapshot, name: String, command: CoreCommandSubmission?) throws {
         let object = ObjectRef(library: library, object: .fresh()), now = try Instant(Date())
         let input = try ClipboardRetentionInput(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
             observation: snapshot.observation,

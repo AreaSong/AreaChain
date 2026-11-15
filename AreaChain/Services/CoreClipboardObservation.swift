@@ -22,15 +22,56 @@ struct CoreClipboardBytes: ResourceByteSource {
     }
 }
 enum CoreClipboardFailure: Error, Equatable { case unavailable, changed, unsupported, busy, invalidTarget }
+enum CoreClipboardOriginalFormat: String, CaseIterable, Sendable {
+    case html, rtf
+    var type: NSPasteboard.PasteboardType { self == .html ? .html : .rtf }
+    var mediaType: String { self == .html ? "text/html" : "application/rtf" }
+    var filename: String { "clipboard." + rawValue }
+    static func matches(_ snapshot: CoreClipboardSnapshot) -> Bool {
+        allCases.contains { snapshot.observation.representation == $0.type.rawValue && snapshot.mediaType == $0.mediaType && snapshot.filename == $0.filename }
+    }
+}
 
 /// QA命名板仅在显式动作中读取；从不构造通用板，也不启动全局监听。
 @MainActor final class CoreClipboardObservationReader {
     let name: String
     private let board: NSPasteboard
-    init(name: String?) throws {
+    private let originalData: (NSPasteboardItem, NSPasteboard.PasteboardType) -> Data?
+    init(name: String?, originalData: @escaping (NSPasteboardItem, NSPasteboard.PasteboardType) -> Data? = { $0.data(forType: $1) }) throws {
         guard let name, name.hasPrefix("com.areachain.privacy-qa."), name.contains(".clipboard."),
               name.utf8.count <= 240, !name.contains("\0") else { throw CoreClipboardFailure.unavailable }
-        self.name = name; board = NSPasteboard(name: .init(name))
+        self.name = name; board = NSPasteboard(name: .init(name)); self.originalData = originalData
+    }
+    func observeOriginal(_ format: CoreClipboardOriginalFormat) throws -> CoreClipboardSnapshot {
+        let before = board.changeCount
+        guard let items = board.pasteboardItems, items.count == 1, let item = items.first,
+              item.types.contains(format.type), let data = originalData(item, format.type) else { throw CoreClipboardFailure.unsupported }
+        guard before == board.changeCount else { throw CoreClipboardFailure.changed }
+        return try Self.freezeOriginal(data: data, format: format, capturedAt: .now)
+    }
+    static func freezeOriginal(data: Data, format: CoreClipboardOriginalFormat, capturedAt: Date) throws -> CoreClipboardSnapshot {
+        guard !data.isEmpty, data.count <= ResourceStageInput.maximumInlineByteCount else { throw CoreClipboardFailure.unsupported }
+        let observation = try ClipboardObservation(id: UUID(), capturedAt: .init(capturedAt), representation: format.type.rawValue,
+            byteCount: data.count, digest: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        return .init(observation: observation, bytes: data, filename: format.filename, mediaType: format.mediaType)
+    }
+    func sampleOriginal(_ format: CoreClipboardOriginalFormat) throws -> CoreClipboardSnapshot {
+        let item = NSPasteboardItem()
+        for representation in CoreClipboardOriginalFormat.allCases {
+            item.setData(try Self.sampleBytes(representation), forType: representation.type)
+        }
+        item.setString("Separate plain text / 独立纯文本", forType: .string)
+        board.clearContents()
+        guard board.writeObjects([item]) else { throw CoreClipboardFailure.unavailable }
+        return try observeOriginal(format)
+    }
+    static func sampleBytes(_ format: CoreClipboardOriginalFormat) throws -> Data {
+        if format == .html {
+            let source = "<!doctype html><meta charset=utf-16><p>Original HTML 原始字节</p><script>window.__ARCHIVE_ONLY__=true</script><img src=https://archive.invalid/never-fetch.png>"
+            guard let bytes = source.data(using: .utf16LittleEndian) else { throw CoreClipboardFailure.unavailable }
+            return Data([0xff, 0xfe]) + bytes
+        }
+        return Data("{\\rtf1\\ansi\\ansicpg1252 Original RTF \\'e9 \\u20013?\\u25991?\\par /image save **literal**}".utf8)
     }
     func observe(text: Bool = false) throws -> CoreClipboardSnapshot {
         let before = board.changeCount

@@ -7,9 +7,13 @@ enum CoreClipboardOperation: String, CaseIterable {
     case sampleText = "sample-text", observeText = "observe-text", retainRecord = "retain-record"
     case recordList = "record-list", recordMore = "record-more", recordResolve = "record-resolve"
     case recordRetry = "record-retry", recordOpen = "record-open"
+    case sampleOriginal = "sample-original", observeOriginal = "observe-original", retainOriginal = "retain-original"
     var id: String { "clipboard." + rawValue }
     var chinese: String {
         switch self {
+        case .sampleOriginal: "原格式示例"
+        case .observeOriginal: "读取原格式"
+        case .retainOriginal: "归档原格式"
         case .sampleText: "示例文字"
         case .observeText: "读取文字"
         case .retainRecord: "保留为记录"
@@ -31,9 +35,10 @@ enum CoreClipboardOperation: String, CaseIterable {
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if [.retain, .retainRecord].contains(self) {
+        if [.retain, .retainRecord, .retainOriginal].contains(self) {
             parameters = [.init(key: "observation", type: .text, required: true), .init(key: "name", type: .text, required: true)]
         }
+        if [.sampleOriginal, .observeOriginal].contains(self) { parameters = [.init(key: "format", type: .choice(["html", "rtf"]), required: true)] }
         if [.resolve, .retry, .open, .recordResolve, .recordRetry, .recordOpen].contains(self) {
             parameters = [.init(key: "request", type: .text, required: true), .init(key: "invocation", type: .text, required: true)]
         }
@@ -45,6 +50,7 @@ struct CoreClipboardActionInput {
     var observation: UUID?
     var name: String?
     var request: CommitRequestRef?
+    var format: CoreClipboardOriginalFormat?
 }
 @MainActor final class CoreClipboardAction: BaseAction, CoreCommandAction {
     let operation: CoreClipboardOperation
@@ -61,6 +67,13 @@ struct CoreClipboardActionInput {
         do {
             guard !clipboard.isBusy else { throw CoreClipboardFailure.busy }
             switch operation {
+            case .sampleOriginal, .observeOriginal:
+                guard let format = input.format else { throw CoreClipboardFailure.invalidTarget }
+                try clipboard.observeOriginal(format, sample: operation == .sampleOriginal); workspace.revealClipboard()
+            case .retainOriginal:
+                guard let id = input.observation, let name = input.name else { throw CoreClipboardFailure.invalidTarget }
+                try clipboard.retainOriginal(id, name: name, command: command)
+                return .init(success: false, messageKey: clipboard.messageKey)
             case .sampleText, .observeText:
                 try clipboard.observeText(sample: operation == .sampleText); workspace.revealClipboard()
             case .retainRecord:
@@ -108,10 +121,16 @@ struct CoreClipboardActionInput {
         guard let workspace else { throw CoreClipboardFailure.unavailable }
         var fields: [String: String] = [:]
         for (key, values) in step.parameters {
-            guard values.count == 1, case .text(let text) = values[0] else { throw CoreClipboardFailure.invalidTarget }
-            fields[key] = text
+            guard values.count == 1 else { throw CoreClipboardFailure.invalidTarget }
+            switch values[0] {
+            case .text(let text), .choice(let text): fields[key] = text
+            default: throw CoreClipboardFailure.invalidTarget
+            }
         }
         var input = CoreClipboardActionInput(name: fields["name"])
+        if let value = fields["format"] {
+            guard let format = CoreClipboardOriginalFormat(rawValue: value) else { throw CoreClipboardFailure.invalidTarget }; input.format = format
+        }
         if let value = fields["observation"] {
             guard let id = UUID(uuidString: value) else { throw CoreClipboardFailure.invalidTarget }; input.observation = id
         }

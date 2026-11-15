@@ -119,6 +119,10 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 
 异步开始只报告处理中，完整/无文字/失败停待/未知各自表达；原buffer代次与CAS不被后到结果覆盖。选结果页及首次指定页使用完整fixed输入页，旧preview/selection/list来源在入口拒；只成功且仍属当前readOperation的job读取可揭示，close失效成功/错误/待揭示回调。恢复列表按fixed source发现，所有持久bindings重开默认未核对、可从UI核对/原请求重试；已确认效果后的视图刷新失败不伪装未知。见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。
 
+### 剪贴板HTML与RTF原格式动作
+
+同一CoreClipboardActions新增 `clipboard sample-original/observe-original --format html|rtf`（format必填）与 `clipboard retain-original --observation UUID --name 名称`，共用中文路径、原Clipboard页按钮与原Resource恢复/打开动作。一次读取明确选择表示，不从HTML/RTF/plain共存项猜优先级；retain-original只接原格式快照，PNG retain拒HTML/RTF，文本retain-record仍只收UTF8字面正文。此操作仅原bytes归档，不自动生成可编辑Record、下载外链或执行HTML；用户已确认原件＋可编辑记录默认目标，转换损失须显式接受，后续另行实现。见[架构](architecture.md#剪贴板html与rtf原格式归档)。
+
 ### 固定图片编辑动作
 
 [CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift) 的24动作与原资源预览按钮共用registry：`image open/crop/rotate/text/arrow/redact/undo/redo/preview/discard/close`，`save-new-version/save-copy`、输出 `list/more/resolve/retry/origin`，草稿 `save-draft/drafts/more-drafts/restore-draft/restore-command` 及 `adopt-output`；中英完整路径由同声明提供。`image save` 是同一new-version动作别名，默认PNG在App构造层补齐；copy须明确name，错误format拒绝；JPEG须显式 `--quality 0…1 --background R,G,B`，参数与默认PNG共用解析。原fixed source/metadata CAS始终冻结，自己的image draft不当作冲突peer拒绝，另一个同对象metadata脏稿仍挡覆盖。

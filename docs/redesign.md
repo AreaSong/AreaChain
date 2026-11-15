@@ -23,6 +23,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
 | 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及用户已确认的冲突停止重试；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，生产及跨重启交付恢复未完成 |
 | 剪贴板接续 | PNG资源/fixed正文引用首链与纯文本Record字面保留、编辑搜索、清历史及正常重开已完成限定验收，最新包504与App/CUA见[纯文本单元](#剪贴板纯文本正式记录的接续状态)，原PNG证据见[资源单元](#剪贴板正式保留的接续状态)；HTML/RTF/多文件、监听/贴回/同步等完整迁移仍未完成 |
+| HTML/RTF原格式接续 | 从b1a2c59沿原Clipboard页增加显式所选Data归档，包/schema不变；服务15方法33实例、原生8状态/Input1及自身沙盒原件/引用/清历史/正常重开导出字节闭环已验，见[本单元](#剪贴板html与rtf原格式归档的接续状态)。默认原件＋可编辑记录已确认、转换待实现 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
@@ -46,6 +47,24 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 63016正常退出0，fresh63592同marker完整命令打开原fixed版本，再正常退出0，CUA completion已发。最终WAL0后immutable只读：1resource/1version/1capture output/1image draft，资源/版本/输出/草稿前后逐值相同，三个Exports字节相同；最终读前后DB SHA e8b85990不变，不将跨重开物理SHA变化说成逐字节整库一致。`build/delivery-cua-evidence.json` 保存实物、PID、旧失败、实际操作、参考文本及字节/元数据/前后核对。未读取general、真实资料、钥匙串/云/TCC/系统截图；交付历史只在进程内，重开面板不伪装已恢复旧交付请求。
 
 最终静态8项通过（含391脚本），严格变更Swift lint通过，28个变更文案键中英/格式参数齐全；见 `build/delivery-final-static.json` 与 `delivery-final-lint.json`。最后仅更新本文证据后另核workflow/diff；Swift与资源自最终有效测试后未变。独立只读复核与精确提交清单以最终交付记录为准，构建/测试/受限沙盒实操不等于生产、安装或发行。
+
+### 剪贴板HTML与RTF原格式归档的接续状态
+
+2026-11-15 从纯文本单元 `b1a2c598eccd0b9e8a351c32d879a156c8649962` clean基线接续，仅App扩显式html/rtf原Data归档，复用ClipboardRetentionPort及原Resource请求/版本，包/schema10均未改。原Clipboard页共20统一动作（PNG9/文字8/原格式3）；format必填，不猜表示优先级，不经String重编码。PNG与文本Record原路径保持。
+
+用户已明确确认富文本默认目标为“原件＋可编辑记录，并保留来源引用”；有损转换须列出损失并明确选择，完整命令可表达接受，无需额外强制表单。该默认转换尚未实现，本单元只是显式原格式归档，不代替后续转换、多文件、RTFD、全局监听/贴回/同步或生产范围。HTML仅保本次表示bytes，不执行脚本/下载外链，也不声称网页完整离线。
+
+首服务52252真实15方法33参数实例通过/0跳过（新Original4方法7实例及既有PNG/Text回归），1644文件/e1ad8c13前后无漂移；见 `build/clipboard-original-services-evidence.json`。覆盖同item HTML/RTF/PNG/plain各取所选Data、UTF16 BOM/原0xe9/RTF转义、缺/空/预算/读中变板拒、完整命令与fixed正文引用清历史真关库重开、prepare未知/发布失败原request恢复及晚输入保护。未重复包504，不拿未变共享包证据冒作新App已测。
+
+71527首次原生轮因新增Input断言将throwing调用混进&&宏导致测试目标编译失败、0执行，原log/exit保留；提为局部expectedRTF后65562 Rendering真实1方法4语言/主题参数、各正常/最小两尺寸共8状态全过，1645/b7fdd690无漂移，两PNG已view。41515 Input真实1/1通过，实际按钮分别选HTML/RTF、原生字段改名并归档，0自动转换Record；1645/2eca2931无漂移。证据 `build/clipboard-original-render-evidence.json`、`clipboard-original-input-evidence.json`。Swift Testing窄写法指导只补[统一质量说明](quality-gates.md)，不新增检查框架或抹掉编译失败。
+
+57310同源interactive构建/签名/Info/双标记核验过，code9c9d5327/dylibe74e7d0e，1645/2eca2931前后及CUA后无漂移。新5F7161F4…自身Support/schema10会话，marker创建进程按既有入口退出0后，真实92304以--qa-session进入工作台。完整sample-original html命令将HTML/RTF/plain置同item并明确选HTML；HTML按钮归档、同板完整observe-original rtf与retain-original命令归档RTF。自身命名板原Data核HTML312B/SHA779e8d4b（FFFE UTF16 BOM）、RTF87B/SHA8244d357，与两受管blob全等。
+
+明确手动创建“Archive references QA”记录并加两个fixed资源引用，仅作引用载体，不是自动富文本转换；HTML引用打开只metadata不支持预览，无HTML渲染器。完整clear后list真实显示History0、正式原件两行保留。92304正常退出0/WAL0，fresh92786同marker重开引用载体，两fixed源仍精确。HTML原件通过既有Export original按钮导出312B，RTF先显示字面转义源再由完整resource export-original命令导出87B。两导出与各自原命名板Data及managed blob逐字节全等；未外部打开/解析富格式。CUA偶发inactive/一次SCStream观察错误后均先刷新确认实际回执，无重复写入或按超时重启；第二轮正常退出0且completion已发。
+
+最终WAL0后immutable只读：2resources/2versions/2clipboard resource_outputs、1手动Record/1Document/5requests、0clipboard_records；资源/版本/输出/记录/正文/请求前后逐值相同，无重复保留。最终DB读前后SHA8e32dbad…一致，不把跨重开物理SHA变化当逻辑变化。完整实物、PID、源Data、fixed引用、业务行及导出核对见 `build/clipboard-original-cua-evidence.json`，原生附件在 `build/clipboard-original-native-attachments/`。
+
+静态8项实际通过（含391脚本/8.656秒），严格变更lint通过，11个变更文案键中英/格式齐全。普通配置29835仅Debug构建/验签exit0，1645/118e7c23无漂移，产物仍在build/development-DerivedData，不安装/启动；证据 `build/clipboard-original-production-exit.json` 与build log。最终独立只读复核无must，末尾仅补该事实后重核workflow/diff及精确14文件manifest。仅本地Git保存，不push/install/main移动；build/QA资料库/个人配置不入提交，先前5目录清理授权未扩用。
 
 ### 剪贴板纯文本正式记录的接续状态
 
@@ -1579,6 +1598,8 @@ OCR 输入固定资源版本、页或图、方向、整图或区域、语言及�
 翻译、生成式总结、专业表格还原、完整文档分析等是独立能力声明，不因存在 OCR 就宣称已具备。扩展必须继续接统一动作和保护契约，外部服务调用不能默认获得原始截图或正文。
 
 #### 剪贴板与正式内容
+
+2026-11-15 用户已确认富文本默认同时保存原格式原件与可编辑记录，并在记录保留来源引用。无法保留样式/结构时必须明确列损失让用户选择，未选择不发布有损转换；完整命令可明确接受损失，不强加额外输入表单。该决定不表示转换已实现。
 
 保留现有本机采集、暂停、跳过下一次、格式选择、过滤/检索、固定、复制、纯文本贴回和来源排除能力；不同平台按实际可用条件接入，不能将 Mac 轮询原样承诺给移动端。
 

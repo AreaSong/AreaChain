@@ -41,6 +41,8 @@ python3 -B scripts/quality_gate.py --profile release
 
 全量只由 `--profile full` 或 `release` 触发，平时各批只跑定向测试；全量只在用 `--single` 替换日常应用之前或用户明确要求时跑一次。
 
+编写 Swift Testing 断言时，先用显式 `try` 将可能抛错的调用求值到局部常量，再用 `#expect` / `#require` 比较；不要把 throwing 调用混进 `&&` 或宏生成的自闭包。宏展开可能改变 `try` 的传播位置，导致测试目标编译失败、用例零执行，这属于编译证据，不能算运行断言通过。
+
 **已知既有失败登记表**：[`scripts/known_test_failures.json`](../scripts/known_test_failures.json) 逐条记录测试标识（类.方法）、首次复现提交与原因摘要。测试照常全部运行、不跳过；汇总时只有在各轮都正常跑完（退出码 0 或 65）的前提下，命中登记表的失败才单列为“已知”，不计入本次失败、不触发重新对照；登记表外的失败照常失败；登记用例本次实际运行且通过时，在 `swift-tests` 的问题里提示“可从登记表移除”。构建失败、超时或无法解析失败清单时不归类。
 
 全量之外，无法推导的变更（没有同名或直接引用测试的文件、工程配置）不会静默退回全量或整层，而是报 `swift-test-scope` 警告并列出文件，同时仍编译验签；需要时用 `--only-testing` 指定或改跑 `--profile full`。纯 UI 变更（只涉及 `AreaChain/Features/`、`AreaChain/Theme/`）推断为 `ui`：编译验签后只跑同名和引用测试（单个文件引用超过 60 个时只跑同名）；都没有时豁免测试，ui 下无法推导的文件只写进说明，不报警告。

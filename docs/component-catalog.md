@@ -302,8 +302,8 @@
 
 | 职责 | 唯一入口 | 复用与边界 |
 |---|---|---|
-| 观测与正式资源 | [CoreClipboardObservation.swift](../AreaChain/Services/CoreClipboardObservation.swift)、[CoreClipboardSession.swift](../AreaChain/Services/CoreClipboardSession.swift)、[ClipboardRetentionPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) | 独立观测UUID/冻结PNG原bytes，原resource_outputs/ledger耐久映射；同request重试不换源，同观测新明确请求可独立对象共blob |
-| 原页与动作 | [CoreClipboardContent.swift](../AreaChain/Features/Clipboard/CoreClipboardContent.swift)、[CoreClipboardActions.swift](../AreaChain/Services/Actions/CoreClipboardActions.swift) | 原.clipboard路由与同一registry中英9动作；正文fixed引用、资源预览复用已有入口。仅QA命名板PNG，清历史不删正式字节，不替代完整剪贴板目标 |
+| 观测与正式资源 | [CoreClipboardObservation.swift](../AreaChain/Services/CoreClipboardObservation.swift)、[CoreClipboardSession.swift](../AreaChain/Services/CoreClipboardSession.swift)、[ClipboardRetentionPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) | 独立观测UUID/冻结PNG或明确选定HTML/RTF原Data，原resource_outputs/ledger耐久映射；同request重试不换源，同观测新明确请求可独立对象共blob |
+| 原页与动作 | [CoreClipboardContent.swift](../AreaChain/Features/Clipboard/CoreClipboardContent.swift)、[CoreClipboardActions.swift](../AreaChain/Services/Actions/CoreClipboardActions.swift) | 原.clipboard路由与同一registry中英9动作；正文fixed引用、资源预览复用已有入口。仅QA命名板；PNG9动作/原格式3动作分别守卫，清历史不删正式字节，不替代完整剪贴板目标 |
 
 ### 剪贴板纯文本记录
 
@@ -353,3 +353,5 @@
 | Core Data journal只读准入 | [ReadOnlyJournalMode.swift](../Packages/AreaChainCore/Sources/CoreDataCandidate/ReadOnlyJournalMode.swift)、[CoreDataJournalAdmissionTests.swift](../Packages/AreaChainCore/Tests/AreaChainCoreTests/CoreDataJournalAdmissionTests.swift) | SDK SQLite3以READONLY/NOMUTEX、db_readonly核真、无赋值PRAGMA观察持久mode；任何CoreData写打开前拒错模式并保主/WAL与公开模型值；不依赖GRDB或私有表，不证明CoreData内部引擎版本/写连接 |
 | 显式存储探索 | [StorageExperiment.swift](../Packages/AreaChainCore/Sources/TaskStoreProcessProbe/StorageExperiment.swift)、[StorageExperimentCorpus.swift](../Packages/AreaChainCore/Sources/TaskStoreProcessProbe/StorageExperimentCorpus.swift)、[StorageExperimentFingerprint.swift](../Packages/AreaChainCore/Sources/TaskStoreProcessProbe/StorageExperimentFingerprint.swift)、[StorageExperimentReads.swift](../Packages/AreaChainCore/Sources/TaskStoreProcessProbe/StorageExperimentReads.swift)、[StorageExperimentConcurrency.swift](../Packages/AreaChainCore/Sources/TaskStoreProcessProbe/StorageExperimentConcurrency.swift)、[storage_experiment_gate.py](../scripts/storage_experiment_gate.py) | 现有helper/唯一gate的opt-in Debug/Release阶段，显式engine/journal/scale，无独立CLI总执行器；两遍index生成核指纹，真实Port逐条种库wall含再生成，与操作分开，JSONL计数/样本、精确PID超时回收；不绕全库校验、不bulk，不把探索规模/timeout当产品阈值或1万10万验收 |
 | 共享包门禁 | [quality_gate.py](../scripts/quality_gate.py) 调用 [swift_package_gate.py](../scripts/swift_package_gate.py)；[脚本反例](../scripts/tests/test_swift_package_gate.py) | 唯一入口按变更分流、复用构建锁与源码摘要，发现/实际执行非零、零跳过；辅助模块无独立 CLI |
+
+显式HTML/RTF原格式归档继续复用上述观测/Session/动作/原页与资源journal，无新schema；Data不经String往返、不下载或执行HTML外链，不冒称可编辑转换，见[架构](architecture.md#剪贴板html与rtf原格式归档)。

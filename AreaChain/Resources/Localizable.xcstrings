@@ -67365,6 +67365,182 @@
           }
         }
       }
+    },
+    "clipboard.retention.action.sample-original": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original-format sample"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原格式示例"
+          }
+        }
+      }
+    },
+    "clipboard.retention.action.observe-original": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read original format"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取原格式"
+          }
+        }
+      }
+    },
+    "clipboard.retention.action.retain-original": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive original format"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档原格式"
+          }
+        }
+      }
+    },
+    "clipboard.original.observed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original representation captured; not archived yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已读取原始表示，尚未归档。"
+          }
+        }
+      }
+    },
+    "clipboard.original.sample-original.html": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTML original sample"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTML 原件示例"
+          }
+        }
+      }
+    },
+    "clipboard.original.sample-original.rtf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTF original sample"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTF 原件示例"
+          }
+        }
+      }
+    },
+    "clipboard.original.observe-original.html": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read original HTML"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取原始 HTML"
+          }
+        }
+      }
+    },
+    "clipboard.original.observe-original.rtf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read original RTF"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取原始 RTF"
+          }
+        }
+      }
+    },
+    "clipboard.original.scope": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This action archives the selected original bytes. It does not run HTML or download external content. Editable conversion is not included yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此操作仅归档明确选中的原始字节，不执行 HTML 或下载外部内容。可编辑转换尚未接入。"
+          }
+        }
+      }
+    },
+    "clipboard.original.observation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original representation; archive explicitly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始格式表示，需明确归档。"
+          }
+        }
+      }
+    },
+    "clipboard.original.archived": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original format archived; not converted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已归档原格式，尚未转换。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

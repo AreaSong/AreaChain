@@ -17,6 +17,7 @@ struct CoreClipboardContent: View {
                         button(.sample); button(.observe); button(.clear)
                     }.disabled(busy)
                     if clipboard.records != nil { HStack { button(.sampleText); button(.observeText) }.disabled(busy) }
+                    originalControls
                     DaybookInputShell(kind: .editor, focused: focused, leading: { EmptyView() }, field: {
                         DaybookTextField(text: $clipboard.name, placeholder: L10n.string("resources.name", locale: locale),
                             focus: $focused, onSubmit: {}, allowsShiftNewline: false)
@@ -30,7 +31,10 @@ struct CoreClipboardContent: View {
                             Text(item.filename).font(DaybookType.body)
                             Text(item.id.uuidString).font(DaybookType.caption).textSelection(.enabled)
                             if let text = item.text { Text(verbatim: text).font(DaybookType.body).lineLimit(6).textSelection(.enabled) }
-                            button(item.text == nil ? .retain : .retainRecord, input: .init(observation: item.id, name: clipboard.name))
+                            if CoreClipboardOriginalFormat.matches(item) {
+                                Text("clipboard.original.observation").font(DaybookType.caption)
+                                button(.retainOriginal, input: .init(observation: item.id, name: clipboard.name))
+                            } else { button(item.text == nil ? .retain : .retainRecord, input: .init(observation: item.id, name: clipboard.name)) }
                         }.disabled(busy)
                     }
                     DaybookDivider()
@@ -49,9 +53,33 @@ struct CoreClipboardContent: View {
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.retention.panel")
     }
+    private var originalControls: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            HStack {
+                originalButton(.sampleOriginal, format: .html)
+                originalButton(.sampleOriginal, format: .rtf)
+            }
+            HStack {
+                originalButton(.observeOriginal, format: .html)
+                originalButton(.observeOriginal, format: .rtf)
+            }
+            Text("clipboard.original.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }.disabled(busy).accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.original.controls")
+    }
+    private func originalButton(_ operation: CoreClipboardOperation, format: CoreClipboardOriginalFormat) -> some View {
+        Button(LocalizedStringKey("clipboard.original." + operation.rawValue + "." + format.rawValue)) {
+            workspace.invokeClipboard(operation, input: .init(format: format))
+        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .accessibilityIdentifier("clipboard." + operation.rawValue + "." + format.rawValue)
+    }
     private func retention(_ row: ClipboardRetentionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             Text(row.input.metadata.name).font(DaybookType.body).textSelection(.enabled)
+            if ["text/html", "application/rtf"].contains(row.input.mediaType) {
+                Text("clipboard.original.archived").font(DaybookType.caption)
+                Text(row.input.filename).font(DaybookType.caption)
+            }
             Text(row.input.reference.request.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
             Text(row.input.reference.invocation.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
             if !clipboard.verified.contains(row.input.reference) { Text("clipboard.retention.unverified").font(DaybookType.caption) }

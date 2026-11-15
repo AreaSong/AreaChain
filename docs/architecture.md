@@ -151,11 +151,19 @@ gallery来自显式资源列表按钮或搜索结果，保存稳定有序fixed r
 
 [ClipboardRetentionPort](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) 保存独立观测UUID、时刻、representation、长度与摘要及完整资源准备输入；观测是来源关系，不是唯一资源键。同观测的新的明确保留可产生独立对象并复用底层blob，原完整request重试仍使用原对象/版本/payload。PNG单元在当时schema9增加clipboard purpose与非唯一observation列，当前schema10继续复用原bytes暂存/校验、IMMEDIATE审计事务及统一resource ledger；不存在剪贴板与正文的跨服务原子事务。当时旧8保留证据与下节旧9保留证据分别解释，不迁移真实资料。
 
-[CoreClipboardObservation](../AreaChain/Services/CoreClipboardObservation.swift) 仅在显式动作中读取QA独立命名板、冻结该次PNG原有可用字节，不读general、不建轮询或申请TCC、不把历史PNG冒称原始任意格式。每次读取分配新观测UUID，不复用旧历史hash去重UUID或changeCount；读取前后changeCount变化拒绝本次观测。原格式、多representation、HTML/RTF和文件提升继续保留完整目标。
+[CoreClipboardObservation](../AreaChain/Services/CoreClipboardObservation.swift) 仅在显式动作中读取QA独立命名板、冻结该次PNG原有可用字节，不读general、不建轮询或申请TCC、不把历史PNG冒称原始任意格式。每次读取分配新观测UUID，不复用旧历史hash去重UUID或changeCount；读取前后changeCount变化拒绝本次观测。显式HTML/RTF原格式归档见下节，多表示组合保留、可编辑转换和文件提升继续保留完整目标。
 
 [CoreClipboardSession](../AreaChain/Services/CoreClipboardSession.swift) 同步冻结目标/请求后异步prepare→publish，返回processing不是正式成功。prepared/read完整input、指定ref/library、原request及所有publication回执均核验；页先核limit、重复ref、游标及完整项，再替换列表。unknown保原pending，未证耐久前阻关闭/清历史，已证journal耐久后允许正常关闭并从原映射发现恢复。fresh/刷新列表不自动信任publication，核对原请求后才可打开；回执ACK仅消费自身command代次。清历史只清观测缓存，不删journal/资源/bytes；正常重开后的观测历史缓存本身未做持久恢复。
 
 [CoreClipboardContent](../AreaChain/Features/Clipboard/CoreClipboardContent.swift) 只在显式QA替换原剪贴板工作台路由的内容，侧栏、Daybook令牌和统一搜索不新增平行页面；[CoreClipboardActions](../AreaChain/Services/Actions/CoreClipboardActions.swift) 的PNG分支9动作共用按钮/完整中英命令，文字分支8动作见下节。正式保留后可通过已有资源预览及正文reference-add/引用选择器连接fixed版本；引用失败不撤销已保留资源，分别如实反馈。生产仍沿旧历史实现，未接真实通用板、权限/贴回、同步/私密或全部剪贴板迁移；PNG运行证据见[接续](redesign.md#剪贴板正式保留的接续状态)。
+
+### 剪贴板HTML与RTF原格式归档
+
+原[CoreClipboardObservation](../AreaChain/Services/CoreClipboardObservation.swift) 增加显式html/rtf选择：只取同一item声明的所选UTI的Data，冻结representation/原bytes/长度/SHA与独立观测UUID，不通过String解码再编码；UTF16 BOM、非UTF8和RTF转义属于原始字节。缺表示、空值、超既有64MiB内联预算或读取前后changeCount变化拒绝，不在多表示间猜优先级。sample-original仅向自身QA命名板放同时存在的HTML/RTF/plain合成表示，再按明确format观测，不调用general或系统权限。
+
+Session的retain-original与既有PNG retain/文本Record入口分开守卫，之后共用原ClipboardRetentionPort、resource_outputs/全局resource请求、受管字节与fixed引用；包契约/schema10不变。未知恢复只用冻结完整header/request，不再读板、换名或重造对象；clear只清观测，正式资源/来源/journal不删。原页和同一动作注册表增加3动作，格式参数必填，按钮显式选择HTML/RTF，没有新增页面或默认转换。
+
+归档不是编辑转换：只保留本次选中表示的原bytes，不自动下载HTML外链或执行脚本，不保证网页完整离线；原资源预览继续只用Data图/PDF/字面Text或metadata，不接HTML/RTF渲染器或外部打开。用户已确认富文本默认目标为原件＋可编辑记录并保来源引用，有损转换须列损失并明确接受；该默认转换仍待后续实现，本单元不代替它，也不包含多文件/RTFD/监听/系统贴回/同步/生产。当前证据见[接续](redesign.md#剪贴板html与rtf原格式归档的接续状态)。
 
 ### 剪贴板纯文本与正式记录
 
@@ -165,7 +173,7 @@ gallery来自显式资源列表按钮或搜索结果，保存稳定有序fixed r
 
 [CoreClipboardRecords](../AreaChain/Services/CoreClipboardRecords.swift) 冻结文字来源和原请求，逐分支核library/ref、完整input/SHA、publication及完整回执，列表整页先校验再替换/ACK。未证耐久的unknown阻关闭/清历史；已证journal耐久后可正常关并从映射发现。旧输入回执只消费其command代次；新明确操作总产生独立记录。打开映射复用原record.open权威读取当前对象，onPublished只刷新列表，不把旧创建快照灌入后来编辑；原sourceBytes不随编辑变化。
 
-原[CoreClipboardContent](../AreaChain/Features/Clipboard/CoreClipboardContent.swift) 同页显示PNG与文本观测和各自恢复区，共17个统一中英动作；显式text读取只接自身QA命名板的UTF8 representation，不读general，不轮询或申请权限。记录正文编辑、普通搜索、日期和保存沿原实现，清历史只清观测缓存。HTML/RTF、多文件、格式选择、监听排除、系统复制/贴回、同步及生产迁移继续属于完整目标，当前纯文本首链不能替代它们。当前证据见[接续](redesign.md#剪贴板纯文本正式记录的接续状态)。
+原[CoreClipboardContent](../AreaChain/Features/Clipboard/CoreClipboardContent.swift) 同页显示PNG与文本观测和各自恢复区，共17个统一中英动作；显式text读取只接自身QA命名板的UTF8 representation，不读general，不轮询或申请权限。记录正文编辑、普通搜索、日期和保存沿原实现，清历史只清观测缓存。HTML/RTF可编辑转换、多文件、多表示组合、监听排除、系统复制/贴回、同步及生产迁移继续属于完整目标，当前纯文本首链不能替代它们。当前证据见[接续](redesign.md#剪贴板纯文本正式记录的接续状态)。
 
 ### 普通合成OCR作业与固定版本读取
 
