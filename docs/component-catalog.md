@@ -305,6 +305,13 @@
 | 观测与正式资源 | [CoreClipboardObservation.swift](../AreaChain/Services/CoreClipboardObservation.swift)、[CoreClipboardSession.swift](../AreaChain/Services/CoreClipboardSession.swift)、[ClipboardRetentionPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) | 独立观测UUID/冻结PNG原bytes，原resource_outputs/ledger耐久映射；同request重试不换源，同观测新明确请求可独立对象共blob |
 | 原页与动作 | [CoreClipboardContent.swift](../AreaChain/Features/Clipboard/CoreClipboardContent.swift)、[CoreClipboardActions.swift](../AreaChain/Services/Actions/CoreClipboardActions.swift) | 原.clipboard路由与同一registry中英9动作；正文fixed引用、资源预览复用已有入口。仅QA命名板PNG，清历史不删正式字节，不替代完整剪贴板目标 |
 
+### 剪贴板纯文本记录
+
+| 职责 | 唯一入口 | 复用与边界 |
+|---|---|---|
+| 原文与Record请求 | [CoreClipboardRecords.swift](../AreaChain/Services/CoreClipboardRecords.swift)、[ClipboardRecordPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRecordPort.swift) | 原UTF8/paragraph字面保存；clipboard_records耐久绑定完整原Record创建请求，原Record聚合发布/resolve，不新增保存模型 |
+| 同页操作与消费者 | [CoreClipboardActions.swift](../AreaChain/Services/Actions/CoreClipboardActions.swift)、[CoreClipboardContent.swift](../AreaChain/Features/Clipboard/CoreClipboardContent.swift) | 新8动作与原PNG9动作共registry和.clipboard路由；record.open读当前编辑结果，正文/搜索不复制实现，清历史不删正式Record或原来源 |
+
 ### 共享纯值契约与包验证
 
 | 组件 | 唯一入口 | 消费者与边界 |

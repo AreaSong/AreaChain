@@ -10,6 +10,7 @@ import Observation
     let library: LibraryID
     let commandBuffer: CoreCommandBuffer
     let reader: CoreClipboardObservationReader
+    let records: CoreClipboardRecords?
     private(set) var observations: [CoreClipboardSnapshot] = []
     private(set) var retentions: [ClipboardRetentionSnapshot] = []
     private(set) var next: CommitRequestRef?
@@ -21,25 +22,33 @@ import Observation
     var name = ""
     var onFeedback: ((String) -> Void)?
     var onPublished: ((ResourceSnapshot) -> Void)?
-    var canClose: Bool { work == nil && pending.keys.allSatisfy { durable.contains($0) } }
-    init(port: any ClipboardRetentionPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardObservationReader) {
-        self.port = port; self.library = library; self.commandBuffer = commandBuffer; self.reader = reader
+    var canClose: Bool { work == nil && records?.canClose != false && pending.keys.allSatisfy { durable.contains($0) } }
+    var isBusy: Bool { work != nil || records?.work != nil }
+    init(port: any ClipboardRetentionPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardObservationReader,
+         records: CoreClipboardRecords? = nil) {
+        self.port = port; self.library = library; self.commandBuffer = commandBuffer; self.reader = reader; self.records = records
+        records?.onFeedback = { [weak self] key in self?.feedback(key) }
     }
     func replacePort(_ port: any ClipboardRetentionPort) throws {
         guard canClose else { throw CoreClipboardFailure.busy }; self.port = port; verified = []
     }
     func observe(sample: Bool) throws {
-        guard work == nil else { throw CoreClipboardFailure.busy }
+        guard !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sample() : reader.observe()
         observations.insert(value, at: 0); feedback("clipboard.retention.observed")
+    }
+    func observeText(sample: Bool) throws {
+        guard !isBusy else { throw CoreClipboardFailure.busy }
+        let value = try sample ? reader.sampleText() : reader.observe(text: true)
+        observations.insert(value, at: 0); feedback("clipboard.text.observed")
     }
     func clearHistory() throws {
         guard canClose else { throw CoreClipboardFailure.busy }
         observations = []; feedback("clipboard.retention.cleared")
     }
     func retain(_ id: UUID, name: String, command: CoreCommandSubmission? = nil) throws {
-        guard work == nil else { throw CoreClipboardFailure.busy }
-        guard let snapshot = observations.first(where: { $0.id == id }) else { throw CoreClipboardFailure.invalidTarget }
+        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard let snapshot = observations.first(where: { $0.id == id }), snapshot.mediaType == "image/png" else { throw CoreClipboardFailure.invalidTarget }
         let object = ObjectRef(library: library, object: .fresh()), now = try Instant(Date())
         let input = try ClipboardRetentionInput(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
             observation: snapshot.observation,
@@ -49,7 +58,7 @@ import Observation
         start(command: command) { try await self.prepareAndPublish(input.reference) }
     }
     func reload(more: Bool = false, command: CoreCommandSubmission? = nil) throws {
-        guard work == nil, !more || next != nil else { throw CoreClipboardFailure.busy }
+        guard !isBusy, !more || next != nil else { throw CoreClipboardFailure.busy }
         let cursor = more ? next : nil, port = port
         start(command: command) {
             let page = try await Self.io { try port.listClipboardRetentions(observation: nil, limit: 50, after: cursor) }
@@ -69,7 +78,7 @@ import Observation
         }
     }
     func recover(_ ref: CommitRequestRef, retry: Bool, command: CoreCommandSubmission? = nil) throws {
-        guard work == nil, ref.library == library else { throw CoreClipboardFailure.busy }
+        guard !isBusy, ref.library == library else { throw CoreClipboardFailure.busy }
         guard pending[ref] != nil || retentions.contains(where: { $0.input.reference == ref }) else { throw CoreClipboardFailure.invalidTarget }
         start(command: command) {
             let port = self.port

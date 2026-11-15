@@ -10,6 +10,7 @@ struct CoreClipboardSnapshot: Sendable, Identifiable {
     let filename: String
     let mediaType: String
     var id: UUID { observation.id }
+    var text: String? { mediaType == "text/plain" ? String(data: bytes, encoding: .utf8) : nil }
 }
 struct CoreClipboardBytes: ResourceByteSource {
     let data: Data
@@ -31,13 +32,27 @@ enum CoreClipboardFailure: Error, Equatable { case unavailable, changed, unsuppo
               name.utf8.count <= 240, !name.contains("\0") else { throw CoreClipboardFailure.unavailable }
         self.name = name; board = NSPasteboard(name: .init(name))
     }
-    func observe() throws -> CoreClipboardSnapshot {
+    func observe(text: Bool = false) throws -> CoreClipboardSnapshot {
         let before = board.changeCount
         guard let items = board.pasteboardItems, items.count == 1, let item = items.first,
-              item.types.contains(.png), let data = item.data(forType: .png), !data.isEmpty,
+              item.types.contains(text ? .string : .png), let data = item.data(forType: text ? .string : .png), !data.isEmpty,
               data.count <= ResourceStageInput.maximumInlineByteCount else { throw CoreClipboardFailure.unsupported }
         guard before == board.changeCount else { throw CoreClipboardFailure.changed }
-        return try Self.freeze(data: data, capturedAt: .now)
+        return try text ? Self.freezeText(data: data, capturedAt: .now) : Self.freeze(data: data, capturedAt: .now)
+    }
+    static func freezeText(data: Data, capturedAt: Date) throws -> CoreClipboardSnapshot {
+        guard !data.isEmpty, data.count <= ResourceStageInput.maximumInlineByteCount,
+              let text = String(data: data, encoding: .utf8), Data(text.utf8) == data else { throw CoreClipboardFailure.unsupported }
+        let observation = try ClipboardObservation(id: UUID(), capturedAt: .init(capturedAt), representation: "public.utf8-plain-text",
+            byteCount: data.count, digest: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        return .init(observation: observation, bytes: data, filename: "clipboard.txt", mediaType: "text/plain")
+    }
+    func sampleText() throws -> CoreClipboardSnapshot {
+        let text = "  CLIPBOARD TEXT 剪贴板文字\n\n/image save --format png\n# literal **Markdown** e\u{301}  \n"
+        let item = NSPasteboardItem(); item.setData(Data(text.utf8), forType: .string)
+        board.clearContents()
+        guard board.writeObjects([item]) else { throw CoreClipboardFailure.unavailable }
+        return try observe(text: true)
     }
     static func freeze(data: Data, capturedAt: Date) throws -> CoreClipboardSnapshot {
         guard !data.isEmpty, data.count <= ResourceStageInput.maximumInlineByteCount else { throw CoreClipboardFailure.unavailable }

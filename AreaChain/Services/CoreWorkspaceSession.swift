@@ -70,6 +70,7 @@ final class CoreWorkspaceSession {
             registry.register(StandardActionCatalog.coreClipboardActions(workspace: self))
             clipboard.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
             clipboard.onPublished = { [weak resources] _ in _ = resources?.refresh() }
+            clipboard.records?.onPublished = { [weak records] _ in _ = records?.refresh() }
         }
         if let resourceDelivery {
             registry.register(StandardActionCatalog.coreResourceDeliveryActions(workspace: self))

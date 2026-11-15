@@ -8,7 +8,7 @@ struct CoreClipboardContent: View {
     @Bindable var clipboard: CoreClipboardSession
     @Environment(\.locale) private var locale
     @State private var focused = false
-    private var busy: Bool { clipboard.work != nil }
+    private var busy: Bool { clipboard.isBusy }
     var body: some View {
         DaybookPage(title: "window.clipboard", systemImage: "clipboard", minWidth: 480, minHeight: 480) {
             ScrollView {
@@ -16,6 +16,7 @@ struct CoreClipboardContent: View {
                     HStack {
                         button(.sample); button(.observe); button(.clear)
                     }.disabled(busy)
+                    if clipboard.records != nil { HStack { button(.sampleText); button(.observeText) }.disabled(busy) }
                     DaybookInputShell(kind: .editor, focused: focused, leading: { EmptyView() }, field: {
                         DaybookTextField(text: $clipboard.name, placeholder: L10n.string("resources.name", locale: locale),
                             focus: $focused, onSubmit: {}, allowsShiftNewline: false)
@@ -28,7 +29,8 @@ struct CoreClipboardContent: View {
                         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                             Text(item.filename).font(DaybookType.body)
                             Text(item.id.uuidString).font(DaybookType.caption).textSelection(.enabled)
-                            button(.retain, input: .init(observation: item.id, name: clipboard.name))
+                            if let text = item.text { Text(verbatim: text).font(DaybookType.body).lineLimit(6).textSelection(.enabled) }
+                            button(item.text == nil ? .retain : .retainRecord, input: .init(observation: item.id, name: clipboard.name))
                         }.disabled(busy)
                     }
                     DaybookDivider()
@@ -42,6 +44,7 @@ struct CoreClipboardContent: View {
                         }.disabled(busy)
                     }
                     if clipboard.next != nil { button(.more).disabled(busy) }
+                    if let records = clipboard.records { CoreClipboardRecordMappings(workspace: workspace, records: records, busy: busy) }
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.retention.panel")
@@ -62,5 +65,43 @@ struct CoreClipboardContent: View {
     private func button(_ operation: CoreClipboardOperation, input: CoreClipboardActionInput = .init()) -> some View {
         Button(LocalizedStringKey("clipboard.retention.action." + operation.rawValue)) { workspace.invokeClipboard(operation, input: input) }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("clipboard." + operation.rawValue)
+    }
+}
+
+private struct CoreClipboardRecordMappings: View {
+    @Bindable var workspace: CoreWorkspaceSession
+    @Bindable var records: CoreClipboardRecords
+    let busy: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+            DaybookDivider()
+            HStack { Text("clipboard.text.formal").font(DaybookType.title); Spacer(); button(.recordList) }
+            ForEach(records.rows, id: \.input.reference) { row in
+                VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                    Text(row.input.record.metadata.title ?? "").font(DaybookType.body).textSelection(.enabled)
+                    Text(row.input.reference.request.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                    Text(row.input.reference.invocation.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                    if !records.verified.contains(row.input.reference) { Text("clipboard.retention.unverified").font(DaybookType.caption) }
+                    HStack {
+                        button(.recordResolve, reference: row.input.reference)
+                        button(.recordRetry, reference: row.input.reference)
+                        button(.recordOpen, reference: row.input.reference).disabled(!records.verified.contains(row.input.reference))
+                    }
+                }
+            }
+            ForEach(records.pending.keys.filter { ref in !records.rows.contains { $0.input.reference == ref } }
+                .sorted { $0.request.rawValue.uuidString < $1.request.rawValue.uuidString }, id: \.self) { ref in
+                VStack(alignment: .leading) {
+                    Text("clipboard.retention.uncertain").font(DaybookType.caption)
+                    HStack { button(.recordResolve, reference: ref); button(.recordRetry, reference: ref) }
+                }
+            }
+            if records.next != nil { button(.recordMore) }
+        }.disabled(busy).accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.text.mappings")
+    }
+    private func button(_ operation: CoreClipboardOperation, reference: CommitRequestRef? = nil) -> some View {
+        Button(LocalizedStringKey("clipboard.retention.action." + operation.rawValue)) {
+            workspace.invokeClipboard(operation, input: .init(request: reference))
+        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("clipboard." + operation.rawValue)
     }
 }

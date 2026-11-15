@@ -22,7 +22,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
 | 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及用户已确认的冲突停止重试；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，生产及跨重启交付恢复未完成 |
-| 剪贴板接续 | 原.clipboard路由接独立观测→正式保留资源→既有fixed正文引用首链，本轮包495、App服务/原生及正常退出重开的限定交互验收已完成，见[本单元](#剪贴板正式保留的接续状态)；文本/HTML/RTF/多文件、监听与贴回等完整剪贴板迁移仍未完成 |
+| 剪贴板接续 | PNG资源/fixed正文引用首链与纯文本Record字面保留、编辑搜索、清历史及正常重开已完成限定验收，最新包504与App/CUA见[纯文本单元](#剪贴板纯文本正式记录的接续状态)，原PNG证据见[资源单元](#剪贴板正式保留的接续状态)；HTML/RTF/多文件、监听/贴回/同步等完整迁移仍未完成 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
@@ -46,6 +46,26 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 63016正常退出0，fresh63592同marker完整命令打开原fixed版本，再正常退出0，CUA completion已发。最终WAL0后immutable只读：1resource/1version/1capture output/1image draft，资源/版本/输出/草稿前后逐值相同，三个Exports字节相同；最终读前后DB SHA e8b85990不变，不将跨重开物理SHA变化说成逐字节整库一致。`build/delivery-cua-evidence.json` 保存实物、PID、旧失败、实际操作、参考文本及字节/元数据/前后核对。未读取general、真实资料、钥匙串/云/TCC/系统截图；交付历史只在进程内，重开面板不伪装已恢复旧交付请求。
 
 最终静态8项通过（含391脚本），严格变更Swift lint通过，28个变更文案键中英/格式参数齐全；见 `build/delivery-final-static.json` 与 `delivery-final-lint.json`。最后仅更新本文证据后另核workflow/diff；Swift与资源自最终有效测试后未变。独立只读复核与精确提交清单以最终交付记录为准，构建/测试/受限沙盒实操不等于生产、安装或发行。
+
+### 剪贴板纯文本正式记录的接续状态
+
+从PNG首链提交 `2c4ab975bcf608c15d010a532e434eac7fc142ce` 接续。原剪贴板页增加显式UTF8文字观测、保留为Record及完整原请求恢复，PNG分支仍用资源，文字不伪装图片。原始bytes/观测UUID和完整LocalRecordRequest耐久保存；正文是单paragraph字面原文，不trim、不按命令/Markdown/日期标签再解析。同观测新的明确保存可独立Record，重试只核原请求。编辑后的当前正文与原source分开，原record.open读当前，旧创建回执不覆盖后来编辑。
+
+包初500绿后的独立复核P1有真实红灯：`build/clipboard-text-reservation-red.json` 实际501仅primitive创建抢占预留对象1fail；集中修复原ledger、primitive/aggregate/resource与两向准备的request/对象预留后，`clipboard-text-reservation.json` 实际503全过。再从真实提交2c4ab97提取完整旧9 SQL，补非空库main/WAL/受管bytes只读拒绝原件保留，最终 `build/clipboard-text-schema9-package.json` 实际504/504、0skip/fail，包源ecc054c43e三次一致，严格依赖/helper/类型正反例通过；schema10不迁移任何真实资料。旧8保留测试不冒称旧9证据。
+
+App2111因测试误用listAggregates及require内throwing read未显式try导致编译0运行，修正后的84082实际服务11方法26实例全过（纯文本5/15加原PNG6/11），1460源前后无漂移，见 `build/clipboard-text-service-evidence.json`。实际覆盖原UTF8空白/空行/CRLF/组合Unicode、完整命令/按钮、新明确独立记录、unknown原request恢复及lateACK、全部prepared/read/outcome/坏页拒绝；真实编辑后retry旧创建、再open当前正文不降，普通搜索、清历史与真关库重开原source/request不变。
+
+原生71941两套render各4语言/主题参数、各正常/最小两尺寸，共16状态通过；34465新Text与原PNG Input各1/1通过，见 `build/clipboard-text-native-render-evidence.json`、`clipboard-text-native-input-evidence.json`，1461源前后无漂移。新Text浅色正常图可见多行/字面Markdown和恢复按钮；深色最小图恢复区在下方，完整身份/按钮由AX另证，不声称顶部图显示全页。markedText、undo/redo和按钮为程序化原生输入，不称所有真人IME已验。
+
+86596及已发起的81910 interactive编译均真实65，完整日志确证LLVM/xcstrings/manifest磁盘满，未到交互，不是代码或测试失败。经用户明确批准原五个旧Intermediates目录后，由指定执行者精确清理并核Products/Logs前后摘要一致，receipt `build/clipboard-text-disk-cleanup.json`；没有其它删除或权限外推。恢复前重核HEAD、1461源和包ecc054c43e完全相同，46913同源interactive成功，exe d3359589/dylib58c9282a经签名/Info/双编译身份核，仅sandbox/get-task-allow。
+
+新F1888A45…Support/schema10会话实际sample-text→Retain as record→原Record编辑器读到中英多行原文、空行及命令/Markdown样文字；显式插入ASCII CUA_EDITED_MARKER_并Save，普通搜索marker为1/1，Clear history后历史0且正式记录保留。PID84507正常退出0/WAL0，fresh84883同marker重开，record-list发现原26EF9AE5 request/08E5BBE2 invocation、默认未核对；Check按钮及完整record-retry核原创建，再record-open仍为含marker的当前正文。两轮normalquit/exit0、CUA completion均完成；一次AX stale刷新索引恢复，不伪称保存失败。实际插入点在png后，未把尝试输入的中文后缀当作已进入正文或真人IME验收。
+
+最后immutable只读schema10/WAL0：1Record/1Document/1clipboard binding/2requests（创建与编辑），Task/Resource/OCR/image draft均0，重开前后八表逐值全等。原source88B/SHA d3b10fc1…与创建paragraph和ledger原input逐字节一致；当前106B只多实际ASCII marker，原首尾空白、四换行和组合e保留。最终DB只读前后SHA一致，1461源无漂移；证据 `build/clipboard-text-cua-final-evidence.json`、`clipboard-text-cua-baseline.json`。正常退出重开不称强杀/断电恢复。
+
+最后static八项通过，实际391脚本8.709秒（步骤8.819秒），变更Swift严格lint通过；生产配置仅构建与签名核验通过，不启动或安装。见 `build/clipboard-text-final-static.json`、`clipboard-text-final-lint.json`、`clipboard-text-final-verification.json`；包ecc054c43e及1461 App/测试源与最终消费前像无漂移。最终事实文档后另跑workflow/diff，精确manifest覆盖包与App整单元，不将旧失败改写为成功。
+
+本单元仍仅自有QA命名板与普通合成库，不general/TCC/真实资料/云/私密/安装发布。HTML/RTF、富格式取舍、多文件、格式选择、完整历史持久化、监听排除、复制/真实贴回与同步仍属于后续完整范围；纯文本首链不替代它们。最终门禁、独立只读复核和精确本地Git清单以本次交付记录为准，build/QA库/个人配置排提交，不push/install/main移动。
 
 ### 剪贴板正式保留的接续状态
 

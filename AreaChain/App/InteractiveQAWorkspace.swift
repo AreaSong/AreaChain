@@ -48,7 +48,8 @@ import SwiftUI
                 effects: .init(files: try CoreResourceDeliveryFiles(session: descriptor),
                     pasteboard: try CoreResourceDeliveryPasteboard(name: descriptor.bundleIdentifier + ".delivery." + descriptor.sessionID.uuidString))),
             clipboard: CoreClipboardSession(port: opened, library: library, commandBuffer: tasks.commandBuffer,
-                reader: try .init(name: descriptor.bundleIdentifier + ".clipboard." + descriptor.sessionID.uuidString)))
+                reader: try .init(name: descriptor.bundleIdentifier + ".clipboard." + descriptor.sessionID.uuidString),
+                records: CoreClipboardRecords(port: opened, library: library, commandBuffer: tasks.commandBuffer)))
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -73,6 +74,7 @@ import SwiftUI
             self.imageEdits.replaceResources(next)
             self.workspace.resourceDelivery?.replaceResources(next)
             try self.workspace.clipboard?.replacePort(next)
+            try self.workspace.clipboard?.records?.replacePort(next)
             self.imageEdits.publications?.replacePort(next)
             self.imageEdits.draftPersistence?.replacePort(next)
             self.workspace.replaceObjectPort(next)

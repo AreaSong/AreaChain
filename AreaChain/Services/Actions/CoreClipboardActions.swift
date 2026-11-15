@@ -4,9 +4,20 @@ import Foundation
 
 enum CoreClipboardOperation: String, CaseIterable {
     case sample, observe, retain, clear, list, more, resolve, retry, open
+    case sampleText = "sample-text", observeText = "observe-text", retainRecord = "retain-record"
+    case recordList = "record-list", recordMore = "record-more", recordResolve = "record-resolve"
+    case recordRetry = "record-retry", recordOpen = "record-open"
     var id: String { "clipboard." + rawValue }
     var chinese: String {
         switch self {
+        case .sampleText: "示例文字"
+        case .observeText: "读取文字"
+        case .retainRecord: "保留为记录"
+        case .recordList: "保留记录"
+        case .recordMore: "更多记录"
+        case .recordResolve: "核对记录"
+        case .recordRetry: "重试记录"
+        case .recordOpen: "打开记录"
         case .sample: "示例图片"
         case .observe: "读取"
         case .retain: "正式保留"
@@ -20,10 +31,10 @@ enum CoreClipboardOperation: String, CaseIterable {
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if self == .retain {
+        if [.retain, .retainRecord].contains(self) {
             parameters = [.init(key: "observation", type: .text, required: true), .init(key: "name", type: .text, required: true)]
         }
-        if [.resolve, .retry, .open].contains(self) {
+        if [.resolve, .retry, .open, .recordResolve, .recordRetry, .recordOpen].contains(self) {
             parameters = [.init(key: "request", type: .text, required: true), .init(key: "invocation", type: .text, required: true)]
         }
         return .init(contract: .init(id: id, version: 1), syntax: .init(paths: [["clipboard", rawValue], ["剪贴板", chinese]],
@@ -48,7 +59,28 @@ struct CoreClipboardActionInput {
     func invoke(_ input: CoreClipboardActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
         guard let workspace, let clipboard = workspace.clipboard else { return .init(success: false, messageKey: "clipboard.retention.failed") }
         do {
+            guard !clipboard.isBusy else { throw CoreClipboardFailure.busy }
             switch operation {
+            case .sampleText, .observeText:
+                try clipboard.observeText(sample: operation == .sampleText); workspace.revealClipboard()
+            case .retainRecord:
+                guard let records = clipboard.records, let id = input.observation, let name = input.name,
+                      let snapshot = clipboard.observations.first(where: { $0.id == id }) else { throw CoreClipboardFailure.invalidTarget }
+                try records.retain(snapshot, title: name, command: command)
+                return .init(success: false, messageKey: records.messageKey)
+            case .recordList, .recordMore:
+                guard let records = clipboard.records else { throw CoreClipboardFailure.unavailable }
+                try records.reload(more: operation == .recordMore, command: command); workspace.revealClipboard()
+                return .init(success: false, messageKey: records.messageKey)
+            case .recordResolve, .recordRetry:
+                guard let records = clipboard.records, let ref = input.request else { throw CoreClipboardFailure.invalidTarget }
+                try records.recover(ref, retry: operation == .recordRetry, command: command)
+                return .init(success: false, messageKey: records.messageKey)
+            case .recordOpen:
+                guard let records = clipboard.records, let ref = input.request,
+                      workspace.invokeRecord(.open, input: .init(target: try records.published(ref))) else {
+                    throw CoreClipboardFailure.invalidTarget
+                }
             case .sample, .observe:
                 try clipboard.observe(sample: operation == .sample); workspace.revealClipboard()
             case .retain:

@@ -38,6 +38,9 @@ extension TemporaryTaskStore {
                            in db: Database) throws -> CommitOutcome<ResourceSnapshot> {
         let baseline: ResourceSnapshot?
         if case .create = request.mutation {
+            guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target, in: db) else {
+                throw TaskPersistenceError.duplicateIdentity
+            }
             guard try objectKind(request.mutation.target, in: db) == nil else { throw TaskPersistenceError.duplicateIdentity }
             baseline = nil
         } else { baseline = try resource(request.mutation.target, in: db) }

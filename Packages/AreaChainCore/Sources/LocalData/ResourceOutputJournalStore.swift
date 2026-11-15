@@ -123,6 +123,7 @@ final class ResourceOutputJournalStore: Sendable {
         try queue.read { db in try validate(db); return try record.imageSnapshot(in: db, scope: scope) }
     }
     private func outputIsFree(_ output: ContentVersionRef, in db: Database) throws -> Bool {
+        guard try !LocalRequestLedger.clipboardRecordReserves(output.object, in: db) else { return false }
         let args: StatementArguments = [scope.library.rawValue.uuidString, output.object.object.rawValue.uuidString, output.contentRevision.rawValue.uuidString]
         return try Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=? AND version=?", arguments: args) == nil &&
             Row.fetchOne(db, sql: "SELECT 1 FROM resource_versions WHERE library=? AND object=? AND revision=?", arguments: args) == nil
@@ -206,7 +207,7 @@ extension ResourceOutputJournalStore {
                 guard record.input.purpose == purpose else { return .rejected(.requestIdentityMismatch) }
                 return try record.publication(in: db, scope: scope)
             }
-            if try LocalRequestLedger.recordedKind(ref, in: db) != nil { return .rejected(.requestIdentityMismatch) }
+            if try LocalRequestLedger.kind(ref, in: db) != nil { return .rejected(.requestIdentityMismatch) }
             return nil
         }
     }
@@ -268,6 +269,63 @@ extension ResourceOutputJournalStore {
 }
 
 extension ResourceOutputJournalStore {
+    func prepareRecord(_ input: ClipboardRecordInput) throws -> ClipboardRecordPreparation {
+        guard input.reference.library == scope.library else { return .rejected(.scopeMismatch) }
+        let proposed = try ClipboardRecordJournal(input: input)
+        do {
+            let result = try auditedWrite { db in
+                if let prior = try ClipboardRecordJournal.read(input.reference, in: db, scope: scope) {
+                    guard try ClipboardRecordCoding.encode(prior.input) == ClipboardRecordCoding.encode(input) else { throw OutputJournalMismatch() }
+                    return try prior.snapshot(in: db, scope: scope)
+                }
+                guard try LocalRequestLedger.kind(input.reference, in: db) == nil,
+                      try Row.fetchOne(db, sql: """
+                        SELECT 1 FROM objects WHERE library=? AND object=? UNION ALL SELECT 1 FROM clipboard_records WHERE library=? AND object=?
+                        UNION ALL SELECT 1 FROM resource_outputs WHERE library=? AND object=?
+                        """,
+                        arguments: [scope.library.rawValue.uuidString, input.record.metadata.reference.object.object.rawValue.uuidString,
+                            scope.library.rawValue.uuidString, input.record.metadata.reference.object.object.rawValue.uuidString,
+                            scope.library.rawValue.uuidString, input.record.metadata.reference.object.object.rawValue.uuidString]) == nil else {
+                    throw OutputJournalMismatch()
+                }
+                try proposed.insert(in: db)
+                return try proposed.snapshot(in: db, scope: scope)
+            }
+            switch result {
+            case .committed(let value): return .prepared(value)
+            case .indeterminate: return .indeterminate(input.reference)
+            }
+        } catch is OutputJournalMismatch { return .rejected(.requestIdentityMismatch) }
+    }
+    func readRecordBinding(_ ref: CommitRequestRef) throws -> ClipboardRecordSnapshot? {
+        try qualify(ref)
+        return try queue.read { db in
+            try validate(db); return try ClipboardRecordJournal.read(ref, in: db, scope: scope)?.snapshot(in: db, scope: scope)
+        }
+    }
+    func recordBindingPage(limit: Int, after: CommitRequestRef?) throws -> ClipboardRecordPage {
+        try pageBounds(limit, after: after)
+        return try queue.read { db in
+            try validate(db)
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT * FROM clipboard_records WHERE library=? AND (invocation>? OR (invocation=? AND request>?))
+                ORDER BY invocation,request LIMIT ?
+                """, arguments: [scope.library.rawValue.uuidString, after?.invocation.rawValue.uuidString ?? "",
+                    after?.invocation.rawValue.uuidString ?? "", after?.request.rawValue.uuidString ?? "", limit + 1])
+            let items = try rows.prefix(limit).map { try ClipboardRecordJournal(row: $0, scope: scope).snapshot(in: db, scope: scope) }
+            return .init(items: items, next: rows.count > limit ? items.last?.input.reference : nil)
+        }
+    }
+    func resolveRecordBinding(_ ref: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? {
+        try qualify(ref)
+        return try queue.read { db in
+            try validate(db)
+            if let row = try ClipboardRecordJournal.read(ref, in: db, scope: scope) { return try row.snapshot(in: db, scope: scope).publication }
+            if try LocalRequestLedger.kind(ref, in: db) != nil { return .rejected(.requestIdentityMismatch) }
+            return nil
+        }
+    }
+
     func prepareClipboard(_ input: ClipboardRetentionInput, bytes: any ResourceByteSource) throws -> ClipboardRetentionPreparation {
         switch try prepare(.clipboard(input), source: bytes) {
         case .prepared(let record):

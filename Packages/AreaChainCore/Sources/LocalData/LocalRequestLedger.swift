@@ -9,16 +9,37 @@ enum LocalRequestKind: String { case task, record, resource, ocr }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
+    static func clipboardRecordReserves(_ object: ObjectRef, in db: Database) throws -> Bool {
+        try Row.fetchOne(db, sql: "SELECT 1 FROM clipboard_records WHERE library=? AND object=?",
+            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
+    }
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         if let recorded = try recordedKind(reference, in: db) { return recorded }
         if try Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND invocation=? AND request=?",
             arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString]) != nil {
             return .resource
         }
+        if try Row.fetchOne(db, sql: "SELECT 1 FROM clipboard_records WHERE library=? AND invocation=? AND request=?",
+            arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString]) != nil {
+            return .record
+        }
         return nil
     }
+    static func acceptsRecord(_ request: LocalRecordRequest, in db: Database) throws -> Bool {
+        if let kind = try kind(request.reference, in: db), kind != .record { return false }
+        let encoded = try RecordSnapshotCoding.encode(request)
+        if let binding = try ClipboardRecordJournal.read(request.reference, in: db, scope: .init(library: request.reference.library)),
+           try RecordSnapshotCoding.encode(binding.input.request) != encoded { return false }
+        if case .create(let value) = request.mutation,
+           let row = try Row.fetchOne(db, sql: "SELECT * FROM clipboard_records WHERE library=? AND object=?",
+                arguments: [request.reference.library.rawValue.uuidString, value.metadata.reference.object.object.rawValue.uuidString]) {
+            let reserved = try ClipboardRecordJournal(row: row, scope: .init(library: request.reference.library))
+            return try RecordSnapshotCoding.encode(reserved.input.request) == encoded
+        }
+        return true
+    }
     static func acceptsResource(_ request: LocalResourceRequest, in db: Database) throws -> Bool {
-        if let kind = try recordedKind(request.reference, in: db), kind != .resource { return false }
+        if let kind = try kind(request.reference, in: db), kind != .resource { return false }
         let encoded = try ResourceSnapshotCoding.encode(request)
         if let row = try Row.fetchOne(db, sql: "SELECT payload FROM resource_outputs WHERE library=? AND invocation=? AND request=?",
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,

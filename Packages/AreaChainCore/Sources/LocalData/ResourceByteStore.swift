@@ -11,6 +11,7 @@ struct ResourceByteStore: Sendable {
     let root: URL
     let scope: LibraryScope
     private let chunkSize = 1024 * 1024
+    static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     func openVersion(_ version: ResourceContentVersion) throws -> ResourceVersionRead {
         guard FileManager.default.fileExists(atPath: root.path) else { throw ResourceValidation.missingBytes }

@@ -322,7 +322,7 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
             do {
                 try db.inTransaction(.immediate) {
                     try validateAggregateRead(db); audit.didFullAudit()
-                    if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .record {
+                    if try !LocalRequestLedger.acceptsRecord(request, in: db) {
                         result = .rejected(.requestIdentityMismatch)
                     } else if let old = try RecordRequestRecord.read(request.reference, in: db, scope: scope) {
                         result = try RecordSnapshotCoding.encode(old.request) == input ? old.outcome : .rejected(.requestIdentityMismatch)
