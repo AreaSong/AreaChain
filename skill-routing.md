@@ -99,6 +99,7 @@
 - 共享正文/表格纯规则优先复用 CoreContracts 的稳定位置、current/fixed 和出现关系；按稳定ID/版本拒绝过期错位、批内身份重用及非法部分操作。UI、格式转换、持久提交、资源可读性/权限及同步合并分别验收，不能据纯值测试标记接入。
 
 - 图片处理基础复用 [ImageEditDefinition](Packages/AreaChainCore/Sources/Domain/ImageEdits.swift) 的固定版本/当前canvas顺序定义与 [CoreImageEditRenderer](AreaChain/Services/CoreImageEditRenderer.swift) 的完整解码和像素渲染；[CoreResourceImageInput](AreaChain/Services/CoreResourceImageInput.swift) 与OCR共享有界读取/SHA，不共用OCR缩放策略。工作台沿原资源预览唯一面板、CoreImageEditSession/Publication/DraftPersistence及统一动作接同渲染入口；默认新版本/独立副本与PNG是用户明确决定。输出沿ImageEditPersistencePort共用resource_outputs，未render草稿沿ImageEditDraftPersistencePort单独CAS；恢复绑定原stamp/previousSavepoint，不能拿新body重算旧输出。限定接线见[图片编辑](docs/architecture.md#固定图片编辑与耐久草稿)。验证范围见[架构](docs/architecture.md#固定图片顺序渲染基础)和[接续证据](docs/redesign.md#固定图片顺序渲染的独立验证)。
+- 图片查看复用 [CoreResourceImageDecoder](AreaChain/Services/CoreResourceImageDecoder.swift) 的固定有界raw解码，和 [CoreResourceImageViewport](AreaChain/Features/Content/CoreResourceImageViewport.swift) 的唯一视口；viewer保ImageIO位深/profile并投影EXIF，editor另选sRGB8，不共用保存或编辑操作。Session/Workspace管理取消和固定来源gallery，7统一动作接按钮/本视口键盘手势，原cursor不扩容。见[查看架构](docs/architecture.md#固定图片查看与来源导航)及[组件目录](docs/component-catalog.md#固定资源图片查看)。
 
 - 正文规则与编码继续共用；GRDB schema8 的 DocumentPersistencePort 仅保留事项说明 primitive 写，record 创建/修改必须走 RecordPersistencePort，CoreData2只保留旧正文端口，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 

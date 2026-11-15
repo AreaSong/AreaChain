@@ -109,6 +109,14 @@ CoreSCKCaptureDiagnostic只在QA局部保稳定阶段/原因、系统allowlist d
 
 [CoreResourceImageInput](../AreaChain/Services/CoreResourceImageInput.swift) 是从原OCR提取的同一有界CGDataProvider/SHA输入，供两消费者复用；OCR仍自行决定DPI/预算与缩略图策略，page/count及迟到来源核对保留旧错误映射。渲染输出包含固定来源、完整定义、原方向、实际字体和图像；本纯渲染基线当时没有保存/编码默认，后续用户决定及工作台接线见下节，不能把历史纯值证据冒作App验收。独立包442、后台QA25实例及文字箭头12实例的范围见[验证记录](redesign.md#固定图片顺序渲染的独立验证)。
 
+### 固定图片查看与来源导航
+
+ResourcePresentation已显示的read.content.reference是完整图片升级的唯一输入，不重读current。CoreResourceImageSession独立持原ImageIO CGImage、EXIF及归一尺寸；Workspace切换/关闭失效读任务，完整图/错误只在fixedRef、previewID和代次仍匹配时发布。预算先核原尺寸，失败不把2048缩略图冒作1:1。完整解码的bounded/hash/header与编辑共用，viewer不额外转工作位深/色彩，editor才进入既有sRGB8 raster；不据P3/16bit合成例保证任意HDR/屏幕显示profile往返。
+
+CoreResourceImageViewerState只含视图几何。scale为逻辑点/归一pixel，actual为1/backingScale；viewport直接绘原编码CGImage并投影EXIF，再应用用户查看旋转/缩放/平移，不创建资源版本或修改ImageEditDraft。视口局部键盘/指针由同typed动作驱动，不用全窗事件monitor抢输入焦点。
+
+gallery来自显式资源列表按钮或搜索结果，保存稳定有序fixed refs、来源代次及其原cursor/pageSize。资源页100条、搜索原快照分页分别继续，不扩大限额或用实时index。新查询/refresh使旧来源不可用；直接打开无结果上下文只看单图，目标缺失明确停留错误、不换首项/邻图。PDF原分页与普通文本预览保持独立。
+
 ### 固定图片编辑与耐久草稿
 
 同一资源预览中的 [CoreImageEditPanel](../AreaChain/Features/Content/CoreImageEditPanel.swift) 调用 [CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift)，共24动作/完整中英命令；不另起页面或保存模型。[CoreImageEditSession](../AreaChain/Services/CoreImageEditSession.swift) 冻结固定source、完整操作、目标metadata基线及输入代次，异步开始不作成功。用户已确认默认“保存”为同对象新版本、current跟随新版本而fixed仍精确；另存生成独立对象。App默认选择PNG，核心ImageEditPreparationInput仍显式编码；[编码器](../AreaChain/Services/CoreImageEditEncoding.swift) 仅输出新像素，不复制源GPS/UserComment/描述/IPTC/OCR/plan，允许新尺寸/sRGB技术字段，保透明；不实现JPEG/任意原色HDR保证。

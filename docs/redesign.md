@@ -20,6 +20,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 源码参照 | 平台候选checkpoint `b93125ab2795ce9d3dd7e9016a18d401da60815e` 保留原c488源/旧实物；图片原提交097e8fc与657c43f由本地merge保留，新组合1455/51ae源及独立integrate-platform-image实物另取证。build/QA库/个人配置不入提交 |
 | 验证边界 | 新组合15方法17实例与47方法68实例、两套render共8参数/16状态、两组Input各1及新Support/schema8合成CUA分别通过；包与未变分支实现仅复用原同源证据。真实平台目录/采样未执行，旧失败及TERM/partial均保留 |
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
+| 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
@@ -41,6 +42,20 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 退出/WAL0后immutable只读DB：schema8、2resources/3versions/3outputs（capture1/image2）/1draft/1OCR/0tasks/0records；重开前后counts/resources/原outputs与载荷全等。最终DB SHA1ec98819aa05e6a74dfb7513073647d6b17dc7233eeb82296f3d4440f73881e0读前后同。受管原PNG800×450/12575B/SHA4a828f78与处理PNG400×700/21958B/SHA00e7c446直接导出逐字节核对并实际view，两输出目标身份独立而共用同blob。证据入口为build/integration-{first-runtime,services,native-rendering,capture-input,image-input}-evidence.json、integration-cua-final-database.json与integration-cua-png/manifest.json。未触platform-sources/own-window/TCC、真实资料或生产，不以mock裁剪证明实际系统坐标；未发布/unknown及marker故障仍按原服务/wrapper范围解释。
 
 组合最终static八项通过，391脚本实际9.596秒（步骤9.725秒）；本次相对checkpoint的69个现存Swift严格lint无输出，合并前813基线后72个变动文案键中英完整，原两分支逐key/value并集合并未丢值。最后文档另核workflow/diff；未重跑不变包481或各分支全部服务。真实三模式截图、JPEG、完整图片查看/导出及生产接入仍未完成，不以该本地整合缩减目标。
+
+### 固定资源图片查看的限定验收
+
+沿原资源预览唯一viewport接7个viewer动作，fit/actual/zoom/pan/查看旋转/前后图不修改Resource或ImageEditDraft。full升级只用已显示fixedRef，SHA有界读取、预算和EXIF header与编辑共用；viewer保ImageIO原CGImage/profile/位深，用视口EXIF矩阵投影后叠加查看变换，editor另外进入原sRGB8 raster。1:1一归一pixel对应一backing pixel；无来源上下文不猜首图，资源/搜索gallery冻结有序refs、代次与原cursor/pageSize，不加大限额。
+
+旧18834为测试nan类型歧义编译0；52789首32方法48实例与29491 dirty隔离4方法通过仅各原快照。29491/74935 native颜色red证明cache为ColorLCD而colorAt标Generic RGB；显式嵌入profile解释48/64精确，绿有8bit显示profile往返量化。后仅QA host指定sRGB并强断实际cache为sRGB、按其真实profile解释，exactRGBA/alpha断言未放宽。91856实际P3/16bit marker正样本证明旧viewer额外转sRGB8，真red保留；分开raw查看与编辑后9354严格37方法63实例全过，含EXIF8真实managed TIFF视口投影/再查看旋转、P3/16bit位深profile、全图3000像素、101资源/50搜索分页、旧读取/按钮与dirty草稿body不变。68061前台输入1/1另过，1466文件摘要43c586fbfd4b3499894606b69412a778de5155323d68d8c329edbd735c1c6040各轮前后一致。程序化markedText不是真人IME。见build/viewer-raw-evidence.json、viewer-raw-input-evidence.json；本轮两host PNG已view，不混旧图。
+
+新62943实物code97e25881/dylib7345fd82经实际Info/双编译标记/签名/最小两权限复核；旧48821未启动，不套新raw源。新00BE Support/schema8会话只default synthetic display1/2各捕一次保存两资源，normalquit后fresh从真实列表进入gallery。按钮actual100%/zoom200%、完整zoom命令400%、canvas拖动/焦点R/F、Right下一张与Previous按钮回退实际可达；搜索Viewer为2/2结果，完整viewer next/pan沿原query，关闭回原query/结果。
+
+为直接对比fixed/current，另有明确fixture设置：把同库自建display2受管PNG复制到显式ResourceSources，通过resource update更新Alpha当前版本一次；这不是查看动作。再normalquit取仅查看前基线，fresh current为alpha-current.png37KB/1600×900/fit80%，完整--version固定S1仍capture.png13KB/800×450/fit160%、actual100%原图可见。两display合成文字原本都为ALPHA，依据实际尺寸/digest而非假称不同文字。三PID48725/48801/49032正常退出与三次completion；WAL0后immutable只读最终2resources/3versions/2capture outputs/0image_drafts/OCR/tasks/records。最后仅查看阶段schema/counts及resources/versions/outputs/drafts逐值与fixture后基线一致，managed两digest/原字节不改；DB物理SHA跨重开不同，不归因或声称整库字节等价，最终只读前后SHA5040c41f6470c407868e87741177c0997a7380f09b60a447a66bbf237481f6ac相同。见build/viewer-cua-evidence.json、viewer-cua-final-database.json。
+
+未触真实platform/截图/系统剪贴板/TCC；无任意ICC/HDR屏幕外观、生产、性能或其它OS保证。gallery失效/晚读/dirty编辑器及超2048全像素由服务/native范围补证，不称GUI故障注入或全部交互组合已验。复制/导出、完整生产接入与其余重构目标继续保留，未安装或推送。
+
+本单元最终static八项通过，391脚本实际8.273秒（步骤8.387秒），22个变更Swift严格lint通过，16个新增文案键中英及格式参数齐全；最后文档后另核workflow/diff。包481与未变分支范围仅按原源证据复用，未再次跑全量。精确清单不含build/QA资料库/个人配置，main引用与外树保持原位。
 
 ### 固定图片编辑工作台的限定验收
 

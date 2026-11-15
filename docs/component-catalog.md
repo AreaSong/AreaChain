@@ -284,6 +284,13 @@
 | 单击／双击判断 | [PointerClickCount.swift](../AreaChain/Theme/PointerClickCount.swift) | `PointerClickCount.current()` | [PointerClickCountTests](../AreaChainTests/Theme/PointerClickCountTests.swift) | 按钮动作判断单击／双击统一用 PointerClickCount.current()，不要直接读 NSApp.currentEvent?.clickCount：键盘、辅助功能事件读 clickCount 会抛异常崩溃，这些情况按单击处理 |
 | 测试宿主保活 | [SystemPageHost.swift](../AreaChainTests/Features/SystemPageHost.swift) | `retainedContainers` | — | 测试里挂进窗口的 ModelContainer 必须保活到测试进程结束（容器先释放会让同进程后续 SwiftData 测试崩溃），自建宿主沿 retainedContainers 写法；挂载读 @Environment(AppPreferences.self) 的视图须注入偏好 |
 
+### 固定资源图片查看
+
+| 组件 | 唯一入口 | 消费者与边界 |
+|---|---|---|
+| 原图解码与会话几何 | [CoreResourceImageDecoder.swift](../AreaChain/Services/CoreResourceImageDecoder.swift)、[CoreResourceImageViewerState.swift](../AreaChain/Services/CoreResourceImageViewerState.swift)、[CoreResourceImageSession.swift](../AreaChain/Services/CoreResourceImageSession.swift) | SHA有界完整解码/header共用；viewer保ImageIO原CGImage/profile/depth，editor另选sRGB8栅格。归一像素/viewport逻辑点/backing比例明确，1:1不放大缩略图；固定源/preview代次取消旧读取，不产生业务写入 |
+| 同页视口与来源导航 | [CoreResourceImageViewport.swift](../AreaChain/Features/Content/CoreResourceImageViewport.swift)、[CoreWorkspaceImageViewing.swift](../AreaChain/Services/CoreWorkspaceImageViewing.swift)、[CoreResourceImageGallery.swift](../AreaChain/Services/CoreResourceImageGallery.swift)、[CoreResourceImageViewActions.swift](../AreaChain/Services/Actions/CoreResourceImageViewActions.swift) | 原资源预览唯一viewport，7动作共用按钮/命令/本视口焦点键盘与指针。EXIF在绘制时投影原编码像素，查看旋转不改编辑历史；gallery冻结refs/来源/原cursor，无上下文不猜首图，旧按钮/刷新/新查询拒绝。复制/导出与生产接入另行推进 |
+
 ### 共享纯值契约与包验证
 
 | 组件 | 唯一入口 | 消费者与边界 |

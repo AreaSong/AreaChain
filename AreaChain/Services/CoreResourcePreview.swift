@@ -1,5 +1,6 @@
 import ApplicationCore
 import CoreGraphics
+import CoreContracts
 import CryptoKit
 import Domain
 import Foundation
@@ -38,7 +39,8 @@ struct CoreResourcePreviewDecoder: Sendable {
             throw CoreResourcePreviewError.corrupt
         }
         if let source = CGImageSourceCreateWithData(bytes as CFData, nil), CGImageSourceGetCount(source) > 0 {
-            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            _ = try CoreResourceImageDecoder.header(from: source, reference: read.content.reference)
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: maximumDimension, kCGImageSourceShouldCacheImmediately: true]
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
                 throw CoreResourcePreviewError.corrupt
@@ -51,6 +53,19 @@ struct CoreResourcePreviewDecoder: Sendable {
             return .text(text)
         }
         return .metadataOnly
+    }
+
+    func imageMetadata(_ read: ResourceRead) throws -> CoreResourceImageHeader? {
+        guard read.snapshot.metadata.protection == .ordinary else { throw ResourceValidation.unsupportedProtection }
+        guard read.content.reference.object == read.snapshot.metadata.reference.object else { throw CoreResourcePreviewError.corrupt }
+        guard let bytes = read.bytes else {
+            guard read.content.byteCount > ResourceStageInput.maximumInlineByteCount else { throw CoreResourcePreviewError.corrupt }
+            return nil
+        }
+        guard read.content.byteCount == bytes.count,
+              SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == read.content.digest else { throw CoreResourcePreviewError.corrupt }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
+        return try CoreResourceImageDecoder.header(from: source, reference: read.content.reference)
     }
 
     private func pdf(_ document: CGPDFDocument, page number: Int) throws -> CoreResourceVisual {

@@ -171,6 +171,8 @@ OCR App本机限定证据按快照分层：严格服务73、页联动修后定�
 
 本地整合的新证据单独取源1455/51ae：58561为15方法17实例，96278为47方法68实例；31352两套render共8参数各两尺寸、全局串行，19075/95172两组Input串行各1通过。新B572 Support/schema8合成CUA正常退出重开两purpose原请求，2资源/3版本/3输出计数与原载荷不变，managed PNG直接核字节/view；具体入口见[组合验收](redesign.md#截图平台候选与图片编辑的本地整合验收)。Package/scripts/Config未变，481仅复用原同源证据；不代表真实platform、未发布/unknown GUI故障、真人IME、生产或性能通过。
 
+图片查看的新raw路径9354严格37方法63实例、68061独立前台Input1通过，1466/43c586fb前后一致；含P3/16bit原ImageIO profile/位深、真实managed EXIF8投影与查看旋转、101资源/50搜索真实分页、旧回调及dirty编辑草稿隔离。初编译nan歧义、ColorLCD/Generic RGB错误采样red及91856额外转sRGB8的P3/16bit真red保留。受控sRGB宿主要求实际cache为sRGB并按嵌入profile解释，exactRGBA未放宽；不据此保证任意显示profile/HDR。新62943实物与00BE Support会话CUA及只读业务表对照见[查看器验收](redesign.md#固定资源图片查看的限定验收)，不重未变包481。
+
 ## 环境、配置与依赖
 
 - 最低要求以 [README](../README.md#构建与运行) 为准：macOS 15+、Xcode 16.3+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。

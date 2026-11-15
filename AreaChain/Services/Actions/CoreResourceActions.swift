@@ -10,6 +10,7 @@ struct CoreResourceActionInput {
     var fields: [String: String] = [:]
     var page = 1
     var previewID: UUID?
+    var imageGallery: CoreResourceImageGallery?
 }
 
 enum CoreResourceOperation: String, CaseIterable {
@@ -92,9 +93,11 @@ enum CoreResourceOperation: String, CaseIterable {
                 if let previewID = input.previewID, workspace.resourcePreview?.id != previewID {
                     return result(false, "resources.invalid")
                 }
+                if let gallery = input.imageGallery { try workspace.validateImageGallery(gallery) }
                 guard let reference = input.reference ?? input.target.map(ContentReference.current) else { throw CoreResourceFailure.invalidInput }
                 let source = workspace.resourcePreview?.reference.object == reference.object ? workspace.resourcePreviewSearchSource : nil
-                workspace.startResourcePreview(reference, page: input.page, command: command, searchSource: source)
+                workspace.startResourcePreview(reference, page: input.page, command: command, searchSource: source,
+                    imageGallery: input.imageGallery)
                 return result(false, "resources.processing")
             case .importFile, .update:
                 try prepare(input, workspace: workspace, resources: resources)

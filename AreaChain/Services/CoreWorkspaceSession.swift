@@ -27,6 +27,8 @@ final class CoreWorkspaceSession {
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
     let imageEdits: CoreImageEditSession?
+    let imageViewer = CoreResourceImageSession()
+    var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
     let resourceSourceReader: CoreResourceSourceReader?
     var resourcePreview: CoreResourcePresentation?
@@ -65,7 +67,10 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
-        if resources != nil { registry.register(StandardActionCatalog.coreResourceActions(workspace: self)) }
+        if resources != nil {
+            registry.register(StandardActionCatalog.coreResourceActions(workspace: self))
+            registry.register(StandardActionCatalog.coreResourceImageViewActions(workspace: self))
+        }
         if let imageEdits {
             registry.register(StandardActionCatalog.coreImageEditActions(workspace: self))
             imageEdits.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
@@ -308,6 +313,7 @@ final class CoreWorkspaceSession {
                 let source = resourcePreview?.reference.object == target.object ? resourcePreviewSearchSource : nil
                 startResourcePreview(target, command: command, searchSource: source); return false
             }
+            cancelImageViewing()
             resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
             let value = try objects.readLocation(target, position: position)
             let incoming = try objects.readBacklinks(to: target.object)
@@ -349,6 +355,7 @@ final class CoreWorkspaceSession {
     }
 
     private func invalidateResourcePreview() {
+        cancelImageViewing()
         resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
     }
 
@@ -419,14 +426,17 @@ final class CoreWorkspaceSession {
 
     func startResourcePreview(_ reference: ContentReference, page: Int = 1,
                               command: CoreCommandSubmission? = nil, searchSource: CoreSearchSource? = nil,
-                              searchHit: ContentSearchHit? = nil, imageDraft: UUID? = nil) {
+                              searchHit: ContentSearchHit? = nil, imageDraft: UUID? = nil,
+                              imageGallery: CoreResourceImageGallery? = nil, viewingOnly: Bool = false) {
         guard let resources else { tasks.reportFeedback("resources.unavailable"); return }
         if let searchSource {
             guard search?.accepts(searchSource) == true else { return }
         } else { search?.enterCommand() }
         if let imageDraft {
             guard let draft = imageEdits?.activeDraft, draft.id == imageDraft, reference == .fixed(draft.source) else { return }
-        } else { imageEdits?.closeEditor() }
+        } else if !viewingOnly { imageEdits?.closeEditor() }
+        let gallery = imageGallery ?? makeImageGallery(searchSource: searchSource)
+        cancelImageViewing()
         let job = UUID(); resourcePreviewGeneration = job
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         preview = nil; metadataPreview = nil; backlinks = []
@@ -445,6 +455,10 @@ final class CoreWorkspaceSession {
                 guard let self, self.resourcePreviewGeneration == job else { return }
                 guard searchSource == nil || self.search?.source == searchSource else { self.dismissPreview(); return }
                 self.resourcePreview = .init(reference: reference, page: page, read: read, visual: visual)
+                if read.content.mediaType.hasPrefix("image/"), let presentation = self.resourcePreview {
+                    self.imageViewer.attach(read, previewID: presentation.id,
+                        gallery: gallery.resolving(reference, displayed: read.content.reference), resources: resources)
+                }
                 self.backlinks = try self.objects.readBacklinks(to: reference.object)
                 self.referenceTitles[reference.object] = read.snapshot.metadata.name
                 self.tasks.reportFeedback("content.location.opened")

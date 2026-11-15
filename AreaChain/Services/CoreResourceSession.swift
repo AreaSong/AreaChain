@@ -33,6 +33,7 @@ final class CoreResourceSession {
     private(set) var editing: ObjectRef?
     private(set) var items: [ResourceSnapshot] = []
     private(set) var next: ObjectID?
+    private(set) var listGeneration = UUID()
     private(set) var messageKey = "core.tasks.ready"
 
     init(port: any ResourcePersistencePort, library: LibraryID, commandBuffer: CoreCommandBuffer,
@@ -57,7 +58,7 @@ final class CoreResourceSession {
             self.messageKey = "core.tasks.ready"
         }
     }
-    func replacePort(_ value: any ResourcePersistencePort) { port = value }
+    func replacePort(_ value: any ResourcePersistencePort) { port = value; listGeneration = UUID() }
     func isDirty(_ object: ObjectRef) -> Bool { drafts[object]?.isDirty == true || pending[object] != nil }
     func cleanDraftStamp(_ object: ObjectRef) -> CoreResourceCleanDraftStamp? {
         guard let draft = drafts[object], !draft.isDirty, pending[object] == nil else { return nil }
@@ -100,6 +101,23 @@ final class CoreResourceSession {
             throw ResourceValidation.missingBytes
         }
         return read
+    }
+
+    func openImageVersion(_ reference: ContentVersionRef) async throws -> ResourceVersionRead {
+        try LibraryScope(library: library).validate(reference.object)
+        let port = self.port
+        let value = try await Self.io { try port.openResourceVersion(reference) }
+        guard value.content.reference == reference else { throw CoreResourceFailure.invalidInput }
+        return value
+    }
+
+    func imageGalleryPage(after cursor: ObjectID, generation: UUID) async throws -> ResourcePage {
+        guard listGeneration == generation else { throw CoreResourceFailure.invalidInput }
+        let port = self.port
+        let page = try await Self.io { try port.listResources(limit: 100, after: cursor) }
+        guard listGeneration == generation else { throw CoreResourceFailure.invalidInput }
+        try page.items.forEach(qualify)
+        return page
     }
 
     @discardableResult func open(_ object: ObjectRef) -> Bool {
@@ -274,7 +292,7 @@ final class CoreResourceSession {
     private func load(after cursor: ObjectID?) throws {
         let page = try port.listResources(limit: 100, after: cursor)
         try page.items.forEach(qualify)
-        if cursor == nil { items = page.items }
+        if cursor == nil { items = page.items; listGeneration = UUID() }
         else {
             let known = Set(items.map { $0.metadata.reference.object })
             items += page.items.filter { !known.contains($0.metadata.reference.object) }

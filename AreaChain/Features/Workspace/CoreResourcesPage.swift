@@ -101,7 +101,8 @@ struct CoreResourcesPage: View {
         }
     }
     private var list: some View {
-        LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
+        let gallery = workspace.resourceListImageGallery()
+        return LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
             DaybookSectionHeader(title: "resources.list", icon: "doc", count: resources.items.count)
             if resources.items.isEmpty { DaybookEmptyState(title: "resources.empty", compact: true, alignment: .leading) }
             ForEach(resources.items, id: \.metadata.reference.object) { item in
@@ -111,7 +112,9 @@ struct CoreResourcesPage: View {
                     metadata(item)
                     HStack {
                         Button("resources.action.edit") { workspace.invokeResource(.edit, input: .init(target: item.metadata.reference.object)) }
-                        Button("resources.action.open") { workspace.invokeResource(.open, input: .init(target: item.metadata.reference.object)) }
+                        Button("resources.action.open") {
+                            workspace.invokeResource(.open, input: .init(target: item.metadata.reference.object, imageGallery: gallery))
+                        }
                     }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
                 }.padding(DaybookSpacing.sm).frame(maxWidth: .infinity, alignment: .leading).daybookSurface(.card)
             }

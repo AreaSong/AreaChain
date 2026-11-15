@@ -108,7 +108,7 @@ struct CoreImageEditRendererTests {
         }
         return count
     }
-    private static func input(width: Int, height: Int, pixels: [UInt8], orientation: UInt32 = 1) throws -> ResourceVersionRead {
+    static func input(width: Int, height: Int, pixels: [UInt8], orientation: UInt32 = 1) throws -> ResourceVersionRead {
         let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
         let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let image = try #require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
@@ -128,7 +128,7 @@ struct CoreImageEditRendererTests {
             digest: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
         return .init(content: content, source: ImageEditTestBytes(bytes: bytes))
     }
-    private static func rgba(_ image: CGImage) throws -> [UInt8] {
+    static func rgba(_ image: CGImage) throws -> [UInt8] {
         try #require(image.bytesPerRow == image.width * 4 && image.bitsPerPixel == 32)
         return Array(try #require(image.dataProvider?.data) as Data)
     }

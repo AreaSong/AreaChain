@@ -109,7 +109,15 @@ interactive还提供显式 `capture own-window`（中文“截图 自有窗口�
 
 几何必须适合这张图的当前canvas，示例尺寸不是自动裁切或放大请求。raw字段未append不改变像素；有效命令恢复后也仅填入统一输入，明确Return才执行，不覆盖新输入。输出结果未知时从原行核对/重试，不能重画/新request冒充原意图；已提交但草稿基线不同可用“采用已保存输出基线”（`image adopt-output`，同完整ref参数），外部Resource/marker/CAS改变会拒绝并保输入，可明确另存。退出需所有唯一输入已耐久/无未处理pending；别族或新代次命令不靠图片proof豁免。
 
-QA默认根由真实身份推导为自身容器Application Support/AreaChain-QA/Sessions；CLI仍显式create/session UUID/描述，不能指定任意base或退回旧tmp库。只在该会话ResourceSources内选择来源，旧CacheDelete路径丢失的会话不伪恢复。完整证据见[限定验收](redesign.md#固定图片编辑工作台的限定验收)。以下章节继续描述原生产运行路径。
+QA默认根由真实身份推导为自身容器Application Support/AreaChain-QA/Sessions；CLI仍显式create/session UUID/描述，不能指定任意base或退回旧tmp库。只在该会话ResourceSources内选择来源，旧CacheDelete路径丢失的会话不伪恢复。完整证据见[限定验收](redesign.md#固定图片编辑工作台的限定验收)。
+
+### 固定图片查看 QA
+
+图片仍在同一资源预览中查看。适应窗口、1:1、加减缩放与旋转查看均不保存图片；1:1以屏幕实际backing像素为准，2×屏幕上一图片像素占0.5逻辑点。完整图载入失败或超预算会明确说明，不能用缩略图的放大结果声称原始尺寸。
+
+点击视口使其获焦点后，可拖动平移、用触控板缩放，⌘或Control加滚轮以指针为锚缩放；普通滚动平移。视口内F适窗、1原尺寸、加减号缩放、R旋转查看、左右键前后图；文字输入框获焦点时不接管这些键。对应完整命令为 `/viewer fit`、`/viewer actual`、`/viewer zoom 2`、`/viewer pan --x 20 --y 10`、`/viewer rotate`、`/viewer previous`、`/viewer next`，中文路径见统一帮助。
+
+前后图仅沿打开图片的资源列表或搜索结果顺序及原分页游标；没有来源上下文则禁用，不猜当前第一张。列表刷新或新查询后需重新打开，目标不可得明确停留；查看旋转与编辑旋转是不同操作，不修改固定版本或编辑草稿。完整查看保留ImageIO返回的像素位深和色彩配置，EXIF在视口投影；编辑才使用既有sRGB8工作像素。仍未证明任意ICC或HDR在系统屏幕上的外观等价；复制、导出和生产接入仍另行推进。以下章节继续描述原生产运行路径。
 
 
 ## 1. 启动与呼出

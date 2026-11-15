@@ -3,6 +3,9 @@ import SwiftUI
 /// 尺寸令牌，单份。基准 = 菜单栏浮层任务页现值（用户决定：菜单栏与工作台统一尺寸）。
 /// 页面不得写字面高度 / 圆角 / 描边；需要不同尺寸时在基座组件的 configure 闭包里改，同一改法出现两次就升级为 variant。
 enum DaybookMetrics {
+    enum ImageViewer {
+        static let viewportHeight: CGFloat = 360
+    }
     enum WeekdayPicker {
         static let diameter: CGFloat = 25
         static let spacing: CGFloat = 4

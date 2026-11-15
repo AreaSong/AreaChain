@@ -23,16 +23,12 @@ struct CoreImageEditSourceLoader: Sendable {
         let context = CoreResourceImageInputContext(source: input.source, checkCancellation: { try Task.checkCancellation() })
         do {
             try context.verifyDigest(input.content.digest)
-            guard let source = CGImageSourceCreateWithDataProvider(try context.provider(), nil), CGImageSourceGetCount(source) == 1,
-                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let width = properties[kCGImagePropertyPixelWidth] as? Int,
-                  let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw CoreImageEditError.unsupportedFormat }
-            try budget.validate(width: width, height: height)
-            let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
-            guard (1...8).contains(orientation) else { throw CoreImageEditError.unsupportedOrientation }
-            let size = try ImagePixelSize(width: orientation >= 5 ? height : width, height: orientation >= 5 ? width : height)
+            guard let source = CGImageSourceCreateWithDataProvider(try context.provider(), nil), CGImageSourceGetCount(source) == 1 else {
+                throw CoreImageEditError.unsupportedFormat
+            }
+            let header = try CoreResourceImageDecoder.header(from: source, reference: reference, budget: budget, missingHeaderError: .unsupportedFormat)
             try context.check()
-            return .init(input: input, baseline: baseline, normalizedSize: size, originalOrientation: orientation)
+            return .init(input: input, baseline: baseline, normalizedSize: header.pixelSize, originalOrientation: header.originalOrientation)
         } catch let error as CoreResourceImageInputError {
             throw error == .invalidSource ? CoreImageEditError.invalidSource : CoreImageEditError.renderingFailed
         }

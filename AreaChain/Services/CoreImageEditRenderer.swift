@@ -2,7 +2,6 @@ import ApplicationCore
 import CoreGraphics
 import Domain
 import Foundation
-import ImageIO
 
 enum CoreImageEditError: Error, Equatable {
     case invalidSource, unsupportedFormat, unsupportedOrientation, dimensionsMismatch, budget, renderingFailed, fontUnavailable, textDoesNotFit
@@ -29,52 +28,27 @@ struct CoreImageEditRenderer: Sendable {
     func render(_ definition: ImageEditDefinition, input: ResourceVersionRead, budget: CoreImageRenderBudget) throws -> CoreImageEditOutput {
         guard input.content.reference == definition.source, input.content.byteCount == input.source.byteCount else { throw CoreImageEditError.invalidSource }
         try budget.validate(width: definition.originalSize.width, height: definition.originalSize.height)
-        let context = CoreResourceImageInputContext(source: input.source, checkCancellation: { try Task.checkCancellation() })
-        do {
-            try context.verifyDigest(input.content.digest)
-            let decoded = try decode(input: input, provider: context.provider(), budget: budget)
-            var raster = try CoreImageEditRaster(image: decoded.image).oriented(decoded.orientation)
-            guard raster.width == definition.originalSize.width, raster.height == definition.originalSize.height else {
-                throw CoreImageEditError.dimensionsMismatch
-            }
-            var fonts = Set<String>()
-            for operation in definition.operations {
-                try Task.checkCancellation()
-                switch operation {
-                case .crop(let rect): raster = try raster.cropped(rect)
-                case .rotateClockwise90: raster = try raster.oriented(6)
-                case .redact(let value): try raster.redact(value)
-                case .arrow(let value): try raster.arrow(value)
-                case .text(let value): fonts.formUnion(try raster.text(value))
-                }
-            }
-            try context.check()
-            guard raster.width == definition.outputSize.width, raster.height == definition.outputSize.height else {
-                throw CoreImageEditError.dimensionsMismatch
-            }
-            return try .init(definition: definition, originalOrientation: decoded.orientation, image: raster.image(),
-                actualFontPostScriptNames: fonts.sorted())
-        } catch let error as CoreResourceImageInputError {
-            switch error {
-            case .invalidSource: throw CoreImageEditError.invalidSource
-            case .corrupt: throw CoreImageEditError.renderingFailed
+        let decoded = try CoreResourceImageDecoder().decodeRaster(input, budget: budget)
+        var raster = decoded.raster
+        guard raster.width == definition.originalSize.width, raster.height == definition.originalSize.height else {
+            throw CoreImageEditError.dimensionsMismatch
+        }
+        var fonts = Set<String>()
+        for operation in definition.operations {
+            try Task.checkCancellation()
+            switch operation {
+            case .crop(let rect): raster = try raster.cropped(rect)
+            case .rotateClockwise90: raster = try raster.oriented(6)
+            case .redact(let value): try raster.redact(value)
+            case .arrow(let value): try raster.arrow(value)
+            case .text(let value): fonts.formUnion(try raster.text(value))
             }
         }
-    }
-
-    private func decode(input: ResourceVersionRead, provider: CGDataProvider,
-                        budget: CoreImageRenderBudget) throws -> (image: CGImage, orientation: UInt32) {
-        guard input.content.mediaType.hasPrefix("image/"), let source = CGImageSourceCreateWithDataProvider(provider, nil),
-              CGImageSourceGetCount(source) == 1 else { throw CoreImageEditError.unsupportedFormat }
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw CoreImageEditError.renderingFailed }
-        try budget.validate(width: width, height: height)
-        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
-        guard (1...8).contains(orientation) else { throw CoreImageEditError.unsupportedOrientation }
-        // 编辑解码不经过thumbnail接口；必须取得编码原图的完整像素尺寸，再做方向归一。
-        guard let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
-              image.width == width, image.height == height else { throw CoreImageEditError.dimensionsMismatch }
-        return (image, orientation)
+        try decoded.validateSource()
+        guard raster.width == definition.outputSize.width, raster.height == definition.outputSize.height else {
+            throw CoreImageEditError.dimensionsMismatch
+        }
+        return try .init(definition: definition, originalOrientation: decoded.header.originalOrientation, image: raster.image(),
+            actualFontPostScriptNames: fonts.sorted())
     }
 }

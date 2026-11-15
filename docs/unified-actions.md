@@ -84,7 +84,7 @@
 
 ## 显式交互 QA 的共享内容适配
 
-同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项、截图12项及图片编辑24项，共114项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
+同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项、截图12项、图片编辑24项及图片查看7项，共121项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
 - `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，不带则准备并提交完整持久操作。undo/redo只对草稿开放。稳定块/行/列ID是明确目标，不按画面序号猜。
@@ -112,6 +112,12 @@
 [CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift) 的24动作与原资源预览按钮共用registry：`image open/crop/rotate/text/arrow/redact/undo/redo/preview/discard/close`，`save-new-version/save-copy`、输出 `list/more/resolve/retry/origin`，草稿 `save-draft/drafts/more-drafts/restore-draft/restore-command` 及 `adopt-output`；中英完整路径由同声明提供。`image save` 是同一new-version动作别名，默认PNG在App构造层补齐；copy须明确name，错误format拒绝，本轮没有JPEG。原fixed source/metadata CAS始终冻结，自己的image draft不当作冲突peer拒绝，另一个同对象metadata脏稿仍挡覆盖。
 
 输出恢复以完整request+invocation定位，不按单UUID任选；fresh重开从原journal发现、只核对/发布原payload，不从当前plan重算。adopt-output只在原source、previousSavepoint、当前完整Resource仍该receipt及当前draft CAS匹配时采用已知提交，保后来raw/ops/command；不以历史回执降级新marker。草稿自动耐久与正式资源保存分开；弃稿CAS不删资源。恢复命令只回显原文，未知/不完整head及别族不抢原文，控制命令逐键前缀也不抢；完整已知head后参数未完成仍可保留。详见[图片编辑](architecture.md#固定图片编辑与耐久草稿)与[限定验收](redesign.md#固定图片编辑工作台的限定验收)。
+
+### 固定资源图片查看动作
+
+`viewer fit/actual/zoom/pan/rotate/previous/next` 与对应中文 `看图` 路径由CoreResourceImageViewActions登记；原资源预览内按钮、视口手势和仅视口获焦点后的键盘走同typed入口。zoom显式factor，pan显式x/y逻辑点；1:1是一归一图像像素对应一屏幕backing像素。查看旋转不同于image.rotate编辑，不修改资源版本、草稿操作或保存基线。完整图只读取已显示fixed版本，预算/解码失败保明确说明，不把缩略图冒作原尺寸。
+
+资源页按钮冻结有序refs、列表代次与100条游标；搜索沿原query snapshot与原pageSize继续，刷新/新查询/旧presentation回调拒绝。无结果来源上下文时前后图不可用，不从当前列表补一个首项。命令使用当前查看上下文，旧UI按钮仍须携完整来源/preview身份。目标失效停止，不换邻图；查看不隐式复制、导出或写系统剪贴板。
 
 ### 截图成果动作
 

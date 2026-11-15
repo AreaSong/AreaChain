@@ -58,7 +58,7 @@ struct CoreResourcePreviewView: View {
     @ViewBuilder private func visualContent(_ visual: CoreResourceVisual) -> some View {
         switch visual {
         case .image(let image):
-            Image(decorative: image, scale: 1).resizable().scaledToFit().accessibilityLabel(Text("resources.preview.image"))
+            CoreResourceImageViewport(workspace: workspace, presentation: presentation, thumbnail: image)
         case .pdf(let image, let page, let count):
             HStack(spacing: DaybookSpacing.sm) {
                 Button("resources.preview.previous") { open(page - 1) }.disabled(page <= 1)
@@ -68,8 +68,12 @@ struct CoreResourcePreviewView: View {
             Image(decorative: image, scale: 1).resizable().scaledToFit().accessibilityLabel(Text("resources.preview.pdf"))
         case .text(let text): Text(text).font(DaybookType.body).textSelection(.enabled)
         case .metadataOnly:
-            Text(presentation.read?.bytes == nil ? "resources.preview.large" : "resources.preview.unsupported")
-                .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary).fixedSize(horizontal: false, vertical: true)
+            if presentation.read?.content.mediaType.hasPrefix("image/") == true {
+                CoreResourceImageViewport(workspace: workspace, presentation: presentation, thumbnail: nil)
+            } else {
+                Text(presentation.read?.bytes == nil ? "resources.preview.large" : "resources.preview.unsupported")
+                    .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
     private func open(_ page: Int) {

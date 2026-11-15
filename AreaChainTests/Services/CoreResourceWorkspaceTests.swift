@@ -356,6 +356,7 @@ final class CoreResourceWorkspacePort: ResourcePersistencePort, @unchecked Senda
     private let store: TemporaryTaskStore
     private let lock = NSLock()
     private var openings: [ObjectRef: CoreSearchBarrier] = [:]
+    private var versions: [ContentVersionRef: CoreSearchBarrier] = [:]
     private var barriers: [CoreSearchBarrier] = []
     init(_ store: TemporaryTaskStore) { self.store = store }
     func holdOpen(_ object: ObjectRef) -> CoreSearchBarrier {
@@ -363,7 +364,14 @@ final class CoreResourceWorkspacePort: ResourcePersistencePort, @unchecked Senda
         let barrier = CoreSearchBarrier(); openings[object] = barrier; barriers.append(barrier); return barrier
     }
     func releaseAll() { lock.lock(); let values = barriers; lock.unlock(); values.forEach { $0.release() } }
-    func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead { try store.openResourceVersion(reference) }
+    func holdVersion(_ reference: ContentVersionRef) -> CoreSearchBarrier {
+        lock.lock(); defer { lock.unlock() }
+        let barrier = CoreSearchBarrier(); versions[reference] = barrier; barriers.append(barrier); return barrier
+    }
+    func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead {
+        lock.lock(); let barrier = versions.removeValue(forKey: reference); lock.unlock()
+        let value = try store.openResourceVersion(reference); barrier?.pause(); return value
+    }
     func openResource(_ reference: ContentReference) throws -> ResourceRead {
         lock.lock(); let barrier = openings.removeValue(forKey: reference.object); lock.unlock()
         let value = try store.openResource(reference); barrier?.pause(); return value
