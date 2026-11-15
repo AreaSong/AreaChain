@@ -266,3 +266,38 @@ extension ResourceOutputJournalStore {
         } catch { throw TemporaryTaskStore.mapped(error) }
     }
 }
+
+extension ResourceOutputJournalStore {
+    func prepareClipboard(_ input: ClipboardRetentionInput, bytes: any ResourceByteSource) throws -> ClipboardRetentionPreparation {
+        switch try prepare(.clipboard(input), source: bytes) {
+        case .prepared(let record):
+            return try .prepared(queue.read { db in try validate(db); return try record.clipboardSnapshot(in: db, scope: scope) })
+        case .indeterminate(let ref): return .indeterminate(ref)
+        case .rejected(let reason): return .rejected(reason)
+        }
+    }
+    func readClipboard(_ ref: CommitRequestRef) throws -> ClipboardRetentionSnapshot? {
+        guard ref.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        return try queue.read { db in
+            try validate(db)
+            guard let record = try ResourceOutputJournalRecord.read(ref, in: db, scope: scope),
+                  record.input.purpose == "clipboard" else { return nil }
+            return try record.clipboardSnapshot(in: db, scope: scope)
+        }
+    }
+    func clipboardPage(observation: UUID?, limit: Int, after: CommitRequestRef?) throws -> ClipboardRetentionPage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        if let after, after.library != scope.library { throw TaskPersistenceError.wrongLibrary }
+        return try queue.read { db in
+            try validate(db)
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT * FROM resource_outputs WHERE library=? AND purpose='clipboard' AND (? IS NULL OR observation=?)
+                AND (invocation>? OR (invocation=? AND request>?)) ORDER BY invocation,request LIMIT ?
+                """, arguments: [scope.library.rawValue.uuidString, observation?.uuidString, observation?.uuidString,
+                    after?.invocation.rawValue.uuidString ?? "", after?.invocation.rawValue.uuidString ?? "",
+                    after?.request.rawValue.uuidString ?? "", limit + 1])
+            let items = try rows.prefix(limit).map { try ResourceOutputJournalRecord(row: $0, scope: scope).clipboardSnapshot(in: db, scope: scope) }
+            return .init(items: items, next: rows.count > limit ? items.last?.input.reference : nil)
+        }
+    }
+}

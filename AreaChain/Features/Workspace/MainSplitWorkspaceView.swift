@@ -91,7 +91,8 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             todos: todos,
-            onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil, coreResourcesEnabled: coreWorkspace?.resources != nil
+            onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil,
+            coreResourcesEnabled: coreWorkspace?.resources != nil, coreClipboardEnabled: coreWorkspace?.clipboard != nil
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -270,15 +271,15 @@ struct MainSplitWorkspaceView: View {
             return false
         }
     }
-
     // MARK: - Detail Router
-
     @ViewBuilder
     private var detailView: some View {
         if let coreWorkspace, coreWorkspace.hasPreview {
             CoreObjectPreviewView(workspace: coreWorkspace)
         } else if let coreWorkspace, let search = coreWorkspace.search, search.isPresented {
             CoreSearchResultsView(workspace: coreWorkspace, search: search)
+        } else if let coreWorkspace, let clipboard = coreWorkspace.clipboard, navigation.selectedTab == .clipboard {
+            CoreClipboardContent(workspace: coreWorkspace, clipboard: clipboard)
         } else if let coreWorkspace, coreWorkspace.resources != nil, navigation.selectedTab == .attachments {
             CoreResourcesPage(workspace: coreWorkspace)
         } else if let coreWorkspace, navigation.selectedTab == .diary {

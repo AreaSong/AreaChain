@@ -298,6 +298,13 @@
 | 冻结交付与效果核对 | [CoreResourceDeliverySession.swift](../AreaChain/Services/CoreResourceDeliverySession.swift)、[CoreResourceDeliveryFiles.swift](../AreaChain/Services/CoreResourceDeliveryFiles.swift)、[CoreResourceDeliveryPasteboard.swift](../AreaChain/Services/CoreResourceDeliveryPasteboard.swift) | 原fixed字节流、冻结definition渲染结果、既有resource open文本引用；真实效果不当资源发布。原UUID/payload/目标只进程内恢复，unknown/探测失败保关闭保护，明确conflicted才可停止重试，不覆盖新目标；Files固定Exports FD/无覆盖发布，PB唯一item/精确类型字节且拒通用板 |
 | 原预览/编辑交付入口 | [CoreResourceDeliveryPanel.swift](../AreaChain/Features/Content/CoreResourceDeliveryPanel.swift)、[CoreResourceDeliveryActions.swift](../AreaChain/Services/Actions/CoreResourceDeliveryActions.swift)、[CoreImageOutputParameters.swift](../AreaChain/Services/CoreImageOutputParameters.swift) | 原预览唯一面板/9注册动作，中英完整命令和按钮等价；结果复用既有编辑raw格式/副本名字段，JPEG显式质量/不透明RGB，切回PNG只忽略提交参数而保raw恢复；实际范围见[接续](redesign.md#图片复制与导出的接续状态) |
 
+### 剪贴板正式保留
+
+| 职责 | 唯一入口 | 复用与边界 |
+|---|---|---|
+| 观测与正式资源 | [CoreClipboardObservation.swift](../AreaChain/Services/CoreClipboardObservation.swift)、[CoreClipboardSession.swift](../AreaChain/Services/CoreClipboardSession.swift)、[ClipboardRetentionPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) | 独立观测UUID/冻结PNG原bytes，原resource_outputs/ledger耐久映射；同request重试不换源，同观测新明确请求可独立对象共blob |
+| 原页与动作 | [CoreClipboardContent.swift](../AreaChain/Features/Clipboard/CoreClipboardContent.swift)、[CoreClipboardActions.swift](../AreaChain/Services/Actions/CoreClipboardActions.swift) | 原.clipboard路由与同一registry中英9动作；正文fixed引用、资源预览复用已有入口。仅QA命名板PNG，清历史不删正式字节，不替代完整剪贴板目标 |
+
 ### 共享纯值契约与包验证
 
 | 组件 | 唯一入口 | 消费者与边界 |

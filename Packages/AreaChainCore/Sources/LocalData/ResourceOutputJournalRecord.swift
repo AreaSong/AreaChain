@@ -21,6 +21,7 @@ struct ResourceOutputJournalRecord {
                   row["invocation"] as String == ref.invocation.rawValue.uuidString, row["request"] as String == ref.request.rawValue.uuidString,
                   row["object"] as String == output.object.object.rawValue.uuidString,
                   row["version"] as String == output.contentRevision.rawValue.uuidString,
+                  row["observation"] as String? == input.observationID?.uuidString,
                   row["source_object"] as String? == input.source?.object.object.rawValue.uuidString,
                   row["source_version"] as String? == input.source?.contentRevision.rawValue.uuidString,
                   try ResourceSnapshotCoding.encode(request) == ResourceSnapshotCoding.encode(input.request(content: content)) else {
@@ -36,12 +37,14 @@ struct ResourceOutputJournalRecord {
     }
     static func encode(_ input: ResourceOutputPreparationInput) throws -> Data {
         switch input {
+        case .clipboard(let value): try ClipboardRetentionCoding.encode(value)
         case .capture(let value): try CaptureJournalCoding.encode(value)
         case .imageEdit(let value): try ImageEditJournalCoding.encode(value)
         }
     }
     private static func decode(_ data: Data, purpose: String) throws -> ResourceOutputPreparationInput {
         switch purpose {
+        case "clipboard": return try .clipboard(ClipboardRetentionCoding.input(from: data))
         case "capture": return try .capture(CaptureJournalCoding.input(from: data))
         case "imageEdit": return try .imageEdit(ImageEditJournalCoding.input(from: data))
         default: throw TaskPersistenceError.corruptRecord
@@ -57,6 +60,10 @@ struct ResourceOutputJournalRecord {
             arguments: [output.object.library.rawValue.uuidString, output.object.object.rawValue.uuidString,
                 output.contentRevision.rawValue.uuidString]) else { return nil }
         return try .init(row: row, scope: scope)
+    }
+    func clipboardSnapshot(in db: Database, scope: LibraryScope) throws -> ClipboardRetentionSnapshot {
+        guard case .clipboard(let value) = input else { throw OutputJournalMismatch() }
+        return try .init(input: value, request: request, publication: publication(in: db, scope: scope))
     }
     func publication(in db: Database, scope: LibraryScope) throws -> CommitOutcome<ResourceSnapshot>? {
         guard let kind = try LocalRequestLedger.recordedKind(input.reference, in: db) else { return nil }
@@ -107,11 +114,11 @@ struct ResourceOutputJournalRecord {
     func insert(in db: Database) throws {
         let ref = input.reference, output = input.version
         try db.execute(sql: """
-            INSERT INTO resource_outputs(library,invocation,request,purpose,object,version,source_object,source_version,input,payload)
-            VALUES (?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO resource_outputs(library,invocation,request,purpose,object,version,observation,source_object,source_version,input,payload)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
             """, arguments: [ref.library.rawValue.uuidString, ref.invocation.rawValue.uuidString, ref.request.rawValue.uuidString,
                 input.purpose, output.object.object.rawValue.uuidString, output.contentRevision.rawValue.uuidString,
-                input.source?.object.object.rawValue.uuidString, input.source?.contentRevision.rawValue.uuidString,
+                input.observationID?.uuidString, input.source?.object.object.rawValue.uuidString, input.source?.contentRevision.rawValue.uuidString,
                 try Self.encode(input), ResourceSnapshotCoding.encode(request)])
     }
 }

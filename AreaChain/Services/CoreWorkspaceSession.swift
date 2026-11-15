@@ -27,6 +27,7 @@ final class CoreWorkspaceSession {
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
     let imageEdits: CoreImageEditSession?
+    let clipboard: CoreClipboardSession?
     let resourceDelivery: CoreResourceDeliverySession?
     let imageViewer = CoreResourceImageSession()
     var imageNavigationWork: Task<Void, Never>?
@@ -60,10 +61,16 @@ final class CoreWorkspaceSession {
     init(tasks: CoreTaskSession, records: CoreRecordSession, objects: any DocumentObjectPersistencePort,
          navigation: WorkspaceNavigation, searchPort: (any ContentSearchPort)? = nil,
          resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil, capture: CoreCaptureWorkspace? = nil, imageEdits: CoreImageEditSession? = nil,
-         resourceDelivery: CoreResourceDeliverySession? = nil) {
+         resourceDelivery: CoreResourceDeliverySession? = nil, clipboard: CoreClipboardSession? = nil) {
         self.tasks = tasks; self.records = records; self.objects = objects; self.navigation = navigation
         self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr; self.capture = capture; self.imageEdits = imageEdits
+        self.clipboard = clipboard
         self.resourceDelivery = resourceDelivery
+        if let clipboard {
+            registry.register(StandardActionCatalog.coreClipboardActions(workspace: self))
+            clipboard.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+            clipboard.onPublished = { [weak resources] _ in _ = resources?.refresh() }
+        }
         if let resourceDelivery {
             registry.register(StandardActionCatalog.coreResourceDeliveryActions(workspace: self))
             resourceDelivery.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
@@ -350,6 +357,7 @@ final class CoreWorkspaceSession {
     }
 
     func prepareToClose() -> Bool {
+        if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
         guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof) else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
         guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }

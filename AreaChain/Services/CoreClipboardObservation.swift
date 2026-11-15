@@ -1,0 +1,62 @@
+import AppKit
+import ApplicationCore
+import CryptoKit
+import Domain
+import Foundation
+
+struct CoreClipboardSnapshot: Sendable, Identifiable {
+    let observation: ClipboardObservation
+    let bytes: Data
+    let filename: String
+    let mediaType: String
+    var id: UUID { observation.id }
+}
+struct CoreClipboardBytes: ResourceByteSource {
+    let data: Data
+    var byteCount: Int { data.count }
+    func read(offset: Int, maximumByteCount: Int) throws -> Data {
+        try Task.checkCancellation()
+        guard offset >= 0, offset <= data.count, maximumByteCount > 0 else { throw ResourceValidation.invalidVersion }
+        return data.subdata(in: offset..<min(data.count, offset + min(maximumByteCount, 1024 * 1024)))
+    }
+}
+enum CoreClipboardFailure: Error, Equatable { case unavailable, changed, unsupported, busy, invalidTarget }
+
+/// QA命名板仅在显式动作中读取；从不构造通用板，也不启动全局监听。
+@MainActor final class CoreClipboardObservationReader {
+    let name: String
+    private let board: NSPasteboard
+    init(name: String?) throws {
+        guard let name, name.hasPrefix("com.areachain.privacy-qa."), name.contains(".clipboard."),
+              name.utf8.count <= 240, !name.contains("\0") else { throw CoreClipboardFailure.unavailable }
+        self.name = name; board = NSPasteboard(name: .init(name))
+    }
+    func observe() throws -> CoreClipboardSnapshot {
+        let before = board.changeCount
+        guard let items = board.pasteboardItems, items.count == 1, let item = items.first,
+              item.types.contains(.png), let data = item.data(forType: .png), !data.isEmpty,
+              data.count <= ResourceStageInput.maximumInlineByteCount else { throw CoreClipboardFailure.unsupported }
+        guard before == board.changeCount else { throw CoreClipboardFailure.changed }
+        return try Self.freeze(data: data, capturedAt: .now)
+    }
+    static func freeze(data: Data, capturedAt: Date) throws -> CoreClipboardSnapshot {
+        guard !data.isEmpty, data.count <= ResourceStageInput.maximumInlineByteCount else { throw CoreClipboardFailure.unavailable }
+        let observation = try ClipboardObservation(id: UUID(), capturedAt: .init(capturedAt), representation: "public.png",
+            byteCount: data.count, digest: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        return .init(observation: observation, bytes: data, filename: "clipboard.png", mediaType: "image/png")
+    }
+    func sample() throws -> CoreClipboardSnapshot {
+        let image = NSImage(size: .init(width: 640, height: 320))
+        image.lockFocus()
+        NSColor.white.setFill(); NSRect(x: 0, y: 0, width: 640, height: 320).fill()
+        NSColor.systemBlue.setFill(); NSRect(x: 32, y: 32, width: 576, height: 96).fill()
+        ("CLIPBOARD SAMPLE 剪贴板示例" as NSString).draw(at: .init(x: 36, y: 190),
+            withAttributes: [.font: NSFont.systemFont(ofSize: 26), .foregroundColor: NSColor.black])
+        image.unlockFocus()
+        guard let data = ImageBytes.png(from: image) else { throw CoreClipboardFailure.unavailable }
+        let item = NSPasteboardItem(); item.setData(data, forType: .png)
+        board.clearContents()
+        guard board.writeObjects([item]) else { throw CoreClipboardFailure.unavailable }
+        return try observe()
+    }
+}

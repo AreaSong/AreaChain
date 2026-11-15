@@ -21,7 +21,8 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 验证边界 | 新组合15方法17实例与47方法68实例、两套render共8参数/16状态、两组Input各1及新Support/schema8合成CUA分别通过；包与未变分支实现仅复用原同源证据。真实平台目录/采样未执行，旧失败及TERM/partial均保留 |
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
-| 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及冲突停止重试候选；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，候选交互待用户反馈，生产及跨重启交付恢复未完成 |
+| 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及用户已确认的冲突停止重试；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，生产及跨重启交付恢复未完成 |
+| 剪贴板接续 | 原.clipboard路由接独立观测→正式保留资源→既有fixed正文引用首链，本轮包495、App服务/原生及正常退出重开的限定交互验收已完成，见[本单元](#剪贴板正式保留的接续状态)；文本/HTML/RTF/多文件、监听与贴回等完整剪贴板迁移仍未完成 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
@@ -32,7 +33,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 包JPEG质量/opaque背景完整编码身份、原journal重放与raw字段关库重开：`build/jpeg-draft-package-tests.json` 实际486/486，源454128dc；接管时核全包摘要仍同，未重复跑。App编码仅从新像素输出，默认PNG保透明、JPEG显式quality 0…1与RGB背景；保新尺寸/sRGB技术字段，不复制源GPS/注释/IPTC/OCR/URL或缩略图。`build/delivery-dependency-identity.json` 精确记录移交6文件与包/Encoder同源核验。PNG切回保JPEG raw但提交仅当前格式；完整命令显式PNG多余参数仍拒。
 
-会话内冻结原UUID/payload/目标，unknown阻正常关闭/重连；探测IO失败/取消仍未知，晚草稿/current/输入不重算旧结果。只有目标实际changeCount、类型、字节、inode或链接变化才conflicted；`delivery abandon`仅明确停止冲突项重试，保原载荷与未知提示、不覆盖新目标、不声称撤销。这个“目标冲突后停止重试”的可操作交互候选已展示给用户，提交时仍待具体反馈，不记作用户已确认；它不允许普通unknown或取消探测绕过核对。
+会话内冻结原UUID/payload/目标，unknown阻正常关闭/重连；探测IO失败/取消仍未知，晚草稿/current/输入不重算旧结果。只有目标实际changeCount、类型、字节、inode或链接变化才conflicted；`delivery abandon`仅明确停止冲突项重试，保原载荷与未知提示、不覆盖新目标、不声称撤销。2026-11-15 用户已明确接受这个交互：原复制/导出结果未确认且目标被改时，显式停止重试，保留原内容和未知提示，停止后允许关闭；这不允许普通unknown或取消探测绕过核对。
 
 失败与中间证据保留：原 `build/delivery-adapter-evidence.json` 为7方法8实例中的命名板 `.changed` 红灯，macOS板级自动PNG/TIFF转换类型不等于item显式多representation，改为唯一item/精确类型/原字节；`delivery-adapter-fix-evidence.json` 11方法12实例过。首服务5832为测试宏编译错误、0运行，保 `delivery-session-exit.json`；78808修后22方法26实例过，48993集中错误映射25方法30实例过。PB成功写后首次不可读必须unknown，81563受影响17方法20实例过。上述各轮只证明各自快照，不能混作最终全源一轮。
 
@@ -45,6 +46,22 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 63016正常退出0，fresh63592同marker完整命令打开原fixed版本，再正常退出0，CUA completion已发。最终WAL0后immutable只读：1resource/1version/1capture output/1image draft，资源/版本/输出/草稿前后逐值相同，三个Exports字节相同；最终读前后DB SHA e8b85990不变，不将跨重开物理SHA变化说成逐字节整库一致。`build/delivery-cua-evidence.json` 保存实物、PID、旧失败、实际操作、参考文本及字节/元数据/前后核对。未读取general、真实资料、钥匙串/云/TCC/系统截图；交付历史只在进程内，重开面板不伪装已恢复旧交付请求。
 
 最终静态8项通过（含391脚本），严格变更Swift lint通过，28个变更文案键中英/格式参数齐全；见 `build/delivery-final-static.json` 与 `delivery-final-lint.json`。最后仅更新本文证据后另核workflow/diff；Swift与资源自最终有效测试后未变。独立只读复核与精确提交清单以最终交付记录为准，构建/测试/受限沙盒实操不等于生产、安装或发行。
+
+### 剪贴板正式保留的接续状态
+
+从已提交图片交付 `b6e5719258f7ea730e60d4d3a125bd464687dbfb` 接续。当前实现首条普通合成链：独立命名板PNG观测→明确正式保留共享资源→已有正文fixed引用→清历史→关库重开继续读取。每次观测UUID不复用旧hash历史身份；同request重试核原header/payload，同观测新的明确保留生成独立资源并共blob。保留与正文引用是两步提交，失败分别反馈。schema9新增clipboard journal purpose与非唯一观测来源列，旧schema8主/WAL/受管bytes只读拒绝保留，不真实迁移。
+
+包首轮490发现/执行全过，补跨purpose预留/错purpose核对、损坏准入、事务abort与COMMIT busy未知恢复后，`build/clipboard-purpose-package.json` 实际495/495、零跳过失败；261受控源c5a5bc3a前后无漂移，helper与类型正反例通过。App首轮70539缺Domain导入导致编译失败、0执行，原1454源前后相同留档；修后11409 `CoreClipboardSessionTests` 实际6方法11参数实例全过，涵盖同观测两资源、固定正文引用/清历史/真关库重开、准备与回执错身份/错内容、坏页不覆盖及未知原请求恢复。`build/clipboard-app-second-evidence.json` 1454前后无漂移；包/服务统计分别解释。
+
+原生91216 render为1方法4语言/主题参数、每参数正常/最小两尺寸，共8状态通过；两PNG已实际查看。17482输入1/1实际通过，程序化markedText、undo/redo及AX保留按钮，不称全部真人IME。见 `build/clipboard-native-render-evidence.json`、`clipboard-native-input-evidence.json`。
+
+新interactive66377实物exe62e4e5be/dylib5ffb7320经签名/Info/双编译身份核验，仅sandbox/get-task-allow；App/测试1454受控源与pre2前后一致。新4A349CFD…Support/schema9会话中，实际Add sample→Retain生成Clipboard retained QA，完整record create创建Clipboard record QA；从原Add reference/Keep selected version选资源并Save，Clear history后UI历史0但正式资源保留。PID71051正常退出0/WAL0，fresh71332同marker重开，从list发现原19DFEB99 request/3699A524 invocation，默认unverified；实际Check/Retry按钮及完整clipboard retry命令核原结果、不重复。再从记录正文引用点击进入原PNG，滚动实际看见CLIPBOARD SAMPLE/剪贴板示例和蓝条、反链1。两轮正常退出0且CUA completion完成；最初后台Popen未保持进程及两次getApp timeout保留为未成功启动，不作交互证据。CoreGraphics PDF探测warning保留。
+
+最后immutable只读schema9/WAL0：1resource/1version/1clipboard output/1record/1document/3requests，Task/OCR/image draft均0；重开前后resources/versions/outputs/record/document/request逐值全等。正文固定目标C0233486…精确指向原资源版本，受管PNG161483B/SHAfc966ee2…与journal观测长度/摘要匹配，字节已直接view，未从历史重建；最终DB读前后SHA一致。证据 `build/clipboard-cua-final-evidence.json`、`clipboard-cua-baseline.json` 与原生附件分别解释。跨重开物理DB摘要是否相同不替代逐值核对，未声称任意格式/系统范围成功。
+
+最终static8项通过（含391脚本回归），变更Swift严格lint通过。运行证据对应pre2源；随后仅FaultPort枚举、MainSplit侧栏调用和InteractiveQA reconnect guard三处空白分行，去空白内容逐字节相同，见 `build/clipboard-format-equivalence.json`，格式化后QA App/测试编译验签与生产配置仅构建均通过，没有重新冒称CUA或495包测试跑在格式化后快照。最终证据索引为 `build/clipboard-final-verification.json`，精确变更清单由本地Git及最终manifest核对；build/QA库/个人签名配置不入提交，不push/install/main移动。最终事实回填后另核workflow/diff，独立只读复核由主对话按最终交付记录核定。
+
+范围保留：当前只取自身QA命名板的可用PNG，不读写general、不TCC、不真实资料/云/私密/安装发行；文本/HTML/RTF/多文件、完整历史持久化、正式提升全格式映射、监听排除/容量、复制与真实贴回、历史同步等完整目标仍后续。图片交付与既有schema8验收是各自历史实物，不能拿新schema9源码套旧成果。
 
 ### 独立图片编辑工作台接续状态
 

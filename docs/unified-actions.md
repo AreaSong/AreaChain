@@ -101,6 +101,12 @@
 提交开始返回processing而非success；确认回执才消费原命令/草稿代次，后续输入保留。resolve/retry沿原请求；只有未形成提交请求的非在途prepare可abandon并保留草稿，unknown/indeterminate不可弃。PDF页按钮绑定当前presentation，旧source/id不取消新操作，按钮与完整content.close恢复原query/结果。资源动作未宣称持久业务撤销；AppKit输入撤销、内容版本和业务历史分别验收。限定证据与未覆盖项见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 
+### 剪贴板正式保留动作
+
+[CoreClipboardActions](../AreaChain/Services/Actions/CoreClipboardActions.swift) 在同一StandardActionCatalog/registry登记 `clipboard sample/observe/retain/clear/list/more/resolve/retry/open` 与中文“剪贴板”命令，原剪贴板页按钮调用同实例。sample仅向自身QA命名板写自生成PNG并冻结观测，observe只显式读该命名板；retain必有完整observation UUID与name，每个新的明确调用产生新资源身份。resolve/retry/open使用完整request+invocation，不按UUID片段或当前选中项猜目标。原request未知只核对/重试同payload，不重读板或重建资源。
+
+正式保留和正文固定引用是两个明确动作，后一步复用原content reference-add/引用选择器，失败分别反馈。clear仅清当前观测历史，不删正式资源/请求；fresh list默认未核对，publication核验后才打开既有资源预览。此接线只涵盖PNG首链与普通合成QA；完整剪贴板格式/文件、生产监听、复制贴回及同步目标未被替代。见[架构](architecture.md#剪贴板观测与正式保留)。
+
 ### 普通合成OCR动作
 
 [CoreOCRActions](../AreaChain/Services/Actions/CoreOCRActions.swift) 注册recognize/results/more/open/resume/cancel/revise/discard/resolve/retry/copy/page；[CoreOCROutputActions](../AreaChain/Services/Actions/CoreOCROutputActions.swift) 注册new-record/append-record/new-task/append-task/output-resolve/output-retry。中英文声明共用registry/help/binder，面板按钮调用同实例；完整命令显式执行，OCR文字本身始终是数据。recognize只创建/处理结果，不写Task/Record；新Record默认一条按源页分段+fixed引用，新Task标题必须显式。每个目标完整payload/源修订先耐久bind，再原request提交，后修订不改旧binding；请求UUID若跨Invocation歧义拒绝，可用--invocation限定，UI始终绑完整ref。
