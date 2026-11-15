@@ -47,6 +47,7 @@ struct CoreDocumentEditor: View {
                 CoreDocumentLocationReveal(requestID: editor.id, topOnly: true)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("content.structured.editor")
     }
 
@@ -111,8 +112,23 @@ struct CoreDocumentEditor: View {
                 .accessibilityLabel(Text("content.checklist.toggle")).disabled(readOnly)
                 text(block)
             }
+        case .listItem(.numbered(let number), _):
+            HStack(alignment: .top, spacing: DaybookSpacing.sm) {
+                listMarker("\(number).", block: block.id)
+                text(block)
+            }
+        case .listItem(.bullet, _):
+            HStack(alignment: .top, spacing: DaybookSpacing.sm) {
+                listMarker("•", block: block.id)
+                text(block)
+            }
         default: text(block)
         }
+    }
+
+    private func listMarker(_ value: String, block: BodyBlockID) -> some View {
+        Text(verbatim: value).font(DaybookType.body).foregroundStyle(DaybookPalette.text.secondary)
+            .accessibilityIdentifier("content.list.marker." + block.rawValue.uuidString)
     }
 
     @ViewBuilder private func text(_ block: ContentBlock) -> some View {

@@ -21,6 +21,14 @@ enum CoreClipboardRichRTFScanner {
             guard controls <= 20_000 else { state.issue(.budget, "rtf.tokens"); break }
             guard cursor < bytes.count else { state.issue(.parseRepair, "rtf.escape", blocking: true); break }
             let start = cursor - 1, symbol = bytes[cursor]
+            if symbol == 42 {
+                cursor += 1
+                let suffix = String(decoding: bytes[cursor..<min(bytes.count, cursor + 24)], as: UTF8.self)
+                if !suffix.hasPrefix("\\listtable") && !suffix.hasPrefix("\\listoverridetable") {
+                    state.issue(.unknownFeature, "rtf.unknown-destination")
+                }
+                continue
+            }
             if [92, 123, 125, 126, 95, 45].contains(symbol) { cursor += 1; continue }
             if symbol == 39 {
                 guard cursor + 2 < bytes.count, hex(bytes[cursor + 1]), hex(bytes[cursor + 2]) else {
@@ -48,7 +56,7 @@ enum CoreClipboardRichRTFScanner {
         if ["object", "objdata", "objemb", "objlink", "field", "fldinst", "fldrslt", "pict", "bin", "filetbl", "datafield"].contains(word) {
             state.issue(.unknownFeature, detail); return
         }
-        if ["trowd", "cell", "row", "intbl", "nesttableprops", "listtable", "listoverridetable"].contains(word) {
+        if ["nesttableprops", "nestcell", "nestrow", "clmgf", "clmrg", "clvmgf", "clvmrg"].contains(word) {
             state.issue(.nestedStructure, detail, blocking: true); return
         }
         if numeric.contains(word), number == nil { state.issue(.parseRepair, detail, blocking: true); return }
@@ -58,6 +66,7 @@ enum CoreClipboardRichRTFScanner {
         if word == "fcharset", ![0, 1].contains(number ?? -1) { state.issue(.invalidEncoding, detail); return }
         if word == "u", !(number.map { (-32768...32767).contains($0) } ?? false) { state.issue(.invalidEncoding, detail); return }
         if word == "uc", !(number.map { (0...8).contains($0) } ?? false) { state.issue(.invalidEncoding, detail); return }
+        if word == "itap", number != 1 { state.issue(.nestedStructure, detail, blocking: true); return }
         if ["b", "i", "ul", "strike"].contains(word), number != 0 { state.issue(.inlineFormatting, detail) }
         if ["f", "fs", "cf", "highlight"].contains(word) { state.issue(.inlineFormatting, detail) }
         if ["qc", "qr", "qj", "fi", "li", "ri", "sa", "sb", "sl", "slmult", "outlinelevel"].contains(word) { state.issue(.layout, detail) }
@@ -65,14 +74,20 @@ enum CoreClipboardRichRTFScanner {
             .contains(word) {
             state.issue(.layout, detail)
         }
-        guard supported.contains(word) else { state.issue(.unknownFeature, detail); return }
+        guard supported.contains(word) || structural.contains(word) else { state.issue(.unknownFeature, detail); return }
     }
     private static func letter(_ byte: UInt8) -> Bool { (65...90).contains(byte) || (97...122).contains(byte) }
     private static func hex(_ byte: UInt8) -> Bool { (48...57).contains(byte) || (65...70).contains(byte) || (97...102).contains(byte) }
     private static let numeric: Set<String> = [
         "rtf", "ansicpg", "deff", "uc", "u", "f", "fs", "cf", "highlight", "lang", "langfe", "deflang", "fcharset", "fprq",
         "fi", "li", "ri", "sa", "sb", "sl", "slmult", "paperw", "paperh", "margl", "margr", "margt", "margb",
-        "viewkind", "viewscale", "deftab", "fet", "outlinelevel"
+        "viewkind", "viewscale", "deftab", "fet", "outlinelevel", "listid", "ls", "ilvl", "levelnfc", "levelnfcn",
+        "levelstartat", "listoverridecount", "cellx", "itap", "leveljc", "leveljcn", "levelfollow"
+    ]
+    private static let structural: Set<String> = [
+        "listtable", "list", "listlevel", "listid", "listtemplateid", "listhybrid", "listname", "listoverridetable", "listoverride",
+        "listoverridecount", "levelnfc", "levelnfcn", "levelstartat", "leveltext", "levelnumbers", "leveljc", "leveljcn",
+        "levelfollow", "ls", "ilvl", "listtext", "trowd", "cellx", "intbl", "cell", "row", "itap"
     ]
     private static let supported: Set<String> = [
         "rtf", "ansi", "ansicpg", "deff", "uc", "u", "par", "line", "tab", "plain", "pard", "b", "i", "ul", "ulnone", "strike",

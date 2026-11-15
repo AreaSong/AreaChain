@@ -117,7 +117,7 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 
 [CoreClipboardRichActions](../AreaChain/Services/Actions/CoreClipboardRichActions.swift) 登记 `clipboard convert/convert-original/conversions/more-conversions/accept-conversion/conversion-resolve/conversion-retry/open-conversion` 及中英路径。convert用明确observation/name组合原件保留与转换，convert-original可用原归档request/invocation继续；恢复、选择和打开均完整定位提案request/invocation。accept-conversion的losses是逗号分隔的具体ASCII ID集合，必须与提案完全一致，重复/漏/多/异字节ID拒绝，没有force。完整无损命令自动保存接纳事实并直接完成，不强制新表单或第二次确认；存在损失才等待用户选择。
 
-原.clipboard页新增组合默认按钮和同页选择/预览/恢复区，原归档按钮语义明确只保原件。record.open、正文编辑、fixed资源引用与搜索复用已有入口。接受后正常编辑，重开核对/重试原提案不降当前正文；机器ID与友好中英解释分开，engine原诊断不进入界面。RTF当前table/list等仍阻断，不以支持有限段落改写完整目标；支持矩阵和证据见[架构](architecture.md#剪贴板富文本提案与精确接纳)。
+原.clipboard页新增组合默认按钮和同页选择/预览/恢复区，原归档按钮语义明确只保原件。record.open、正文编辑、fixed资源引用与搜索复用已有入口。接受后正常编辑，重开核对/重试原提案不降当前正文；机器ID与友好中英解释分开，engine原诊断不进入界面。RTF支持已审单层bullet/decimal和单矩形文字表，列宽等有具体双语loss且须精确接纳，编号按原3/4等值显示并保持可编辑；复杂/merge/nest/custom仍阻断，限定证据见[RTF接续](redesign.md#rtf简单列表与矩形表格的接续状态)，支持矩阵见[架构](architecture.md#剪贴板富文本提案与精确接纳)。
 
 ### 普通合成OCR动作
 
@@ -127,7 +127,7 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 
 ### 剪贴板HTML与RTF原格式动作
 
-同一CoreClipboardActions新增 `clipboard sample-original/observe-original --format html|rtf`（format必填）与 `clipboard retain-original --observation UUID --name 名称`，共用中文路径、原Clipboard页按钮与原Resource恢复/打开动作。一次读取明确选择表示，不从HTML/RTF/plain共存项猜优先级；retain-original只接原格式快照，PNG retain拒HTML/RTF，文本retain-record仍只收UTF8字面正文。此操作仅原bytes归档，不自动生成可编辑Record、下载外链或执行HTML；用户已确认原件＋可编辑记录默认目标，转换损失须显式接受，后续另行实现。见[架构](architecture.md#剪贴板html与rtf原格式归档)。
+同一CoreClipboardActions新增 `clipboard sample-original/observe-original --format html|rtf`（format必填）与 `clipboard retain-original --observation UUID --name 名称`，共用中文路径、原Clipboard页按钮与原Resource恢复/打开动作。一次读取明确选择表示，不从HTML/RTF/plain共存项猜优先级；retain-original只接原格式快照，PNG retain拒HTML/RTF，文本retain-record仍只收UTF8字面正文。此操作仅原bytes归档，不自动生成可编辑Record、下载外链或执行HTML；用户已确认原件＋可编辑记录默认目标，转换损失须显式接受；这是原格式归档动作本身的边界，组合转换已另由[富文本动作](#剪贴板富文本转换动作)接通。见[架构](architecture.md#剪贴板html与rtf原格式归档)。
 
 ### 固定图片编辑动作
 

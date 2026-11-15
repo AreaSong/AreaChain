@@ -163,7 +163,7 @@ gallery来自显式资源列表按钮或搜索结果，保存稳定有序fixed r
 
 Session的retain-original与既有PNG retain/文本Record入口分开守卫，之后共用原ClipboardRetentionPort、resource_outputs/全局resource请求、受管字节与fixed引用；包契约/schema10不变。未知恢复只用冻结完整header/request，不再读板、换名或重造对象；clear只清观测，正式资源/来源/journal不删。原页和同一动作注册表增加3动作，格式参数必填，按钮显式选择HTML/RTF，没有新增页面或默认转换。
 
-归档不是编辑转换：只保留本次选中表示的原bytes，不自动下载HTML外链或执行脚本，不保证网页完整离线；原资源预览继续只用Data图/PDF/字面Text或metadata，不接HTML/RTF渲染器或外部打开。用户已确认富文本默认目标为原件＋可编辑记录并保来源引用，有损转换须列损失并明确接受；该默认转换仍待后续实现，本单元不代替它，也不包含多文件/RTFD/监听/系统贴回/同步/生产。当前证据见[接续](redesign.md#剪贴板html与rtf原格式归档的接续状态)。
+归档不是编辑转换：只保留本次选中表示的原bytes，不自动下载HTML外链或执行脚本，不保证网页完整离线；原资源预览继续只用Data图/PDF/字面Text或metadata，不接HTML/RTF渲染器或外部打开。用户已确认富文本默认目标为原件＋可编辑记录并保来源引用，有损转换须列损失并明确接受；该归档单元本身不代替默认转换，当前组合行为见[富文本提案与精确接纳](#剪贴板富文本提案与精确接纳)，也不包含多文件/RTFD/监听/系统贴回/同步/生产。当前证据见[接续](redesign.md#剪贴板html与rtf原格式归档的接续状态)。
 
 ### 剪贴板纯文本与正式记录
 
@@ -187,7 +187,7 @@ schema11在[ClipboardRichJournal](../Packages/AreaChainCore/Sources/LocalData/Cl
 
 HTML的[内存adapter](../AreaChain/Services/CoreClipboardRichHTMLDecoder.swift) 使用固定[SwiftSoup来源](../ThirdParty/SwiftSoup/UPSTREAM.json)，支持实际测试到的标题、段落、块引用、pre/code、列表及基础矩形文字表格；嵌套/样式/链接/图片等按具体issue处理，未知/复杂结构阻断或等待明确损失选择。不开WebKit/系统HTML importer，不调用URL重载、读取图片或执行脚本；原Data不重编码，BOM/声明冲突阻断。上游无公开完整错误枚举，显式vendor仅两处只读诊断桥接，语法树算法未改，截断与达到容量分别验证，不以严格闭合预检缩小合法HTML。
 
-RTF的[Data adapter](../AreaChain/Services/CoreClipboardRichRTFDecoder.swift) 先由[有界token审核](../AreaChain/Services/CoreClipboardRichRTFScanner.swift) 拒未知控制词、对象/字段/图片/二进制及未证实编码，再仅调用RTF Data解码；当前可靠范围是声明的ansi1252/Unicode控制与段落、实际返回的headerLevel。table/list/textBlocks仍blocking，字体/强调/布局等列为变化；这不是完整RTF无损或所有RTF结构已支持的结论。转换2MiB/1000块/10000节点/64层是处理预算，不是原件容量或产品数量上限。运行证据和剩余范围见[接续](redesign.md#剪贴板富文本转换的接续状态)。
+RTF的[Data adapter](../AreaChain/Services/CoreClipboardRichRTFDecoder.swift) 先由[有界token审核](../AreaChain/Services/CoreClipboardRichRTFScanner.swift) 拒未知控制词、对象/字段/图片/二进制及未证实编码，再仅调用RTF Data解码；当前可靠范围是声明的ansi1252/Unicode控制与段落、实际返回的headerLevel，以及已审单层简单bullet/decimal和单矩形文字表。原token的list/override/ls/ilvl/start/template与textLists互证，原cellx/cell/row与NSTextTableBlock行列/span1互证；保空cell/Unicode/多段与原编号。列宽、marker尾缀等未映射属性明确loss并精确接纳，复杂/merge/nest/custom结构仍blocking，字体/强调/布局等列为变化；这不是完整RTF无损或所有RTF结构已支持的结论。转换2MiB/1000块/10000节点/64层是处理预算，不是原件容量或产品数量上限。运行证据和剩余范围见[富文本基线](redesign.md#剪贴板富文本转换的接续状态)与[RTF简单结构接续](redesign.md#rtf简单列表与矩形表格的接续状态)。
 
 ### 普通合成OCR作业与固定版本读取
 

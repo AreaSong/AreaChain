@@ -50,7 +50,8 @@ private struct CoreClipboardRichRow: View {
                         if enabled { ids.insert(issue.id) } else { ids.remove(issue.id) }
                         rich.selections[ref] = ids
                     })) {
-                        Text(verbatim: "\(index + 1). " + L10n.string(String.LocalizationValue("clipboard.rich.issue." + issue.kind.rawValue), locale: locale))
+                        let key = CoreClipboardRichRTFLoss.localizationKey(issue) ?? "clipboard.rich.issue." + issue.kind.rawValue
+                        Text(verbatim: "\(index + 1). " + L10n.string(String.LocalizationValue(key), locale: locale))
                     }.disabled(issue.blocking || row.acceptedLossIDs != nil).accessibilityIdentifier("clipboard.rich.loss." + issue.id)
                     Text(issue.id).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary).textSelection(.enabled)
                 }

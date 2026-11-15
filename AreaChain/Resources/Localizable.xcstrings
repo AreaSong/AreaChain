@@ -68102,6 +68102,91 @@
           }
         }
       }
+    },
+    "clipboard.rich.rtfLoss.columnWidths": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table column widths will use the record’s standard layout."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表格列宽将使用记录的标准布局。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.rtfLoss.markerSuffix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number markers will use a trailing period."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编号标记将使用句点结尾。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.rtfLoss.bulletGlyph": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bullet markers will use the standard bullet symbol."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目符号将使用标准圆点。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.rtfLoss.listAlignment": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List marker alignment will use the record’s standard layout."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表标记的对齐将使用记录的标准布局。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.rtfLoss.listSpacing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spacing after list markers will use the record’s standard spacing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表标记后的间隔将使用记录的标准间距。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

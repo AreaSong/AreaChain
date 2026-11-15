@@ -22,7 +22,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
 | 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及用户已确认的冲突停止重试；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，生产及跨重启交付恢复未完成 |
-| 剪贴板接续 | PNG/fixed引用、纯文本Record、HTML/RTF原Data归档及默认原件+可编辑Record转换已在声明范围完成限定验收；最新[富文本单元](#剪贴板富文本转换的接续状态)含核心509/真实动作/原生与normal重开CUA。RTF table/list等仍阻断，更多格式/多文件/监听贴回同步及生产迁移未完成 |
+| 剪贴板接续 | PNG/fixed引用、纯文本Record、HTML/RTF原Data归档及默认原件+可编辑Record转换已在声明范围完成限定验收；富文本基线f576377之后补[RTF简单结构](#rtf简单列表与矩形表格的接续状态)，手写原RTF/真实动作/原生及自身合成库正常重开闭环与最终门禁已验，本地保存以Git记录为准。更多格式/多文件/监听贴回同步及生产迁移未完成 |
 | HTML/RTF原格式接续 | 从b1a2c59沿原Clipboard页增加显式所选Data归档，包/schema不变；服务15方法33实例、原生8状态/Input1及自身沙盒原件/引用/清历史/正常重开导出字节闭环已验，见[本单元](#剪贴板html与rtf原格式归档的接续状态)。默认原件＋可编辑记录已确认、转换待实现 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
@@ -58,7 +58,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 HTML固定上游SwiftSoup2.14.3/e7f85f4d，因公开API不能枚举完整错误而显式vendor：保原MIT/source hash，仅两处只读诊断/片段跟踪补丁，算法未改，不修改下载缓存或反射；本地manifest只包装library。App Services独占parser，AreaChainCore不增加依赖或平台import。HTML仅内存bytes/string，不WebKit/系统HTML importer/URL重载，不抓取图片或执行script；支持实际测试到的标题、段落、quote、pre/code、列表与基础矩形文字表格，其他按具体loss/blocking处理。诊断达到容量与真正截断分开，不用严格闭合预检缩小合法HTML。
 
-RTF先有界token审查，再明确RTF Data decoder；当前支持识别的ansi1252/Unicode控制、段落及实际返回的headerLevel。table/list/textBlocks、对象/字段/图片/二进制、未知控制词或未证实编码仍blocking；强调/字体/布局等显式列变化。它不是完整RTF无损或全部RTF结构已实现；完整目标保留为后续能力，不以当前有限支持重定义整体验收。
+f576377基线RTF先有界token审查，再明确RTF Data decoder；当时支持识别的ansi1252/Unicode控制、段落及实际返回的headerLevel，table/list/textBlocks尚阻断。后续简单结构扩展见下一节；对象/字段/图片/二进制、未知控制词或未证实编码继续blocking，强调/字体/布局等显式列变化。它不是完整RTF无损或全部RTF结构已实现；完整目标保留为后续能力，不以有限支持重定义整体验收。
 
 首App13944实际6方法5pass/1fail：两个synthetic Session真pass，唯一parser结构例将合法implicit混合HTML诊断误作阻断。按DOM/诊断语义窄修不收紧合法HTML；33320仅新增Parser断言keypath/rethrows宏错误、编译0运行。45960真实14方法15实例全过、1731/1ca03a99无漂移；之后parser三个长行只换行，逆向重建SHA精确等原前像，见 `build/clipboard-rich-parser-format-equivalence.json`，不把旧hash称格式后快照。Session随后集中修lost prepare后zero-loss接纳意图、known rejected释放未知保护、accepted不可nil回退、recover成功ACK自身代次/late输入保留等，并加故障对照。
 
@@ -80,6 +80,28 @@ RTF先有界token审查，再明确RTF Data decoder；当前支持识别的ansi1
 
 
 仅自有QA命名板/普通合成库，不general/TCC/真实数据/密钥云/安装发布；当前HTML支持与有限RTF不是全部富文本支持完成。RTF复杂结构、更多HTML/CSS/嵌入资源映射、RTFD/多文件、完整历史、监听排除、复制/真实贴回及同步仍属于后续整体范围。build/QA库/个人配置不入提交，不push/install/main移动。
+
+### RTF简单列表与矩形表格的接续状态
+
+从 `f576377a3538fea8b7c9ac8d326bc2ff31aa7c64` clean接续，main仍813d9f5；本单元只改App RTF扫描/结构互证、原共享正文marker展示及相关测试/文档，不改核心schema11、持久请求或HTML/vendor。复用原convert/精确loss接纳/原请求恢复，解析器版本升为 `2.appkit-structures`。现有 `listItem.numbered(Int)`能保存起号和逐项编号，不新增核心字段；正文编辑只替换文字，保编号。
+
+原控制词先有界审查，再将单层bullet/decimal的listtable/listoverride、ls/ilvl/start/template/levelnumbers及uc作用域与Data返回textLists互证；listtext只作兼容marker元数据，核原序号，不猜正文前缀并删除。单层span1矩形表以原cellx/cell/row及每段cell位置互证NSTextTableBlock行列/跨度/表身份，保空cell、Unicode和cell内多段。列宽不进入现有文字表模型，明确layout损失并等待精确接纳；已知marker尾缀/对齐/follow/字形差异同样列变化。未知控制词、对象/field、合并/嵌套、未审编号模板或元数据冲突继续阻断，不称完整RTF支持。
+
+语义依据是Microsoft原版[RTF 1.5规范的存档文本](https://www.biblioscape.com/rtf15_spec.htm) List Table/List Levels/List Override/Table Definitions，以及Apple [NSTextList](https://developer.apple.com/documentation/appkit/nstextlist)、[startingItemNumber](https://developer.apple.com/documentation/appkit/nstextlist/startingitemnumber)、[NSTextTableBlock](https://developer.apple.com/documentation/appkit/nstexttableblock)。Microsoft Learn旧1.6入口仍有目录，但header/document子页已重定向首页，不能把失效链接当正文依据；这里不借未知扩展语义放宽扫描。SDK内存往返探针只用于定位，不替代手写原RTF或产品验证。
+
+68298首编译因guard比较表达式歧义exit65、0运行，原log/pre/exit保留；括号明确后34342原13方法14实例全绿。集中审查后26753真实20方法23实例全过，进一步marker尾缀loss与共享a11y修复后77292真实21方法27实例全过0skip，fresh源码无漂移，见 `build/rtf-structure-final-service-native-evidence.json`。含手写原RTF的起号3/4、uc0/2、listtext、矩形空cell/多段/Unicode；真实完整convert在prepare回执丢失后沿原request恢复、widthloss未选不发/精确accept、正式list/table编辑、清历史及关库重开固定原件和后编辑正文不降。新源变化不重新解析旧请求，不重复创建Record。
+
+82042原生四参数均红，25466诊断真实AXStaticText已有3./4./bullet但根identifier覆盖子标识；原共享Editor补contain边界、精确marker ID保留后77292四语言/主题参数各read/edit状态全过。孤立宿主PNG透明底色导致英文正文不易辨，随后只给测试宿主原Daybook page背景；84414真实2方法5实例全过（四marker参数/八状态和原table定位Input），源码无漂移，两PNG实际view确认3./4./bullet与编辑文字可见。见 `build/rtf-structure-native-final-evidence.json`；这不是生产安装或完整多平台证明。
+
+原RichPanel对已审具体detail映射五条双语说明（列宽、编号尾缀、对齐、间距、符号外观），保其他kind原说明，不把engine诊断展示给用户。末段局部group无par由手写原RTF/AppKit属性实证后保存最后文字作用域；37796真实19方法30实例全过，含具体列宽label、未选0Record/Accept禁用、精确选择后发布，以及原HTML普通loss/native消费者。最后只修顶层合法尾空白不得误作第二根，69980受影响解析/真实Store共16方法18实例全过0skip；同一局部group原输入加尾空白后内容全等。见 `build/rtf-structure-loss-label-evidence.json`、`rtf-structure-final-parser-evidence.json`；各轮fresh源码均无漂移，不把不同轮统计相加。
+
+95059旧interactive编译0后未启动，必要消费者文案与末段修复后90716最终同源编译/签名/双QA身份核验过；exe aeabe64b…/dylib 5e6bb6f5…。新DB61042B…自身Support/schema11会话PID22642，原413B手写RTF由其专用命名板明确observe/convert完整命令，表格列宽说明可见，未接纳时Record页0；真实勾选唯一rtf.layout.0、Accept按钮后Record1。正式页3./4.可见，表格2×2保空cell/中文/emoji及A换行B；实际编辑列表和cell并Save确认。固定来源引用打开原413B，Export original按钮得到同字节文件，不执行原RTF或把它作为外部文件打开。清历史确认History0后normalquit0；fresh23007同marker发现原accepted提案，完整conversion-retry沿原UUID/完整request，打开仍是3/4与EDITED_RTF_LIST及A/B/EDITED_RTF_CELL，fixed来源仍413B，再normalquit0并发CUA summary。一次Save AXerror后刷新确认已Saved、未重复提交；CmdQ后AX观察timeout由真实exit0核实，另一次工具inactive刷新恢复，不当业务失败或强杀证明。
+
+最终WAL0后immutable只读：1原件Resource/1Version/1Record/1Document/1Conversion/1resource output/3requests（归档、创建、后编辑），其余Task/OCR/plain binding/draft空；14业务表重开前后逐值相同，完整原Record request字节与ledger一致，原source descriptor与固定引用匹配，后编辑不被重试降回原提案。原Data413B/SHA16369a0f…等受管blob与Exports/clipboard.rtf，最终只读前后DB SHA同，实际App源码相对90716前像无漂移。见 `build/rtf-structure-cua-final-evidence.json`、`rtf-structure-cua-before-reopen.json`。只证明上述普通合成会话的正常退出重开，不称断电/强杀或生产真实库迁移。
+
+最终static九项全部passed，含407脚本实际9.696秒（步骤9.815秒），strict变更Swift lint通过，普通配置build55094编译/验签0、前后源码无漂移；只生成本地候选，不安装或发布。见 `build/rtf-structure-final-static.json`、`rtf-structure-final-lint.json`、`rtf-structure-production-exit.json`。最后只回填本文事实后再核workflow/vendor-aware diff与精确16文件manifest，不把文档变化说成运行源码漂移。
+
+本轮仍限已审单层简单列表模板与一个矩形文字表的组合，未支持自定义/多层编号、合并/嵌套或多个独立表身份；这些输入明确阻断，不以flatten代结构。只自有命名板/合成库，不general/TCC/真实资料、密钥云或外部RTF内容。build/QA库不入提交，不push/install/main移动；精确本地保存以Git记录为准。
 
 ### 剪贴板HTML与RTF原格式归档的接续状态
 
@@ -1633,6 +1655,8 @@ OCR 输入固定资源版本、页或图、方向、整图或区域、语言及�
 #### 剪贴板与正式内容
 
 2026-11-15 用户已确认富文本默认同时保存原格式原件与可编辑记录，并在记录保留来源引用。无法保留样式/结构时必须明确列损失让用户选择，未选择不发布有损转换；完整命令可明确接受损失，不强加额外输入表单。该决定不表示转换已实现。
+
+2026-11-15 用户已确认多文件默认逐文件形成独立资源，保留本次读取到的顺序，不自动建立长期集合；另提供显式“导入并建集合”。这是后续多文件能力的既定输入，不表示当前已实现，也不扩大到真实目录读取授权。
 
 保留现有本机采集、暂停、跳过下一次、格式选择、过滤/检索、固定、复制、纯文本贴回和来源排除能力；不同平台按实际可用条件接入，不能将 Mac 轮询原样承诺给移动端。
 
