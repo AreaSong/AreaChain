@@ -81,6 +81,8 @@ recognize的--pages是各来源的页范围；page/revise的--page是按输入�
 
 捕获后尚未创建资源，需明确保存；取消不建资源，未保存可明确discard，未知准备保留原请求且不能冒充成功。恢复列表显示完整原请求，重开核对/重试不会重拍。普通name输入支持Return/⌘Return保存，组合文本期间保护提交与原生undo/redo。保存后使用原固定预览、引用和明确OCR入口；识别本身不自动写记录或事项。
 
+平台三模式候选另有 `capture platform-sources` 和 `capture display/window/region ... --source platform`，仅实际interactive身份/既有权限可达；当前真实读取/捕屏范围仍待用户回答，列出语法不是执行授权。默认按钮与省略source仍为synthetic，未知source不fallback。目录刷新绑定generation，旧按钮拒；window目标与control ID独立，明确选中只豁免该目标。显示器区域使用global top-left logical points，跨屏保位置/空隙、一张最高源密度canvas，超预算拒绝；不先拍全屏后裁。
+
 interactive还提供显式 `capture own-window`（中文“截图 自有窗口”）：仅本次固定opaque自绘QA窗，非任意本软件窗口；普通testing拒绝登记。该限定单窗已真实捕获、保存并本机OCR，未申请系统屏幕权限、未采他窗/真实显示器或区域，不能代替完整三模式/生产验收。实际证据、旧失败和限制见[截图原生验收](redesign.md#截图资源的原生验收)。以下章节继续描述原生产运行路径。
 
 ## 1. 启动与呼出

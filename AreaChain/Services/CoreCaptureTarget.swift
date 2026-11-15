@@ -3,6 +3,13 @@ import Foundation
 
 /// 运行时目标只描述一次选择；nativeID、名称和坐标均不构成系统访问授权。
 enum CoreCaptureMode: String, Equatable, Sendable { case display, window, region }
+enum CoreCaptureOrigin: String, Equatable, Sendable { case synthetic, platform }
+struct CoreCaptureSelection: Equatable, Sendable {
+    let target: CoreCaptureTarget
+    let origin: CoreCaptureOrigin
+    var directoryGeneration: UUID?
+}
+
 enum CoreCaptureRegionOutput: Equatable, Sendable { case singleCanvas }
 
 struct CoreCaptureSurface: Equatable, Sendable {
@@ -16,6 +23,7 @@ struct CoreCaptureSurface: Equatable, Sendable {
 struct CoreCaptureWindow: Equatable, Sendable {
     let id: UInt32
     let processID: Int32
+    /// 平台身份几何；不据此反算capturable content的原scale或输出尺寸。
     let bounds: CGRect
     let generation: UUID
 }
@@ -48,6 +56,10 @@ struct CoreCaptureRequest: Equatable, Sendable {
     let id: UUID
     let target: CoreCaptureTarget
     let policy: CoreCapturePolicy
+    let origin: CoreCaptureOrigin
+    init(id: UUID, target: CoreCaptureTarget, policy: CoreCapturePolicy, origin: CoreCaptureOrigin = .synthetic) {
+        self.id = id; self.target = target; self.policy = policy; self.origin = origin
+    }
 }
 
 struct CoreCaptureLimits: Equatable, Sendable {
@@ -62,5 +74,5 @@ struct CoreCaptureLimits: Equatable, Sendable {
 
 enum CoreCaptureError: Error, Equatable, Sendable {
     case busy, cancelled, invalidTarget, targetUnavailable, targetChanged, unresolvedPolicy, budget
-    case invalidResult, unavailable, unpreparedPublication, uncertainPublication
+    case invalidResult, unavailable, permissionRequired, controlHostNotReady, unpreparedPublication, uncertainPublication
 }

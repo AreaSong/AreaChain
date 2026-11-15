@@ -4,6 +4,9 @@ import Foundation
 
 struct CoreCaptureActionInput {
     var target: CoreCaptureTarget?
+    var regionText: String?
+    var origin: CoreCaptureOrigin = .synthetic
+    var directoryGeneration: UUID?
     var capture: UUID?
     var request: CommitRequestRef?
     var name: String?
@@ -13,10 +16,12 @@ struct CoreCaptureActionInput {
 
 enum CoreCaptureOperation: String, CaseIterable {
     case display = "capture.display", window = "capture.window", region = "capture.region", ownWindow = "capture.own-window", cancel = "capture.cancel"
+    case platformSources = "capture.platform-sources"
     case save = "capture.save", discard = "capture.discard", list = "capture.list", more = "capture.more", resolve = "capture.resolve", retry = "capture.retry"
     var command: String { String(rawValue.dropFirst(8)) }
     var chinese: String {
         switch self {
+        case .platformSources: "系统来源"
         case .display: "屏幕"
         case .window: "窗口"
         case .region: "区域"
@@ -34,6 +39,7 @@ enum CoreCaptureOperation: String, CaseIterable {
         var parameters: [CommandParameter] = []
         if [.display, .window].contains(self) { parameters = [.init(key: "target", type: .text, required: true, positional: true)] }
         if self == .region { parameters = [.init(key: "rect", type: .text, required: true, positional: true)] }
+        if [.display, .window, .region].contains(self) { parameters.append(.init(key: "source", type: .choice(["synthetic", "platform"]))) }
         if [.save, .discard].contains(self) { parameters = [.init(key: "capture", type: .text, positional: true)] }
         if self == .save { parameters += [.init(key: "name", type: .text), .init(key: "notes", type: .text)] }
         if [.resolve, .retry].contains(self) {
@@ -59,8 +65,12 @@ enum CoreCaptureOperation: String, CaseIterable {
         do {
             switch operation {
             case .display, .window, .region:
-                guard let target = input.target, target.mode.rawValue == operation.command else { throw CoreCaptureError.invalidTarget }
-                try capture.capture(target, command: command, buffer: workspace.tasks.commandBuffer); workspace.revealResources()
+                let selected = try input.regionText.map { try Self.region($0, origin: input.origin, capture: capture) } ?? input.target
+                guard let target = selected, target.mode.rawValue == operation.command else { throw CoreCaptureError.invalidTarget }
+                try capture.capture(.init(target: target, origin: input.origin, directoryGeneration: input.directoryGeneration),
+                    command: command, buffer: workspace.tasks.commandBuffer); workspace.revealResources()
+            case .platformSources:
+                try capture.loadPlatformSources(command: command, buffer: workspace.tasks.commandBuffer); workspace.revealResources()
             case .ownWindow:
                 try capture.captureOwnWindow(command: command, buffer: workspace.tasks.commandBuffer); workspace.revealResources()
             case .cancel:
@@ -85,17 +95,25 @@ enum CoreCaptureOperation: String, CaseIterable {
                     buffer: workspace.tasks.commandBuffer, previewIntent: workspace.previewIntentID)
             }
             return .init(success: false, messageKey: capture.messageKey)
-        } catch CoreCaptureError.busy { return .init(success: false, messageKey: "capture.processing") }
+        } catch CoreCaptureError.controlHostNotReady { return .init(success: false, messageKey: "capture.controls.notReady") }
+        catch CoreCaptureError.busy { return .init(success: false, messageKey: "capture.processing") }
         catch { return .init(success: false, messageKey: "capture.failed") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace, let capture = workspace.capture else { throw CoreCaptureError.unavailable }
         var fields: [String: String] = [:], input = CoreCaptureActionInput()
         for (key, values) in step.parameters {
-            guard values.count == 1, case .text(let text) = values[0] else { throw CoreCaptureError.invalidTarget }; fields[key] = text
+            guard values.count == 1 else { throw CoreCaptureError.invalidTarget }
+            switch values[0] {
+            case .text(let text), .choice(let text): fields[key] = text
+            default: throw CoreCaptureError.invalidTarget
+            }
+        }
+        if let raw = fields["source"] {
+            guard let origin = CoreCaptureOrigin(rawValue: raw) else { throw CoreCaptureError.invalidTarget }; input.origin = origin
         }
         if let id = fields["target"].flatMap(UInt32.init) {
-            let matches = capture.targets.filter { target in
+            let matches = capture.targets(for: input.origin).filter { target in
                 switch target {
                 case .display(let value): return operation == .display && value.id == id
                 case .window(let value): return operation == .window && value.id == id
@@ -104,16 +122,7 @@ enum CoreCaptureOperation: String, CaseIterable {
             }
             guard matches.count == 1 else { throw CoreCaptureError.invalidTarget }; input.target = matches[0]
         }
-        if let rect = fields["rect"] {
-            let tokens = rect.split(separator: ",", omittingEmptySubsequences: false)
-            guard tokens.count == 4 else { throw CoreCaptureError.invalidTarget }
-            let values = try tokens.map { token -> Double in
-                guard let value = Double(token), value.isFinite else { throw CoreCaptureError.invalidTarget }; return value
-            }
-            guard values[2] > 0, values[3] > 0 else { throw CoreCaptureError.invalidTarget }
-            let displays: [CoreCaptureSurface] = capture.targets.compactMap { if case .display(let value) = $0 { return value }; return nil }
-            input.target = .region(bounds: .init(x: values[0], y: values[1], width: values[2], height: values[3]), surfaces: displays)
-        }
+        if let rect = fields["rect"] { input.regionText = rect }
         if let value = fields["capture"] { guard let id = UUID(uuidString: value) else { throw CoreCaptureError.invalidTarget }; input.capture = id }
         if let request = fields["request"], let invocation = fields["invocation"],
            let requestID = UUID(uuidString: request), let invocationID = UUID(uuidString: invocation) {
@@ -122,6 +131,15 @@ enum CoreCaptureOperation: String, CaseIterable {
         input.name = fields["name"]; input.notes = fields["notes"]
         let submitted = workspace.tasks.commandBuffer.capture(source), result = invoke(input, command: submitted)
         if result.success { workspace.tasks.commandBuffer.acknowledge(submitted) }; return result
+    }
+    private static func region(_ text: String, origin: CoreCaptureOrigin, capture: CoreCaptureWorkspace) throws -> CoreCaptureTarget {
+        let tokens = text.split(separator: ",", omittingEmptySubsequences: false)
+        guard tokens.count == 4 else { throw CoreCaptureError.invalidTarget }
+        let values = try tokens.map { token -> Double in
+            guard let value = Double(token), value.isFinite else { throw CoreCaptureError.invalidTarget }; return value
+        }
+        guard values[2] > 0, values[3] > 0 else { throw CoreCaptureError.invalidTarget }
+        return capture.regionTarget(.init(x: values[0], y: values[1], width: values[2], height: values[3]), origin: origin)
     }
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         guard case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else { throw CoreCaptureError.invalidTarget }

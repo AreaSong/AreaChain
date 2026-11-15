@@ -84,7 +84,7 @@
 
 ## 显式交互 QA 的共享内容适配
 
-同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项及截图11项，共89项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
+同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项及截图12项，共90项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
 - `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，不带则准备并提交完整持久操作。undo/redo只对草稿开放。稳定块/行/列ID是明确目标，不按画面序号猜。
@@ -109,7 +109,7 @@
 
 ### 截图成果动作
 
-[CoreCaptureActions](../AreaChain/Services/Actions/CoreCaptureActions.swift) 向同一registry注册11项：`capture display/window/region/own-window/cancel/save/discard/list/more/resolve/retry`，并有中文路径。display/window只按已注入目录的确切ID；region严格四项有限`x,y,width,height`，不丢坏token猜新目标。own-window只在interactive显式提交时创建本次opaque自绘窗并进平台候选；初始化、list和普通合成按钮不调用SCK，系统display/region尚未接入。
+[CoreCaptureActions](../AreaChain/Services/Actions/CoreCaptureActions.swift) 向同一registry注册12项：`capture display/window/region/platform-sources/own-window/cancel/save/discard/list/more/resolve/retry`，并有中文路径。display/window只按已注入目录的确切ID；region严格四项有限`x,y,width,height`，不丢坏token猜新目标。own-window只在interactive显式提交时创建本次opaque自绘窗并进平台候选；初始化、list和普通合成按钮不调用SCK，新的系统三模式候选仅显式platform-sources加载目录、display/window/region带--source platform才走；省略仍synthetic，未知source拒绝。初始化零IO，普通testing硬拒真实backend，权限不足停不申请；当前没有真实目录/采样证据，不构成执行授权。
 
 按钮冻结batch/取消identity、恢复完整Invocation+RequestRef及More代次；完整命令与同typed入口一致。capture只取得像素，save明确独立资源；已捕成果保存未知仅核对/重放原bytes/request，不重拍。discard仅对未受耐久或未知提交保护的捕获可用，未知/已耐久项不可弃；取消不删除已耐久journal，prepare/list/recover确认原项后可正常关闭。异步成功才ACK自己的输入代次，后输保留；固定预览、明确OCR和Task/Record引用复用原动作，不自动把识别文字执行成命令。仅普通合成QA，不接持久业务撤销或生产权限。
 

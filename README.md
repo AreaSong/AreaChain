@@ -55,6 +55,8 @@ AreaChain 是专为 macOS 打造的个人任务看板与习惯打卡助手：菜
 
 捕获成果共享包已有437例/231源证据：来源事实进入不可变资源版本，bytes+journal确认后才称prepared；重开恢复只发布原LocalResourceRequest，不重拍，publication与字节可读性分开。包自身未调用屏幕/权限，见[捕获包证据](docs/redesign.md#普通合成捕获成果包证据)。同App现资源页的显式QA已验证合成display/window/region→独立资源→固定预览/明确OCR/事项记录引用与原journal重开恢复；另仅自建opaque合成窗口完成一次真实SCK捕获/保存/本机OCR，见[截图原生验收](docs/redesign.md#截图资源的原生验收)。这不表示真实显示器/跨屏区域、其它窗口、生产权限或完整三模式平台接入已完成。
 
+三模式系统截图的App候选已实现但尚未真实验收：显式platform-sources与--source platform才访问候选，默认仍synthetic；测试使用注入目录/像素，不代表真实采样。目录/目标/密度变化拒绝，跨屏crop一canvas与精确控制窗排除已接；当前真实screen范围仍待授权，不执行目录/API/TCC。候选与历史证据见[接续](docs/redesign.md#三模式平台候选尚未真实执行)。
+
 仓库默认是不绑定个人账号的本机临时签名。指纹／系统密码解锁须使用自己的开发签名配置，见 [本机构建与系统解锁签名](docs/signing.md)。开发签名的 Release 包不等于已公证的正式发行包。
 
 ```bash

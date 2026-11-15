@@ -64964,6 +64964,166 @@
           }
         }
       }
+    },
+    "capture.action.platform-sources": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load already authorized system sources"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取已有授权的系统来源"
+          }
+        }
+      }
+    },
+    "capture.platform.scope": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synthetic sources remain the default. System sources are used only when explicitly selected; permission is not requested automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合成来源仍是默认；系统来源仅在明确选择后使用，不自动申请权限。"
+          }
+        }
+      }
+    },
+    "capture.platform.ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This system source directory is frozen."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已冻结本次系统来源目录。"
+          }
+        }
+      }
+    },
+    "capture.platform.region": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System region: x,y,width,height (global top-left points)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统区域：x,y,width,height（全局左上点）"
+          }
+        }
+      }
+    },
+    "capture.platform.captureRegion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture this system region"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明确截取该系统区域"
+          }
+        }
+      }
+    },
+    "capture.permissionRequired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen recording permission is missing. Sources were not read or captured; permission was not requested."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少系统屏幕录制权限，未读取来源或捕获；本次未申请权限。"
+          }
+        }
+      }
+    },
+    "capture.origin.platform": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captured from a system source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统来源捕获成果"
+          }
+        }
+      }
+    },
+    "capture.origin.synthetic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captured from a synthetic source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自绘合成捕获成果"
+          }
+        }
+      }
+    },
+    "capture.controls.notReady": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The capture control window is not ready. Try again once it is attached."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图控制窗口尚未准备好，请在窗口完成挂载后重试。"
+          }
+        }
+      }
+    },
+    "capture.platform.controlWindow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current capture control window (kept when explicitly selected)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前截图控制窗口（明确选择时保留）"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

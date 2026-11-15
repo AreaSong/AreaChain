@@ -75,6 +75,7 @@ struct MainSplitWorkspaceView: View {
         .environment(\.workspaceHostContext, hostContext)
         .environment(\.workspaceSearchRouter, searchRouter)
         .background(WorkspaceNavigationProbe(router: searchRouter, key: "host"))
+        .background(CoreCaptureControlWindowHost(capture: coreWorkspace?.capture))
         .unifiedSearchOverlayHost()
         .onAppear { if search != nil && presentsSearchOnAppear { navigation.searchPresentation = true } }
         .onChange(of: navigation.searchPresentation) { _, value in

@@ -31,7 +31,7 @@ import SwiftUI
         let captureScene = CoreSyntheticCaptureScene()
         capture = CoreCaptureWorkspace(session: CoreCaptureSession(provider: captureScene.provider(), limits: captureScene.limits),
             bridge: CoreCapturedResourceBridge(port: opened, library: library), targets: captureScene.targets,
-            policy: .init(), ownWindowSource: CoreCaptureOwnWindowSource.prepare)
+            policy: .init(), ownWindowSource: CoreCaptureOwnWindowSource.prepare, platformDirectory: CoreSCKCaptureDirectory())
         let sourceRoot = descriptor.root.appendingPathComponent("ResourceSources", isDirectory: true)
         try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
         let sourceInfo = try sourceRoot.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])

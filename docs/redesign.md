@@ -12,14 +12,14 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 从已保存捕获包 `9f9f496a88311e92d818cf7bcde64b412e62cd3d` 接续；同App原资源页已接截图统一动作/原journal恢复，合成三模式与interactive仅自建opaque单窗的真实保存/固定预览/OCR分别取证。真实display/region、其它窗口、生产及整体重构仍未完成 |
+| 所处状态 | 截图App限定单元已保存于 `813d9f58ece84c39e325e0007d39dc3fef0e907a`。后续真实三模式平台候选已接代码/注入测试/原生宿主，当前主目录另有未提交变更；新增真实目录、显示器/区域/普通窗口scope仍待用户答复，未实执行，旧自绘own-window许可不外推，生产及整体重构未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 包20路径/437例/231源58014da1见[捕获包证据](#普通合成捕获成果包证据)；App必要文件与服务/原生/实物快照及CUA见[截图原生验收](#截图资源的原生验收)。精确App/docs清单排包、build、合成库及个人配置；旧OCR/资源证据仍按原单元解释 |
-| 验证边界 | 包437复用；App恢复21实例、后续候选/诊断定向、原生4+1与真实CUA分层留证，最后1380源/467717c1与实物一致。保留编译0、像素profile红、fake屏障卡MainActor救援、两live失败及后续唯一成功，不据成功断动画根因；没有TCC/真实桌面/生产/跨OS或性能验收 |
-| 下一项实质工作 | 在原资源能力上继续真实display/region与完整选择/权限边界，仅经具体范围核定后实施；不能把本次own-window收窄成截图总目标。clipboard/自动串联、收藏/全文索引/回收清理、持久整组及完整运行时继续保留 |
+| 源码参照 | 包437/231源58014da1及已提交截图单元见[捕获包](#普通合成捕获成果包证据)/[截图原生验收](#截图资源的原生验收)；当前dirty平台候选的文件责任、32方法47实例及1388/c488源码/新实物见[三模式候选](#三模式平台候选尚未真实执行)。包、build、临时库与个人配置不混入App清单 |
+| 验证边界 | 已提交单元仅真实自绘opaque单窗；新三模式候选只证明mock/纯配置/原生控件。最新4213实际32方法47实例，27162活跃分支构建/身份通过；窗口identity frame与filter内容/原scale已分开。保留编译0、control readiness两red、输入循环救援、window几何/fixture颜色/混型比较失败，未以mock或构建代替真实采样 |
+| 下一项实质工作 | 主目录候选/实物冻结，等用户明确新增真实scope后才做已指定显示器full、屏内region和已知QA窗的有限验收；无许可停止、不自动request或连续重试。未批准不load/枚举/捕屏，也不把自动goal继续当批准；图片处理/clipboard/收藏/全文/回收/整组与完整运行时继续按原目标保留 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
 
@@ -440,6 +440,26 @@ CapturedImportPort首次采纳已捕bytes，受管stage验证/sync后再schema7 
 失败不覆盖：86757新输入参数错、68733 CGFloat.infinity重载歧义均编译0执行；46335/55032像素红因读LCD profile为sRGB，17721又把sRGB bitmap的generic NSColor做二次转换，最后先核实际bitmap sRGB再按同profile读原分量，阈值未放宽。17721 fake同步NSCondition阻塞MainActor，sample定位后只TERM自有QA53258/INT本runner53242，exit75，6方法9实例过/另2失败，不称整轮绿；Detached屏障/defer释放且忽略cancel的晚到launch在2118实过finish1/provider0。两次live失败分别generic未知与诊断targetLookup/platformFrameChanged，均未ACK/无新journal、正常明确清空失败命令再退出；后者直接cleanup true1。仅自绘窗设none/layout-display后单次成功，仍不宣称动画是已证根因。旧报告、sample、输入清单及run.log全部保留。
 
 限制：真实display/region/任意本软件或他窗、TCC/生产权限、其它OS、真实资料/私密/云、性能、真人IME、进程崩溃/断电及完整截图目标尚未完成。未知/竞态依服务故障wrapper与屏障，不称真人App中实际注入；单窗成功不证明一般截图质量。CoreGraphics PDF探测warning仍保留。未安装、推送、发布或永久删除。
+
+### 三模式平台候选（尚未真实执行）
+
+此为 `813d9f5` 后主目录保留的候选checkpoint单元（本地整合分支 `codex/integrate-image-platform`，精确提交以Git记录为准）：新增CoreSCKCaptureDirectory/CoreSCKPlatformCaptureProvider及mock测试；Target/Session/Workspace/统一capture动作/原资源页Panel/InteractiveQA装配、clipped Compositor、MainSplit专用control host及相关测试/双语资源有dirty变更。无共享包/schema改动。`capture platform-sources` 才显式load，display/window/region须带 `--source platform` 才走真实候选，省略仍synthetic；未知source拒绝不fallback。初始化零IO，真实backend仅interactive双flag+Info/完整ID，普通testing在preflight前拒绝；mock不受此门禁影响。既有TCC不足即停止，不request/开设置，尚未实际读取系统目录或捕屏。
+
+每屏crop传完整surface事实、global-top-left logical captureBounds及真实ceil栅格，不先拍全屏再裁；一次nativeScale换回原屏pixel sourceRect，最高密度一canvas/透明gap，配置明确不保aspect以免letterbox与契约冲突。window独立冻结SC identityFrame、filter原captureContentRect/nativeScale及ceil像素，pre/post都核；不能从outerframe反算原scale。window helper以contentSize×原scale一次得精确native pixel span，source/output域局部0..span、sourcePixelsTopLeft/identity，canvas ceil、精确clip及fractional尾透明；非零raw origin不假解成outerframe偏移。原own-window候选未改，不重解释旧版本。
+
+工作台专用NSView probe在makeCoordinator同步声明pending，只改ignored登记存储；每实例固定UUID，window解析的callback冻结实例/事件代次，nil移旧绑定回pending、dismantle只结束自身。已声明未绑定拒platform，纯headless无control可执行mock；不扫描NSApp所有窗。实际控制ID同步冻结进request，display/region排这些ID，明确选中的window只豁免该ID；UI标记当前控制窗，旧snapshot/旧回调不重解释。
+
+验证按原锁和实际输入分层：90306早轮28方法35实例通过；control72674与43793真实可见host不settle仍建work，修专用probe后48814的7方法10实例通过，含原红/remount/旧window+nil回调及稳定native4。80638新region/name共享autocomplete使SwiftUI图循环，sample后仅结束自有QA66757/本runner66743、exit75留档；两个输入各自state后89849 1/1，保双非空name/region、marked/undo/redo和2×3真dispatch。26584四渲染参数/各两尺寸及新control标记有本轮PNG与manifest，旧48814图不冒作新图。
+
+78794/d640候选曾通过构建，但window `frame100/content80/scale2` 会错存1.6/100，已撤回；62299新增反例真实13方法12pass/1fail，14735方法筛选0发现另档。修typed事实/helper后57854的3fail是两个CGColor fixture原输入已为DeviceRGB [255,38,0] 与一个混型数值比较；10819同一input/output/profile与raw四色方向采样确认，产品颜色/几何未据此改。fixture改确定RGBA bytes，原exact纯红/tail断言不弱化；82425四例通过，数值附件保17位80、hex4054000000000000、原mixed与统一Double Bool都true，不据此断旧失败的工具链根因。
+
+最新4213同源32方法47实例全部Passed（Window3/Platform16及原clip/action/readiness/native组合），源1388摘要 `c4889e35be6ba52a7e92f2704f78aa07d219a8c35eb4bc1161dad16f81388f38` 前后无漂移，见 `build/capture-platform-window-final-evidence.json`、`build/capture-window-exact-pixel-input.json`。27162只构建active interactive分支：实物exe e09d34c7/dylib bf5fa4cc、独立QA身份、签名与仅sandbox/get-task-allow，见 `build/capture-platform-window-interactive-build-evidence.json` 和 `-identity.json`；当前没有实际QA会话进程。旧native输入/早轮结果不混称本次全量，包437未重跑。
+
+候选checkpoint保持原19处改动及c488产品输入逐SHA一致；11063补当前CoreCapturePlatformInputTests实际1/1通过，新1418/14052962前后相同。比旧1388仅collector补3个CI YAML、1个个人Signing配置SHA、3 shell、8 Python、15脚本测试，无新增产品源；个人配置只核hash且排commit，旧47不改称新全集。17个变更Swift strictlint及10个新增双语键/格式通过，最终static8项passed，391脚本实际8.619秒；最后docs另核workflow/diff。原27162 interactive实物路径未被普通testing覆盖，后续整合使用独立batch，旧binary/报告/库不复制或覆盖。此checkpoint没有真实platform读取/采样，不是完整三模式验收。
+
+并行图片编辑在外部worktree `/Users/as/Ai-Project/worktrees/AreaChain-image-processing` 从已提交纯渲染 `097e8fc14d65b7be5bc05d58de79656c1ba5cdde` 接续；包作者负责 schema8 输出/草稿契约，工作台作者负责 App 编辑/保存/文档，当前证据与未完成项仅见该树本页“独立图片编辑工作台接续状态”。用户已确认保存为同 Resource 新版本、另存为新对象，默认无损 PNG 保留透明，有损须明确选择；仅新增真实屏幕范围仍待答。外树不改本主目录/Sources/build；native焦点仍串行协调。
+
+当前用户新增scope尚未答复，禁止实际platform-sources/目录枚举/TCC/显示器/区域或普通window捕获；代码与新binary待答冻结，未经新核不得改后套用。批准后也仅确切目标的有限操作，无后台监听/其它目标自动写、失败停不循环；真实origin/非对称marker/分数采样与排除控制的证明仍须该限定实际验收，mock不可替代。已有自绘own-window成功不缩减三模式总目标；生产/其它OS/性能仍未完成。
 
 ### 恢复上下文的方法
 

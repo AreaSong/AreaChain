@@ -89,9 +89,17 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 [CoreCaptureSession](../AreaChain/Services/CoreCaptureSession.swift) 仅持一次运行时像素和冻结目标；[CoreCapturedResourceBridge](../AreaChain/Services/CoreCapturedResourceBridge.swift) 把真实PNG及模式/piece/原scale交原CapturedImportPort，App不另存journal。CoreCaptureWorkspace在同步动作边界冻结batch/name/notes及共享buffer代次，异步开始不作成功；prepare明确拒绝或提交前失败保像素且可明确弃，unknown保原ref/bytes，已耐久项重开由journal发现。列表按原cursor分页，旧More代次拒绝，核对/重试只发布原请求而不调用捕获器；发布回执与字节可用性分开。
 
-CoreCaptureCompositor以相关源最高密度生成一张canvas，保相对位置、透明空隙、每piece原采样和实际仿射；预算超出明确拒绝，不降质量或把插值称新增细节。控制窗ID由宿主注入，明确选择本软件窗口只豁免该目标ID。当前真实平台只在interactive双编译门禁下接受CoreCaptureQATargetWindow自绘opaque窗，construct/show/layout/display后登记PID/完整bundle/windowID和代次，currentProcess唯一匹配、capture前后严格几何验证，不回退其它来源。普通testing只验证拒分支或注入来源，display/region的系统接入仍未完成；无权限请求、他窗/真实桌面采集或生产承诺。
+CoreCaptureCompositor以相关源最高密度生成一张canvas，保相对位置、透明空隙、每piece原采样和实际仿射；预算超出明确拒绝，不降质量或把插值称新增细节。控制窗ID由宿主注入，明确选择本软件窗口只豁免该目标ID。当前真实平台只在interactive双编译门禁下接受CoreCaptureQATargetWindow自绘opaque窗，construct/show/layout/display后登记PID/完整bundle/windowID和代次，currentProcess唯一匹配、capture前后严格几何验证，不回退其它来源。普通testing只验证拒分支或注入来源；另有下面三模式平台候选，未真实执行，不把代码完成等同采样通过。无权限请求、他窗/真实桌面采集或生产承诺。
 
 CoreSCKCaptureDiagnostic只在QA局部保稳定阶段/原因、系统allowlist domain/code及已唯一匹配自有目标的有限expected/actual SC rect，附直接owned清理事实，不含标题、目录或错误描述。原两次live失败与后续单次成功分别留证；自绘窗禁动画和显示完成是受控变量消除，不构成已证根因。原资源页唯一面板、统一动作和后续明确OCR/引用沿现有资源能力，见[动作](unified-actions.md#截图成果动作)及[验收](redesign.md#截图资源的原生验收)。
+
+### 三模式系统截图候选边界
+
+[CoreSCKCaptureDirectory](../AreaChain/Services/CoreSCKCaptureDirectory.swift) 初始化零IO，显式load在实际interactive双flag/完整Info/Bundle身份及既有权限后读取来源事实；不申请权限/开设置，普通testing在preflight前拒系统backend。冻结generation/ID/PID/frame/采样facts，旧snapshot或目标重排/缩放/消失拒绝，不fallback。现screen范围未获新答复，尚未实际load或capture。
+
+[CoreSCKPlatformCaptureProvider](../AreaChain/Services/CoreSCKPlatformCaptureProvider.swift) 的display/region只读取冻结交集，logical sourceRect配显式ceil栅格、preservesAspectRatio=false，clipped图保原全屏几何映射；所有源成功才batch。window独立保SC identityFrame与filter原contentRect/nativeScale，不能从outerframe反算密度；局部content像素span乘scale一次，ceil canvas精确clip/透明尾，raw origin不假解为frame偏移。
+
+[CoreCaptureControlWindowHost](../AreaChain/Features/Workspace/CoreCaptureControlWindowHost.swift) 专用probe同步登记pending、每实例独立token，nil/dismantle只更新自身，旧回调不覆盖重挂。动作同步冻结当前已登记控制ID；未resolve拒平台，headless mock可空，不扫NSApp全窗；显式目标只豁免自己的ID。源选择、区域输入和保存均沿原面板/统一动作，地区字段与名称独立输入状态。当前包/schema7未变，像素事实/服务mock/原生证据见[候选记录](redesign.md#三模式平台候选尚未真实执行)，真实坐标/采样仍待限定验收。
 
 ### 资源的显式QA装配
 

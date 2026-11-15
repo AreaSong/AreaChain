@@ -163,6 +163,8 @@ OCR App本机限定证据按快照分层：严格服务73、页联动修后定�
 
 截图验收按来源和快照分开：合成三模式/真实PNG桥、几何金值、21实例恢复边界、后续候选/诊断定向、原生4参数+输入1及CUA分别解释，见[截图原生验收](redesign.md#截图资源的原生验收)。真实SCK仅interactive登记自有opaque合成窗；普通testing必须在登记前拒绝，不把fake或包437当live证据。保留两次live失败、sRGB采样红、编译0与fake同步屏障卡MainActor的sample/精确自有PID救援；关闭未ACK失败输入前须明确清除。后修仅禁候选窗动画/完成其绘制，严格几何守卫未放宽，单次成功不证明动画是根因。原生markedText不代表真人IME，未做真实桌面/权限、强杀断电、性能或其它OS验收。本截图App最终static实际执行391脚本例/8.983秒（步骤9.095秒），见 `build/capture-app-final-static.json`；包437与未变服务只按各自源身份复用，不写成此次重跑。
 
+主工作区三模式平台候选的4213为32方法47实例，1388/c4889e35前后与当前产品源码一致；包含mock provider/configuration、clipped/window几何、真实dispatcher、control no-settle/remount和4参数render。较早Input1的Panel/Test文件SHA已不同，不贴成当前全源通过；候选checkpoint已补11063当前Input1/1，1418/14052962前后无漂移，保程序化markedText范围。新collector仅补30个CI/脚本/配置项，不扩大旧47的原1388口径。当前目录/平台像素尚未执行，permission不足停不request，真实screenScope仍待答。旧编译0/0发现、readiness red、共享autocomplete循环精确PID救援、window错密度red与fixture颜色/混型比较失败均留原件，详见[候选](redesign.md#三模式平台候选尚未真实执行)。
+
 ## 环境、配置与依赖
 
 - 最低要求以 [README](../README.md#构建与运行) 为准：macOS 15+、Xcode 16.3+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。

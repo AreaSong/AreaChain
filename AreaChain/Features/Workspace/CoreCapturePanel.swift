@@ -7,7 +7,10 @@ struct CoreCapturePanel: View {
     @Bindable var capture: CoreCaptureWorkspace
     @Environment(\.locale) private var locale
     @State private var nameFocused = false
+    @State private var regionFocused = false
+    @State private var platformRegion = ""
     @State private var autocomplete = SyntaxAutocompleteState()
+    @State private var regionAutocomplete = SyntaxAutocompleteState()
     var body: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.md) {
             DaybookSectionHeader(title: "capture.title", icon: "camera")
@@ -17,6 +20,7 @@ struct CoreCapturePanel: View {
                 HStack { targetButtons }
                 VStack(alignment: .leading, spacing: DaybookSpacing.sm) { targetButtons }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            if capture.hasPlatformDirectory { platformSources }
             DaybookInputShell(kind: .composer, focused: nameFocused, leading: { EmptyView() }, field: {
                 DaybookTextField(text: $capture.name, placeholder: L10n.string("resources.name", locale: locale),
                     focus: $nameFocused, autocomplete: autocomplete,
@@ -48,10 +52,7 @@ struct CoreCapturePanel: View {
         Group {
             ForEach(capture.targets.indices, id: \.self) { index in
                 let target = capture.targets[index]
-                Button { workspace.invokeCapture(operation(target), input: .init(target: target)) } label: {
-                    Text(LocalizedStringKey("capture.action." + target.mode.rawValue))
-                    Text(targetFacts(target)).fixedSize()
-                }.disabled(capture.isBusy)
+                sourceButton(target, origin: .synthetic, generation: nil)
             }
             if capture.hasOwnWindowSource {
                 Button("capture.action.own-window") { workspace.invokeCapture(.ownWindow) }.disabled(capture.isBusy)
@@ -60,6 +61,43 @@ struct CoreCapturePanel: View {
             Button("capture.action.cancel") { workspace.invokeCapture(.cancel, input: .init(capture: activeCapture)) }
                 .disabled(!capture.canCancel)
         }
+    }
+    private func sourceButton(_ target: CoreCaptureTarget, origin: CoreCaptureOrigin, generation: UUID?) -> some View {
+        Button { workspace.invokeCapture(operation(target), input: .init(target: target, origin: origin, directoryGeneration: generation)) } label: {
+            HStack {
+                Text(LocalizedStringKey("capture.action." + target.mode.rawValue))
+                Text(targetFacts(target)).fixedSize()
+                if origin == .platform, case .window(let window) = target, capture.policy.controlWindowIDs.contains(window.id) {
+                    Text("capture.platform.controlWindow").font(DaybookType.caption)
+                }
+            }
+        }.disabled(capture.isBusy)
+    }
+    private var platformSources: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            Button("capture.action.platform-sources") { workspace.invokeCapture(.platformSources) }.disabled(capture.isBusy)
+            Text("capture.platform.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+            if let snapshot = capture.platformSnapshot {
+                Text("capture.platform.ready").font(DaybookType.caption)
+                ForEach(snapshot.surfaces, id: \.id) { surface in
+                    sourceButton(.display(surface), origin: .platform, generation: snapshot.generation)
+                }
+                ForEach(snapshot.windows, id: \.id) { window in
+                    sourceButton(.window(window), origin: .platform, generation: snapshot.generation)
+                }
+                DaybookInputShell(kind: .composer, focused: regionFocused, leading: { EmptyView() }, field: {
+                    DaybookTextField(text: $platformRegion, placeholder: L10n.string("capture.platform.region", locale: locale),
+                        focus: $regionFocused, autocomplete: regionAutocomplete, availableTags: [],
+                        onSubmit: { region(snapshot.generation) }, onCommandReturn: { region(snapshot.generation) }, allowsShiftNewline: false)
+                        .accessibilityLabel(Text("capture.platform.region")).accessibilityIdentifier("capture.platform.region")
+                }, trailing: { EmptyView() })
+                Button("capture.platform.captureRegion") { region(snapshot.generation) }.disabled(capture.isBusy)
+            }
+        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .accessibilityElement(children: .contain).accessibilityIdentifier("capture.platform.sources")
+    }
+    private func region(_ generation: UUID) {
+        workspace.invokeCapture(.region, input: .init(regionText: platformRegion, origin: .platform, directoryGeneration: generation))
     }
     private func targetFacts(_ target: CoreCaptureTarget) -> String {
         switch target {
@@ -77,6 +115,7 @@ struct CoreCapturePanel: View {
     }
     private func captured(_ batch: CoreCapturedBatch) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            Text(batch.request.origin == .platform ? "capture.origin.platform" : "capture.origin.synthetic").font(DaybookType.caption)
             Text(batch.request.id.uuidString).font(DaybookType.caption).textSelection(.enabled)
             ForEach(batch.frames, id: \.id) { frame in
                 Image(decorative: frame.image, scale: 1).resizable().scaledToFit().frame(maxHeight: 180)

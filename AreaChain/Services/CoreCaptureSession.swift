@@ -18,9 +18,10 @@ import Observation
     var current: CoreCapturedBatch? { active.flatMap { captures[$0] } }
     init(provider: any CoreCaptureProvider, limits: CoreCaptureLimits) { self.provider = provider; self.limits = limits }
 
-    func capture(target: CoreCaptureTarget, policy: CoreCapturePolicy, provider: (any CoreCaptureProvider)? = nil) throws {
+    func capture(target: CoreCaptureTarget, policy: CoreCapturePolicy, provider: (any CoreCaptureProvider)? = nil,
+                 origin: CoreCaptureOrigin = .synthetic) throws {
         guard work == nil else { throw CoreCaptureError.busy }
-        let request = CoreCaptureRequest(id: UUID(), target: target, policy: policy)
+        let request = CoreCaptureRequest(id: UUID(), target: target, policy: policy, origin: origin)
         let token = CoreCaptureCancellation(), job = UUID()
         generation = job; cancellation = token; active = request.id; diagnostic = nil; state = .capturing
         let provider = provider ?? self.provider, limits = self.limits
@@ -76,7 +77,11 @@ import Observation
             } catch { self.state = .publicationUnknown }
         }
     }
-    private static func failure(_ error: any Error) -> CoreCaptureError { (error as? CoreSCKCaptureDiagnostic)?.failure ?? (error as? CoreCaptureError) ?? .unavailable }
+    private static func failure(_ error: any Error) -> CoreCaptureError {
+        if error as? CoreSCKCaptureDirectoryFailure == .permissionRequired { return .permissionRequired }
+        if error as? CoreSCKCaptureDirectoryFailure == .staleSnapshot { return .targetChanged }
+        return (error as? CoreSCKCaptureDiagnostic)?.failure ?? (error as? CoreCaptureError) ?? .unavailable
+    }
 }
 
 enum CoreCaptureSessionState: Equatable { case idle, capturing, captured, cancelled, publishing, published, publicationUnknown, failed(CoreCaptureError) }

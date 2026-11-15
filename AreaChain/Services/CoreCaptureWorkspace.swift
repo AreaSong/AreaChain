@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationCore
 import CoreContracts
 import Foundation
@@ -8,7 +9,22 @@ import Observation
     let session: CoreCaptureSession
     let bridge: CoreCapturedResourceBridge
     let targets: [CoreCaptureTarget]
-    let policy: CoreCapturePolicy
+    private(set) var platformSnapshot: CoreSCKCaptureDirectorySnapshot?
+    @ObservationIgnored private let platformDirectory: CoreSCKCaptureDirectory?
+    private let basePolicy: CoreCapturePolicy
+    @ObservationIgnored private var controlWindows: [UUID: CoreCaptureControlReference] = [:]
+    @ObservationIgnored private var declaredControlHosts: Set<UUID> = []
+    var controlPolicyReady: Bool {
+        return declaredControlHosts.allSatisfy { controlWindows[$0]?.window != nil }
+    }
+    var policy: CoreCapturePolicy {
+        var ids = basePolicy.controlWindowIDs
+        let registered = controlWindows.values.compactMap { reference -> UInt32? in
+            guard let window = reference.window, window.isVisible, let id = UInt32(exactly: window.windowNumber), id > 0 else { return nil }; return id
+        }.sorted()
+        for id in registered where !ids.contains(id) { ids.append(id) }
+        return .init(controlWindowIDs: ids)
+    }
     var name = ""
     var notes = ""
     private(set) var listGeneration = UUID()
@@ -28,22 +44,70 @@ import Observation
     private var ownIntent: UUID?
     private var preparing: Set<UUID> = []
     var isBusy: Bool { work != nil || session.work != nil }
+    var hasPlatformDirectory: Bool { platformDirectory != nil }
     var hasOwnWindowSource: Bool { ownWindowSource != nil }
     var canCancel: Bool { ownAwaitingTarget || session.state == .capturing }
     var cancelIdentity: UUID? { ownIntent ?? session.active }
     init(session: CoreCaptureSession, bridge: CoreCapturedResourceBridge, targets: [CoreCaptureTarget], policy: CoreCapturePolicy,
-         ownWindowSource: (@MainActor (CoreCaptureCancellation) async throws -> CoreCaptureLaunch)? = nil) {
-        self.session = session; self.bridge = bridge; self.targets = targets; self.policy = policy; self.ownWindowSource = ownWindowSource
+         ownWindowSource: (@MainActor (CoreCaptureCancellation) async throws -> CoreCaptureLaunch)? = nil,
+         platformDirectory: CoreSCKCaptureDirectory? = nil) {
+        self.session = session; self.bridge = bridge; self.targets = targets; self.basePolicy = policy
+        self.ownWindowSource = ownWindowSource; self.platformDirectory = platformDirectory
+    }
+    func beginControlHost(_ identity: UUID) {
+        declaredControlHosts.insert(identity)
+    }
+    func resolveControlHost(_ identity: UUID, window: NSWindow?) {
+        guard declaredControlHosts.contains(identity) else { return }
+        if let window { controlWindows[identity] = CoreCaptureControlReference(window) }
+        else { controlWindows.removeValue(forKey: identity) }
+    }
+    func endControlHost(_ identity: UUID) {
+        declaredControlHosts.remove(identity); controlWindows.removeValue(forKey: identity)
     }
     func capture(_ target: CoreCaptureTarget, command: CoreCommandSubmission? = nil, buffer: CoreCommandBuffer? = nil) throws {
+        try capture(.init(target: target, origin: .synthetic), command: command, buffer: buffer)
+    }
+    func targets(for origin: CoreCaptureOrigin) -> [CoreCaptureTarget] {
+        guard origin == .platform else { return targets }
+        return (platformSnapshot?.surfaces.map(CoreCaptureTarget.display) ?? []) + (platformSnapshot?.windows.map(CoreCaptureTarget.window) ?? [])
+    }
+    func regionTarget(_ bounds: CGRect, origin: CoreCaptureOrigin) -> CoreCaptureTarget {
+        let surfaces = targets(for: origin).compactMap { target -> CoreCaptureSurface? in
+            if case .display(let value) = target, origin == .synthetic || value.bounds.intersects(bounds) { return value }; return nil
+        }
+        return .region(bounds: bounds, surfaces: surfaces)
+    }
+    func loadPlatformSources(command: CoreCommandSubmission? = nil, buffer: CoreCommandBuffer? = nil) throws {
         guard !isBusy else { throw CoreCaptureError.busy }
-        try session.capture(target: target, policy: policy); messageKey = "capture.processing"
+        guard let platformDirectory else { throw CoreCaptureError.unavailable }
+        platformSnapshot = nil; messageKey = "capture.processing"
+        work = Task { [weak self] in
+            guard let self else { return }; defer { self.work = nil }
+            do {
+                self.platformSnapshot = try await platformDirectory.load(); self.messageKey = "capture.platform.ready"
+                if let command { buffer?.acknowledge(command) }
+            } catch CoreSCKCaptureDirectoryFailure.permissionRequired { self.messageKey = "capture.permissionRequired" }
+            catch { self.messageKey = "capture.failed" }
+        }
+    }
+    func capture(_ selection: CoreCaptureSelection, command: CoreCommandSubmission? = nil, buffer: CoreCommandBuffer? = nil) throws {
+        guard !isBusy else { throw CoreCaptureError.busy }
+        let provider: (any CoreCaptureProvider)?
+        if selection.origin == .platform {
+            guard controlPolicyReady else { throw CoreCaptureError.controlHostNotReady }
+            guard let platformDirectory, let snapshot = platformSnapshot,
+                  selection.directoryGeneration == nil || selection.directoryGeneration == snapshot.generation else { throw CoreCaptureError.targetChanged }
+            provider = CoreSCKPlatformCaptureProvider(directory: platformDirectory, snapshot: snapshot)
+        } else { provider = nil }
+        try session.capture(target: selection.target, policy: policy, provider: provider, origin: selection.origin); messageKey = "capture.processing"
         let captureWork = session.work
         work = Task { [weak self] in
             await captureWork?.value
             guard let self else { return }; defer { self.work = nil }
             if self.session.state == .captured, let command { buffer?.acknowledge(command) }
-            self.messageKey = self.session.state == .captured ? "capture.captured" : self.session.state == .cancelled ? "capture.cancelled" : "capture.failed"
+            self.messageKey = self.session.state == .captured ? "capture.captured" : self.session.state == .cancelled ? "capture.cancelled"
+                : self.session.state == .failed(.permissionRequired) ? "capture.permissionRequired" : "capture.failed"
         }
     }
     func captureOwnWindow(command: CoreCommandSubmission? = nil, buffer: CoreCommandBuffer? = nil) throws {
@@ -65,7 +129,7 @@ import Observation
                 try token.check()
                 guard self.ownIntent == intent else { return }
                 self.ownAwaitingTarget = false
-                try self.session.capture(target: prepared.target, policy: self.policy, provider: prepared.provider)
+                try self.session.capture(target: prepared.target, policy: self.policy, provider: prepared.provider, origin: .platform)
                 await self.session.work?.value
                 try token.check()
                 guard self.ownIntent == intent else { return }
@@ -209,4 +273,9 @@ import Observation
         guard session.captures.keys.allSatisfy({ prepared[$0] != nil }) else { messageKey = "capture.unsaved"; return false }
         return true
     }
+}
+
+@MainActor private final class CoreCaptureControlReference {
+    weak var window: NSWindow?
+    init(_ window: NSWindow) { self.window = window }
 }
