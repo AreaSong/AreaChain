@@ -14,7 +14,8 @@ extension TemporaryTaskStore {
         _ = try TaskOccurrence(restoring: occurrence.snapshot)
     }
     func insertPrimitiveTask(_ definition: TaskDefinition, occurrence: TaskOccurrence, in db: Database) throws {
-                guard try !LocalRequestLedger.clipboardRecordReserves(definition.reference.object, in: db) else {
+                guard try !LocalRequestLedger.clipboardRecordReserves(definition.reference.object, in: db),
+                      try !FileImportBatchJournal.reserves(definition.reference.object, in: db) else {
                     throw TaskPersistenceError.duplicateIdentity
                 }
                 try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",

@@ -22,11 +22,31 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
 | 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及用户已确认的冲突停止重试；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，生产及跨重启交付恢复未完成 |
-| 剪贴板接续 | PNG/fixed引用、纯文本Record、HTML/RTF原Data归档及默认原件+可编辑Record转换已在声明范围完成限定验收；富文本基线f576377之后补[RTF简单结构](#rtf简单列表与矩形表格的接续状态)，手写原RTF/真实动作/原生及自身合成库正常重开闭环与最终门禁已验，本地保存以Git记录为准。更多格式/多文件/监听贴回同步及生产迁移未完成 |
-| HTML/RTF原格式接续 | 从b1a2c59沿原Clipboard页增加显式所选Data归档，包/schema不变；服务15方法33实例、原生8状态/Input1及自身沙盒原件/引用/清历史/正常重开导出字节闭环已验，见[本单元](#剪贴板html与rtf原格式归档的接续状态)。默认原件＋可编辑记录已确认、转换待实现 |
+| 剪贴板接续 | PNG/fixed引用、纯文本Record、原Data归档、HTML/RTF声明结构转换及[多文件默认副本导入](#多文件默认副本导入的接续状态)已分别完成限定合成QA；多文件按读取顺序独立资源、不自动集合，显式导入并建集合仍未实现。更多格式/完整历史/监听贴回同步及生产迁移未完成，本地保存以Git记录为准 |
+| HTML/RTF原格式接续 | 从b1a2c59沿原Clipboard页增加显式所选Data归档，包/schema不变；服务15方法33实例、原生8状态/Input1及自身沙盒原件/引用/清历史/正常重开导出字节闭环已验，见[本单元](#剪贴板html与rtf原格式归档的接续状态)。该历史归档单元不转换；默认组合已由后续rich限定接通 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
+
+### 多文件默认副本导入的接续状态
+
+2026-11-15 从 `a6cf9dd9ab38d78596eb3e415c9840ba37d10261` clean接续，main仍813d9f5。按已确认决定逐文件独立Resource、相同bytes共blob，冻结本次读取成员和次序，不声称用户点击顺序；默认受管副本、不外链、不自动长期集合。显式“导入并建集合”仍是完整后续要求，本次批次journal不是集合实现。
+
+[FileImportBatchPort](../Packages/AreaChainCore/Sources/ApplicationCore/FileImportBatchPort.swift) 冻结原observation、读取时间、有序member及各项完整LocalResourceRequest、相对源定位/stat身份；路径与fileURL不授予访问。schema12增加file_import_batches/header与member索引，原resource_outputs新增fileImport purpose作耐久stage确认；成功状态只投影原Resource requests/receipt，不另存计数或重复回执。先前项未发布时后项prepare/stage/commit均拒，跨kind/ref/target和反向准入同时守住，已发布资源的正常编辑仍合法。字节先流式完整比对冻结descriptor，再写关联，坏首次stage不毒化原请求；已有不兼容stage拒绑定新header，兼容stage恢复不再读replacement。精确旧11从a6cf9dd完整14表SQL造非空合成库，main/WAL/managed原件只读拒绝保留，不迁移真实库。
+
+App观察只读自身QA命名板的file-url，逐文件有界hash/open/close并核changeCount，不递归或跟链接；根外/remote/目录、原URL组件中的编码分隔符/NUL/dot拒于IO之前，合法literal百分号与中文可重开。每次明确导入从同冻结观察分配新batch/member/object/version/child请求，原request重试才复用原身份。Session逐项先resolve原事实，needsSource才在ResourceSources可信根按原stat身份惰性重开，失败保已成并停后续；unknown保完整原输入，未证header耐久前保护close/clear。初始哈希有可操作cancel-files，取消传播底层Task/FD，不发布本次导入、不清旧观测、不ACK失败观察或后来输入，旧work退前拒新观察；此取消不作用于已耐久batch或已发布资源。
+
+原Clipboard唯一页新增9个中英完整动作，连同原28共37；[FilesPanel](../AreaChain/Features/Clipboard/CoreClipboardFilesPanel.swift) 与原资源预览/固定正文引用复用。完整页先核库、完整input/所有回执、唯一性、UUID顺序与原cursor/next/limit，再替换列表/ACK；跨页已确认完整header不被新版本伪回执替换，fresh/incoming列表撤验证，open重新要求原事实。清历史只丢观测，正常重开从耐久batch发现未完成，未重扫新板或重做已成对象。
+
+实际包首99189/诊断73725为新测试误用其它文件private Source导致0运行，原红JSON保留；仅补本测试有界Source后94490真实511/511绿。stage双向与预留/反向canonical篡改、精确旧11补齐后78453真实516/516全pass0skip（10.305秒），280源02e890e5无漂移；见 `build/clipboard-files-package-owned.json` 及完整-owned-commands。App首61842缺adapter Domain import、77557缺fixture try均编译0运行；98361原Reader8/9绿。50276新URL反例真实红，SDK证实standardizedFileURL重转义会掩盖原encoded separator；先核original组件后67544真实15方法16实例全绿。该轮50276单独pre漏存，仅以首pre唯一try差异的逆重建记账，不冒称完整fresh前像。
+
+最终取消入口同源58264真实17方法21实例全pass0skip：Reader9/10、Session7（完整命令/fixed引用、三项中途失败停后续/已stage源删除后正常重开、lostPrepare、错fullreceipt、坏页和跨页可信缓存、初始hash取消），以及原生render英中×浅深4实例、各正常/最小窗口共8状态。62982 Input2/2真实通过：原页按钮sample/import/fixed打开，hash中停止按钮仍可用/其它读操作禁用、取消保旧观测。见 `build/clipboard-files-service-final-{pre,exit,summary,tests}.json`、`clipboard-files-native-input-*`；截图可见范围与AX断言分开，两代表PNG已view。partial故障是服务实际证据，不称CUA故障注入。
+
+85555同源1757输入interactive编译/身份/签名通过，exe bca9b7e1；新B1AD241B…Support/schema12会话由完整import-files命令发布First中文/Empty/Samebytes三个独立资源（31/0/31B、2blob）。原Record正文固定26CD5F6B…/52773FB4…引用实际打开原中英文字；清历史Files0后normalquit PID35117 exit0/WAL0，同库重开PID35428，完整file-retry原AF89903B…请求不增对象/请求，Empty实际显示ZeroKB，原Record fixed再次打开同31B原文和反链，再normalquit0/WAL0并发CUA summary。16表重开前后逐值等，5requests保持5，原source/受管bytes逐字节保持；见 `build/clipboard-files-cua-baseline.json`、`clipboard-files-cua-final-evidence.json`。正常退出重开不称crash/断电恢复。
+
+限定范围仍只有当前授权ResourceSources内自有合成常规文件及命名板；不general/TCC/真实用户文件、根外/目录递归/跟链接、外链持久授权、密钥/云/安装发布。完整多文件的显式建集合、真实来源授权与生产接入仍未完成，不能拿本次默认批次替代。
+
+最终strictlint首轮仅7处自有排版问题；6文件换行及switch clause分隔布局后无issues，`build/clipboard-files-format-equivalence.json` 保存实际前后文本/逆patch精确重建原SHA，未改字符串或表达式值。516/服务/原生/CUA仍对应原运行快照，不冒称格式后重跑。46102实际exit0：9项final static全pass，含407脚本测试8.262秒/vendor来源/安全/注释/工作流/差异；原锁包build及516方法发现编译通过（测试运行明确skipped），格式后QA测试编译和普通配置build/静态验签均0，全源changed[]。见 `build/clipboard-files-final-static.log`、`clipboard-files-package-format.json`、`clipboard-files-final-builds.json`、`clipboard-files-final-source.json`。最后文档事实编辑另跑workflow/diff，精确39文件依赖清单见 `build/clipboard-files-final-manifest.json`；build/QA库/个人配置不入Git，不push/install/main移动。
 
 ### 图片复制与导出的接续状态
 

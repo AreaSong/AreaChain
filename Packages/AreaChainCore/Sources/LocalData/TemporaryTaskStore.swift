@@ -15,6 +15,9 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let resourceBytes: ResourceByteStore
     private let ocrStore: OCRLocalStore
     private let resourceOutputs: ResourceOutputJournalStore
+    var fileBatchStore: FileImportBatchStore {
+        .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs)
+    }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
@@ -23,13 +26,11 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
     var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
     let scope: LibraryScope
-
     public convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                             busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal) throws {
         try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope,
                       busyTimeout: busyTimeout, journal: journal, auditTrace: nil)
     }
-
     init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
          busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
         let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename, scope: scope)
@@ -41,17 +42,14 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         ocrStore = .init(queue: ownedQueue, scope: scope, audit: audit)
         resourceOutputs = .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes)
     }
-
     package func readConnectionSettings() throws -> TemporaryConnectionSettings {
         do {
             return try ownedQueue.writeWithoutTransaction(Self.primitiveConnectionSettings)
         } catch { throw Self.mapped(error) }
     }
-
     public func close() throws {
         do { audit.close(); try ownedQueue.close() } catch { throw Self.mapped(error) }
     }
-
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         try validatePrimitiveTask(definition, occurrence: occurrence)
         do {
@@ -63,7 +61,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }
         } catch { throw Self.mapped(error) }
     }
-
     public func updateDefinition(_ replacement: TaskDefinition, expectedRevision: ObjectRevision) throws {
         try validate(replacement.reference.object)
         guard replacement.reference.revision != expectedRevision else { throw DomainValidation.unchangedRevision }
@@ -79,7 +76,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }
         } catch { throw Self.mapped(error) }
     }
-
     public func applyOccurrence(_ reference: OccurrenceRef, command: OccurrenceCommand,
                                 context: OccurrenceEditContext, fact: OccurrenceFactInput) throws -> OccurrenceMutation {
         try validate(reference.task)
@@ -96,7 +92,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }
         } catch { throw Self.mapped(error) }
     }
-
     public func createDocument(_ document: ContentDocument) throws {
         guard document.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
         try validate(document.owner.object)
@@ -108,7 +103,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }
         } catch { throw documentError(error) }
     }
-
     public func applyDocument(_ edits: [DocumentEdit], context: DocumentEditContext) throws -> DocumentMutation {
         guard context.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
         try validate(context.owner.object)
@@ -400,17 +394,21 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         return .document(try readLocation(reference, position: position))
     }
     public func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion {
-        try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input)
+        let expected = try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input, expected: expected)
     }
     public func stageResource(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
-        try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input)
+        let expected = try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input, expected: expected)
     }
-    private func validateResourceStage(_ request: CommitRequestRef, version: ContentVersionRef) throws {
+    private func validateResourceStage(_ request: CommitRequestRef, version: ContentVersionRef) throws -> ResourceContentVersion? {
         try validate(version.object)
         guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
-        try ownedQueue.read { db in
+        return try ownedQueue.read { db in
             try validateAggregateRead(db)
             if let kind = try LocalRequestLedger.kind(request, in: db), kind != .resource { throw ResourceValidation.invalidVersion }
+            guard try FileImportReservations.allowsStage(request, version: version, in: db, scope: scope) else {
+                throw ResourceValidation.invalidVersion
+            }
+            return try FileImportBatchJournal.member(request, in: db, scope: scope)?.resource.content
         }
     }
     public func readResource(_ reference: ObjectRef) throws -> ResourceSnapshot? {

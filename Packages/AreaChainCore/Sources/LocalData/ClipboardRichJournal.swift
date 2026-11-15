@@ -36,6 +36,7 @@ struct ClipboardRichJournal {
         }
         let object = proposal.record.metadata.reference.object.object.rawValue.uuidString, library = scope.library.rawValue.uuidString
         guard try LocalRequestLedger.kind(proposal.reference, in: db) == nil,
+              try !FileImportBatchJournal.reserves(proposal.record.metadata.reference.object, in: db),
               try Row.fetchOne(db, sql: """
                 SELECT 1 FROM objects WHERE library=? AND object=? UNION ALL SELECT 1 FROM clipboard_records WHERE library=? AND object=?
                 UNION ALL SELECT 1 FROM clipboard_conversions WHERE library=? AND object=? UNION ALL

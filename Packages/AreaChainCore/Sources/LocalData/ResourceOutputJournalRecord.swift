@@ -37,6 +37,7 @@ struct ResourceOutputJournalRecord {
     }
     static func encode(_ input: ResourceOutputPreparationInput) throws -> Data {
         switch input {
+        case .fileImport(let value): try FileImportBatchCoding.encode(value)
         case .clipboard(let value): try ClipboardRetentionCoding.encode(value)
         case .capture(let value): try CaptureJournalCoding.encode(value)
         case .imageEdit(let value): try ImageEditJournalCoding.encode(value)
@@ -44,6 +45,7 @@ struct ResourceOutputJournalRecord {
     }
     private static func decode(_ data: Data, purpose: String) throws -> ResourceOutputPreparationInput {
         switch purpose {
+        case "fileImport": return try .fileImport(FileImportBatchCoding.member(from: data))
         case "clipboard": return try .clipboard(ClipboardRetentionCoding.input(from: data))
         case "capture": return try .capture(CaptureJournalCoding.input(from: data))
         case "imageEdit": return try .imageEdit(ImageEditJournalCoding.input(from: data))
@@ -82,6 +84,11 @@ struct ResourceOutputJournalRecord {
         return try .init(input: value, request: request, publication: publication(in: db, scope: scope))
     }
     func validateSource(in db: Database, scope: LibraryScope) throws {
+        if case .fileImport(let member) = input {
+            guard try FileImportBatchJournal.member(member.request.reference, in: db, scope: scope) == member else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        }
         guard let source = input.source else { return }
         guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resource_versions WHERE library=? AND object=? AND revision=?",
             arguments: [scope.library.rawValue.uuidString, source.object.object.rawValue.uuidString, source.contentRevision.rawValue.uuidString]),

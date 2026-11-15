@@ -7,7 +7,7 @@ import TaskStoreCoding
 
 enum TaskStoreSchema {
     static let statements = [
-        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 11))",
+        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 12))",
         """
         CREATE TABLE objects (
             library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource')),
@@ -70,10 +70,11 @@ enum TaskStoreSchema {
         """
         CREATE TABLE resource_outputs (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
-            purpose TEXT NOT NULL CHECK(purpose IN ('capture','imageEdit','clipboard')), object TEXT NOT NULL, version TEXT NOT NULL,
+            purpose TEXT NOT NULL CHECK(purpose IN ('capture','imageEdit','clipboard','fileImport')), object TEXT NOT NULL, version TEXT NOT NULL,
             observation TEXT, source_object TEXT, source_version TEXT, input BLOB NOT NULL, payload BLOB NOT NULL,
             PRIMARY KEY(library, invocation, request), UNIQUE(library, object, version),
-            CHECK((purpose='capture' AND observation IS NULL AND source_object IS NULL AND source_version IS NULL) OR
+            CHECK((purpose='fileImport' AND observation IS NULL AND source_object IS NULL AND source_version IS NULL) OR
+                (purpose='capture' AND observation IS NULL AND source_object IS NULL AND source_version IS NULL) OR
                 (purpose='clipboard' AND observation IS NOT NULL AND source_object IS NULL AND source_version IS NULL) OR
                 (purpose='imageEdit' AND observation IS NULL AND source_object IS NOT NULL AND source_version IS NOT NULL)),
             FOREIGN KEY(library) REFERENCES store_scope(library),
@@ -94,6 +95,18 @@ enum TaskStoreSchema {
             FOREIGN KEY(library,source_object,source_version) REFERENCES resource_versions(library,object,revision))
         """,
         """
+        CREATE TABLE file_import_batches (
+            library TEXT NOT NULL, batch TEXT NOT NULL, input BLOB NOT NULL, PRIMARY KEY(library,batch),
+            FOREIGN KEY(library) REFERENCES store_scope(library))
+        """,
+        """
+        CREATE TABLE file_import_members (
+            library TEXT NOT NULL, batch TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal>=0), entry TEXT NOT NULL,
+            invocation TEXT NOT NULL, request TEXT NOT NULL, object TEXT NOT NULL, version TEXT NOT NULL,
+            PRIMARY KEY(library,batch,entry), UNIQUE(library,batch,ordinal), UNIQUE(library,invocation,request), UNIQUE(library,object),
+            FOREIGN KEY(library,batch) REFERENCES file_import_batches(library,batch))
+        """,
+        """
         CREATE TABLE image_drafts (
             library TEXT NOT NULL, draft TEXT NOT NULL, revision TEXT NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),
             source_object TEXT, source_version TEXT, payload BLOB, PRIMARY KEY(library,draft),
@@ -110,8 +123,8 @@ enum TaskStoreSchema {
         if tables.isEmpty {
             guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { throw TaskPersistenceError.unsupportedStore }
             for statement in statements { try db.execute(sql: statement) }
-            try db.execute(sql: "PRAGMA user_version = 11")
-            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 11)", arguments: [scope.library.rawValue.uuidString])
+            try db.execute(sql: "PRAGMA user_version = 12")
+            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 12)", arguments: [scope.library.rawValue.uuidString])
         }
         try validateExisting(db, scope: scope)
     }
@@ -120,10 +133,10 @@ enum TaskStoreSchema {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
                                  "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
-                                 "clipboard_conversions"]),
-              try Int.fetchOne(db, sql: "PRAGMA user_version") == 11,
+                                 "clipboard_conversions", "file_import_batches", "file_import_members"]),
+              try Int.fetchOne(db, sql: "PRAGMA user_version") == 12,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
-              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 11 else { throw TaskPersistenceError.unsupportedStore }
+              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 12 else { throw TaskPersistenceError.unsupportedStore }
         guard try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString else {
             throw TaskPersistenceError.wrongLibrary
         }
@@ -140,7 +153,7 @@ enum TaskStoreSchema {
         do {
             guard try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
                   try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString,
-                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 11 else { throw TaskPersistenceError.corruptRecord }
+                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 12 else { throw TaskPersistenceError.corruptRecord }
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
@@ -165,6 +178,7 @@ enum TaskStoreSchema {
             try OCRStoreValidation.validate(db, scope: scope, cancellation: cancellation)
             try ResourceOutputJournalValidation.validate(db, scope: scope, cancellation: cancellation)
             try ClipboardRecordJournal.validateAll(db, scope: scope, cancellation: cancellation)
+            try FileImportBatchJournal.validateAll(db, scope: scope, cancellation: cancellation)
             try ClipboardRichJournal.validateAll(db, scope: scope, cancellation: cancellation)
             try ImageEditDraftRecord.validateAll(db, scope: scope, cancellation: cancellation)
             try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)

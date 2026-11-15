@@ -33,18 +33,19 @@ struct ResourceByteStore: Sendable {
         return .init(content: version, source: source)
     }
 
-    func stage(_ input: ResourceStageInput) throws -> ResourceContentVersion {
+    func stage(_ input: ResourceStageInput, expected: ResourceContentVersion? = nil) throws -> ResourceContentVersion {
         guard input.data.count <= ResourceStageInput.maximumInlineByteCount else { throw ResourceValidation.byteBudget }
         return try stage(.init(request: input.request, version: input.version, filename: input.filename,
-            mediaType: input.mediaType, source: InlineSource(data: input.data), capture: input.capture))
+            mediaType: input.mediaType, source: InlineSource(data: input.data), capture: input.capture), expected: expected)
     }
-    func stage(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
+    func stage(_ input: ResourceStreamStageInput, expected: ResourceContentVersion? = nil) throws -> ResourceContentVersion {
         guard input.request.library == scope.library, input.version.object.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
         let declaredByteCount = input.source.byteCount
         guard declaredByteCount >= 0 else { throw ResourceValidation.invalidVersion }
         try ensureDirectory()
         let temporary = try checkedURL("pending-" + UUID().uuidString)
         try Data().write(to: temporary, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: temporary) }
         let writer = try FileHandle(forWritingTo: temporary)
         defer { try? writer.close() }
         var hash = SHA256(), offset = 0
@@ -59,6 +60,8 @@ struct ResourceByteStore: Sendable {
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         let version = try ResourceContentVersion(reference: input.version, filename: input.filename,
             mediaType: input.mediaType, byteCount: offset, digest: digest, capture: input.capture)
+        // 冻结批次的完整descriptor必须在任何关联发布前匹配；坏首次stage不能占据原request。
+        if let expected, expected != version { throw ResourceValidation.corruptBytes }
         let target = try blobURL(version)
         if FileManager.default.fileExists(atPath: target.path) { _ = try read(version) }
         else {
@@ -73,6 +76,12 @@ struct ResourceByteStore: Sendable {
         // 只删除本操作的临时硬链接；未登记的正式字节和其它stage保留供恢复，不按零引用清理。
         try FileManager.default.removeItem(at: temporary)
         return version
+    }
+    func hasStage(_ version: ResourceContentVersion, request: CommitRequestRef) throws -> Bool {
+        guard FileManager.default.fileExists(atPath: root.path) else { return false }
+        let association = try associationURL(request)
+        guard FileManager.default.fileExists(atPath: association.path) else { return false }
+        try validateStage(version, request: request); return true
     }
     func validateStage(_ version: ResourceContentVersion, request: CommitRequestRef) throws {
         let association = try associationURL(request)

@@ -363,3 +363,11 @@
 | 共享包门禁 | [quality_gate.py](../scripts/quality_gate.py) 调用 [swift_package_gate.py](../scripts/swift_package_gate.py)；[脚本反例](../scripts/tests/test_swift_package_gate.py) | 唯一入口按变更分流、复用构建锁与源码摘要，发现/实际执行非零、零跳过；辅助模块无独立 CLI |
 
 显式HTML/RTF原格式归档继续复用上述观测/Session/动作/原页与资源journal，无新schema；Data不经String往返、不下载或执行HTML外链，不冒称可编辑转换，见[架构](architecture.md#剪贴板html与rtf原格式归档)。
+
+### 多文件默认导入
+
+| 职责 | 唯一入口 | 复用与边界 |
+|---|---|---|
+| 有序耐久批次 | [FileImportBatchPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/FileImportBatchPort.swift)、[FileImportBatchJournal.swift](../Packages/AreaChainCore/Sources/LocalData/FileImportBatchJournal.swift)、[FileImportBatchStore.swift](../Packages/AreaChainCore/Sources/LocalData/FileImportBatchStore.swift) | schema12原完整child请求/header与索引，fileImport stage沿原resource_outputs，成功从原Resource receipt投影；顺序/预留/逆准入及旧11拒保原件 |
+| 来源与会话 | [CoreClipboardFilesReader.swift](../AreaChain/Services/CoreClipboardFilesReader.swift)、[CoreClipboardFileInput.swift](../AreaChain/Services/CoreClipboardFileInput.swift)、[CoreClipboardFilesSession.swift](../AreaChain/Services/CoreClipboardFilesSession.swift) | 自身QA板/可信Root，原URL组件先审，流式hash及时关FD、观察可取消；仅needsSource惰性原身份重开，新明确执行独立对象，unknown原request恢复/保成功停后续 |
+| 原页与动作 | [CoreClipboardFilesPanel.swift](../AreaChain/Features/Clipboard/CoreClipboardFilesPanel.swift)、[CoreClipboardFilesActions.swift](../AreaChain/Services/Actions/CoreClipboardFilesActions.swift) | 原Clipboard唯一页新增9动作累计37；固定打开/正文引用沿原Resource/Record，不自动长期集合，显式导入并建集合仍未实现 |

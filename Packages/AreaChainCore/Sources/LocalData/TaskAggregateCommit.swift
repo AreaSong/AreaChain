@@ -9,7 +9,8 @@ extension TemporaryTaskStore {
     func commitNew(_ request: LocalTaskRequest, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
         let baseline: TaskAggregateSnapshot?
         if case .create = request.mutation {
-            guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target.task, in: db) else {
+            guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target.task, in: db),
+                      try !FileImportBatchJournal.reserves(request.mutation.target.task, in: db) else {
                 throw TaskPersistenceError.duplicateIdentity
             }
             guard try definition(request.mutation.target.task, in: db) == nil else { throw TaskPersistenceError.duplicateIdentity }

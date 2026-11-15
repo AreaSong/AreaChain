@@ -74,6 +74,12 @@ final class CoreResourceFileSource: ResourceByteSource, @unchecked Sendable {
     let mediaType: String
     let byteCount: Int
     private let initial: stat
+    /// 冻结的来源事实用于原请求重开核对，不授予路径访问资格或证明当前仍可读。
+    var frozenIdentity: String {
+        "\(initial.st_dev):\(initial.st_ino):\(initial.st_size):" +
+            "\(initial.st_mtimespec.tv_sec):\(initial.st_mtimespec.tv_nsec):" +
+            "\(initial.st_ctimespec.tv_sec):\(initial.st_ctimespec.tv_nsec)"
+    }
     private let lock = NSLock()
     private var descriptor: Int32
     init(descriptor: Int32, initial: stat, filename: String, mediaType: String) {

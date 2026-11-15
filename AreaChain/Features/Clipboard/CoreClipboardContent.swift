@@ -55,6 +55,7 @@ struct CoreClipboardContent: View {
                     if clipboard.next != nil { button(.more).disabled(busy) }
                     if let records = clipboard.records { CoreClipboardRecordMappings(workspace: workspace, records: records, busy: busy) }
                     if let rich = clipboard.rich { CoreClipboardRichPanel(workspace: workspace, rich: rich) }
+                    if let files = clipboard.files { CoreClipboardFilesPanel(workspace: workspace, files: files, busy: busy) }
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.retention.panel")

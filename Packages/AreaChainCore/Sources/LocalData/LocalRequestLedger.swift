@@ -27,10 +27,13 @@ enum LocalRequestLedger {
             return .record
         }
         if try ClipboardRichJournal.read(reference, in: db, scope: .init(library: reference.library)) != nil { return .record }
+        if try FileImportBatchJournal.member(reference, in: db, scope: .init(library: reference.library)) != nil { return .resource }
         return nil
     }
     static func acceptsRecord(_ request: LocalRecordRequest, in db: Database) throws -> Bool {
         if let kind = try kind(request.reference, in: db), kind != .record { return false }
+        if case .create(let value) = request.mutation,
+           try FileImportBatchJournal.reserves(value.metadata.reference.object, in: db) { return false }
         let encoded = try RecordSnapshotCoding.encode(request)
         if let rich = try ClipboardRichJournal.read(request.reference, in: db, scope: .init(library: request.reference.library)) {
             guard rich.accepted != nil, try RecordSnapshotCoding.encode(rich.proposal.request) == encoded else { return false }
@@ -53,6 +56,7 @@ enum LocalRequestLedger {
     }
     static func acceptsResource(_ request: LocalResourceRequest, in db: Database) throws -> Bool {
         if let kind = try kind(request.reference, in: db), kind != .resource { return false }
+        guard try FileImportReservations.allowsResource(request, in: db, scope: .init(library: request.reference.library)) else { return false }
         let encoded = try ResourceSnapshotCoding.encode(request)
         if let row = try Row.fetchOne(db, sql: "SELECT payload FROM resource_outputs WHERE library=? AND invocation=? AND request=?",
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,

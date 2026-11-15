@@ -11,6 +11,7 @@ import Observation
     let commandBuffer: CoreCommandBuffer
     let reader: CoreClipboardObservationReader
     let records: CoreClipboardRecords?
+    var files: CoreClipboardFilesSession?
     var rich: CoreClipboardRichSession?
     private(set) var observations: [CoreClipboardSnapshot] = []
     private(set) var retentions: [ClipboardRetentionSnapshot] = []
@@ -23,8 +24,9 @@ import Observation
     var name = ""
     var onFeedback: ((String) -> Void)?
     var onPublished: ((ResourceSnapshot) -> Void)?
-    var canClose: Bool { work == nil && records?.canClose != false && rich?.canClose != false && pending.keys.allSatisfy { durable.contains($0) } }
-    var isBusy: Bool { work != nil || records?.work != nil || rich?.work != nil }
+    var canClose: Bool { work == nil && records?.canClose != false && rich?.canClose != false &&
+        files?.canClose != false && pending.keys.allSatisfy { durable.contains($0) } }
+    var isBusy: Bool { work != nil || records?.work != nil || rich?.work != nil || files?.work != nil }
     init(port: any ClipboardRetentionPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardObservationReader,
          records: CoreClipboardRecords? = nil) {
         self.port = port; self.library = library; self.commandBuffer = commandBuffer; self.reader = reader; self.records = records
@@ -50,7 +52,7 @@ import Observation
     }
     func clearHistory() throws {
         guard canClose else { throw CoreClipboardFailure.busy }
-        observations = []; feedback("clipboard.retention.cleared")
+        try files?.clearHistory(); observations = []; feedback("clipboard.retention.cleared")
     }
     @discardableResult func retain(_ id: UUID, name: String, command: CoreCommandSubmission? = nil) throws -> CommitRequestRef {
         guard !isBusy else { throw CoreClipboardFailure.busy }

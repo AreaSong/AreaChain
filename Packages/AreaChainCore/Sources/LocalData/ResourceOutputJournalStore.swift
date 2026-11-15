@@ -30,11 +30,13 @@ final class ResourceOutputJournalStore: Sendable {
         }
         let admissible = try queue.read { db in
             try validate(db)
-            return try LocalRequestLedger.kind(input.reference, in: db) == nil && outputIsFree(input.version, in: db)
+            return try permitsOutput(input, in: db) && outputIsFree(input.version, in: db)
         }
         guard admissible else { return .rejected(.requestIdentityMismatch) }
+        let expected: ResourceContentVersion?
+        if case .fileImport(let member) = input { expected = member.resource.content } else { expected = nil }
         let content = try bytes.stage(.init(request: input.reference, version: input.version, filename: input.filename,
-            mediaType: input.mediaType, source: source, capture: input.capture))
+            mediaType: input.mediaType, source: source, capture: input.capture), expected: expected)
         let proposed = try ResourceOutputJournalRecord(input: input, content: content)
         do {
             let written = try auditedWrite { db in
@@ -44,7 +46,7 @@ final class ResourceOutputJournalStore: Sendable {
                         throw OutputJournalMismatch()
                     }
                 } else {
-                    guard try LocalRequestLedger.kind(input.reference, in: db) == nil, try outputIsFree(input.version, in: db) else {
+                    guard try permitsOutput(input, in: db), try outputIsFree(input.version, in: db) else {
                         throw OutputJournalMismatch()
                     }
                     try proposed.validateSource(in: db, scope: scope)
@@ -121,6 +123,11 @@ final class ResourceOutputJournalStore: Sendable {
     }
     func imageSnapshot(_ record: ResourceOutputJournalRecord) throws -> ImageEditSnapshot {
         try queue.read { db in try validate(db); return try record.imageSnapshot(in: db, scope: scope) }
+    }
+    private func permitsOutput(_ input: ResourceOutputPreparationInput, in db: Database) throws -> Bool {
+        guard try FileImportReservations.allowsOutput(input, in: db, scope: scope) else { return false }
+        if case .fileImport = input { return true }
+        return try LocalRequestLedger.kind(input.reference, in: db) == nil
     }
     private func outputIsFree(_ output: ContentVersionRef, in db: Database) throws -> Bool {
         guard try !LocalRequestLedger.clipboardRecordReserves(output.object, in: db) else { return false }
@@ -281,6 +288,7 @@ extension ResourceOutputJournalStore {
                 }
                 guard try LocalRequestLedger.kind(input.reference, in: db) == nil,
                       try LocalRequestLedger.clipboardRecordReserves(input.record.metadata.reference.object, in: db) == false,
+                      try !FileImportBatchJournal.reserves(input.record.metadata.reference.object, in: db),
                       try Row.fetchOne(db, sql: """
                         SELECT 1 FROM objects WHERE library=? AND object=? UNION ALL SELECT 1 FROM clipboard_records WHERE library=? AND object=?
                         UNION ALL SELECT 1 FROM resource_outputs WHERE library=? AND object=?

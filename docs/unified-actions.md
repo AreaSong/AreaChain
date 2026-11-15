@@ -270,3 +270,15 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 | `data.importJSON` | `/import-json`, `/导入快照` | 导入快照 | `.system` / `.direct` |
 | `data.exportBackup` | `/backup-export`, `/导出加密备份` | 导出加密备份 | `.system` / `.direct` |
 | `data.restoreBackup` | `/backup-restore`, `/恢复加密备份` | 恢复加密备份 | `.system` / `.confirm` |
+
+### 多文件默认导入动作
+
+[CoreClipboardFilesActions](../AreaChain/Services/Actions/CoreClipboardFilesActions.swift) 在原Clipboard页注册9个中英动作，按钮与完整命令共用同实例，全页累计37：
+
+- `/clipboard sample-files`、`observe-files`：只自有QA命名板及当前ResourceSources，冻结本次读取顺序/成员；初始流式hash时 `/clipboard cancel-files` 可用，取消只本次观察，旧work退前不能新读取，不取消已耐久批次或已发布成果。
+- `/clipboard import-files --observation UUID`：新明确执行分配独立batch/member/object/version/request；同一观察可多次明确导入，不能以来源hash或观察ID永久去重。
+- `/clipboard file-batches`、`more-file-batches`：发现耐久批次，fresh/incoming列表未核对；完整页先核库/唯一/次序/原cursor/next/全部input与receipt，坏页不替换或ACK。
+- `/clipboard file-resolve --batch UUID`、`file-retry --batch UUID`：只沿原完整child请求核对，needsSource才按原身份重开；失败保成功/停后续，unknown先resolve，不换新板/重做成功资源。
+- `/clipboard file-open --batch UUID --member UUID`：已核对后打开原固定版本；正文引用继续用原content reference-add，引用失败不撤销已导入资源，分别反馈。
+
+默认逐文件独立受管副本/原读取顺序/不自动集合，0byte合法。原batch不是长期集合，显式“导入并建集合”仍待实现；不general/TCC/根外/递归/跟链接/真实外链持久授权，见[架构](architecture.md#多文件有序导入与原资源事实)。
