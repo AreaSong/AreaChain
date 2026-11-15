@@ -4,7 +4,7 @@ AreaChain 既是菜单栏上的轻量随手待办本，也是支持沉浸规划�
 
 ## 显式合成 QA 工作台
 
-此节仅说明已获授权的独立 QA 标识与显式系统临时合成会话，不是日用/私密资料库替换或安装步骤。原“全部事项”和“灵感手记”页分别编辑事项与普通记录，共用结构正文组件。记录独立标题可空、归属日必有；新记录日期留空时在首次准备固定今日，标题或有效正文任一存在即可保存，修改不改变创建时刻。私密请求明确不支持。
+此节仅说明已获授权的独立 QA 标识与显式合成会话（自身QA容器Support固定Sessions根），不是日用/私密资料库替换或安装步骤。原“全部事项”和“灵感手记”页分别编辑事项与普通记录，共用结构正文组件。记录独立标题可空、归属日必有；新记录日期留空时在首次准备固定今日，标题或有效正文任一存在即可保存，修改不改变创建时刻。私密请求明确不支持。
 
 正文菜单可新增块、表格、引用；稳定块可移动，表格可改格及增删/移动行列，引用可跟随当前或固定选择时版本。草稿保存/放弃/撤销/重做都有按钮及完整命令；失败保唯一输入，正常退出会拦未保存/待定请求。固定版本不可得时明确报不可用，定位不跳相邻块；点击引用或反链打开真实对象/确切来源，“返回编辑”回原宿主；从搜索结果打开则按钮或完整content.close均回原查询/结果，不复制正文。
 
@@ -81,7 +81,34 @@ recognize的--pages是各来源的页范围；page/revise的--page是按输入�
 
 捕获后尚未创建资源，需明确保存；取消不建资源，未保存可明确discard，未知准备保留原请求且不能冒充成功。恢复列表显示完整原请求，重开核对/重试不会重拍。普通name输入支持Return/⌘Return保存，组合文本期间保护提交与原生undo/redo。保存后使用原固定预览、引用和明确OCR入口；识别本身不自动写记录或事项。
 
-interactive还提供显式 `capture own-window`（中文“截图 自有窗口”）：仅本次固定opaque自绘QA窗，非任意本软件窗口；普通testing拒绝登记。该限定单窗已真实捕获、保存并本机OCR，未申请系统屏幕权限、未采他窗/真实显示器或区域，不能代替完整三模式/生产验收。实际证据、旧失败和限制见[截图原生验收](redesign.md#截图资源的原生验收)。以下章节继续描述原生产运行路径。
+interactive还提供显式 `capture own-window`（中文“截图 自有窗口”）：仅本次固定opaque自绘QA窗，非任意本软件窗口；普通testing拒绝登记。该限定单窗已真实捕获、保存并本机OCR，未申请系统屏幕权限、未采他窗/真实显示器或区域，不能代替完整三模式/生产验收。实际证据、旧失败和限制见[截图原生验收](redesign.md#截图资源的原生验收)。
+
+### 显式固定图片编辑 QA
+
+资源预览内点击“编辑此图片”，五操作始终针对原固定版本，并按当前像素画布顺序应用。原始参数、undo/redo和所属图片命令自动保存为草稿，预览不是资源发布；正常重开从“编辑草稿列表”明确恢复。命令样文字只画进图，不执行。默认“保存”为同资源新版本，current更新、fixed仍保原件；“另存”为新对象。默认无损PNG保透明；本轮不支持JPEG，有损以后也必须明确选择。
+
+```text
+/image open "资料"
+/image rotate
+/image crop --rect 0,0,120,240
+/image redact --rect 10,10,35,40 --color 255,0,0,255
+/image text --rect 10,70,100,60 --color 0,0,0,255 --font Helvetica --size 12 --text "/task create DATA"
+/image arrow --points 10,10,90,100 --stroke 3 --head 10,8 --color 0,0,255,255
+/image preview
+/image save
+/image save-copy --name "独立副本"
+/image drafts
+/image restore-draft <草稿UUID>
+/image restore-command
+/image list
+/image resolve <requestUUID> --invocation <invocationUUID>
+/image retry <requestUUID> --invocation <invocationUUID>
+```
+
+几何必须适合这张图的当前canvas，示例尺寸不是自动裁切或放大请求。raw字段未append不改变像素；有效命令恢复后也仅填入统一输入，明确Return才执行，不覆盖新输入。输出结果未知时从原行核对/重试，不能重画/新request冒充原意图；已提交但草稿基线不同可用“采用已保存输出基线”（`image adopt-output`，同完整ref参数），外部Resource/marker/CAS改变会拒绝并保输入，可明确另存。退出需所有唯一输入已耐久/无未处理pending；别族或新代次命令不靠图片proof豁免。
+
+QA默认根由真实身份推导为自身容器Application Support/AreaChain-QA/Sessions；CLI仍显式create/session UUID/描述，不能指定任意base或退回旧tmp库。只在该会话ResourceSources内选择来源，旧CacheDelete路径丢失的会话不伪恢复。完整证据见[限定验收](redesign.md#固定图片编辑工作台的限定验收)。以下章节继续描述原生产运行路径。
+
 
 ## 1. 启动与呼出
 

@@ -14,6 +14,7 @@ import SwiftUI
     let records: CoreRecordSession
     let resources: CoreResourceSession
     let capture: CoreCaptureWorkspace
+    let imageEdits: CoreImageEditSession
     let ocr: CoreOCRSession
     let workspace: CoreWorkspaceSession
 
@@ -28,6 +29,8 @@ import SwiftUI
         resources = CoreResourceSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
         ocr = CoreOCRSession(port: opened, resources: opened, library: library, commandBuffer: tasks.commandBuffer,
             outputs: CoreOCROutputs(tasks: opened, records: opened))
+        imageEdits = CoreImageEditSession(resources: opened, library: library, commandBuffer: tasks.commandBuffer,
+            publications: .init(port: opened), draftPersistence: .init(port: opened))
         let captureScene = CoreSyntheticCaptureScene()
         capture = CoreCaptureWorkspace(session: CoreCaptureSession(provider: captureScene.provider(), limits: captureScene.limits),
             bridge: CoreCapturedResourceBridge(port: opened, library: library), targets: captureScene.targets,
@@ -40,7 +43,7 @@ import SwiftUI
             throw InteractiveQASessionDescriptor.Failure.invalidSession
         }
         workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened,
-            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture)
+            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture, imageEdits: imageEdits)
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -48,7 +51,10 @@ import SwiftUI
                 path: self.descriptor.root.appendingPathComponent("session.json").path,
                 identifier: self.descriptor.bundleIdentifier)
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
-            guard self.workspace.resourceWork == nil, !self.ocr.isBusy, !self.capture.isBusy else { throw CoreResourceFailure.unresolvedRequest }
+            guard self.workspace.resourceWork == nil, !self.ocr.isBusy, !self.capture.isBusy, !self.imageEdits.isBusy,
+                  !self.imageEdits.hasDraftPersistenceWork else {
+                throw CoreResourceFailure.unresolvedRequest
+            }
             self.workspace.cancelSearchBeforeStoreClose()
             try self.store.close()
             let next = try TemporaryTaskStore(temporaryRoot: current.root, scope: .init(library: library))
@@ -58,6 +64,9 @@ import SwiftUI
             self.ocr.replace(port: next, resources: next)
             self.ocr.outputs?.replace(tasks: next, records: next)
             self.capture.bridge.replacePort(next)
+            self.imageEdits.replaceResources(next)
+            self.imageEdits.publications?.replacePort(next)
+            self.imageEdits.draftPersistence?.replacePort(next)
             self.workspace.replaceObjectPort(next)
             self.workspace.replaceSearchPort(next)
             _ = self.records.refresh(); _ = self.resources.refresh()

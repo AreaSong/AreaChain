@@ -71,7 +71,7 @@ python3 -B -m unittest discover -s scripts/tests -v
 
 显式交互 QA 用 `./scripts/build.sh qa-compile --qa-interactive`：仅普通 build、不启动或安装，独立目录 `build/PrivacyQA-interactive` 与完整标识 `com.areachain.privacy-qa.interactive`；可加批次，但非交互批次拒绝 `interactive` 和任何 `-interactive` 后缀，避免产物碰撞。`AREACHAIN_QA_MODE` 经 xcconfig 间接映射到签名 Info；`qa_identity.py --mode interactive` 交叉核对编译符号、Info模式/身份与最终签名，仅允许 sandbox/get-task-allow，拒绝测试插件及测试临时权限。测试模式仍 build-for-testing，只接受实测精确的 Xcode 测试宿主例外；它不能仅靠启动参数转成交互产物。
 
-只有已授权且验明上述产物后，才可直接运行其 `Contents/MacOS/AreaChain --qa-create-session <UUID>`；该准备动作在 QA 进程自己的系统临时目录独占创建会话并退出，输出 `session.json` 的路径。后续必须用 `--qa-session <明确描述路径>` 打开同库，不猜 shell 的 `/tmp`，不回退真实库、另建库或内存成功。身份、路径、描述或参数不符时早期退出78；连接重开、窗口再开与正常进程重启分别验收。授权与当前本机证据见[接续入口](redesign.md#接续入口与当前状态)，不是长期自动启动或安装授权。
+只有已授权且验明上述产物后，才可直接运行其 `Contents/MacOS/AreaChain --qa-create-session <UUID>`；该准备动作只在实际interactive QA自身容器Application Support/AreaChain-QA/Sessions固定base独占创建UUID会话并退出，输出 `session.json` 的路径；descriptor与Store共用真实Bundle/Info/marker位置规则，普通tmp入口限制保留，无任意base/环境放行或tmp回退。后续必须用 `--qa-session <明确描述路径>` 打开同库，不猜 shell 的 `/tmp`，不回退真实库、另建库或内存成功。身份、路径、描述或参数不符时早期退出78；连接重开、窗口再开与正常进程重启分别验收。授权与当前本机证据见[接续入口](redesign.md#接续入口与当前状态)，不是长期自动启动或安装授权。
 
 `scripts/signing.py` 只读核对：
 

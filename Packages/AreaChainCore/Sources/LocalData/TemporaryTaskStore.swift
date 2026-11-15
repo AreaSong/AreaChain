@@ -14,7 +14,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let audit = WriteAuditState()
     private let resourceBytes: ResourceByteStore
     private let ocrStore: OCRLocalStore
-    private let capturedImports: CapturedImportStore
+    private let resourceOutputs: ResourceOutputJournalStore
+    var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()
@@ -31,14 +32,14 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
 
     init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
          busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
-        let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename)
+        let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename, scope: scope)
         guard busyTimeout.isFinite, busyTimeout >= 0 else { throw TaskPersistenceError.invalidLocation }
         self.scope = scope
         resourceBytes = .init(root: url.appendingPathExtension("resources"), scope: scope)
         ownedQueue = try TemporaryStoreOpening.open(url: url, scope: scope, busyTimeout: busyTimeout, journal: journal,
                                                    audit: audit, auditTrace: auditTrace)
         ocrStore = .init(queue: ownedQueue, scope: scope, audit: audit)
-        capturedImports = .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes)
+        resourceOutputs = .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes)
     }
 
     package func readConnectionSettings() throws -> TemporaryConnectionSettings {
@@ -452,7 +453,7 @@ extension TemporaryTaskStore: ResourcePersistencePort {
             do {
                 try db.inTransaction(.immediate) {
                     try validateAggregateRead(db); audit.didFullAudit()
-                    if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .resource {
+                    if try !LocalRequestLedger.acceptsResource(request, in: db) {
                         result = .rejected(.requestIdentityMismatch)
                     } else if let old = try ResourceRequestRecord.read(request.reference, in: db, scope: scope) {
                         result = try ResourceSnapshotCoding.encode(old.request) == input ? old.outcome : .rejected(.requestIdentityMismatch)
@@ -482,18 +483,18 @@ extension TemporaryTaskStore: OCRPersistencePort {
 
 extension TemporaryTaskStore: CapturedImportPort {
     public func prepareCapturedImport(_ input: CapturedImportInput, bytes: any ResourceByteSource) throws -> CapturedImportPreparation {
-        try capturedImports.prepare(input, source: bytes)
+        try resourceOutputs.prepareCapture(input, source: bytes)
     }
-    public func readCapturedImport(_ reference: CommitRequestRef) throws -> CapturedImportSnapshot? { try capturedImports.read(reference) }
+    public func readCapturedImport(_ reference: CommitRequestRef) throws -> CapturedImportSnapshot? { try resourceOutputs.readCapture(reference) }
     public func listCapturedImports(limit: Int, after: CommitRequestRef? = nil) throws -> CapturedImportPage {
-        try capturedImports.page(limit: limit, after: after)
+        try resourceOutputs.capturePage(limit: limit, after: after)
     }
-    public func openCapturedImport(_ reference: CommitRequestRef) throws -> ResourceVersionRead { try capturedImports.open(reference) }
+    public func openCapturedImport(_ reference: CommitRequestRef) throws -> ResourceVersionRead { try resourceOutputs.open(reference, purpose: "capture") }
     public func publishCapturedImport(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot> {
-        guard let saved = try capturedImports.read(reference) else { throw ResourceValidation.missingBytes }
+        guard let saved = try resourceOutputs.readCapture(reference) else { throw ResourceValidation.missingBytes }
         if let publication = saved.publication { return publication }; return try commitResource(saved.request)
     }
     public func resolveCapturedImport(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {
-        try capturedImports.read(reference)?.publication
+        try resourceOutputs.resolve(reference, purpose: "capture")
     }
 }

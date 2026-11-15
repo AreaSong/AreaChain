@@ -19,10 +19,28 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
 | 源码参照 | 包20路径/437例/231源58014da1见[捕获包证据](#普通合成捕获成果包证据)；App必要文件与服务/原生/实物快照及CUA见[截图原生验收](#截图资源的原生验收)。精确App/docs清单排包、build、合成库及个人配置；旧OCR/资源证据仍按原单元解释 |
 | 验证边界 | 包437复用；App恢复21实例、后续候选/诊断定向、原生4+1与真实CUA分层留证，最后1380源/467717c1与实物一致。保留编译0、像素profile红、fake屏障卡MainActor救援、两live失败及后续唯一成功，不据成功断动画根因；没有TCC/真实桌面/生产/跨OS或性能验收 |
-| 独立并行图片基础 | `codex/image-processing` / `/Users/as/Ai-Project/worktrees/AreaChain-image-processing` 从已提交 `813d9f5` 建立，未带入主工作区未提交平台源/候选；固定原图的五操作纯渲染已另行验证，见[独立验证](#固定图片顺序渲染的独立验证)，不代表图片编辑工作台、保存默认或整体重构完成 |
+| 独立并行图片基础 | `codex/image-processing` / `/Users/as/Ai-Project/worktrees/AreaChain-image-processing` 从已提交 `813d9f5` 建立，未带入主工作区未提交平台源/候选；固定原图的五操作纯渲染已另行验证，见[独立验证](#固定图片顺序渲染的独立验证)，该纯渲染基线不代表后续工作台验收；用户默认与当前限定证据见下节，整体重构仍未完成 |
 | 下一项实质工作 | 在原资源能力上继续真实display/region与完整选择/权限边界，仅经具体范围核定后实施；不能把本次own-window收窄成截图总目标。clipboard/自动串联、收藏/全文索引/回收清理、持久整组及完整运行时继续保留 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
+
+### 独立图片编辑工作台接续状态
+
+外部工作副本 `/Users/as/Ai-Project/worktrees/AreaChain-image-processing` 从纯渲染基线 `097e8fc14d65b7be5bc05d58de79656c1ba5cdde` 接续，本单元扩同App原资源预览的编辑/自动耐久草稿/双保存目标，不合并主工作区未验平台候选。用户已确认默认“保存”为同Resource新版本、current更新/fixed不变，“另存”为独立新对象；默认无损PNG保透明，有损须另选，本轮未实现JPEG。源码保存范围以本地Git记录和精确清单为准，不push/install/merge主候选。主工作区真实屏幕范围仍待答，不枚举或捕屏。
+
+### 固定图片编辑工作台的限定验收
+
+schema8用resource_outputs统一capture/imageEdit两purpose与原resource ledger，不增加business kind；完整prepared与outputRef索引保唯一来源/plan，image_drafts独立存未render输入/基线/历史/raw字段/命令。stamp含明确previousSavepoint(gen+ops)，不排序UUID。旧7/更早及缺前像prepared拒绝保原件。包29中间轮、前像全量477及QA位置后481/481分开解释；最终255源/f1e15d3d/helperf1486ab7同源，不替代App。纯renderer097e8fc的25/12旧像素实例仅对未变实现复用。
+
+App严格初保存44127为9方法10实例；marker crash/lateB显式adopt/外部R3/真第二连接CAS/crossDraft/错误marker/旧回执不降17829为14方法22实例；marker实际已存丢回复且晚C的9772为11方法17实例，原candidate只读settle后保C续写。最终声明head/逐字符控制命令/owner close/原Task/共享Session联合69558实际18方法22实例，1445输入摘要 `5bbc4007ca9e1543362346d9b67e4d8eb6ca02f85254c2b08efad6db965e5e80` 前后一致，见 `build/image-edit-restore-prefix-evidence.json`。原生渲染4参数各两尺寸、键盘1分别实过；host PNG只编辑顶部，程序化markedText不是真人IME。后续仅控制输入/QA位置改变时以未变UI/renderer SHA映射复用，真实CUA另核新行为，不称旧native全源重跑。
+
+最终CUA新code d8478f98/f321592c、稳定5F会话实际默认自身QA Support根create→load→schema8开库，normalquit/reopen未render草稿/RAW参数。有效“/image rotate”仅存原文；fresh逐键restore首Return后ops仍1，明确Return才2，Undo回1，再crop/redact/text/arrow完成五操作。默认save同对象新版本，current实际开edited.png，fixed S1经真实--version开原红绿蓝图；copy新对象且origin指S1。fresh controllers发现两原journal卡片并scroll可见，copy原行check一次/retry两次后正常退出。最终immutable只读DB/WAL0/SHA `f1f96f96face903e49968c4bb16d7d7ad8f91f3ccadeaa16ff0635c95ffd6b9c` 读前后同，2resources/3versions/1draft/2outputs/0tasks/0records，原input/payload及计数不变。受管原PNG320×160/1321B/SHA2100aa7a未改；处理PNG120×240/4845B/SHA881baf57已直接view；两个目标对象/版本独立而同digest复用底层blob，来源/五ops/png/方向/字体/renderer事实实存，命令样文字未创建Task/Record。证据 `build/image-edit-cua-final-evidence.json`、`build/image-edit-valid-command-restored.json` 与 `build/image-edit-cua-original.png`、`-output.png`；CUA视口观察不混作host附件。
+
+失败历史保留：Encoder整EXIF全nil错误断言改真实GPS/UserComment/描述/IPTC正样本与技术字段白名单；6523缺有效pre只作诊断，不事后补。cache/fresh-wrapper、88640 marker、close初fixture前提错误及校正真red、foreign族与80119逐键恢复red均另存。8DB tmp根运行中消失且FD路径落CacheDelete discardedCaches，只支持被移走/删除，不证明具体原因；保护拒normalquit后精确TERM属partial。TMPDIR被Foundation忽略；旧重复helper路径red不编造原因，最终descriptor/Store共用LocalData规则，普通tmp限制未放宽，无任意base/bool/tmp回退、不迁移旧根。旧5F typedrestore把自身前缀存回的partial保留；修后只正常输入更新有效原文再验，未SQL修数据凑通过。
+
+最终静态8项passed，脚本391例实际重跑8.843秒（步骤8.962秒），60个变更Swift严格lint通过，见 `build/image-edit-final-static.json` 与 `build/image-edit-final-swiftlint.json`；最后文档后另核workflow/diff，精确清单排build/QA库/个人配置，不重跑未变包481或全部服务。
+
+UI未注入unknown/未发布故障，真实store/wrapper与native prepared按钮证据分别覆盖；无生产、真实资料/权限、主候选真实屏幕、JPEG/任意色彩HDR、性能、其它OS或断电保证，整体重构仍未完成。
 
 ### CoreContracts 基线证据
 

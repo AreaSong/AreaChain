@@ -59,6 +59,19 @@ final class CoreResourceSession {
     }
     func replacePort(_ value: any ResourcePersistencePort) { port = value }
     func isDirty(_ object: ObjectRef) -> Bool { drafts[object]?.isDirty == true || pending[object] != nil }
+    func cleanDraftStamp(_ object: ObjectRef) -> CoreResourceCleanDraftStamp? {
+        guard let draft = drafts[object], !draft.isDirty, pending[object] == nil else { return nil }
+        return .init(object: object, id: draft.id, generation: draft.generation)
+    }
+    func synchronizeCleanDraft(_ stamp: CoreResourceCleanDraftStamp) -> Bool {
+        guard let draft = drafts[stamp.object], draft.id == stamp.id, draft.generation == stamp.generation,
+              !draft.isDirty, pending[stamp.object] == nil else { return true }
+        do {
+            let current = try readTarget(.reference(stamp.object))
+            draft.acknowledge(current, generation: stamp.generation, sourceID: nil)
+            return true
+        } catch { return false }
+    }
     func showCreator() { editing = nil }
 
     func readTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot {

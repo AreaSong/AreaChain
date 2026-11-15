@@ -84,7 +84,7 @@
 
 ## 显式交互 QA 的共享内容适配
 
-同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项及截图11项，共89项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
+同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项、截图11项及图片编辑24项，共113项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
 - `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，不带则准备并提交完整持久操作。undo/redo只对草稿开放。稳定块/行/列ID是明确目标，不按画面序号猜。
@@ -106,6 +106,12 @@
 [CoreOCRActions](../AreaChain/Services/Actions/CoreOCRActions.swift) 注册recognize/results/more/open/resume/cancel/revise/discard/resolve/retry/copy/page；[CoreOCROutputActions](../AreaChain/Services/Actions/CoreOCROutputActions.swift) 注册new-record/append-record/new-task/append-task/output-resolve/output-retry。中英文声明共用registry/help/binder，面板按钮调用同实例；完整命令显式执行，OCR文字本身始终是数据。recognize只创建/处理结果，不写Task/Record；新Record默认一条按源页分段+fixed引用，新Task标题必须显式。每个目标完整payload/源修订先耐久bind，再原request提交，后修订不改旧binding；请求UUID若跨Invocation歧义拒绝，可用--invocation限定，UI始终绑完整ref。
 
 异步开始只报告处理中，完整/无文字/失败停待/未知各自表达；原buffer代次与CAS不被后到结果覆盖。选结果页及首次指定页使用完整fixed输入页，旧preview/selection/list来源在入口拒；只成功且仍属当前readOperation的job读取可揭示，close失效成功/错误/待揭示回调。恢复列表按fixed source发现，所有持久bindings重开默认未核对、可从UI核对/原请求重试；已确认效果后的视图刷新失败不伪装未知。见[OCR原生验收](redesign.md#普通合成ocr的原生验收)。
+
+### 固定图片编辑动作
+
+[CoreImageEditActions](../AreaChain/Services/Actions/CoreImageEditActions.swift) 的24动作与原资源预览按钮共用registry：`image open/crop/rotate/text/arrow/redact/undo/redo/preview/discard/close`，`save-new-version/save-copy`、输出 `list/more/resolve/retry/origin`，草稿 `save-draft/drafts/more-drafts/restore-draft/restore-command` 及 `adopt-output`；中英完整路径由同声明提供。`image save` 是同一new-version动作别名，默认PNG在App构造层补齐；copy须明确name，错误format拒绝，本轮没有JPEG。原fixed source/metadata CAS始终冻结，自己的image draft不当作冲突peer拒绝，另一个同对象metadata脏稿仍挡覆盖。
+
+输出恢复以完整request+invocation定位，不按单UUID任选；fresh重开从原journal发现、只核对/发布原payload，不从当前plan重算。adopt-output只在原source、previousSavepoint、当前完整Resource仍该receipt及当前draft CAS匹配时采用已知提交，保后来raw/ops/command；不以历史回执降级新marker。草稿自动耐久与正式资源保存分开；弃稿CAS不删资源。恢复命令只回显原文，未知/不完整head及别族不抢原文，控制命令逐键前缀也不抢；完整已知head后参数未完成仍可保留。详见[图片编辑](architecture.md#固定图片编辑与耐久草稿)与[限定验收](redesign.md#固定图片编辑工作台的限定验收)。
 
 ### 截图成果动作
 

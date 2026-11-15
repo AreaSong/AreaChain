@@ -163,6 +163,10 @@ OCR App本机限定证据按快照分层：严格服务73、页联动修后定�
 
 截图验收按来源和快照分开：合成三模式/真实PNG桥、几何金值、21实例恢复边界、后续候选/诊断定向、原生4参数+输入1及CUA分别解释，见[截图原生验收](redesign.md#截图资源的原生验收)。真实SCK仅interactive登记自有opaque合成窗；普通testing必须在登记前拒绝，不把fake或包437当live证据。保留两次live失败、sRGB采样红、编译0与fake同步屏障卡MainActor的sample/精确自有PID救援；关闭未ACK失败输入前须明确清除。后修仅禁候选窗动画/完成其绘制，严格几何守卫未放宽，单次成功不证明动画是根因。原生markedText不代表真人IME，未做真实桌面/权限、强杀断电、性能或其它OS验收。本截图App最终static实际执行391脚本例/8.983秒（步骤9.095秒），见 `build/capture-app-final-static.json`；包437与未变服务只按各自源身份复用，不写成此次重跑。
 
+图片编辑按快照分层核实：初轮编码EXIF全nil错误断言、6523缺完整pre清单、cache错header/fresh-wrapper、88640 marker crash red、normal close原fixture前提错误与校正真red、逐键restore red均保历史。故障服务用真实store/第二连接或丢回执wrapper，不用GUI假故障替代；marker前像新包477和QA位置后481均按各自Source报告解释。最新控制命令/close/Task/Session受影响联合69558为18方法22实例，1445/5bbc4007；此前marker联合14/22及late-reply11/17只对未变实现SHA复用，不重全量。native4参数两尺寸与输入1分别取证，IME仅程序化markedText，后续新close/逐键行为由真实合成CUA再验。
+
+最终CUA使用稳定QA Support根5F，实际normalquit/reopen未render/raw草稿、有效命令只恢复不执行（1→明确Return2→Undo1）、五操作/default新版本/独立copy/current-fixed和fresh原journal两次retry；normalquit后immutable DB/PNG/SHA见 `build/image-edit-cua-final-evidence.json`。旧8DB tmp根在运行时被移走/删除，lsof仅支持路径在CacheDelete discardedCaches，不证明具体原因；其normalquit被保护拒后仅精确TERM，属于partial。TMPDIR被忽略、旧逐键恢复partial与新稳定根正例分别保留，不写成同一轮通过。无生产/真实资料/真实屏幕、JPEG、任意色彩或性能/跨OS/断电恢复结论；UI未注入unknown，未发布/未知恢复由真实store+wrapper及native prepared按钮范围单列。最终静态 `build/image-edit-final-static.json` 实际8项通过，脚本391例/8.843秒（步骤8.962秒）；另60个变更Swift文件严格lint通过。包481及未变服务只按原源码证据复用，不写成本轮重跑。
+
 ## 环境、配置与依赖
 
 - 最低要求以 [README](../README.md#构建与运行) 为准：macOS 15+、Xcode 16.3+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。

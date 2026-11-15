@@ -1,4 +1,5 @@
 import Foundation
+import ApplicationCore
 import Testing
 @testable import AreaChain
 
@@ -82,6 +83,25 @@ struct InteractiveQASessionTests {
             #expect(throws: (any Error).self) {
                 try InteractiveQASessionDescriptor.request(in: arguments, identifier: identifier)
             }
+        }
+    }
+
+    @Test func sharedMarkerRoundTripsWithoutReplacingExistingFixtureContents() throws {
+        let base = try temporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let value = try InteractiveQASessionDescriptor.create(identifier: identifier, sessionID: UUID(), temporary: base)
+        let file = value.root.appendingPathComponent("session.json")
+        let bytes = try Data(contentsOf: file)
+        let marker = try JSONDecoder().decode(InteractiveQASessionMarker.self, from: bytes)
+        #expect(marker == value && marker.libraryID == value.libraryID)
+        let loaded = try InteractiveQASessionDescriptor.load(path: file.path, identifier: identifier, temporary: base)
+        #expect(loaded == marker)
+        let retained = try Data(contentsOf: file)
+        #expect(retained == bytes)
+    }
+    @Test func ordinaryTestingCannotUseTheRuntimeDefaultSessionBase() throws {
+        #expect(throws: (any Error).self) {
+            try InteractiveQASessionDescriptor.request(in: ["app", "--qa-create-session", UUID().uuidString], identifier: identifier)
         }
     }
 
