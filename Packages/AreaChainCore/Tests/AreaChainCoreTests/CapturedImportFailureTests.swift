@@ -11,7 +11,7 @@ final class CapturedImportFailureTests: XCTestCase {
     func testJournalFailureLeavesNoRecoverableClaimAndPublishFailureKeepsOriginalJournal() throws {
         let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
         let input = try CaptureExamples.input(), source = CaptureExamples.Source()
-        try fixture.sql("CREATE TRIGGER capture_failure BEFORE INSERT ON captured_imports BEGIN SELECT RAISE(ABORT,'synthetic'); END")
+        try fixture.sql("CREATE TRIGGER capture_failure BEFORE INSERT ON resource_outputs BEGIN SELECT RAISE(ABORT,'synthetic'); END")
         XCTAssertThrowsError(try store.prepareCapturedImport(input, bytes: source))
         XCTAssertNil(try store.readCapturedImport(input.reference)); XCTAssertNil(try store.readResource(input.metadata.reference.object))
         try fixture.sql("DROP TRIGGER capture_failure")
@@ -66,7 +66,7 @@ final class CapturedImportFailureTests: XCTestCase {
         XCTAssertThrowsError(try store.prepareCapturedImport(input, bytes: CaptureExamples.Source(poison: true)))
         XCTAssertNil(try store.readCapturedImport(input.reference))
         _ = try store.prepareCapturedImport(input, bytes: CaptureExamples.Source())
-        try fixture.sql("UPDATE captured_imports SET input=x'0001'")
+        try fixture.sql("UPDATE resource_outputs SET input=x'0001'")
         XCTAssertThrowsError(try store.readCapturedImport(input.reference)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
     }
     func testSchemaSixNonemptyDatabaseAndByteDirectoryArePreservedBeforeAnyNewInitialization() throws {

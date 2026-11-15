@@ -26,6 +26,7 @@ final class CoreWorkspaceSession {
     let records: CoreRecordSession
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
+    let imageEdits: CoreImageEditSession?
     let capture: CoreCaptureWorkspace?
     let resourceSourceReader: CoreResourceSourceReader?
     var resourcePreview: CoreResourcePresentation?
@@ -55,9 +56,9 @@ final class CoreWorkspaceSession {
 
     init(tasks: CoreTaskSession, records: CoreRecordSession, objects: any DocumentObjectPersistencePort,
          navigation: WorkspaceNavigation, searchPort: (any ContentSearchPort)? = nil,
-         resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil, capture: CoreCaptureWorkspace? = nil) {
+         resources: CoreResourceSession? = nil, resourceSourceReader: CoreResourceSourceReader? = nil, ocr: CoreOCRSession? = nil, capture: CoreCaptureWorkspace? = nil, imageEdits: CoreImageEditSession? = nil) {
         self.tasks = tasks; self.records = records; self.objects = objects; self.navigation = navigation
-        self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr; self.capture = capture
+        self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr; self.capture = capture; self.imageEdits = imageEdits
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .diary
         }))
@@ -65,6 +66,20 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
         if resources != nil { registry.register(StandardActionCatalog.coreResourceActions(workspace: self)) }
+        if let imageEdits {
+            registry.register(StandardActionCatalog.coreImageEditActions(workspace: self))
+            imageEdits.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+            imageEdits.hasConflictingResourceDraft = { [weak resources] in resources?.isDirty($0) == true }
+            imageEdits.captureCleanResourceDraft = { [weak resources] in resources?.cleanDraftStamp($0) }
+            imageEdits.onSaved = { [weak resources] _, _, stamp in
+                guard let resources else { return false }
+                let synchronized = stamp.map(resources.synchronizeCleanDraft) ?? true
+                return resources.refresh() && synchronized
+            }
+            imageEdits.onRevealDraft = { [weak self] draft in
+                self?.startResourcePreview(.fixed(draft.source), imageDraft: draft.id)
+            }
+        }
         if let capture {
             registry.register(StandardActionCatalog.coreCaptureActions(workspace: self))
             capture.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
@@ -125,7 +140,9 @@ final class CoreWorkspaceSession {
         let search = CoreSearchSession(port: port, objects: objects, library: library)
         self.search = search
         search.onOpen = { [weak self] opened, incoming in try self?.presentSearch(opened, incoming: incoming) }
-        tasks.commandBuffer.onChange = { [weak self] text in self?.searchInputChanged(text) }
+        tasks.commandBuffer.onChange = { [weak self] text in
+            self?.searchInputChanged(text); self?.imageEdits?.captureCommandInput()
+        }
     }
 
     @discardableResult func invokeSearch(_ operation: CoreSearchOperation, input: CoreSearchActionInput = .init()) -> Bool {
@@ -311,6 +328,7 @@ final class CoreWorkspaceSession {
     }
 
     func dismissPreview() {
+        imageEdits?.closeEditor()
         ocr?.invalidateReadIntent()
         invalidateResourcePreview()
         preview = nil; metadataPreview = nil; previewFromSearch = false; backlinks = []
@@ -319,10 +337,11 @@ final class CoreWorkspaceSession {
     }
 
     func prepareToClose() -> Bool {
-        guard tasks.prepareToClose() else { return false }
+        guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof) else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
         guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }
         if let resources, !resources.prepareToClose() { tasks.reportFeedback(resources.messageKey); return false }
+        if let imageEdits, !imageEdits.prepareToClose() { tasks.reportFeedback(imageEdits.messageKey); return false }
         if let ocr, !ocr.prepareToClose() { tasks.reportFeedback(ocr.messageKey); return false }
         if let capture, !capture.prepareToClose() { tasks.reportFeedback(capture.messageKey); return false }
         search?.cancel(); dismissPreview()
@@ -345,6 +364,11 @@ final class CoreWorkspaceSession {
               ocr.completedReadOperation == operation, let input = ocr.activeJob?.definition.pages.first else { return false }
         startResourcePreview(.fixed(input.source), page: input.page)
         return true
+    }
+
+    @discardableResult func invokeImageEdit(_ operation: CoreImageEditOperation, input: CoreImageEditActionInput = .init()) -> Bool {
+        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreImageEditAction else { return false }
+        let result = action.invoke(input); tasks.reportFeedback(result.messageKey); return result.success
     }
 
     @discardableResult func invokeCapture(_ operation: CoreCaptureOperation, input: CoreCaptureActionInput = .init()) -> Bool {
@@ -394,11 +418,15 @@ final class CoreWorkspaceSession {
     }
 
     func startResourcePreview(_ reference: ContentReference, page: Int = 1,
-                              command: CoreCommandSubmission? = nil, searchSource: CoreSearchSource? = nil, searchHit: ContentSearchHit? = nil) {
+                              command: CoreCommandSubmission? = nil, searchSource: CoreSearchSource? = nil,
+                              searchHit: ContentSearchHit? = nil, imageDraft: UUID? = nil) {
         guard let resources else { tasks.reportFeedback("resources.unavailable"); return }
         if let searchSource {
             guard search?.accepts(searchSource) == true else { return }
         } else { search?.enterCommand() }
+        if let imageDraft {
+            guard let draft = imageEdits?.activeDraft, draft.id == imageDraft, reference == .fixed(draft.source) else { return }
+        } else { imageEdits?.closeEditor() }
         let job = UUID(); resourcePreviewGeneration = job
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         preview = nil; metadataPreview = nil; backlinks = []

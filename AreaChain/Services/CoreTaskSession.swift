@@ -192,11 +192,11 @@ final class CoreTaskSession {
         messageKey = pendingRequest == nil ? "core.tasks.ready" : "core.tasks.uncertain"
     }
 
-    func prepareToClose() -> Bool {
+    func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil) -> Bool {
         guard pendingRequest == nil else { messageKey = "core.tasks.uncertain"; return false }
         let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard createTitle.isEmpty, createBody.isEmpty, !editDrafts.values.contains(where: \.isDirty),
-              !command.hasPrefix("/") || command == "/" else {
+              !command.hasPrefix("/") || command == "/" || durableImageCommand?.matches(commandBuffer, library: library) == true else {
             messageKey = "core.tasks.unsaved"; return false
         }
         return true

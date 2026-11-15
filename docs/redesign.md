@@ -12,16 +12,49 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 | 项目 | 当前记录 |
 |---|---|
-| 所处状态 | 截图App限定单元已保存于 `813d9f58ece84c39e325e0007d39dc3fef0e907a`。后续真实三模式平台候选已接代码/注入测试/原生宿主，当前主目录另有未提交变更；新增真实目录、显示器/区域/普通窗口scope仍待用户答复，未实执行，旧自绘own-window许可不外推，生产及整体重构未完成 |
+| 所处状态 | 截图平台候选已精确保存为checkpoint b93125a；整合分支codex/integrate-image-platform保留两份图片提交并完成组合服务、原生与新合成库交互验收，本地整合提交以Git记录为准。新增真实目录、显示器/区域/普通窗口scope仍待用户答复，未实执行，旧自绘own-window许可不外推，生产及整体重构未完成 |
 | 已完成的整理 | U01–U14 推荐稿及整体核对已形成；本轮补上共享核心的身份/引用、调用/查询、提交/资源/访问端口、独立预期样例和候选文件责任；纯值身份/引用/版本/结果已有代码与合成测试，其余接口、持久/安全协议和最终选型仍为草案 |
 | 决定与未知项 | [已确认方向](#已确认的产品方向)继续沿用；[U01–U14](#未决事项与后续证据)是稳定主题索引，不代表还要重新询问十四组问题，各条分别记录已确认、推荐及待验证内容 |
 | 明确要求覆盖 | 2026-11-08 对可见明确要求、已确认表、推荐章节及能力盘点交叉核对，未发现所列需求被整项遗漏；这不是全部运行分支、最终功能映射或不可见历史的覆盖证明 |
 | 当前保存位置 | 本草案与能力盘点附录、README/文档索引、AGENTS/技能路由入口，以及现有功能、动作、组件说明的事实澄清；用户已授权将本线程设计基线与本轮实现作为一致结果保存到本地 Git；实际版本以本地 HEAD 核对，尚未推送远端 |
-| 源码参照 | 包437/231源58014da1及已提交截图单元见[捕获包](#普通合成捕获成果包证据)/[截图原生验收](#截图资源的原生验收)；当前dirty平台候选的文件责任、32方法47实例及1388/c488源码/新实物见[三模式候选](#三模式平台候选尚未真实执行)。包、build、临时库与个人配置不混入App清单 |
-| 验证边界 | 已提交单元仅真实自绘opaque单窗；新三模式候选只证明mock/纯配置/原生控件。最新4213实际32方法47实例，27162活跃分支构建/身份通过；窗口identity frame与filter内容/原scale已分开。保留编译0、control readiness两red、输入循环救援、window几何/fixture颜色/混型比较失败，未以mock或构建代替真实采样 |
-| 下一项实质工作 | 主目录候选/实物冻结，等用户明确新增真实scope后才做已指定显示器full、屏内region和已知QA窗的有限验收；无许可停止、不自动request或连续重试。未批准不load/枚举/捕屏，也不把自动goal继续当批准；图片处理/clipboard/收藏/全文/回收/整组与完整运行时继续按原目标保留 |
+| 源码参照 | 平台候选checkpoint `b93125ab2795ce9d3dd7e9016a18d401da60815e` 保留原c488源/旧实物；图片原提交097e8fc与657c43f由本地merge保留，新组合1455/51ae源及独立integrate-platform-image实物另取证。build/QA库/个人配置不入提交 |
+| 验证边界 | 新组合15方法17实例与47方法68实例、两套render共8参数/16状态、两组Input各1及新Support/schema8合成CUA分别通过；包与未变分支实现仅复用原同源证据。真实平台目录/采样未执行，旧失败及TERM/partial均保留 |
+| 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
+| 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
 2026-11-14 用户已明确同意后续交互式隔离 QA：仅使用独立 QA 应用身份和显式临时合成资料库；拒绝打开普通或私密真实库，不接钥匙串、云账户或日用数据，不自动安装。事项/记录与当前普通搜索均在下述限定范围实际运行交互 QA，未接生产资料库或完成整体运行验收；包、自动化原生与真实操作证据分别解释。后续不得把普通开发宿主、隐式资料库回退或真实数据当作等价方案。
+
+### 独立图片编辑工作台接续状态
+
+外部工作副本 `/Users/as/Ai-Project/worktrees/AreaChain-image-processing` 从纯渲染基线 `097e8fc14d65b7be5bc05d58de79656c1ba5cdde` 接续，本单元扩同App原资源预览的编辑/自动耐久草稿/双保存目标，不合并主工作区未验平台候选。用户已确认默认“保存”为同Resource新版本、current更新/fixed不变，“另存”为独立新对象；默认无损PNG保透明，有损须另选，本轮未实现JPEG。源码保存范围以本地Git记录和精确清单为准，不push/install/merge主候选。主工作区真实屏幕范围仍待答，不枚举或捕屏。
+
+历史image段落所列build产物位于原外树；平台历史产物位于主目录build，不能互称同一轮。当前组合新证据使用独立integrate-platform-image批次，见下节。
+
+### 截图平台候选与图片编辑的本地整合验收
+
+保留平台checkpoint与两份图片提交，逐段合并装配、双buffer hook、双语文案和文档；Package/scripts/Config与657c43f逐字节相同，包481及未变实现按原范围复用。新增CoreCaptureImageIntegrationTests真实临时Store跑mock region→capture输出→fixed PNG→图片新版本/副本→真关库重开原两purpose请求，不重拍。初轮58776仅测试actor计数缺await导致编译0，修为局部await后58561实际15方法17实例通过；96278受影响服务47方法68实例通过。1455文件摘要51ae24226f58eaa5e35cfef4960f67e16f7a95d4098d8a79c561815918e86422各轮前后及CUA后无漂移，不将原两分支结果改称组合全量。
+
+31352两套原生render共2方法8参数、每参数两尺寸共16状态通过；xctestrun全局禁止进程内并行，四张本轮PNG已实际查看。19075与95172两组前台Input串行各1/1通过，markedText为程序化输入。新75337实物code28698298/dyliba4bc9f74经实际签名/Info/最小权限核对，未覆盖旧候选实物。
+
+新B572会话由自身QA Support固定Sessions真实create/load并打开schema8。默认synthetic display1只捕一次，保存后本机Vision识别SYNTHETIC CAPTURE ALPHA；同fixed源五操作预览→缺省PNG保存同Resource新版本→另存独立对象。current实际显示edited.png，--version固定S1实际打开原Alpha图。PID37665正常退出后fresh PID38588从UI发现capture与两image原请求、恢复卡片滚入视野并实际Check/Retry，current未降级；同对象旧输出核对提示草稿衔接需处理，未把提示当作新草稿ACK。最后正常退出与CUA completion均完成。
+
+退出/WAL0后immutable只读DB：schema8、2resources/3versions/3outputs（capture1/image2）/1draft/1OCR/0tasks/0records；重开前后counts/resources/原outputs与载荷全等。最终DB SHA1ec98819aa05e6a74dfb7513073647d6b17dc7233eeb82296f3d4440f73881e0读前后同。受管原PNG800×450/12575B/SHA4a828f78与处理PNG400×700/21958B/SHA00e7c446直接导出逐字节核对并实际view，两输出目标身份独立而共用同blob。证据入口为build/integration-{first-runtime,services,native-rendering,capture-input,image-input}-evidence.json、integration-cua-final-database.json与integration-cua-png/manifest.json。未触platform-sources/own-window/TCC、真实资料或生产，不以mock裁剪证明实际系统坐标；未发布/unknown及marker故障仍按原服务/wrapper范围解释。
+
+组合最终static八项通过，391脚本实际9.596秒（步骤9.725秒）；本次相对checkpoint的69个现存Swift严格lint无输出，合并前813基线后72个变动文案键中英完整，原两分支逐key/value并集合并未丢值。最后文档另核workflow/diff；未重跑不变包481或各分支全部服务。真实三模式截图、JPEG、完整图片查看/导出及生产接入仍未完成，不以该本地整合缩减目标。
+
+### 固定图片编辑工作台的限定验收
+
+schema8用resource_outputs统一capture/imageEdit两purpose与原resource ledger，不增加business kind；完整prepared与outputRef索引保唯一来源/plan，image_drafts独立存未render输入/基线/历史/raw字段/命令。stamp含明确previousSavepoint(gen+ops)，不排序UUID。旧7/更早及缺前像prepared拒绝保原件。包29中间轮、前像全量477及QA位置后481/481分开解释；最终255源/f1e15d3d/helperf1486ab7同源，不替代App。纯renderer097e8fc的25/12旧像素实例仅对未变实现复用。
+
+App严格初保存44127为9方法10实例；marker crash/lateB显式adopt/外部R3/真第二连接CAS/crossDraft/错误marker/旧回执不降17829为14方法22实例；marker实际已存丢回复且晚C的9772为11方法17实例，原candidate只读settle后保C续写。最终声明head/逐字符控制命令/owner close/原Task/共享Session联合69558实际18方法22实例，1445输入摘要 `5bbc4007ca9e1543362346d9b67e4d8eb6ca02f85254c2b08efad6db965e5e80` 前后一致，见 `build/image-edit-restore-prefix-evidence.json`。原生渲染4参数各两尺寸、键盘1分别实过；host PNG只编辑顶部，程序化markedText不是真人IME。后续仅控制输入/QA位置改变时以未变UI/renderer SHA映射复用，真实CUA另核新行为，不称旧native全源重跑。
+
+最终CUA新code d8478f98/f321592c、稳定5F会话实际默认自身QA Support根create→load→schema8开库，normalquit/reopen未render草稿/RAW参数。有效“/image rotate”仅存原文；fresh逐键restore首Return后ops仍1，明确Return才2，Undo回1，再crop/redact/text/arrow完成五操作。默认save同对象新版本，current实际开edited.png，fixed S1经真实--version开原红绿蓝图；copy新对象且origin指S1。fresh controllers发现两原journal卡片并scroll可见，copy原行check一次/retry两次后正常退出。最终immutable只读DB/WAL0/SHA `f1f96f96face903e49968c4bb16d7d7ad8f91f3ccadeaa16ff0635c95ffd6b9c` 读前后同，2resources/3versions/1draft/2outputs/0tasks/0records，原input/payload及计数不变。受管原PNG320×160/1321B/SHA2100aa7a未改；处理PNG120×240/4845B/SHA881baf57已直接view；两个目标对象/版本独立而同digest复用底层blob，来源/五ops/png/方向/字体/renderer事实实存，命令样文字未创建Task/Record。证据 `build/image-edit-cua-final-evidence.json`、`build/image-edit-valid-command-restored.json` 与 `build/image-edit-cua-original.png`、`-output.png`；CUA视口观察不混作host附件。
+
+失败历史保留：Encoder整EXIF全nil错误断言改真实GPS/UserComment/描述/IPTC正样本与技术字段白名单；6523缺有效pre只作诊断，不事后补。cache/fresh-wrapper、88640 marker、close初fixture前提错误及校正真red、foreign族与80119逐键恢复red均另存。8DB tmp根运行中消失且FD路径落CacheDelete discardedCaches，只支持被移走/删除，不证明具体原因；保护拒normalquit后精确TERM属partial。TMPDIR被Foundation忽略；旧重复helper路径red不编造原因，最终descriptor/Store共用LocalData规则，普通tmp限制未放宽，无任意base/bool/tmp回退、不迁移旧根。旧5F typedrestore把自身前缀存回的partial保留；修后只正常输入更新有效原文再验，未SQL修数据凑通过。
+
+最终静态8项passed，脚本391例实际重跑8.843秒（步骤8.962秒），60个变更Swift严格lint通过，见 `build/image-edit-final-static.json` 与 `build/image-edit-final-swiftlint.json`；最后文档后另核workflow/diff，精确清单排build/QA库/个人配置，不重跑未变包481或全部服务。
+
+UI未注入unknown/未发布故障，真实store/wrapper与native prepared按钮证据分别覆盖；无生产、真实资料/权限、主候选真实屏幕、JPEG/任意色彩HDR、性能、其它OS或断电保证，整体重构仍未完成。
 
 ### CoreContracts 基线证据
 
@@ -413,6 +446,18 @@ CUA原9FE304A7-E109-4F03-B39D-E26E85A4FE13会话最初发现：点PDF2只切文�
 
 限制：仅明确临时普通合成来源，不接真实库/屏幕、网络识别、私密转换、钥匙串/云/生产迁移或安装发布；CoreData无OCR，跨OS/任意语料质量/性能/强杀断电未验。真实unknown/延迟竞态靠real-store受控port wrapper/屏障而非CUA故障注入；本轮没有新故障面板。fixed引用仅版本无PDF页锚，页号在正文标题。当前fixed-source发现不等于跨版本历史聚合，OCR作业不进普通全文索引；截图/clipboard/自动串联、专业表格/阅读顺序/翻译总结仍后续。包424/220源及helper按已提交单元同源复用；最终App docs/static `build/ocr-app-final-quality.json` 全过，实际又运行391脚本（8.596秒）通过；随后仅事实回填再核workflow/diff，不写成重跑424。
 
+### 固定图片顺序渲染的独立验证
+
+2026-11-15 在 `/Users/as/Ai-Project/worktrees/AreaChain-image-processing`、分支 `codex/image-processing` 上从 `813d9f58ece84c39e325e0007d39dc3fef0e907a` 实施独立渲染基础；主工作区未提交的真实平台代码、build和候选没有带入或修改。本单元只实现固定原图→有序裁剪/90度旋转/文字/箭头/实色遮挡→明确内存像素输出，定义及输入/输出事实见[架构](architecture.md#固定图片顺序渲染基础)。操作坐标以EXIF归一后的当前canvas为准，sRGB8预乘RGBA为明确工作像素；没有选择保存默认、另存身份或文件编码格式，也没有修改schema7。
+
+纯值首次4例在 `59573` 实过；独立复核发现Int.max转Double边界向上舍入后，改为ceil坐标经Int(exactly:)再比整数边界，保最大可表示合法内点、不加产品尺寸上限，`7372` 重验5/5。完整包 `39016` 实际发现/执行442、失败/跳过0；helper及1正3反类型编译通过，233输入三次同源 `63110ea618173cf8aa83ef66b80531b76b94235c90afb342ace5dfad56f762c9`，执行helper `48735ac8eea1a551ff0d58352d5ef2761924a21163e57198137a1600abe333b1` 保持。均仅此worktree的 `build/image-edits-domain-first.*`、`image-edits-domain-boundary.*` 和 `image-edits-package.json`，不复用主候选报告。
+
+后台QA `67171` 实际16方法/25实例全部通过、0fail/skip：Renderer4方法/11实例含非对称2×3原图EXIF八方向全像素金值、裁剪/旋转顺序和四转恢复、3000×1不降预览尺寸、错固定版/尺寸/预算拒绝；Integration2方法以真实临时ResourcePort输入两2051×4 PNG，遮区原内容/alpha不同仍得相同opaque输出，外区、源fixed字节/current/版本保持；命令样式文字仅绘制、操作顺序影响输出且不新建Task/Record。受影响OCR Adapter10方法/12实例也通过，包括超inline受管读取/原路径和current变化仍用旧fixed、错误映射、真实本机中英Vision。1390消费输入 `4d9dbf1ec69215503fad18b48a719cc91f431c794ece1b0a31396612dff83fe9` 前后零漂移；实际QA身份为 `com.areachain.privacy-qa.image-render` / testing，前台守护关闭，只有临时合成资料，无真实屏幕或权限动作。
+
+终态后只补文字/箭头位置与可读性附件，`85266` 运行Renderer5方法/12实例全过；1390输入 `b96b61a2be6008c4b5bb1320aaf662217292421ecb0f4a32323e3e5b9b888fcd` 前后零漂移，生产renderer与首轮同源。导出并实际查看 `build/image-render-visual-attachments/A428F6DE-1782-4BB2-9557-E561414C830A.png`，中英文字正向可读、声明位置及蓝箭头向右；像素断言还核目标行/镜像行/尖端/界外，字体事实为Menlo-Regular和PingFangSC-Regular。PNG只是合成测试附件，不是产品输出格式决定。QA stdout/stderr、xcsummary/xctests和附件manifest分别在 `build/image-render-first-*`、`image-render-visual-*` 留存；原有测试未用变量/弃用API与Xcode包依赖扫描warning保留，不能据此宣称跨OS字体/色彩等价。
+
+此为独立分支的纯渲染单元。尚未接工作台统一图片动作、可交互编辑/撤销会话、渲染请求耐久恢复、保存新版本/另存发布、原文件/渲染结果导出；没有默认保存语义、PNG/JPEG质量/透明度策略、专业色彩/HDR/多帧、性能或真资料/私密/系统权限验收。U10已有保存/另存推荐继续按明确产品决定推进，不能将本单元合成输出当用户已确认的发布策略。
+
 ### 普通合成捕获成果包证据
 
 从 `05756b71e09c9a381fc6f2dcf1f9fdac08eab779` 干净基线接续。ResourceContentVersion可空capture保存模式、capturedAt、像素尺寸、piece来源数值事实/坐标空间/变换/clip、原sourceScale及output密度；不存窗口正文/标题、SC对象或授权句柄。相同bytes可不同来源/对象，元数据随版本及canonical请求绑定，不塞notes或假称SHA证明来源权限。共享pieces不实现拼接/排除策略，实际一图规则与采样事实由平台适配产生；包仅校验有效事实，见[架构](architecture.md#捕获成果的耐久准备与发布)。
@@ -443,7 +488,7 @@ CapturedImportPort首次采纳已捕bytes，受管stage验证/sync后再schema7 
 
 ### 三模式平台候选（尚未真实执行）
 
-此为 `813d9f5` 后主目录保留的候选checkpoint单元（本地整合分支 `codex/integrate-image-platform`，精确提交以Git记录为准）：新增CoreSCKCaptureDirectory/CoreSCKPlatformCaptureProvider及mock测试；Target/Session/Workspace/统一capture动作/原资源页Panel/InteractiveQA装配、clipped Compositor、MainSplit专用control host及相关测试/双语资源有dirty变更。无共享包/schema改动。`capture platform-sources` 才显式load，display/window/region须带 `--source platform` 才走真实候选，省略仍synthetic；未知source拒绝不fallback。初始化零IO，真实backend仅interactive双flag+Info/完整ID，普通testing在preflight前拒绝；mock不受此门禁影响。既有TCC不足即停止，不request/开设置，尚未实际读取系统目录或捕屏。
+此为 `813d9f5` 后主目录保留的候选checkpoint单元（本地整合分支 `codex/integrate-image-platform`，精确提交以Git记录为准）：新增CoreSCKCaptureDirectory/CoreSCKPlatformCaptureProvider及mock测试；Target/Session/Workspace/统一capture动作/原资源页Panel/InteractiveQA装配、clipped Compositor、MainSplit专用control host及相关测试/双语资源已在checkpoint保存。该候选单元无共享包/schema改动，后续图片整合引入schema8。`capture platform-sources` 才显式load，display/window/region须带 `--source platform` 才走真实候选，省略仍synthetic；未知source拒绝不fallback。初始化零IO，真实backend仅interactive双flag+Info/完整ID，普通testing在preflight前拒绝；mock不受此门禁影响。既有TCC不足即停止，不request/开设置，尚未实际读取系统目录或捕屏。
 
 每屏crop传完整surface事实、global-top-left logical captureBounds及真实ceil栅格，不先拍全屏再裁；一次nativeScale换回原屏pixel sourceRect，最高密度一canvas/透明gap，配置明确不保aspect以免letterbox与契约冲突。window独立冻结SC identityFrame、filter原captureContentRect/nativeScale及ceil像素，pre/post都核；不能从outerframe反算原scale。window helper以contentSize×原scale一次得精确native pixel span，source/output域局部0..span、sourcePixelsTopLeft/identity，canvas ceil、精确clip及fractional尾透明；非零raw origin不假解成outerframe偏移。原own-window候选未改，不重解释旧版本。
 

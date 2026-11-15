@@ -84,7 +84,7 @@ final class CapturedImportConcurrencyTests: XCTestCase {
         DispatchQueue.global().async {
             defer { done.signal() }
             do { try reader.read { db in
-                _ = try Int.fetchOne(db, sql: "SELECT count(*) FROM captured_imports"); entered.signal()
+                _ = try Int.fetchOne(db, sql: "SELECT count(*) FROM resource_outputs"); entered.signal()
                 guard release.wait(timeout: .now() + 5) == .success else { throw TaskPersistenceError.unavailable }
             } } catch { results.add("readerFailed") }
         }

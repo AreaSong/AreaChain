@@ -1,7 +1,6 @@
 import ApplicationCore
 import CoreContracts
 import CoreGraphics
-import CryptoKit
 import Domain
 import Foundation
 import ImageIO
@@ -32,12 +31,18 @@ enum CoreOCRRasterError: Error, Equatable {
 struct CoreOCRRasterizer: Sendable {
     func page(content: ResourceContentVersion, source: any ResourceByteSource, number: Int,
               budget: CoreOCRRasterBudget = .init(), cancellation: CoreOCRCancellation = .init()) throws -> CoreOCRRasterPage {
+        do { return try makePage(content: content, source: source, number: number, budget: budget, cancellation: cancellation) }
+        catch let error as CoreResourceImageInputError { throw Self.inputError(error) }
+    }
+
+    private func makePage(content: ResourceContentVersion, source: any ResourceByteSource, number: Int,
+                          budget: CoreOCRRasterBudget, cancellation: CoreOCRCancellation) throws -> CoreOCRRasterPage {
         guard source.byteCount == content.byteCount else { throw CoreOCRRasterError.invalidSource }
         guard number > 0, budget.pdfDPI.isFinite, budget.pdfDPI > 0,
               budget.maximumPixels > 0, budget.maximumDimension > 0 else { throw CoreOCRRasterError.invalidBudget }
         guard budget.maximumPixels <= CoreOCRRasterBudget.supportedMaximumPixels,
               budget.maximumDimension <= CoreOCRRasterBudget.supportedMaximumDimension else { throw CoreOCRRasterError.pixelBudget }
-        let context = CoreOCRDataProviderContext(source: source, cancellation: cancellation)
+        let context = CoreResourceImageInputContext(source: source, checkCancellation: { try cancellation.check() })
         try context.verifyDigest(content.digest)
         let provider = try context.provider()
         var result: CoreOCRRasterPage
@@ -52,14 +57,22 @@ struct CoreOCRRasterizer: Sendable {
             result = try image(imageSource, content: content, budget: budget)
         }
         try context.check()
-        result.validateSource = { try context.check() }
+        result.validateSource = {
+            do { try context.check() }
+            catch let error as CoreResourceImageInputError { throw Self.inputError(error) }
+        }
         return result
     }
 
     func pageCount(content: ResourceContentVersion, source: any ResourceByteSource,
                    cancellation: CoreOCRCancellation) throws -> Int {
+        do { return try countPages(content: content, source: source, cancellation: cancellation) }
+        catch let error as CoreResourceImageInputError { throw Self.inputError(error) }
+    }
+
+    private func countPages(content: ResourceContentVersion, source: any ResourceByteSource, cancellation: CoreOCRCancellation) throws -> Int {
         guard source.byteCount == content.byteCount else { throw CoreOCRRasterError.invalidSource }
-        let context = CoreOCRDataProviderContext(source: source, cancellation: cancellation)
+        let context = CoreResourceImageInputContext(source: source, checkCancellation: { try cancellation.check() })
         try context.verifyDigest(content.digest)
         let provider = try context.provider()
         let count: Int
@@ -126,65 +139,11 @@ struct CoreOCRRasterizer: Sendable {
         guard !overflow, width > 0, height > 0, width <= budget.maximumDimension, height <= budget.maximumDimension,
               pixels <= budget.maximumPixels else { throw CoreOCRRasterError.pixelBudget }
     }
-}
+    private static func inputError(_ error: CoreResourceImageInputError) -> CoreOCRRasterError {
+        switch error {
+        case .invalidSource: .invalidSource
+        case .corrupt: .corrupt
+        }
+    }
 
-/// CoreGraphics只获有界随机读取回调，不给整个文件的Data指针；读取错误在返回页前重抛。
-private final class CoreOCRDataProviderContext: @unchecked Sendable {
-    let source: any ResourceByteSource
-    let cancellation: CoreOCRCancellation
-    private let lock = NSLock()
-    private var failure: (any Error)?
-    init(source: any ResourceByteSource, cancellation: CoreOCRCancellation) { self.source = source; self.cancellation = cancellation }
-    func verifyDigest(_ expected: String) throws {
-        var hasher = SHA256(), offset = 0
-        while offset < source.byteCount {
-            try cancellation.check()
-            let requested = min(1024 * 1024, source.byteCount - offset)
-            let chunk = try source.read(offset: offset, maximumByteCount: requested)
-            guard !chunk.isEmpty, chunk.count <= requested else { throw CoreOCRRasterError.corrupt }
-            hasher.update(data: chunk); offset += chunk.count
-        }
-        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        guard digest == expected else { throw CoreOCRRasterError.invalidSource }
-        try check()
-    }
-    func provider() throws -> CGDataProvider {
-        let pointer = Unmanaged.passRetained(self).toOpaque()
-        var callbacks = CGDataProviderDirectCallbacks(version: 0, getBytePointer: nil, releaseBytePointer: nil,
-            getBytesAtPosition: { info, buffer, position, count in
-                guard let info else { return 0 }
-                return Unmanaged<CoreOCRDataProviderContext>.fromOpaque(info).takeUnretainedValue().read(buffer, position: position, count: count)
-            }, releaseInfo: { info in
-                if let info { Unmanaged<CoreOCRDataProviderContext>.fromOpaque(info).release() }
-            })
-        guard let provider = CGDataProvider(directInfo: pointer, size: off_t(source.byteCount), callbacks: &callbacks) else {
-            Unmanaged<CoreOCRDataProviderContext>.fromOpaque(pointer).release(); throw CoreOCRRasterError.corrupt
-        }
-        return provider
-    }
-    private func read(_ buffer: UnsafeMutableRawPointer, position: off_t, count: Int) -> Int {
-        do {
-            try cancellation.check()
-            guard count >= 0, position >= 0, position <= source.byteCount else { throw CoreOCRRasterError.invalidSource }
-            let available = min(count, source.byteCount - Int(position))
-            var copied = 0
-            while copied < available {
-                try cancellation.check()
-                let requested = min(1024 * 1024, available - copied)
-                let chunk = try source.read(offset: Int(position) + copied, maximumByteCount: requested)
-                guard !chunk.isEmpty, chunk.count <= requested else { throw CoreOCRRasterError.corrupt }
-                chunk.copyBytes(to: buffer.advanced(by: copied).assumingMemoryBound(to: UInt8.self), count: chunk.count)
-                copied += chunk.count
-            }
-            return copied
-        } catch {
-            lock.lock(); if failure == nil { failure = error }; lock.unlock(); return 0
-        }
-    }
-    func check() throws {
-        try cancellation.check()
-        lock.lock(); let error = failure; lock.unlock()
-        if let error { throw error }
-        guard try source.read(offset: source.byteCount, maximumByteCount: 1).isEmpty else { throw CoreOCRRasterError.corrupt }
-    }
 }

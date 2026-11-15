@@ -63,19 +63,17 @@ enum TemporaryStoreOpening {
         } catch { throw TemporaryTaskStore.mapped(error) }
     }
 
-    static func location(root: URL, filename: String) throws -> URL {
+    static func location(root: URL, filename: String, scope: LibraryScope) throws -> URL {
         let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
         let actualRoot = root.resolvingSymlinksInPath().standardizedFileURL
         let actualFile = actualRoot.appendingPathComponent(filename).resolvingSymlinksInPath().standardizedFileURL
         var directory: ObjCBool = false
-        guard root.isFileURL, !filename.isEmpty, ![".", ".."].contains(filename),
-              !filename.contains("/"), actualRoot.pathComponents.count > temporary.pathComponents.count,
-              actualRoot.pathComponents.starts(with: temporary.pathComponents),
-              actualFile.deletingLastPathComponent() == actualRoot,
-              FileManager.default.fileExists(atPath: actualRoot.path, isDirectory: &directory), directory.boolValue else {
-            throw TaskPersistenceError.invalidLocation
-        }
-        return actualFile
+        if root.isFileURL, !filename.isEmpty, ![".", ".."].contains(filename),
+           !filename.contains("/"), actualRoot.pathComponents.count > temporary.pathComponents.count,
+           actualRoot.pathComponents.starts(with: temporary.pathComponents), actualFile.deletingLastPathComponent() == actualRoot,
+           FileManager.default.fileExists(atPath: actualRoot.path, isDirectory: &directory), directory.boolValue { return actualFile }
+        do { return try InteractiveQASessionLocation.storeURL(root: root, filename: filename, library: scope.library) }
+        catch { throw TaskPersistenceError.invalidLocation }
     }
 
 }

@@ -4,6 +4,12 @@ import Domain
 import Foundation
 import Observation
 
+struct CoreResourceCleanDraftStamp: Sendable {
+    let object: ObjectRef
+    let id: UUID
+    let generation: UUID
+}
+
 struct CoreResourceSaveOperation: Sendable {
     let object: ObjectRef
     let request: CommitRequestRef

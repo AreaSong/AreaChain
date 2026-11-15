@@ -1,42 +1,42 @@
+import ApplicationCore
 import Darwin
 import Foundation
+import LocalData
 
-/// 显式合成会话绑定独立 QA 身份；缺失或损坏时停止，不创建替代库。
-struct InteractiveQASessionDescriptor: Codable, Equatable {
-    let schema: Int
-    let bundleIdentifier: String
-    let sessionID: UUID
-    let libraryID: UUID
-    let rootPath: String
+typealias InteractiveQASessionDescriptor = InteractiveQASessionMarker
 
+/// 显式合成会话绑定独立QA身份；缺失或损坏时停止，不创建替代库。
+extension InteractiveQASessionDescriptor {
     enum Failure: Error { case invalidArguments, invalidSession }
 
     static func hasQAIntent(in arguments: [String]) -> Bool {
         arguments.dropFirst().contains { $0.lowercased().hasPrefix("--qa") }
     }
-
-    static func create(identifier: String, sessionID: UUID, temporary: URL = FileManager.default.temporaryDirectory) throws -> Self {
-        guard identifier == "com.areachain.privacy-qa" || identifier.hasPrefix("com.areachain.privacy-qa.") else {
-            throw Failure.invalidSession
+    static func create(identifier: String, sessionID: UUID, temporary: URL? = nil) throws -> Self {
+        guard identifier == "com.areachain.privacy-qa" || identifier.hasPrefix("com.areachain.privacy-qa.") else { throw Failure.invalidSession }
+        let root: URL
+        if let temporary {
+            root = temporary.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent("AreaChain-QA-" + sessionID.uuidString)
+        } else {
+            try requireRuntimeIdentity(identifier)
+            _ = try InteractiveQASessionLocation.createBase()
+            root = try InteractiveQASessionLocation.sessionRoot(sessionID: sessionID)
         }
-        let base = temporary.resolvingSymlinksInPath().standardizedFileURL
-        let root = base.appendingPathComponent("AreaChain-QA-" + sessionID.uuidString)
-        // mkdir 的 EEXIST 同样拒绝旧目录和链接；不清理或接管已有内容。
+        // EEXIST同样拒绝旧目录和链接；不清理、迁移或接管已有内容。
         guard root.path.withCString({ Darwin.mkdir($0, S_IRWXU) }) == 0,
-              root.resolvingSymlinksInPath().deletingLastPathComponent() == base,
-              try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
-            throw Failure.invalidSession
-        }
-        let value = Self(schema: 1, bundleIdentifier: identifier, sessionID: sessionID, libraryID: UUID(), rootPath: root.path)
+              root.resolvingSymlinksInPath().standardizedFileURL.path == root.standardizedFileURL.path,
+              try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { throw Failure.invalidSession }
+        let value: Self
+        if temporary != nil {
+            value = .init(schema: 1, bundleIdentifier: identifier, sessionID: sessionID, libraryID: UUID(), rootPath: root.path)
+        } else { value = try InteractiveQASessionLocation.marker(sessionID: sessionID, libraryID: UUID()) }
         try JSONEncoder().encode(value).write(to: root.appendingPathComponent("session.json"), options: .withoutOverwriting)
         return value
     }
-
     static func request(in arguments: [String], identifier: String) throws -> Self {
         guard arguments.count == 3 else { throw Failure.invalidArguments }
         let createIndices = arguments.indices.filter { arguments[$0] == "--qa-create-session" }
-        let path = try argument(in: arguments)
-        if let path {
+        if let path = try argument(in: arguments) {
             guard createIndices.isEmpty else { throw Failure.invalidArguments }
             return try load(path: path, identifier: identifier)
         }
@@ -44,7 +44,6 @@ struct InteractiveQASessionDescriptor: Codable, Equatable {
               let id = UUID(uuidString: arguments[index + 1]) else { throw Failure.invalidArguments }
         return try create(identifier: identifier, sessionID: id)
     }
-
     static func argument(in arguments: [String]) throws -> String? {
         let indices = arguments.indices.filter { arguments[$0] == "--qa-session" }
         guard !indices.isEmpty else { return nil }
@@ -52,14 +51,17 @@ struct InteractiveQASessionDescriptor: Codable, Equatable {
               !arguments[index + 1].hasPrefix("--") else { throw Failure.invalidArguments }
         return arguments[index + 1]
     }
-
-    static func load(path: String, identifier: String, temporary: URL = FileManager.default.temporaryDirectory) throws -> Self {
-        let file = URL(fileURLWithPath: path).standardizedFileURL
-        let root = file.deletingLastPathComponent()
+    static func load(path: String, identifier: String, temporary: URL? = nil) throws -> Self {
+        let file = URL(fileURLWithPath: path).standardizedFileURL, root = file.deletingLastPathComponent()
+        guard file.lastPathComponent == "session.json", path.hasPrefix("/") else { throw Failure.invalidSession }
+        guard let temporary else {
+            try requireRuntimeIdentity(identifier)
+            return try InteractiveQASessionLocation.loadSession(root: root)
+        }
+        // 仅既有隔离测试显式注入的base；运行时request没有任意路径或tmp回退分支。
         let base = temporary.resolvingSymlinksInPath().standardizedFileURL
         let resolved = root.resolvingSymlinksInPath().standardizedFileURL
-        guard file.lastPathComponent == "session.json", path.hasPrefix("/"),
-              resolved.pathComponents.count == base.pathComponents.count + 1,
+        guard resolved.pathComponents.count == base.pathComponents.count + 1,
               resolved.pathComponents.starts(with: base.pathComponents),
               try root.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]).isSymbolicLink == false,
               try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true,
@@ -69,12 +71,16 @@ struct InteractiveQASessionDescriptor: Codable, Equatable {
         let value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: file))
         guard value.schema == 1, value.bundleIdentifier == identifier,
               root.lastPathComponent == "AreaChain-QA-" + value.sessionID.uuidString,
-              URL(fileURLWithPath: value.rootPath).resolvingSymlinksInPath().standardizedFileURL == resolved,
-              identifier == "com.areachain.privacy-qa" || identifier.hasPrefix("com.areachain.privacy-qa.") else {
-            throw Failure.invalidSession
-        }
+              URL(fileURLWithPath: value.rootPath).resolvingSymlinksInPath().standardizedFileURL.path == resolved.path,
+              identifier == "com.areachain.privacy-qa" || identifier.hasPrefix("com.areachain.privacy-qa.") else { throw Failure.invalidSession }
         return value
     }
-
+    private static func requireRuntimeIdentity(_ identifier: String) throws {
+        #if AREACHAIN_QA && AREACHAIN_INTERACTIVE_QA
+        guard Bundle.main.bundleIdentifier == identifier else { throw Failure.invalidSession }
+        #else
+        throw Failure.invalidSession
+        #endif
+    }
     var root: URL { URL(fileURLWithPath: rootPath).resolvingSymlinksInPath().standardizedFileURL }
 }
