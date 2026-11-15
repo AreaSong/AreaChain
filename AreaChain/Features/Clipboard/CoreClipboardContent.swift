@@ -33,6 +33,11 @@ struct CoreClipboardContent: View {
                             if let text = item.text { Text(verbatim: text).font(DaybookType.body).lineLimit(6).textSelection(.enabled) }
                             if CoreClipboardOriginalFormat.matches(item) {
                                 Text("clipboard.original.observation").font(DaybookType.caption)
+                                if clipboard.rich != nil {
+                                    Button("clipboard.rich.action.convert") {
+                                        workspace.invokeRich(.convert, input: .init(observation: item.id, name: clipboard.name))
+                                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("clipboard.convert")
+                                }
                                 button(.retainOriginal, input: .init(observation: item.id, name: clipboard.name))
                             } else { button(item.text == nil ? .retain : .retainRecord, input: .init(observation: item.id, name: clipboard.name)) }
                         }.disabled(busy)
@@ -49,6 +54,7 @@ struct CoreClipboardContent: View {
                     }
                     if clipboard.next != nil { button(.more).disabled(busy) }
                     if let records = clipboard.records { CoreClipboardRecordMappings(workspace: workspace, records: records, busy: busy) }
+                    if let rich = clipboard.rich { CoreClipboardRichPanel(workspace: workspace, rich: rich) }
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.retention.panel")

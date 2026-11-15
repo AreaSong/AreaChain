@@ -175,6 +175,12 @@ OCR App本机限定证据按快照分层：严格服务73、页联动修后定�
 
 图片查看的新raw路径9354严格37方法63实例、68061独立前台Input1通过，1466/43c586fb前后一致；含P3/16bit原ImageIO profile/位深、真实managed EXIF8投影与查看旋转、101资源/50搜索真实分页、旧回调及dirty编辑草稿隔离。初编译nan歧义、ColorLCD/Generic RGB错误采样red及91856额外转sRGB8的P3/16bit真red保留。受控sRGB宿主要求实际cache为sRGB并按嵌入profile解释，exactRGBA未放宽；不据此保证任意显示profile/HDR。新62943实物与00BE Support会话CUA及只读业务表对照见[查看器验收](redesign.md#固定资源图片查看的限定验收)，不重未变包481。
 
+### 固定的本地第三方解析依赖
+
+App target的HTML Services仅使用[ThirdParty/SwiftSoup](../ThirdParty/SwiftSoup/Package.swift)本地包装，不把依赖放入AreaChainCore纯值/持久层。固定上游2.14.3、revision e7f85f4d3dd91ca9a1e94d3328aa1ed5120a8c0f，MIT原[LICENSE](../ThirdParty/SwiftSoup/LICENSE)保留；原文件SHA、两patch完整SHA在[UPSTREAM.json](../ThirdParty/SwiftSoup/UPSTREAM.json)，差异与本地manifest职责在[PATCHES.md](../ThirdParty/SwiftSoup/PATCHES.md)。两个诊断补丁只开放读取/截断事实及沿原算法跟踪片段错误，不改HTML tree/tokenizer，不反射或修改下载缓存。
+
+固定vendor的来源/白名单/patch独立核验、vendor-only变更的App消费者构建与真实Decoder定向测试、精确第三方风格边界均由现有门禁闭环；一方adapter/核心/测试继续受自有规则约束，不能以第三方目录给任意自研代码免检。每轮App消费身份须纳入实际vendor Sources、manifest与配置；来源校验或编译不代替转换语义/零联网与原生运行证据。当前数据预算与RTF未支持结构见[转换架构](architecture.md#剪贴板富文本提案与精确接纳)，不是完整多平台/任意格式承诺。
+
 ## 环境、配置与依赖
 
 - 最低要求以 [README](../README.md#构建与运行) 为准：macOS 15+、Xcode 16.3+、Python 3.9+。本机实际工具版本不是低版本兼容通过的证据。

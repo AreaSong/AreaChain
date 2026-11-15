@@ -113,6 +113,12 @@
 
 Record恢复仍使用完整request/invocation，fresh列表默认未核对；打开复用record.open读取当前内容，正常编辑后再次核对原创建请求不降级正文。原命令晚到ACK不清后来输入，坏页/错回执不污染可信行。原始来源、正式Record和编辑后的当前正文分别保留；清历史不删任一正式成果。只有独立命名板与普通合成库，不据此宣称HTML/RTF/多文件或真实贴回已完成，见[架构](architecture.md#剪贴板纯文本与正式记录)。
 
+### 剪贴板富文本转换动作
+
+[CoreClipboardRichActions](../AreaChain/Services/Actions/CoreClipboardRichActions.swift) 登记 `clipboard convert/convert-original/conversions/more-conversions/accept-conversion/conversion-resolve/conversion-retry/open-conversion` 及中英路径。convert用明确observation/name组合原件保留与转换，convert-original可用原归档request/invocation继续；恢复、选择和打开均完整定位提案request/invocation。accept-conversion的losses是逗号分隔的具体ASCII ID集合，必须与提案完全一致，重复/漏/多/异字节ID拒绝，没有force。完整无损命令自动保存接纳事实并直接完成，不强制新表单或第二次确认；存在损失才等待用户选择。
+
+原.clipboard页新增组合默认按钮和同页选择/预览/恢复区，原归档按钮语义明确只保原件。record.open、正文编辑、fixed资源引用与搜索复用已有入口。接受后正常编辑，重开核对/重试原提案不降当前正文；机器ID与友好中英解释分开，engine原诊断不进入界面。RTF当前table/list等仍阻断，不以支持有限段落改写完整目标；支持矩阵和证据见[架构](architecture.md#剪贴板富文本提案与精确接纳)。
+
 ### 普通合成OCR动作
 
 [CoreOCRActions](../AreaChain/Services/Actions/CoreOCRActions.swift) 注册recognize/results/more/open/resume/cancel/revise/discard/resolve/retry/copy/page；[CoreOCROutputActions](../AreaChain/Services/Actions/CoreOCROutputActions.swift) 注册new-record/append-record/new-task/append-task/output-resolve/output-retry。中英文声明共用registry/help/binder，面板按钮调用同实例；完整命令显式执行，OCR文字本身始终是数据。recognize只创建/处理结果，不写Task/Record；新Record默认一条按源页分段+fixed引用，新Task标题必须显式。每个目标完整payload/源修订先耐久bind，再原request提交，后修订不改旧binding；请求UUID若跨Invocation歧义拒绝，可用--invocation限定，UI始终绑完整ref。

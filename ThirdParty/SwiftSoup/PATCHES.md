@@ -1,0 +1,7 @@
+# SwiftSoup 固定来源与诊断补丁
+
+上游2.14.3 / e7f85f4d3dd91ca9a1e94d3328aa1ed5120a8c0f，MIT原许可证保留；每个原文件SHA256见UPSTREAM.json，原Package.swift保留为UPSTREAM-Package.txt。本地manifest仅包装library，未带入上游profile executable和测试目标，解析源码不因此改变。
+
+仅两处诊断桥接：ParseErrorList提供只读diagnostics/count/limitReached；canAddError因容量不足拒绝记录时置truncated标记。达到上限不等于已丢诊断，未发生额外错误时truncated仍false。Parser增加跟踪诊断的body fragment入口，调用原HtmlTreeBuilder.parseFragment及其默认HTML设置，不更改tokenizer/tree算法，避免把合法片段缺doctype当错误。每次parse重新创建诊断列表。
+
+App只传入内存字符串，不调用URL重载。补丁随仓库源码构建，不改下载缓存、不反射私有状态、不远端推送。升级须核原始hash、两处diff、隐式闭合/片段与诊断达到和截断各自反例。

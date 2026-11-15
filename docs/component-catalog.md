@@ -312,6 +312,14 @@
 | 原文与Record请求 | [CoreClipboardRecords.swift](../AreaChain/Services/CoreClipboardRecords.swift)、[ClipboardRecordPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRecordPort.swift) | 原UTF8/paragraph字面保存；clipboard_records耐久绑定完整原Record创建请求，原Record聚合发布/resolve，不新增保存模型 |
 | 同页操作与消费者 | [CoreClipboardActions.swift](../AreaChain/Services/Actions/CoreClipboardActions.swift)、[CoreClipboardContent.swift](../AreaChain/Features/Clipboard/CoreClipboardContent.swift) | 新8动作与原PNG9动作共registry和.clipboard路由；record.open读当前编辑结果，正文/搜索不复制实现，清历史不删正式Record或原来源 |
 
+### 剪贴板富文本转换
+
+| 职责 | 唯一入口 | 复用与边界 |
+|---|---|---|
+| 提案与接纳 | [ClipboardRichConversionPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRichConversionPort.swift)、[ClipboardRichJournal.swift](../Packages/AreaChainCore/Sources/LocalData/ClipboardRichJournal.swift) | 原source/版本/result/issue/完整Record请求冻结，精确ASCII loss接纳；原ledger/审计/Record发布与fixed关系，不造平行保存/事务框架 |
+| 被动解释 | [CoreClipboardRichHTMLDecoder.swift](../AreaChain/Services/CoreClipboardRichHTMLDecoder.swift)、[CoreClipboardRichRTFDecoder.swift](../AreaChain/Services/CoreClipboardRichRTFDecoder.swift) | HTML仅内存vendor parser；RTF先token审核后Data decoder，复杂RTF结构阻断。依赖与诊断补丁见[来源](../ThirdParty/SwiftSoup/PATCHES.md) |
+| 原页与编辑 | [CoreClipboardRichSession.swift](../AreaChain/Services/CoreClipboardRichSession.swift)、[CoreClipboardRichActions.swift](../AreaChain/Services/Actions/CoreClipboardRichActions.swift)、[CoreClipboardRichPanel.swift](../AreaChain/Features/Clipboard/CoreClipboardRichPanel.swift) | 原.clipboard路由/8动作，零loss同命令直接完成；预览复用CoreDocumentEditor/readOnly并禁未发布block/cell定位，正式Record沿原编辑/搜索，old receipt不覆盖current |
+
 ### 共享纯值契约与包验证
 
 | 组件 | 唯一入口 | 消费者与边界 |

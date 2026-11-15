@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swift_test_scope
 import known_failures
 import swift_package_gate
+import swiftsoup_vendor_gate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +24,7 @@ SOURCE_SUFFIXES = {".swift", ".py", ".sh", ".yml", ".yaml", ".xcconfig"}
 SOURCE_DIRECTORIES = ("AreaChain", "AreaChainTests", "Packages/AreaChainCore", "scripts", ".github", "Config")
 PROFILES = ("auto", "docs", "static", "swift", "ui", "performance", "full", "release")
 # 工程同步组的全部源码/资源、嵌入扩展及构建配置都影响 App 产物，不能按 Swift 后缀缩小范围。
-APP_BUILD_PREFIXES = ("AreaChain/", "AreaChainTests/", "AreaChainWidget/", "AreaChain.xcodeproj/", "Config/")
+APP_BUILD_PREFIXES = ("AreaChain/", "AreaChainTests/", "AreaChainWidget/", "AreaChain.xcodeproj/", "Config/", "ThirdParty/SwiftSoup/")
 APP_BUILD_SCRIPTS = {"scripts/build.sh", "scripts/signing.py"}
 
 
@@ -79,6 +80,8 @@ def changed_files(root=ROOT, base_ref=None):
 def infer_profile(paths, root=ROOT):
     if not paths:
         return "static"
+    if any(swiftsoup_vendor_gate.contains(path) for path in paths):
+        return "swift"
     performance_scopes = {"docs/performance-baselines.json"}
     data, _ = load_performance_manifest(root)
     if isinstance(data, dict) and isinstance(data.get("entries"), list):
@@ -124,9 +127,12 @@ def run_workflow_check():
     return gate("workflow-contract", status, detail, command, duration=duration)
 
 
-def trailing_whitespace_issues(root, paths):
+def trailing_whitespace_issues(root, paths, verified_vendor=None):
     issues = []
+    verified_vendor = swiftsoup_vendor_gate.verified_sources(root, gate) if verified_vendor is None else verified_vendor
     for relative in paths:
+        if relative in verified_vendor:
+            continue
         path = root / relative
         if not path.is_file():
             continue
@@ -141,10 +147,12 @@ def trailing_whitespace_issues(root, paths):
 
 
 def run_diff_check(root, paths, base_ref=None):
+    verified_vendor = swiftsoup_vendor_gate.verified_sources(root, gate)
+    pathspec = ["--", ".", *(f":(exclude,literal){path}" for path in sorted(verified_vendor))] if verified_vendor else []
     commands = []
     if base_ref:
-        commands.append(["git", "diff", "--check", base_ref, "HEAD"])
-    commands.append(["git", "diff", "--check", "HEAD"])
+        commands.append(["git", "diff", "--check", base_ref, "HEAD", *pathspec])
+    commands.append(["git", "diff", "--check", "HEAD", *pathspec])
     outputs = []
     duration = 0.0
     blocked = False
@@ -157,7 +165,7 @@ def run_diff_check(root, paths, base_ref=None):
             blocked = True
         elif code != 0:
             failed = True
-    issues = trailing_whitespace_issues(root, paths)
+    issues = trailing_whitespace_issues(root, paths, verified_vendor)
     status = "blocked" if blocked else ("failed" if failed or issues else "passed")
     return gate("diff-whitespace", status, "\n".join(part for part in outputs if part),
                 commands, issues, duration)
@@ -250,7 +258,8 @@ def run_security_check(root, paths):
 
 
 def run_comment_check(root, paths):
-    selected = [path for path in source_paths(root, paths) if path.suffix == ".swift"]
+    selected = [path for path in source_paths(root, paths) if path.suffix == ".swift"
+                and not swiftsoup_vendor_gate.contains(path.relative_to(root).as_posix())]
     if not selected:
         return gate("comment-contract", "skipped", "当前差异没有 Swift 源码。")
     findings = []
@@ -399,12 +408,16 @@ def run_performance_contract(root, paths, require_measurement=False):
 def run_swiftlint(root, paths, strict=False, package_only=False):
     requested_swift_paths = [path for path in paths if path.endswith(".swift")]
     swift_paths = [path for path in requested_swift_paths if (root / path).is_file()
-                   and not set(Path(path).parts) & swift_package_gate.IGNORED]
+                   and not set(Path(path).parts) & swift_package_gate.IGNORED
+                   and not swiftsoup_vendor_gate.contains(path)]
     executable = shutil.which("swiftlint")
     if executable is None:
         return gate("swiftlint", "blocked", "未找到 swiftlint，无法提供 Swift 静态质量证据。", ["swiftlint"])
     if strict:
         if not swift_paths:
+            if any(swiftsoup_vendor_gate.contains(path) for path in paths) and all(
+                    swiftsoup_vendor_gate.contains(path) for path in requested_swift_paths):
+                return gate("swiftlint", "skipped", "固定SwiftSoup第三方格式不套用自有规则；来源/补丁仍由swiftsoup-vendor独立核验。")
             if requested_swift_paths:
                 return gate("swiftlint", "skipped", "Swift 差异仅包含已删除文件，无可 lint 的源码。")
             return gate("swiftlint", "blocked", "严格 SwiftLint 没有可核对的 Swift 差异；请提供 --base-ref 或变更文件。")
@@ -500,10 +513,18 @@ def run_swift_tests(filters=None, notes=(), root=ROOT, timeout=SWIFT_ROUND_TIMEO
                 issues=issues, duration=total)
 
 
+def required_swift_scope(root, paths, only_testing):
+    required, missing = swift_test_scope.vendor_consumers(root, paths)
+    return sorted(set(only_testing or []) | set(required)), missing
+
+
 def swift_test_checks(root, paths, selected, only_testing):
     """按 profile 选测试：显式范围优先；full/release 才跑全量；其余按变更推导并说明兜底。"""
+    explicit, missing = required_swift_scope(root, paths, only_testing)
+    if missing:
+        return [gate("swift-test-scope", "blocked", "SwiftSoup改动缺少实际Decoder消费者测试，不能只编译通过。", issues=missing)]
     if only_testing:
-        return [run_swift_tests(list(only_testing), root=root)]
+        return [run_swift_tests(explicit, root=root)]
     if selected in ("full", "release"):
         return [run_swift_tests(root=root, timeout=FULL_SWIFT_ROUND_TIMEOUT)]
     is_ui = selected == "ui"
@@ -575,8 +596,11 @@ def overall_status(checks, strict=False):
 
 def plan_report(root, paths, selected, only_testing):
     """只做推导预览：列出将要运行的 Swift 测试类与说明，不构建、不运行测试。"""
+    explicit, missing = required_swift_scope(root, paths, only_testing)
+    if missing:
+        return gate("swift-test-plan", "blocked", "SwiftSoup改动缺少实际Decoder消费者测试，不能只编译通过。", issues=missing)
     if only_testing:
-        plan = {"filters": list(only_testing), "notes": ["显式 --only-testing"], "unresolved": []}
+        plan = {"filters": explicit, "notes": ["显式 --only-testing，保留必需消费者"], "unresolved": []}
     elif selected in ("full", "release"):
         plan = {"filters": None, "notes": ["全量 Swift 测试"], "unresolved": []}
     elif needs_swift_toolchain(selected):
@@ -645,6 +669,7 @@ def run_profile(root, profile, strict=False, base_ref=None, only_testing=None, b
                         f"已确定 {len(paths)} 个变更路径。" + (f" 基线：{base_ref}。" if base_ref else "")),
               run_workflow_check(), run_diff_check(root, paths, base_ref),
               run_performance_contract(root, paths, require_measurement=selected == "performance")]
+    checks.append(swiftsoup_vendor_gate.check(root, paths, gate))
     if selected in ("docs",):
         checks.append(run_comment_check(root, paths))
     elif selected in ("static", "swift", "ui", "performance", "full", "release"):

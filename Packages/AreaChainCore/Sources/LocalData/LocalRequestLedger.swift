@@ -10,8 +10,11 @@ enum LocalRequestKind: String { case task, record, resource, ocr }
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
     static func clipboardRecordReserves(_ object: ObjectRef, in db: Database) throws -> Bool {
-        try Row.fetchOne(db, sql: "SELECT 1 FROM clipboard_records WHERE library=? AND object=?",
-            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
+        try Row.fetchOne(db, sql: """
+            SELECT 1 FROM clipboard_records WHERE library=? AND object=? UNION ALL
+            SELECT 1 FROM clipboard_conversions WHERE library=? AND object=?
+            """, arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString,
+                object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
     }
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         if let recorded = try recordedKind(reference, in: db) { return recorded }
@@ -23,11 +26,21 @@ enum LocalRequestLedger {
             arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString]) != nil {
             return .record
         }
+        if try ClipboardRichJournal.read(reference, in: db, scope: .init(library: reference.library)) != nil { return .record }
         return nil
     }
     static func acceptsRecord(_ request: LocalRecordRequest, in db: Database) throws -> Bool {
         if let kind = try kind(request.reference, in: db), kind != .record { return false }
         let encoded = try RecordSnapshotCoding.encode(request)
+        if let rich = try ClipboardRichJournal.read(request.reference, in: db, scope: .init(library: request.reference.library)) {
+            guard rich.accepted != nil, try RecordSnapshotCoding.encode(rich.proposal.request) == encoded else { return false }
+        }
+        if case .create(let value) = request.mutation,
+           let raw = try Row.fetchOne(db, sql: "SELECT * FROM clipboard_conversions WHERE library=? AND object=?",
+               arguments: [request.reference.library.rawValue.uuidString, value.metadata.reference.object.object.rawValue.uuidString]) {
+            let rich = try ClipboardRichJournal(row: raw, scope: .init(library: request.reference.library))
+            guard rich.accepted != nil, try RecordSnapshotCoding.encode(rich.proposal.request) == encoded else { return false }
+        }
         if let binding = try ClipboardRecordJournal.read(request.reference, in: db, scope: .init(library: request.reference.library)),
            try RecordSnapshotCoding.encode(binding.input.request) != encoded { return false }
         if case .create(let value) = request.mutation,
@@ -69,6 +82,11 @@ enum LocalRequestLedger {
     }
 
     static func validateAll(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+        guard try Row.fetchOne(db, sql: """
+            SELECT 1 FROM clipboard_records p JOIN resource_outputs r ON p.library=r.library AND p.object=r.object
+            UNION ALL SELECT 1 FROM clipboard_conversions c JOIN resource_outputs r ON c.library=r.library AND c.object=r.object
+            UNION ALL SELECT 1 FROM clipboard_conversions c JOIN clipboard_records p ON c.library=p.library AND c.object=p.object LIMIT 1
+            """) == nil else { throw TaskPersistenceError.corruptRecord }
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests")
         while let row = try cursor.next() {
             try cancellation?.check()

@@ -18,6 +18,7 @@ struct CoreDocumentEditor: View {
     @Bindable var editor: CoreDocumentEditorSession
     let actions: CoreDocumentEditorActions
     var readOnly = false
+    var allowsLocationOpen = true
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -81,7 +82,7 @@ struct CoreDocumentEditor: View {
             }.disabled(readOnly || index + 1 == editor.document.blocks.count)
             DaybookIconButton(systemName: "scope", label: "content.location.open", size: .inline) {
                 actions.locate(.block(block.id))
-            }
+            }.disabled(!allowsLocationOpen)
             DaybookIconButton(systemName: "minus.circle", label: "content.block.remove", size: .inline) {
                 actions.apply(.removeBlock(block.id))
             }.disabled(readOnly)
@@ -91,7 +92,7 @@ struct CoreDocumentEditor: View {
     @ViewBuilder private func content(_ block: ContentBlock) -> some View {
         switch block.content {
         case .table(let table):
-            CoreDocumentTableEditor(editor: editor, block: block.id, table: table, actions: actions, readOnly: readOnly)
+            CoreDocumentTableEditor(editor: editor, block: block.id, table: table, actions: actions, readOnly: readOnly, allowsLocationOpen: allowsLocationOpen)
         case .reference(_, let relation):
             HStack {
                 Button { actions.openReference(relation) } label: {

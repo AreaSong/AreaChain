@@ -125,7 +125,8 @@ final class ResourceOutputJournalStore: Sendable {
     private func outputIsFree(_ output: ContentVersionRef, in db: Database) throws -> Bool {
         guard try !LocalRequestLedger.clipboardRecordReserves(output.object, in: db) else { return false }
         let args: StatementArguments = [scope.library.rawValue.uuidString, output.object.object.rawValue.uuidString, output.contentRevision.rawValue.uuidString]
-        return try Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=? AND version=?", arguments: args) == nil &&
+        return try !LocalRequestLedger.clipboardRecordReserves(output.object, in: db) &&
+            Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=? AND version=?", arguments: args) == nil &&
             Row.fetchOne(db, sql: "SELECT 1 FROM resource_versions WHERE library=? AND object=? AND revision=?", arguments: args) == nil
     }
     private func qualify(_ reference: CommitRequestRef) throws {
@@ -279,6 +280,7 @@ extension ResourceOutputJournalStore {
                     return try prior.snapshot(in: db, scope: scope)
                 }
                 guard try LocalRequestLedger.kind(input.reference, in: db) == nil,
+                      try LocalRequestLedger.clipboardRecordReserves(input.record.metadata.reference.object, in: db) == false,
                       try Row.fetchOne(db, sql: """
                         SELECT 1 FROM objects WHERE library=? AND object=? UNION ALL SELECT 1 FROM clipboard_records WHERE library=? AND object=?
                         UNION ALL SELECT 1 FROM resource_outputs WHERE library=? AND object=?
@@ -356,6 +358,55 @@ extension ResourceOutputJournalStore {
                     after?.request.rawValue.uuidString ?? "", limit + 1])
             let items = try rows.prefix(limit).map { try ResourceOutputJournalRecord(row: $0, scope: scope).clipboardSnapshot(in: db, scope: scope) }
             return .init(items: items, next: rows.count > limit ? items.last?.input.reference : nil)
+        }
+    }
+}
+
+extension ResourceOutputJournalStore {
+    func prepareRich(_ proposal: ClipboardRichProposal) throws -> ClipboardRichPreparation {
+        guard proposal.reference.library == scope.library else { return .rejected(.scopeMismatch) }
+        do {
+            switch try auditedWrite({ try ClipboardRichJournal.prepare(proposal, in: $0, scope: scope) }) {
+            case .committed(let row): return .prepared(row)
+            case .indeterminate: return .indeterminate(proposal.reference)
+            }
+        } catch is OutputJournalMismatch { return .rejected(.requestIdentityMismatch) }
+    }
+    func acceptRich(_ value: ClipboardRichAcceptance) throws -> ClipboardRichPreparation {
+        guard value.proposal.reference.library == scope.library else { return .rejected(.scopeMismatch) }
+        do {
+            switch try auditedWrite({ try ClipboardRichJournal.accept(value, in: $0, scope: scope) }) {
+            case .committed(let row): return .prepared(row)
+            case .indeterminate: return .indeterminate(value.proposal.reference)
+            }
+        } catch is OutputJournalMismatch { return .rejected(.requestIdentityMismatch) }
+    }
+    func readRich(_ ref: CommitRequestRef) throws -> ClipboardRichSnapshot? {
+        try qualify(ref)
+        return try queue.read { db in
+            try validate(db); return try ClipboardRichJournal.read(ref, in: db, scope: scope)?.snapshot(in: db, scope: scope)
+        }
+    }
+    func richPage(_ limit: Int, after: CommitRequestRef?) throws -> ClipboardRichPage {
+        try pageBounds(limit, after: after)
+        return try queue.read { db in
+            try validate(db)
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT * FROM clipboard_conversions WHERE library=? AND (invocation>? OR (invocation=? AND request>?))
+                ORDER BY invocation,request LIMIT ?
+                """, arguments: [scope.library.rawValue.uuidString, after?.invocation.rawValue.uuidString ?? "",
+                    after?.invocation.rawValue.uuidString ?? "", after?.request.rawValue.uuidString ?? "", limit + 1])
+            let items = try rows.prefix(limit).map { try ClipboardRichJournal(row: $0, scope: scope).snapshot(in: db, scope: scope) }
+            return .init(items: items, next: rows.count > limit ? items.last?.proposal.reference : nil)
+        }
+    }
+    func resolveRich(_ ref: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? {
+        try qualify(ref)
+        return try queue.read { db in
+            try validate(db)
+            if let row = try ClipboardRichJournal.read(ref, in: db, scope: scope) { return try row.snapshot(in: db, scope: scope).publication }
+            if try LocalRequestLedger.kind(ref, in: db) != nil { return .rejected(.requestIdentityMismatch) }
+            return nil
         }
     }
 }

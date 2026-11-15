@@ -67499,13 +67499,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This action archives the selected original bytes. It does not run HTML or download external content. Editable conversion is not included yet."
+            "value": "Archive original keeps the selected HTML or RTF bytes unchanged; that action does not create an editable record."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此操作仅归档明确选中的原始字节，不执行 HTML 或下载外部内容。可编辑转换尚未接入。"
+            "value": "归档原件只保留所选 HTML 或 RTF 原始字节，该动作不生成可编辑记录。"
           }
         }
       }
@@ -67538,6 +67538,567 @@
           "stringUnit": {
             "state": "translated",
             "value": "已归档原格式，尚未转换。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep an HTML or RTF original and prepare an editable record."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留 HTML 或 RTF 原件，并生成可编辑记录。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.processing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeping the original and preparing the record…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保留原件并准备记录…"
+          }
+        }
+      }
+    },
+    "clipboard.rich.originalOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original is registered; conversion has not completed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原件已登记，转换尚未完成。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.archiveUncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the original retention result before continuing conversion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先核对原件保留结果，再继续转换。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original kept. Choose the listed changes before creating the record."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原件已保留。请明确选择接受所列变化后生成记录。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.blocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original kept. This content cannot yet be converted reliably; no record was created."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原件已保留。当前无法可靠转换这些内容，尚未生成记录。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.uncertain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The conversion result needs checking. Keep and retry the original request."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转换结果待核对，请核对或重试原操作。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversion could not be completed. Original and record results are shown separately."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能完成转换。原件与记录的结果分别显示。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original and editable record saved, with a fixed source reference."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原件与可编辑记录已保存，记录包含固定来源引用。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.listed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversion proposals loaded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已载入转换提案。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.originalPreserved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original bytes stay unchanged. The editable record uses the proposed structure."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始字节保持不变，可编辑记录使用提案中的结构。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.unverified": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the saved record result before opening."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先核对记录保存结果再打开。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editable conversions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可编辑转换"
+          }
+        }
+      }
+    },
+    "clipboard.rich.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview the proposed record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览记录结构"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.convert": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep original and create editable record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留原件并生成可编辑记录"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.convert-original": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert retained original"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转换已保留原件"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.conversions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh conversions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新转换提案"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.more-conversions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More proposals"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多提案"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.accept-conversion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept selected changes and save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接纳所选变化并保存"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.conversion-resolve": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check conversion result"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核对转换结果"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.conversion-retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry original conversion"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试原转换"
+          }
+        }
+      }
+    },
+    "clipboard.rich.action.open-conversion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open editable record"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开可编辑记录"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.inlineFormatting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inline styles, fonts or colors will use ordinary text styling."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "行内样式、字体或颜色将改用普通文字样式。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.hyperlink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original link interaction is not retained; its address remains in the original."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不保留原链接交互，链接地址仍保存在原件中。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images are not read or downloaded; their original descriptions remain in the original."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不读取或下载图片，原图描述仍保存在原件中。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.nestedStructure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nested levels will use the available flat structure."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "嵌套层级将转换为当前可用的平面结构。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.tableSpan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merged or complex table structure cannot be retained exactly."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法原样保留合并单元格或复杂表格结构。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.layout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layout, alignment or spacing will use this app’s document style."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "布局、对齐或间距将使用本应用的正文样式。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.activeContent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scripts, event handlers or embedded interaction will be omitted and never executed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "脚本、事件或嵌入交互将被省略，不会执行。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.unknownFeature": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some content cannot be interpreted reliably; record creation is blocked."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分内容尚不能可靠解释，不能生成转换记录。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.invalidEncoding": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text encoding is uncertain or conflicting; conversion is blocked."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字编码不明确或冲突，不能可靠转换。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.parseRepair": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source structure needs review; complete preservation is not confirmed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源结构需要核对，尚不能确认完整保留。"
+          }
+        }
+      }
+    },
+    "clipboard.rich.issue.budget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversion exceeds the current processing budget; the original is kept."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转换超出当前处理预算，原件仍保留。"
           }
         }
       }

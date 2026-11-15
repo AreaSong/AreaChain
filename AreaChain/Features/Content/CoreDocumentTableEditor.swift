@@ -8,6 +8,7 @@ struct CoreDocumentTableEditor: View {
     let table: DocumentTable
     let actions: CoreDocumentEditorActions
     var readOnly = false
+    var allowsLocationOpen = true
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -42,7 +43,8 @@ struct CoreDocumentTableEditor: View {
                 set: { actions.apply(.setCell(block, row: row, column: cell.column, text: $0)) }),
                 placeholder: L10n.string("content.table.cell", locale: locale), submit: actions.save)
                 .frame(width: DaybookMetrics.inputHeight * 4, height: DaybookMetrics.inputHeight * 2) }
-            Button("content.location.open") { actions.locate(position) }
+            Button("content.location.open") { actions.locate(position) }.disabled(!allowsLocationOpen)
+                .accessibilityIdentifier("content.table.location." + row.rawValue.uuidString + "." + cell.column.rawValue.uuidString)
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
         }
         .id(position)

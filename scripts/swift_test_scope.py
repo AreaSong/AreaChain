@@ -8,6 +8,7 @@
 
 from pathlib import Path
 import re
+import swiftsoup_vendor_gate
 
 
 TEST_TARGET = "AreaChainTests"
@@ -27,6 +28,7 @@ SMOKE_SUITES = (
 MEMBER_FILE_LIMIT = 30
 # 测试支持文件（夹具）只再展开一跳：测试 → 夹具 → 被测类型。
 SUPPORT_HOPS = 2
+VENDOR_CONSUMER = "CoreClipboardRichDecoderTests"
 
 # 顶层声明只看不缩进的行；嵌套类型不能作为 -only-testing 的独立标识。
 _TYPE_DECLARATION = re.compile(r"^(?![\s/])[^\n]*?\b(?:struct|class|enum|actor|protocol)\s+([A-Za-z_]\w*)", re.M)
@@ -158,6 +160,16 @@ class TestIndex:
         return found
 
 
+def vendor_consumers(root, paths):
+    if not any(swiftsoup_vendor_gate.contains(path) for path in paths):
+        return [], []
+    index = TestIndex(root)
+    existing = set().union(*(test_suites(text) for text in index.tests.values()))
+    if VENDOR_CONSUMER not in existing:
+        return [], [f"{TEST_TARGET}/{VENDOR_CONSUMER}"]
+    return [f"{TEST_TARGET}/{VENDOR_CONSUMER}"], []
+
+
 # 扩展成员里这些名字太通用（协议要求或 SwiftUI/AppKit 惯用名），按名字找会误命中大量测试。
 _GENERIC_MEMBERS = {"body", "init", "description", "debugDescription", "hash", "encode", "makeNSView",
                     "updateNSView", "makeCoordinator", "sizeThatFits", "layout", "draw", "value", "state",
@@ -229,14 +241,25 @@ def _plan_file(index, path, ui_mode):
 def plan_swift_tests(root, paths, ui_mode=False):
     """返回 {"filters": [...], "notes": [...], "unresolved": [...]}；filters 为空表示无需运行测试。"""
     # 共享包由唯一门禁单独发现/执行，不作为 App UI 测试的零推导豁免。
-    swift_paths = sorted(p for p in paths if p.endswith(".swift") and not p.startswith("Packages/AreaChainCore/"))
+    vendor_paths = [p for p in paths if swiftsoup_vendor_gate.contains(p)]
+    swift_paths = sorted(p for p in paths if p.endswith(".swift") and not p.startswith("Packages/AreaChainCore/")
+                         and not swiftsoup_vendor_gate.contains(p))
     resources = sorted(p for p in paths if p.startswith(SOURCE_ROOT + "/") and not p.endswith(".swift"))
     unresolved = sorted(p for p in paths if p.endswith(".xcodeproj/project.pbxproj"))
     notes = [f"{p}：工程配置变更无法映射到测试" for p in unresolved]
-    if not swift_paths and not resources:
+    if not swift_paths and not resources and not vendor_paths:
         return {"filters": [], "notes": notes, "unresolved": unresolved}
     index = TestIndex(root)
     suites, direct = set(), set()
+    required, missing = vendor_consumers(root, paths)
+    if missing:
+        unresolved.extend(vendor_paths)
+        notes.append("SwiftSoup改动缺少必须运行的实际Decoder消费者测试：" + ", ".join(missing))
+    else:
+        suites.update(item.split("/", 1)[1] for item in required)
+        direct.update(suites)
+        if vendor_paths:
+            notes.append("固定SwiftSoup来源/补丁/包装改动运行实际Decoder消费者测试。")
     for path in resources:
         found = index.mentioning(Path(path).name)
         if found:

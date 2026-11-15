@@ -16,6 +16,7 @@
 		ACCORETSTBUILD000000003 /* ApplicationCore in Frameworks */ = {isa = PBXBuildFile; productRef = ACCOREPRODUCT000000000003 /* ApplicationCore */; };
 		ACCOREAPPBUILD000000004 /* LocalData in Frameworks */ = {isa = PBXBuildFile; productRef = ACCOREPRODUCT000000000004 /* LocalData */; };
 		ACCORETSTBUILD000000004 /* LocalData in Frameworks */ = {isa = PBXBuildFile; productRef = ACCOREPRODUCT000000000004 /* LocalData */; };
+		ACRICHSOUPBUILD000000001 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = ACRICHSOUPPRODUCT00000001 /* SwiftSoup */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +84,7 @@
 				ACCOREAPPBUILD000000002 /* Domain in Frameworks */,
 				ACCOREAPPBUILD000000003 /* ApplicationCore in Frameworks */,
 				ACCOREAPPBUILD000000004 /* LocalData in Frameworks */,
+				ACRICHSOUPBUILD000000001 /* SwiftSoup in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -162,6 +164,7 @@
 					ACCOREPRODUCT000000000002 /* Domain */,
 					ACCOREPRODUCT000000000003 /* ApplicationCore */,
 					ACCOREPRODUCT000000000004 /* LocalData */,
+				ACRICHSOUPPRODUCT00000001 /* SwiftSoup */,
 			);
 			productName = AreaChain;
 			productReference = A1APPF0000000000000001 /* AreaChain.app */;
@@ -252,7 +255,7 @@
 			productRefGroup = A1PROD0000000000000001 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			packageReferences = (ACCOREPACKAGE000000000001 /* AreaChainCore */, );
+			packageReferences = (ACCOREPACKAGE000000000001 /* AreaChainCore */, ACRICHSOUPPACKAGE00000001 /* SwiftSoup */, );
 			targets = (
 				A1TARG0000000000000001 /* AreaChain */,
 				A1TARG0000000000000003 /* AreaChainWidget */,
@@ -324,13 +327,17 @@
 
 /* Begin XCLocalSwiftPackageReference section */
 		ACCOREPACKAGE000000000001 /* AreaChainCore */ = {isa = XCLocalSwiftPackageReference; relativePath = Packages/AreaChainCore; };
+		ACRICHSOUPPACKAGE00000001 /* SwiftSoup */ = {isa = XCLocalSwiftPackageReference; relativePath = ThirdParty/SwiftSoup; };
 /* End XCLocalSwiftPackageReference section */
+
+
 
 /* Begin XCSwiftPackageProductDependency section */
 		ACCOREPRODUCT000000000001 /* CoreContracts */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = CoreContracts; };
 		ACCOREPRODUCT000000000002 /* Domain */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = Domain; };
 		ACCOREPRODUCT000000000003 /* ApplicationCore */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = ApplicationCore; };
 		ACCOREPRODUCT000000000004 /* LocalData */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = LocalData; };
+		ACRICHSOUPPRODUCT00000001 /* SwiftSoup */ = {isa = XCSwiftPackageProductDependency; package = ACRICHSOUPPACKAGE00000001 /* SwiftSoup */; productName = SwiftSoup; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */

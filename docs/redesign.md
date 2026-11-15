@@ -22,7 +22,7 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 | 独立图片分支 | 外树codex/image-processing已提交657c43f且clean，本次保原两image提交并整合其源；旧image build证据留外树，主目录平台旧build保留不覆盖 |
 | 图片查看器接续 | 整合基线bd4eed3后，原资源预览增加只读viewport/7统一动作、固定full读取与来源gallery；viewer原profile/depth与editor工作像素已分离。新raw联合37方法63实例、独立Input1及新62943实物/00BE合成CUA完成，详见下文；精确本地保存以Git记录为准。无资源/草稿/schema或真实屏幕权限改动，旧48821未运行 |
 | 图片交付接续 | 原预览/编辑唯一面板接9统一交付动作，JPEG显式参数、进程内unknown保护及用户已确认的冲突停止重试；最终限定服务/原生/沙盒合成CUA见[图片交付接续](#图片复制与导出的接续状态)，生产及跨重启交付恢复未完成 |
-| 剪贴板接续 | PNG资源/fixed正文引用首链与纯文本Record字面保留、编辑搜索、清历史及正常重开已完成限定验收，最新包504与App/CUA见[纯文本单元](#剪贴板纯文本正式记录的接续状态)，原PNG证据见[资源单元](#剪贴板正式保留的接续状态)；HTML/RTF/多文件、监听/贴回/同步等完整迁移仍未完成 |
+| 剪贴板接续 | PNG/fixed引用、纯文本Record、HTML/RTF原Data归档及默认原件+可编辑Record转换已在声明范围完成限定验收；最新[富文本单元](#剪贴板富文本转换的接续状态)含核心509/真实动作/原生与normal重开CUA。RTF table/list等仍阻断，更多格式/多文件/监听贴回同步及生产迁移未完成 |
 | HTML/RTF原格式接续 | 从b1a2c59沿原Clipboard页增加显式所选Data归档，包/schema不变；服务15方法33实例、原生8状态/Input1及自身沙盒原件/引用/清历史/正常重开导出字节闭环已验，见[本单元](#剪贴板html与rtf原格式归档的接续状态)。默认原件＋可编辑记录已确认、转换待实现 |
 | 下一项实质工作 | 保留整合分支历史与main引用813d9f5，不FF/push/install。真实screenScope仍待答，不load/枚举/捕屏/TCC；整体后续按已定目标继续 |
 
@@ -48,11 +48,44 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 最终静态8项通过（含391脚本），严格变更Swift lint通过，28个变更文案键中英/格式参数齐全；见 `build/delivery-final-static.json` 与 `delivery-final-lint.json`。最后仅更新本文证据后另核workflow/diff；Swift与资源自最终有效测试后未变。独立只读复核与精确提交清单以最终交付记录为准，构建/测试/受限沙盒实操不等于生产、安装或发行。
 
+### 剪贴板富文本转换的接续状态
+
+从已提交原格式归档 `4d49a9c1f8656dc9686aa143dcd42728b125e3dc` clean基线接续，main仍保留813d9f5。用户已确认默认原件+可编辑Record+fixed来源引用；同一完整命令在声明支持范围内零loss时自动保存明确接纳事实并发布，不要求额外确认。有loss须精确选择全部具体ID，无选择不发布有损Record；未知语义、编码不明确或预算不足阻断，不能force或自动全降纯文本。
+
+共享结果/提案/接纳契约只用Foundation/CoreContracts/Domain，parser不得注入引用；完整Record请求一次追加fixed原件引用。schema11同库clipboard_conversions保存不可变原观测/source完整descriptor/result/版本/issue/Record请求与一次性接纳事实，复用原私有队列/IMMEDIATE审计/ledger和Record聚合，不造Saga。source还核原clipboard producer完整观测。loss IDs只准ASCII稳定语法，NFC/NFD/Kelvin等价不能伪装精确接纳；rich/plain Record/resource三对跨表target矛盾由原ledger反向准入统一拒绝，Resource同类多version合法。旧10从4d49a9c完整SQL生成非空合成库，main/WAL/受管bytes拒旧保原件，不真实迁移。
+
+54291与28933两轮helper前置因throw/rethrows写法编译失败，0测试执行、原源身份均一致；集中修后75068实际包509/509全过，零失败跳过未到达，272文件源1f7b48b1…前后同，见 `build/clipboard-rich-package-third.json`。新5方法覆盖synthetic手工结构的未接纳/旁路拒绝、loss精确选择/blocking、原请求关库重开/后编辑不降、三对canonical+索引一致矛盾篡改及真实旧10拒准入保原件；synthetic只证明耐久边界，不称实际parser成立。
+
+HTML固定上游SwiftSoup2.14.3/e7f85f4d，因公开API不能枚举完整错误而显式vendor：保原MIT/source hash，仅两处只读诊断/片段跟踪补丁，算法未改，不修改下载缓存或反射；本地manifest只包装library。App Services独占parser，AreaChainCore不增加依赖或平台import。HTML仅内存bytes/string，不WebKit/系统HTML importer/URL重载，不抓取图片或执行script；支持实际测试到的标题、段落、quote、pre/code、列表与基础矩形文字表格，其他按具体loss/blocking处理。诊断达到容量与真正截断分开，不用严格闭合预检缩小合法HTML。
+
+RTF先有界token审查，再明确RTF Data decoder；当前支持识别的ansi1252/Unicode控制、段落及实际返回的headerLevel。table/list/textBlocks、对象/字段/图片/二进制、未知控制词或未证实编码仍blocking；强调/字体/布局等显式列变化。它不是完整RTF无损或全部RTF结构已实现；完整目标保留为后续能力，不以当前有限支持重定义整体验收。
+
+首App13944实际6方法5pass/1fail：两个synthetic Session真pass，唯一parser结构例将合法implicit混合HTML诊断误作阻断。按DOM/诊断语义窄修不收紧合法HTML；33320仅新增Parser断言keypath/rethrows宏错误、编译0运行。45960真实14方法15实例全过、1731/1ca03a99无漂移；之后parser三个长行只换行，逆向重建SHA精确等原前像，见 `build/clipboard-rich-parser-format-equivalence.json`，不把旧hash称格式后快照。Session随后集中修lost prepare后zero-loss接纳意图、known rejected释放未知保护、accepted不可nil回退、recover成功ACK自身代次/late输入保留等，并加故障对照。
+
+真实动作29174实际16方法17实例全过，1733源无漂移，见 `build/clipboard-rich-integration-first-evidence.json`。包括实际HTML无损完整convert一命令自动accept+Record/fixed来源、有损未选不发/错ID拒绝→精确loss完整命令、真实表格定位/编辑与原请求重开不降；另含parser及Session故障矩阵，不将不同层统计相加冒充一次全量。
+
+原页新增8个rich统一动作，共28个剪贴板核心动作；选择区显示友好双语变化与独立机器ID，不把engine detail展示为实现说明。只读提案预览复用CoreDocumentEditor，未发布block与table cell都禁定位，原消费者默认定位保持；fresh durable accepted选择优先按持久事实勾选。61266 native红为测试用perform对象getter读Bool得到nil，原前像完整保存在integration-pre，未丢弃；改为既有KVC标量桥接、不放宽断言，37595真实四语言/主题参数各正常/最小两尺寸共8状态全过。21529实际Input1/1通过：disabled cell press不触locate，原消费者省略新flag默认导航到正确cell。见 `build/clipboard-rich-native-render-evidence.json`、`clipboard-rich-native-input-evidence.json`；两PNG已view，顶部图不称下方恢复区全可见，AX另证checked/disabled与布局。
+
+78060同源interactive实际0，exe6894c920/dylib509ecbdf经Info/双编译身份/签名核验，仅sandbox/get-task-allow。新94A9498A…Support/schema11会话中，HTML按钮组合先保原件与两项activeContent/image提案，实际Record页0；只选一项Accept仍disabled，全选两精确ID显式接纳后Record1。预览是原文paragraph+fixed来源，不渲染HTML；正式Record打开后加EDITED_RICH_QA并Save，普通搜索1/1，固定HTML原件只显示metadata/不支持预览，不执行来源script或外链。另RTF完整convert命令零loss直接Record2，无第二次确认，真实é/中文及命令样字面两段可编辑。
+
+清历史UI为0，PID6583正常quit/exit0后fresh7073同marker重开，conversions发现原HTML4E72E7C4/59C976C3及RTFD0C6E960/FE27B45D，fresh accepted两个checkbox仍checked+disabled，记录先未核对。Check/完整conversion-retry与RTF原retry只沿原请求，HTML打开仍含后编辑marker，RTF两段未改；再normalquit0并发CUA completion。工具AX stale与一次SCK -3812刷新恢复，只按实际操作事实解释，不作业务失败或App真实截图平台证据。CoreGraphics PDF探测warning保留。
+
+最后immutable只读schema11/WAL0：2原件Resource/2版本/2Record/2Document/2转换提案/2resource outputs/5requests（两归档、两创建、一后编辑），Task/OCR/plain clipboard binding/image draft均0。14表重开前后逐值全等。原HTML312B/SHA779e8d4b…与RTF87B/SHA8244d357…等原归档Data，完整fixed descriptor/producer观测/原创建ledger input均匹配；HTML接纳两ID、RTF接纳[]，当前HTML保留后编辑、原创建结果未覆盖它。最终DB只读前后SHA同，1733消费源无漂移，见 `build/clipboard-rich-cua-final-evidence.json`、`clipboard-rich-cua-baseline.json`。正常退出重开不称强杀/断电恢复。
+
+运行后仅追加vendor两patch hash元数据、门禁/文档以及自有两处格式：RichProposal guard去冗余外括号、schema表名集合换行，表达式结合/字面值不变，精确diff/前后SHA见 `build/clipboard-rich-own-format-equivalence.json`。已有509/1733/CUA均指各自原快照，不冒称格式后重跑；最终受影响编译、vendor质量门禁/脚本反例、static/lint和完整Git清单由最终交付记录核实。
+
+最后82273普通配置/格式后受影响Core编译和签名通过、strict自有Swift lint通过。首final-static仅因固定上游原码行尾空白失败，原 `build/clipboard-rich-final-static.json` 与first原样留存；没有修改vendor字节迎合风格。门禁沿已独立hash验证的精确source名单分别处理tracked literal pathspec与untracked空白，自有/包装/未知或篡改源码不豁免。16个真实git反例与全407脚本通过，mock调度只证明vendor-only必选App/Decoder消费者，不冒称新增App运行。
+
+89238最终static九项全部passed，407脚本实际8.490秒（步骤8.608秒），最后workflow及精确vendor-aware diff通过，见 `build/clipboard-rich-final-static-fixed.json`、`clipboard-rich-final-lint.json`、`clipboard-rich-final-diff.json`。生产编译前后实际App/Core/vendor消费输入无漂移；与旧运行前像的差异只有两处已逆向重建原SHA的等价格式及UPSTREAM增加patchedSHA字段，见 `build/clipboard-rich-final-product-identity.json`，不把旧509/1733/CUA称格式后重跑。最终文档事实后另核workflow/diff与完整manifest，包含vendor原许可证、独立来源信任锚、App/核心/脚本全部依赖，不纳入build/QA库/个人配置。
+
+
+仅自有QA命名板/普通合成库，不general/TCC/真实数据/密钥云/安装发布；当前HTML支持与有限RTF不是全部富文本支持完成。RTF复杂结构、更多HTML/CSS/嵌入资源映射、RTFD/多文件、完整历史、监听排除、复制/真实贴回及同步仍属于后续整体范围。build/QA库/个人配置不入提交，不push/install/main移动。
+
 ### 剪贴板HTML与RTF原格式归档的接续状态
 
 2026-11-15 从纯文本单元 `b1a2c598eccd0b9e8a351c32d879a156c8649962` clean基线接续，仅App扩显式html/rtf原Data归档，复用ClipboardRetentionPort及原Resource请求/版本，包/schema10均未改。原Clipboard页共20统一动作（PNG9/文字8/原格式3）；format必填，不猜表示优先级，不经String重编码。PNG与文本Record原路径保持。
 
-用户已明确确认富文本默认目标为“原件＋可编辑记录，并保留来源引用”；有损转换须列出损失并明确选择，完整命令可表达接受，无需额外强制表单。该默认转换尚未实现，本单元只是显式原格式归档，不代替后续转换、多文件、RTFD、全局监听/贴回/同步或生产范围。HTML仅保本次表示bytes，不执行脚本/下载外链，也不声称网页完整离线。
+用户已明确确认富文本默认目标为“原件＋可编辑记录，并保留来源引用”；有损转换须列出损失并明确选择，完整命令可表达接受，无需额外强制表单。该默认转换在本历史单元时尚未实现，后续限定接线见[富文本单元](#剪贴板富文本转换的接续状态)；本历史单元只是显式原格式归档，不代替后续转换、多文件、RTFD、全局监听/贴回/同步或生产范围。HTML仅保本次表示bytes，不执行脚本/下载外链，也不声称网页完整离线。
 
 首服务52252真实15方法33参数实例通过/0跳过（新Original4方法7实例及既有PNG/Text回归），1644文件/e1ad8c13前后无漂移；见 `build/clipboard-original-services-evidence.json`。覆盖同item HTML/RTF/PNG/plain各取所选Data、UTF16 BOM/原0xe9/RTF转义、缺/空/预算/读中变板拒、完整命令与fixed正文引用清历史真关库重开、prepare未知/发布失败原request恢复及晚输入保护。未重复包504，不拿未变共享包证据冒作新App已测。
 

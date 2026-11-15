@@ -19,8 +19,8 @@ class BuildCommandTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         (self.root / "bin").mkdir()
         shutil.copy2(BUILD_SCRIPT, self.root / "scripts/build.sh")
-        # 默认前台守护要用到这两个脚本；守护只认 QA 标识且只激活已运行的应用，夹具里不会切换真实前台。
-        for helper in ("swift_test_scope.py", "keep_front.py"):
+        # 复制路由脚本及其固定vendor依赖；守护只认QA标识，夹具不会切换真实前台。
+        for helper in ("swift_test_scope.py", "swiftsoup_vendor_gate.py", "keep_front.py"):
             shutil.copy2(BUILD_SCRIPT.parent / helper, self.root / "scripts" / helper)
         self.trace = self.root / "trace.jsonl"
         common = (

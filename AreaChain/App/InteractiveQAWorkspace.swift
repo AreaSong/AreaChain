@@ -50,6 +50,10 @@ import SwiftUI
             clipboard: CoreClipboardSession(port: opened, library: library, commandBuffer: tasks.commandBuffer,
                 reader: try .init(name: descriptor.bundleIdentifier + ".clipboard." + descriptor.sessionID.uuidString),
                 records: CoreClipboardRecords(port: opened, library: library, commandBuffer: tasks.commandBuffer)))
+        if let clipboard = workspace.clipboard {
+            workspace.installClipboardRich(.init(port: opened, resources: opened, clipboard: clipboard,
+                decoder: { try CoreClipboardRichDecoder.decode(bytes: $0, mediaType: $1) }))
+        }
         navigation.selectedTab = .allItems
         tasks.installReconnect { [weak self] in
             guard let self else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
@@ -75,6 +79,7 @@ import SwiftUI
             self.workspace.resourceDelivery?.replaceResources(next)
             try self.workspace.clipboard?.replacePort(next)
             try self.workspace.clipboard?.records?.replacePort(next)
+            try self.workspace.clipboard?.rich?.replace(port: next, resources: next)
             self.imageEdits.publications?.replacePort(next)
             self.imageEdits.draftPersistence?.replacePort(next)
             self.workspace.replaceObjectPort(next)
