@@ -54,7 +54,9 @@ AreaChain 的目标是覆盖个人内容管理与桌面效率工具的全能工�
 
 从 `0be38e8` 接续。普通合成工作台可显式获取登记网页的静态正文和必要图片，留原网址、最终网址、采集时间及缺项。已发布离线版本按提交顺序追加，保手工标题、备注及旧固定引用。现页可停止活动请求，保耐久准备和提交事实。核对和重试按原请求办理，已发布版本可反查其原请求。固定图片沿原资源预览打开并回同一离线版本。全库搜索可找到每个收藏最新已保存正文。见[实现边界](architecture.md#离线收藏正文和固定图片)及[操作示例](usage.md#离线收藏)。
 
-用户已授权实现公开 HTTP(S) 的显式抓取并使用合成输入验证。按锁定的 SwiftNIO 2.100.0 与 NIOSSL 2.32.0 编译真实平台适配器。独立检查实际 checkout 与 workspace 的锁一致，锁定版本的许可证和 NOTICE 随 App 打包。网络测试使用登记响应、注入的 DNS/连接与无网 EmbeddedChannel，验证同名 TLS ClientHello、非空合成证书链实际被本机离线系统信任拒绝、危险报文分帧、非公开地址拒绝和连接取消结算。本轮未发真实业务网络请求，未进行真实 TLS 正向握手或网站覆盖验证，也未启用 App 网络权限、日用抓取装配、安装或发布。
+用户已授权实现公开 HTTP(S) 的显式抓取并使用合成输入验证。按锁定的 SwiftNIO 2.100.0 与 NIOSSL 2.32.0 编译真实平台适配器。独立检查实际 checkout 与 workspace 的锁一致，锁定版本的许可证和 NOTICE 随 App 打包。网络测试使用登记响应、注入的 DNS/连接与无网 EmbeddedChannel，验证同名 TLS ClientHello、非空合成证书链实际被本机离线系统信任拒绝、危险报文分帧、非公开地址拒绝和连接取消结算。本轮未发真实业务网络请求，未验证真实套接字拨号及网站覆盖，也未启用 App 网络权限、日用抓取装配、安装或发布。
+
+在 `db0bacb` 后补验双端无网 TLS。双端 NIOSSL 确认协商版本，客户端实际识别对端证书，服务端收到包含原主机名的 HTTP 请求，客户端经过原响应解析器得到精确正文。用同一合成链换错主机时关闭连接，服务端未收到 HTTP 请求。测试临时证书只在当前测试的 SecTrust 对象使用，生产继续使用系统信任。正向证据限测试锚，系统默认根的外部证书链及实际套接字连接仍待验收。补充定向 7 方法、7 实例通过。首次补验因间接 NIO 事件类型测试链接失败，未执行用例，后改用既有 NIOSSL 公开接口取证。补验与末次普通编译唯一输入差异是该测试夹具。见 `build/bookmark-offline-tls-summary.json`、`build/bookmark-offline-tls-qa.log` 与 `build/bookmark-offline-tls-build.log`。
 
 最终共享包门禁执行 585 项且全部通过。实际链接的 schema18 和 schema19 互开合成资料库均返回 `unsupportedStore`。持有只读 WAL 快照时主库、WAL 与 SHM 的摘要前后一致，原收藏创建请求字节保持一致。schema19 的样例含已发布离线版本。见 `build/bookmark-offline-delivery-gate.json` 与 `build/bookmark-offline-delivery-compat.json`。
 

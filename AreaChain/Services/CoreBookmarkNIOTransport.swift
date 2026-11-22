@@ -60,11 +60,14 @@ enum CoreBookmarkNIOTransport {
         _ = try remaining(deadline)
         guard let peer = channel.remoteAddress, let address = peer.ipAddress.flatMap(CoreBookmarkAddress.init),
               address == hop.address, peer.port == hop.url.port else { throw CoreBookmarkFetchError.deniedAddress }
-        let headers = HTTPHeaders([("Host", hop.url.authority), ("Accept-Encoding", "identity"), ("Connection", "close")])
-        let request = HTTPRequestHead(version: .http1_1, method: .GET, uri: hop.url.requestTarget, headers: headers)
-        channel.write(HTTPClientRequestPart.head(request), promise: nil)
+        channel.write(HTTPClientRequestPart.head(requestHead(for: hop.url)), promise: nil)
         channel.writeAndFlush(HTTPClientRequestPart.end(nil), promise: nil)
         return try await result.get()
+    }
+
+    static func requestHead(for url: CoreBookmarkHTTPAddress) -> HTTPRequestHead {
+        let headers = HTTPHeaders([("Host", url.authority), ("Accept-Encoding", "identity"), ("Connection", "close")])
+        return .init(version: .http1_1, method: .GET, uri: url.requestTarget, headers: headers)
     }
 
     static func headerLimits() -> NIOHTTPDecoderLimitConfiguration {
@@ -75,7 +78,7 @@ enum CoreBookmarkNIOTransport {
         return limits
     }
 
-    private static func tlsContext() throws -> NIOSSLContext {
+    static func tlsContext() throws -> NIOSSLContext {
         var configuration = TLSConfiguration.makeClientConfiguration()
         configuration.minimumTLSVersion = .tlsv12
         configuration.certificateVerification = .fullVerification
@@ -100,21 +103,26 @@ enum CoreBookmarkNIOTransport {
     }
 
     static func verify(_ certificates: [NIOSSLCertificate], host: String) -> Bool {
-        guard !certificates.isEmpty, certificates.count <= 16 else { return false }
+        guard let trust = offlineTrust(certificates, host: host) else { return false }
+        // 使用系统信用根及本地信任事实，不为该请求向证书指向的服务器另发网络操作。
+        return SecTrustEvaluateWithError(trust, nil)
+    }
+
+    static func offlineTrust(_ certificates: [NIOSSLCertificate], host: String) -> SecTrust? {
+        guard !certificates.isEmpty, certificates.count <= 16 else { return nil }
         let chain = certificates.compactMap { certificate -> SecCertificate? in
             guard let der = try? certificate.toDERBytes(), der.count <= 64 * 1024 else { return nil }
             return SecCertificateCreateWithData(nil, Data(der) as CFData)
         }
-        guard chain.count == certificates.count else { return false }
+        guard chain.count == certificates.count else { return nil }
         let policy = SecPolicyCreateSSL(true, host as CFString)
         guard let revocation = SecPolicyCreateRevocation(kSecRevocationUseAnyAvailableMethod | kSecRevocationNetworkAccessDisabled) else {
-            return false
+            return nil
         }
         var value: SecTrust?
         guard SecTrustCreateWithCertificates(chain as CFArray, [policy, revocation] as CFArray, &value) == errSecSuccess, let trust = value,
-              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess else { return false }
-        // 使用系统信用根及本地信任事实，不为该请求向证书指向的服务器另发网络操作。
-        return SecTrustEvaluateWithError(trust, nil)
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess else { return nil }
+        return trust
     }
 
     static func remaining(_ deadline: ContinuousClock.Instant) throws -> TimeAmount {
