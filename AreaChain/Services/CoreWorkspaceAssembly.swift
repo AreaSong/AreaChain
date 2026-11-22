@@ -1,0 +1,45 @@
+import ApplicationCore
+import CoreContracts
+
+/// 已打开的内容端口共用一个输入缓冲、动作注册表和导航。
+@MainActor
+struct CoreWorkspaceAssembly {
+    let tasks: CoreTaskSession
+    private let records: CoreRecordSession
+    private let objects: any DocumentObjectPersistencePort
+    private let search: any ContentSearchPort
+    private let navigation: WorkspaceNavigation
+
+    init(port: any TaskAggregatePersistencePort & RecordPersistencePort & DocumentObjectPersistencePort & ContentSearchPort,
+         library: LibraryID, navigation: WorkspaceNavigation) throws {
+        try self.init(tasks: CoreTaskSession(port: port, library: library), recordPort: port,
+            objects: port, search: port, navigation: navigation)
+    }
+
+    init(tasks: CoreTaskSession, recordPort: any RecordPersistencePort, objects: any DocumentObjectPersistencePort,
+         search: any ContentSearchPort, navigation: WorkspaceNavigation) throws {
+        self.tasks = tasks
+        records = try CoreRecordSession(port: recordPort, library: tasks.library, commandBuffer: tasks.commandBuffer)
+        self.objects = objects
+        self.search = search
+        self.navigation = navigation
+    }
+
+    func makeWorkspace(companions: CoreWorkspaceCompanions = .init()) -> CoreWorkspaceSession {
+        CoreWorkspaceSession(tasks: tasks, records: records, objects: objects, navigation: navigation, searchPort: search,
+            resources: companions.resources, resourceSourceReader: companions.sourceReader, ocr: companions.ocr,
+            capture: companions.capture, imageEdits: companions.imageEdits, resourceDelivery: companions.delivery,
+            clipboard: companions.clipboard)
+    }
+}
+
+/// 由宿主提供已装配的伴随服务；基础事项、记录和搜索无需创建这些依赖。
+struct CoreWorkspaceCompanions {
+    var resources: CoreResourceSession?
+    var sourceReader: CoreResourceSourceReader?
+    var ocr: CoreOCRSession?
+    var capture: CoreCaptureWorkspace?
+    var imageEdits: CoreImageEditSession?
+    var delivery: CoreResourceDeliverySession?
+    var clipboard: CoreClipboardSession?
+}

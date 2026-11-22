@@ -6,24 +6,32 @@ import AppKit
 @MainActor
 struct MainSplitWorkspaceView: View {
     @Bindable private var navigation: WorkspaceNavigation
-    var search: UnifiedSearchController?
+    private let search: UnifiedSearchController?
     /// 只给「搜索与指令」页读菜单栏宿主的处理方式；nil 时该列显示“—”。
-    var menubarSearch: UnifiedSearchController?
-    var hostContext: WorkspaceHostContext?
-    var coreTasks: CoreTaskSession?
-    var coreWorkspace: CoreWorkspaceSession?
+    private let menubarSearch: UnifiedSearchController?
+    private let hostContext: WorkspaceHostContext?
+    private let isolatedCore: IsolatedCoreWorkspace?
+    private var coreTasks: CoreTaskSession? { isolatedCore?.tasks }
+    private var coreWorkspace: CoreWorkspaceSession? { isolatedCore?.workspace }
     /// 隔离宿主一出现就显示搜索页；正式版由 UnifiedSearchProduction 按当前查询决定，打开工作台仍落在原页面。
-    var presentsSearchOnAppear = true
+    private let presentsSearchOnAppear: Bool
     init(navigation: WorkspaceNavigation? = nil, search: UnifiedSearchController? = nil,
          menubarSearch: UnifiedSearchController? = nil,
-         hostContext: WorkspaceHostContext? = nil, coreTasks: CoreTaskSession? = nil, coreWorkspace: CoreWorkspaceSession? = nil, presentsSearchOnAppear: Bool = true) {
+         hostContext: WorkspaceHostContext? = nil, presentsSearchOnAppear: Bool = true) {
         self.navigation = navigation ?? .shared
         self.search = search
         self.menubarSearch = menubarSearch
         self.hostContext = hostContext
-        self.coreTasks = coreTasks ?? coreWorkspace?.tasks
-        self.coreWorkspace = coreWorkspace
+        isolatedCore = nil
         self.presentsSearchOnAppear = presentsSearchOnAppear
+    }
+    init(isolatedCore navigation: WorkspaceNavigation, tasks: CoreTaskSession? = nil, workspace: CoreWorkspaceSession? = nil) {
+        self.navigation = workspace?.navigation ?? navigation
+        isolatedCore = .init(tasks: workspace?.tasks ?? tasks, workspace: workspace)
+        search = nil
+        menubarSearch = nil
+        hostContext = nil
+        presentsSearchOnAppear = false
     }
     private var searchRouter: WorkspaceSearchRouter? {
         guard hostContext?.navigation === navigation, search?.navigationRouter?.navigation === navigation else { return nil }
@@ -41,7 +49,7 @@ struct MainSplitWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isInspectorVisible: Bool {
-        coreTasks == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
+        isolatedCore == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
     }
 
     var body: some View {
@@ -87,9 +95,7 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             todos: todos,
-            onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil,
-            coreResourcesEnabled: coreWorkspace?.resources != nil, coreClipboardEnabled: coreWorkspace?.clipboard != nil,
-            coreCollectionsEnabled: coreWorkspace?.collections != nil
+            coreTabs: isolatedCore?.tabs
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -181,8 +187,8 @@ struct MainSplitWorkspaceView: View {
             tags: tags,
             searchController: search,
             content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : content,
-            vault: coreTasks == nil ? (hostContext?.vault ?? .shared) : nil,
-            coreTasks: coreTasks, coreWorkspace: coreWorkspace
+            vault: isolatedCore == nil ? (hostContext?.vault ?? .shared) : nil,
+            coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: isolatedCore?.tabs
         )
         .frame(height: height)
     }
@@ -258,7 +264,7 @@ struct MainSplitWorkspaceView: View {
     }
 
     private var showsBatchBar: Bool {
-        if coreTasks != nil { return false }
+        if isolatedCore != nil { return false }
         guard !navigation.isSearching, !navigation.isShowingShellPreview, !navigation.selectedTaskIDs.isEmpty else { return false }
         if navigation.selectedTagID != nil { return true }
         switch navigation.selectedTab {
@@ -271,20 +277,8 @@ struct MainSplitWorkspaceView: View {
     // MARK: - Detail Router
     @ViewBuilder
     private var detailView: some View {
-        if let coreWorkspace, coreWorkspace.hasPreview {
-            CoreObjectPreviewView(workspace: coreWorkspace)
-        } else if let coreWorkspace, let search = coreWorkspace.search, search.isPresented {
-            CoreSearchResultsView(workspace: coreWorkspace, search: search)
-        } else if let coreWorkspace, let clipboard = coreWorkspace.clipboard, navigation.selectedTab == .clipboard {
-            CoreClipboardContent(workspace: coreWorkspace, clipboard: clipboard)
-        } else if let coreWorkspace, coreWorkspace.resources != nil, navigation.selectedTab == .attachments {
-            CoreResourcesPage(workspace: coreWorkspace)
-        } else if let coreWorkspace, let collections = coreWorkspace.collections, navigation.selectedTab == .collections {
-            CoreCollectionsPage(workspace: coreWorkspace, collections: collections)
-        } else if let coreWorkspace, navigation.selectedTab == .diary {
-            CoreRecordsPage(workspace: coreWorkspace)
-        } else if let coreTasks {
-            CoreTaskItemsView(session: coreTasks, workspace: coreWorkspace)
+        if let isolatedCore {
+            isolatedCore.page(for: navigation.selectedTab)
         } else if let search, let router = searchRouter, let contents = router.contents,
            case .content(let object) = router.destination {
             WorkspaceReadOnlyContentView(session: contents, object: object, controller: search)
@@ -337,7 +331,6 @@ struct MainSplitWorkspaceView: View {
             }
         }
     }
-
 }
 
 private extension View {

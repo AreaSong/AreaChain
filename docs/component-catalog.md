@@ -364,6 +364,13 @@
 
 显式HTML/RTF原格式归档继续复用上述观测/Session/动作/原页与资源journal，无新schema；Data不经String往返、不下载或执行HTML外链，不冒称可编辑转换，见[架构](architecture.md#剪贴板html与rtf原格式归档)。
 
+### Core 工作台装配
+
+| 入口 | 源码 | 当前复用与消费者 |
+|---|---|---|
+| 已打开的内容端口 | [CoreWorkspaceAssembly.swift](../AreaChain/Services/CoreWorkspaceAssembly.swift) | 显式交互 QA 与搜索测试夹具共用事项、记录、对象定位和搜索会话装配。键盘与页面动作仍沿原调用链 |
+| 隔离页面能力 | [IsolatedCoreWorkspace.swift](../AreaChain/Features/Workspace/IsolatedCoreWorkspace.swift) | 工作台侧栏、页头和正文使用同一已装配页面清单；缺能力时复用已有中英不可用文案 |
+
 ### 手动集合
 
 | 入口 | 源码 | 当前复用与消费者 |

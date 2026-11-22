@@ -19,7 +19,7 @@ final class CoreObjectPreview {
     }
 }
 
-/// 只装配当前QA的真实服务与既有工作台导航，不构造生产依赖或第二套内容模型。
+/// 组合宿主提供的内容会话、统一动作和工作台导航。
 @MainActor @Observable
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession

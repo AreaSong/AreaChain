@@ -8,11 +8,7 @@ struct WorkspaceSidebarView: View {
 
     var tags: [TagItem]
     var todos: [TodoItem]
-    var onlyAllItems = false
-    var coreRecordsEnabled = false
-    var coreResourcesEnabled = false
-    var coreClipboardEnabled = false
-    var coreCollectionsEnabled = false
+    var coreTabs: [WorkspaceTab]?
 
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
@@ -35,14 +31,14 @@ struct WorkspaceSidebarView: View {
 
                 List {
                     sidebarTopSpacer
-                    if onlyAllItems {
-                        Section("sidebar.items") { tabRow(.allItems) }
-                        if coreRecordsEnabled {
+                    if let coreTabs {
+                        if coreTabs.contains(.allItems) {
+                            Section("sidebar.items") { tabRow(.allItems) }
+                        }
+                        let content = coreTabs.filter { $0 != .allItems }
+                        if !content.isEmpty {
                             Section("sidebar.content") {
-                                tabRow(.diary)
-                                if coreCollectionsEnabled { tabRow(.collections) }
-                                if coreResourcesEnabled { tabRow(.attachments) }
-                                if coreClipboardEnabled { tabRow(.clipboard) }
+                                ForEach(content) { tabRow($0) }
                             }
                         }
                     } else {
@@ -149,12 +145,13 @@ struct WorkspaceSidebarView: View {
             && navigation.selectedTagID == nil
             && navigation.selectedTab == tab
         return WorkspaceSidebarRow(
-            titleKey: coreResourcesEnabled && tab == .attachments ? "resources.title" : tab.titleKey,
+            titleKey: coreTabs != nil && tab == .attachments ? "resources.title" : tab.titleKey,
             systemImage: tab.iconName,
             badgeCount: badgeCount,
             isSelected: isSelected
         ) {
             navigation.revealTab(tab)
         }
+        .accessibilityIdentifier("workspace.sidebar.tab." + tab.rawValue)
     }
 }

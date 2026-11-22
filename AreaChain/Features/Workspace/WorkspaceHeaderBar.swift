@@ -9,6 +9,7 @@ struct WorkspaceHeaderBar: View {
     var vault: PrivacyVault? = .shared
     var coreTasks: CoreTaskSession?
     var coreWorkspace: CoreWorkspaceSession?
+    var coreTabs: [WorkspaceTab]?
     @State private var showsHelp = false
 
     var body: some View {
@@ -66,7 +67,7 @@ struct WorkspaceHeaderBar: View {
             #if DEBUG
             DaybookDebugBadge()
             #endif
-            if !navigation.isSearching && navigation.selectedTagID == nil
+            if !corePageUnavailable && !navigation.isSearching && navigation.selectedTagID == nil
                 && (navigation.selectedTab == .today || navigation.selectedTab == .dashboard || navigation.isShowingShellPreview) {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     WorkspaceHeaderDate()
@@ -94,7 +95,9 @@ struct WorkspaceHeaderBar: View {
     }
 
     private var titleLabel: Text {
-        if coreWorkspace?.search?.isPresented == true && coreWorkspace?.hasPreview == false {
+        if corePageUnavailable {
+            return Text(navigation.selectedTab.titleKey)
+        } else if coreWorkspace?.search?.isPresented == true && coreWorkspace?.hasPreview == false {
             return Text("workspace.search.title")
         } else if navigation.isSearching {
             return Text("workspace.search.title")
@@ -110,7 +113,7 @@ struct WorkspaceHeaderBar: View {
     }
 
     private var helpKey: LocalizedStringKey? {
-        if coreWorkspace?.search?.isPresented == true || navigation.isSearching || navigation.selectedTagID != nil { return nil }
+        if corePageUnavailable || coreWorkspace?.search?.isPresented == true || navigation.isSearching || navigation.selectedTagID != nil { return nil }
         if navigation.isShowingShellPreview { return WorkspaceTab.today.helpKey }
         if coreWorkspace?.resources != nil && navigation.selectedTab == .attachments { return "resources.help" }
         return navigation.selectedTab.helpKey
@@ -136,7 +139,7 @@ struct WorkspaceHeaderBar: View {
                 .accessibilityIdentifier("workspace.header.more")
             }
             content.status
-            if navigation.supportsTaskInspector {
+            if coreTabs == nil && navigation.supportsTaskInspector {
                 DaybookIconButton(systemName: "sidebar.trailing", label: "drawer.inspector.toggle",
                                   isActive: navigation.isInspectorPresented) {
                     if navigation.isInspectorPresented { navigation.closeInspector() }
@@ -154,6 +157,8 @@ struct WorkspaceHeaderBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace.header.actions")
     }
+
+    private var corePageUnavailable: Bool { coreTabs?.contains(navigation.selectedTab) == false }
 }
 
 struct WorkspacePrivacyUnlockedButton: View {

@@ -1,0 +1,54 @@
+import SwiftUI
+
+/// 侧栏和正文仅使用当前已装配的 Core 页面。新增页签需要明确接入这个列表。
+@MainActor
+struct IsolatedCoreWorkspace {
+    let tasks: CoreTaskSession?
+    let workspace: CoreWorkspaceSession?
+
+    var tabs: [WorkspaceTab] {
+        var tabs: [WorkspaceTab] = []
+        if tasks != nil { tabs.append(.allItems) }
+        if workspace != nil { tabs.append(.diary) }
+        if workspace?.collections != nil { tabs.append(.collections) }
+        if workspace?.resources != nil { tabs.append(.attachments) }
+        if workspace?.clipboard != nil { tabs.append(.clipboard) }
+        return tabs
+    }
+
+    @ViewBuilder func page(for tab: WorkspaceTab) -> some View {
+        if !tabs.contains(tab) {
+            unavailablePage
+        } else if let workspace, workspace.hasPreview {
+            CoreObjectPreviewView(workspace: workspace)
+        } else if let workspace, let search = workspace.search, search.isPresented {
+            CoreSearchResultsView(workspace: workspace, search: search)
+        } else {
+            switch tab {
+            case .allItems:
+                if let tasks { CoreTaskItemsView(session: tasks, workspace: workspace) }
+            case .diary:
+                if let workspace { CoreRecordsPage(workspace: workspace) }
+            case .collections:
+                if let workspace, let collections = workspace.collections {
+                    CoreCollectionsPage(workspace: workspace, collections: collections)
+                }
+            case .attachments:
+                if let workspace { CoreResourcesPage(workspace: workspace) }
+            case .clipboard:
+                if let workspace, let clipboard = workspace.clipboard {
+                    CoreClipboardContent(workspace: workspace, clipboard: clipboard)
+                }
+            default: unavailablePage
+            }
+        }
+    }
+
+    private var unavailablePage: some View {
+        Text("unified.page.unavailable")
+            .font(DaybookType.body)
+            .foregroundStyle(DaybookPalette.text.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("workspace.core.page.unavailable")
+    }
+}

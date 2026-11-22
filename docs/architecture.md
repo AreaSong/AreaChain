@@ -239,6 +239,10 @@ ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳�
 
 ### 原生事项的显式 QA 装配
 
+[CoreWorkspaceAssembly](../AreaChain/Services/CoreWorkspaceAssembly.swift) 从已打开的事项、记录、对象定位与搜索端口组装基础会话。它用事项会话的资料库身份、输入缓冲与动作注册表连接记录和搜索，使用调用方提供的工作台导航。真实 QA 和搜索测试夹具共用此入口。QA 宿主独立负责描述符、临时库、内存壳、受限文件来源、命名剪贴板、截图服务及关闭与重连。
+
+隔离 Core 工作台使用 [IsolatedCoreWorkspace](../AreaChain/Features/Workspace/IsolatedCoreWorkspace.swift) 按已装配能力提供侧栏、页头和正文。事项只在「全部事项」显示；记录、集合、资源和剪贴板分别依赖对应会话。未提供或程序化跳至不支持的页签显示不可用，也不显示旧任务检查器或隐私入口。日用工作台仍沿原宿主与 SwiftData 路由。
+
 同一 App 的 [InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 只在通过早期身份门禁的交互 QA 分支构造：显式合成会话供 LocalData 使用，旧 SwiftData 只建立无自动保存的内存外壳。不经过生产启动服务、App Group 资料库、钥匙串、云、通知或日历。App/测试链接本地共享包，工程部署下限为15；生产运行路径仍沿旧实现，不能把编译链接或 QA 接入写成已迁移生产。
 
 现有“全部事项”宿主注入 [CoreTaskSession](../AreaChain/Services/CoreTaskSession.swift)，按钮与顶栏命令共用 `StandardActionCatalog.coreTaskActions` / `CoreTaskAction`，文本走共享 parser/binder/目标 resolver 与 Domain freeze，再提交真实聚合端口。`CoreTaskEditDraft` 按对象保留输入和双 CAS 基线；原请求身份与来源保留到结果确定，resolve/retry 只结束对应提交，期间新输入按 UTF-8 字面比较保留。未提交命令与唯一草稿阻止正常退出并显示反馈，窗口关闭不销毁会话；不宣称拦截强杀或实现草稿灾难恢复。

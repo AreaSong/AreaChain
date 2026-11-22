@@ -146,8 +146,8 @@ struct CoreTaskNativeInputTests {
         let container = try AppStartup.memoryContainer()
         let preferences = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.CoreTaskNative." + UUID().uuidString)))
         preferences.language = language == "en" ? .english : .chinese
-        window = SystemPageHost.window(MainSplitWorkspaceView(navigation: navigation, coreTasks: data.session, coreWorkspace: workspace,
-            presentsSearchOnAppear: false), container: container, scheme: scheme, locale: language, size: size, prefs: preferences)
+        window = SystemPageHost.window(MainSplitWorkspaceView(isolatedCore: navigation, tasks: data.session, workspace: workspace),
+            container: container, scheme: scheme, locale: language, size: size, prefs: preferences)
     }
 
     var fields: [DaybookAppKitTextField] {

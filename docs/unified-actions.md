@@ -84,6 +84,8 @@
 
 ## 显式交互 QA 的共享内容适配
 
+显式 QA 与搜索测试都由 [CoreWorkspaceAssembly](../AreaChain/Services/CoreWorkspaceAssembly.swift) 把已打开的端口接到既有工作台内容会话。事项、记录和搜索沿同一个输入缓冲与动作注册表，侧栏和正文按实际装配的页面能力显示。
+
 同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项、截图12项、图片编辑24项及图片查看7项，共121项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。

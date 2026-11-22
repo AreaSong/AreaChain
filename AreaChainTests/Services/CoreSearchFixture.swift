@@ -9,15 +9,16 @@ import Testing
 @MainActor final class CoreSearchFixture {
     let task: CoreTaskSessionFixture
     let port: CoreSearchBarrierPort
-    let records: CoreRecordSession
+    var records: CoreRecordSession { workspace.records }
     let workspace: CoreWorkspaceSession
     var search: CoreSearchSession { workspace.search! }
     init() throws {
         let task = try CoreTaskSessionFixture()
         self.task = task; port = CoreSearchBarrierPort(task.store)
-        records = try CoreRecordSession(port: task.store, library: task.library, commandBuffer: task.session.commandBuffer)
-        workspace = CoreWorkspaceSession(tasks: task.session, records: records, objects: task.store,
-            navigation: WorkspaceNavigation(boardSelection: BoardSelection()), searchPort: port)
+        let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
+        navigation.selectedTab = .allItems
+        workspace = try CoreWorkspaceAssembly(tasks: task.session, recordPort: task.store,
+            objects: task.store, search: port, navigation: navigation).makeWorkspace()
     }
     func seedTask(_ title: String, body: String = "body") throws -> TaskAggregateSnapshot {
         let mutation = try CoreTaskRequests.mutation(.create, fields: ["title": title, "body": body], item: nil, library: task.library)

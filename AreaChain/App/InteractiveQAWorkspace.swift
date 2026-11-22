@@ -10,8 +10,8 @@ import SwiftUI
     private var store: TemporaryTaskStore
     private let container: ModelContainer
     private let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
-    let tasks: CoreTaskSession
-    let records: CoreRecordSession
+    var tasks: CoreTaskSession { workspace.tasks }
+    var records: CoreRecordSession { workspace.records }
     let resources: CoreResourceSession
     let capture: CoreCaptureWorkspace
     let imageEdits: CoreImageEditSession
@@ -24,12 +24,12 @@ import SwiftUI
         let opened = try TemporaryTaskStore(temporaryRoot: descriptor.root, scope: .init(library: library))
         store = opened
         container = try AppStartup.memoryContainer()
-        tasks = CoreTaskSession(port: opened, library: library)
-        records = try CoreRecordSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
-        resources = CoreResourceSession(port: opened, library: library, commandBuffer: tasks.commandBuffer)
-        ocr = CoreOCRSession(port: opened, resources: opened, library: library, commandBuffer: tasks.commandBuffer,
+        let assembly = try CoreWorkspaceAssembly(port: opened, library: library, navigation: navigation)
+        let commandBuffer = assembly.tasks.commandBuffer
+        resources = CoreResourceSession(port: opened, library: library, commandBuffer: commandBuffer)
+        ocr = CoreOCRSession(port: opened, resources: opened, library: library, commandBuffer: commandBuffer,
             outputs: CoreOCROutputs(tasks: opened, records: opened))
-        imageEdits = CoreImageEditSession(resources: opened, library: library, commandBuffer: tasks.commandBuffer,
+        imageEdits = CoreImageEditSession(resources: opened, library: library, commandBuffer: commandBuffer,
             publications: .init(port: opened), draftPersistence: .init(port: opened))
         let captureScene = CoreSyntheticCaptureScene()
         capture = CoreCaptureWorkspace(session: CoreCaptureSession(provider: captureScene.provider(), limits: captureScene.limits),
@@ -42,15 +42,15 @@ import SwiftUI
               sourceRoot.resolvingSymlinksInPath().deletingLastPathComponent() == descriptor.root else {
             throw InteractiveQASessionDescriptor.Failure.invalidSession
         }
-        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: opened, navigation: navigation, searchPort: opened,
-            resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture, imageEdits: imageEdits,
-            resourceDelivery: .init(resources: opened, library: library, commandBuffer: tasks.commandBuffer,
+        workspace = assembly.makeWorkspace(companions: .init(
+            resources: resources, sourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture, imageEdits: imageEdits,
+            delivery: .init(resources: opened, library: library, commandBuffer: commandBuffer,
                 effects: .init(files: try CoreResourceDeliveryFiles(session: descriptor),
                     pasteboard: try CoreResourceDeliveryPasteboard(name: descriptor.bundleIdentifier + ".delivery." + descriptor.sessionID.uuidString))),
-            clipboard: CoreClipboardSession(port: opened, library: library, commandBuffer: tasks.commandBuffer,
+            clipboard: CoreClipboardSession(port: opened, library: library, commandBuffer: commandBuffer,
                 reader: try .init(name: descriptor.bundleIdentifier + ".clipboard." + descriptor.sessionID.uuidString),
-                records: CoreClipboardRecords(port: opened, library: library, commandBuffer: tasks.commandBuffer)))
-        workspace.installCollections(.init(port: opened, library: library, commandBuffer: tasks.commandBuffer))
+                records: CoreClipboardRecords(port: opened, library: library, commandBuffer: commandBuffer))))
+        workspace.installCollections(.init(port: opened, library: library, commandBuffer: commandBuffer))
         if let clipboard = workspace.clipboard {
             workspace.installClipboardFiles(.init(port: opened, library: library, commandBuffer: tasks.commandBuffer,
                 reader: try .init(name: descriptor.bundleIdentifier + ".clipboard.files." + descriptor.sessionID.uuidString,
@@ -100,7 +100,7 @@ import SwiftUI
 
     func show() {
         AppWindows.workspaceViewProvider = { [self] in
-            AnyView(MainSplitWorkspaceView(navigation: navigation, coreTasks: tasks, coreWorkspace: workspace, presentsSearchOnAppear: false)
+            AnyView(MainSplitWorkspaceView(isolatedCore: workspace.navigation, workspace: workspace)
                 .appChrome().modelContainer(container))
         }
         AppWindows.revealWorkspace(opening: .init(navigation: navigation, dismissOverlay: {},
