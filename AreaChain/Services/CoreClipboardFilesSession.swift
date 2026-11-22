@@ -23,6 +23,7 @@ import Observation
     private var confirmed: [FileImportBatchRef: FileImportBatchInput] = [:]
     private var confirmedCollections: [FileImportBatchRef: CollectionStoredResult] = [:]
     private var confirmedCurrents: [FileImportBatchRef: ManualCollectionSnapshot] = [:]
+    private var collectionTombstones: [FileImportBatchRef: ManualCollectionSnapshot] = [:]
     private var retiredCollections: Set<ObjectRevisionRef> = []
     private var collectionDrafts: [UUID: CollectionDraft] = [:]
     private var submittedCollectionDrafts: [FileImportBatchRef: UUID] = [:]
@@ -113,7 +114,7 @@ import Observation
             for row in page.items {
                 let key = row.input.reference.batch.uuidString
                 guard key > previous else { throw CoreClipboardFailure.invalidTarget }; previous = key
-                try self.validate(row, reference: row.input.reference)
+                try await self.validate(row, reference: row.input.reference)
             }
             if more, page.items.contains(where: { incoming in self.rows.contains { $0.input.reference == incoming.input.reference } }) {
                 throw CoreClipboardFailure.invalidTarget
@@ -129,7 +130,7 @@ import Observation
         start(command: command) {
             let port = self.port
             if let row = try await Self.io({ try port.readFileImportBatch(ref) }) {
-                try self.validate(row, reference: ref); self.durable.insert(ref); self.upsert(row)
+                try await self.validate(row, reference: ref); self.durable.insert(ref); self.upsert(row)
                 return try await self.advance(ref, retry: retry)
             }
             if retry, let input = self.pending[ref] { return try await self.prepare(input) }
@@ -155,7 +156,7 @@ import Observation
         let port = port
         switch try await Self.io({ try port.prepareFileImportBatch(input) }) {
         case .prepared(let row):
-            try validate(row, reference: input.reference); durable.insert(input.reference); upsert(row)
+            try await validate(row, reference: input.reference); durable.insert(input.reference); upsert(row)
             return try await advance(input.reference, retry: true)
         case .indeterminate(let ref):
             guard ref == input.reference else { throw CoreClipboardFailure.invalidTarget }; feedback("clipboard.files.uncertain"); return false
@@ -226,7 +227,7 @@ import Observation
 
     private func readLatest(_ ref: FileImportBatchRef, from port: any FileImportBatchPort) async throws -> FileImportBatchSnapshot {
         guard let row = try await Self.io({ try port.readFileImportBatch(ref) }) else { throw CoreClipboardFailure.invalidTarget }
-        try validate(row, reference: ref); upsert(row); return row
+        try await validate(row, reference: ref); upsert(row); return row
     }
     private func consume(_ result: CommitOutcome<ResourceSnapshot>, member: FileImportMember, batch: FileImportBatchRef) throws -> Bool {
         try validateOutcome(result, member: member)
@@ -240,7 +241,7 @@ import Observation
         }, collection: row.collection)
         confirmed[batch] = row.input; verified.insert(member.request.reference); onPublished?(member.resource); return true
     }
-    private func validate(_ row: FileImportBatchSnapshot, reference: FileImportBatchRef) throws {
+    private func validate(_ row: FileImportBatchSnapshot, reference: FileImportBatchRef) async throws {
         guard reference.library == library, row.input.reference == reference, row.items.map(\.member) == row.input.members else {
             throw CoreClipboardFailure.invalidTarget
         }
@@ -250,8 +251,14 @@ import Observation
         if let old = confirmedCollections[reference], old != row.collection?.result { throw CoreClipboardFailure.invalidTarget }
         if let prior = confirmedCurrents[reference] {
             guard let current = row.collection?.current, current.modifiedAt.value >= prior.modifiedAt.value,
-                  !prior.isDeleted || current.isDeleted, !retiredCollections.contains(current.reference),
+                  !retiredCollections.contains(current.reference),
                   current.reference != prior.reference || current == prior else { throw CoreClipboardFailure.invalidTarget }
+            if let tombstone = collectionTombstones[reference], !current.isDeleted {
+                let port = port
+                guard try await Self.io({ try port.verifiesCollectionRestoration(from: tombstone, to: current) }) else {
+                    throw CoreClipboardFailure.invalidTarget
+                }
+            }
         }
         var unfinished = false
         for item in row.items {
@@ -296,6 +303,7 @@ import Observation
             if collection.result.output.reference != collection.current.reference {
                 retiredCollections.insert(collection.result.output.reference)
             }
+            if collection.current.isDeleted { collectionTombstones[ref] = collection.current }
             confirmed[ref] = row.input; confirmedCollections[ref] = collection.result; confirmedCurrents[ref] = collection.current
         }
     }

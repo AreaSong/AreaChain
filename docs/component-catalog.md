@@ -388,8 +388,8 @@
 
 | 入口 | 源码 | 当前复用与消费者 |
 |---|---|---|
-| 关系与请求 | [ManualCollection.swift](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift)、[CollectionPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift)、[CollectionStoredResult.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionStoredResult.swift) | 复用 ObjectRef、RelationID、ContentReference 及原 LocalRequestLedger。LocalData 保存有序关系与墓碑，原请求、基线、输出和提交身份供只读核对 |
-| 集合页与统一指令 | [CoreCollectionsPage.swift](../AreaChain/Features/Workspace/CoreCollectionsPage.swift)、[CoreCollectionActions.swift](../AreaChain/Services/Actions/CoreCollectionActions.swift)、[CoreCollectionsSession.swift](../AreaChain/Services/CoreCollectionsSession.swift) | 显式 QA 的唯一集合页使用 DaybookPage、DaybookInputShell 和 DaybookTextField；14 项统一动作共享会话，打开成员复用事项、记录、资源预览，集合标题进入原 ContentSearchPort |
+| 关系与请求 | [ManualCollection.swift](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift)、[CollectionPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift)、[CollectionStoredResult.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionStoredResult.swift) | 复用 ObjectRef、RelationID、ContentReference 及原 LocalRequestLedger。LocalData 保存有序关系与墓碑，以原请求和读时恢复链核验观察过墓碑后的当前活动头 |
+| 集合页与统一指令 | [CoreCollectionsPage.swift](../AreaChain/Features/Workspace/CoreCollectionsPage.swift)、[CoreCollectionActions.swift](../AreaChain/Services/Actions/CoreCollectionActions.swift)、[CoreCollectionsSession.swift](../AreaChain/Services/CoreCollectionsSession.swift) | 显式 QA 的唯一集合页使用 DaybookPage、DaybookInputShell 和 DaybookTextField；15 项统一动作在同页支持活动与回收分页和恢复；打开成员复用事项、记录、资源预览，集合标题进入原 ContentSearchPort |
 
 ### 多文件默认导入
 

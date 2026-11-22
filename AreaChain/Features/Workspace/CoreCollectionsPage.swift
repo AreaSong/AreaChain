@@ -35,6 +35,13 @@ struct CoreCollectionsPage: View {
                     if let draft = collections.activeDraft {
                         CoreCollectionEditor(workspace: workspace, collections: collections, draft: draft)
                     }
+                    ForEach(collections.recycledDrafts, id: \.id) { draft in
+                        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                            Text("collections.recycled.draft").font(DaybookType.caption)
+                            Text(verbatim: draft.title).textSelection(.enabled)
+                            button(.discard, input: .init(target: .reference(draft.baseline.reference.object)))
+                        }.disabled(busy || collections.pending[draft.baseline.reference.object] != nil)
+                    }
                     ForEach(collections.pendingReferences, id: \.self) { ref in
                         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                             Text("collections.uncertain").font(DaybookType.caption)
@@ -44,17 +51,52 @@ struct CoreCollectionsPage: View {
                         }
                     }
                     DaybookDivider()
-                    HStack { Text("collections.title").font(DaybookType.title); Spacer(); button(.list).disabled(busy) }
-                    ForEach(collections.items, id: \.reference.object) { value in
-                        Button { workspace.invokeCollection(.open, input: .init(target: .reference(value.reference.object))) } label: {
-                            HStack { Text(value.title); Spacer(); Text("\(value.members.count)").font(DaybookType.caption) }
-                        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
+                    listControls
+                    if collections.displayedItems.isEmpty {
+                        DaybookEmptyState(title: collections.listMode == .active ? "collections.active.empty" : "collections.recycled.empty",
+                            compact: true, alignment: .leading)
                     }
-                    if collections.next != nil { button(.more).disabled(busy) }
+                    ForEach(collections.displayedItems, id: \.reference.object) { value in
+                        collectionRow(value)
+                    }
+                    if collections.displayedNext != nil { button(.more).disabled(busy) }
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("collections.page")
     }
+
+    private var listControls: some View {
+        HStack(spacing: DaybookSpacing.sm) {
+            Button("collections.active") { workspace.invokeCollection(.list, input: .init(mode: .active)) }
+                .buttonStyle(DaybookButtonStyle(collections.listMode == .active ? .active : .quiet, size: .compact))
+                .accessibilityIdentifier("collections.mode.active")
+                .accessibilityAddTraits(collections.listMode == .active ? [.isSelected] : [])
+            Button("collections.recycled") { workspace.invokeCollection(.list, input: .init(mode: .recycled)) }
+                .buttonStyle(DaybookButtonStyle(collections.listMode == .recycled ? .active : .quiet, size: .compact))
+                .accessibilityIdentifier("collections.mode.recycled")
+                .accessibilityAddTraits(collections.listMode == .recycled ? [.isSelected] : [])
+            Spacer()
+            button(.list)
+        }.disabled(busy)
+    }
+
+    @ViewBuilder private func collectionRow(_ value: ManualCollectionSnapshot) -> some View {
+        let target = CollectionTargetLookup.reference(value.reference.object)
+        if value.isDeleted {
+            HStack {
+                Text(value.title)
+                Spacer()
+                Text("\(value.members.count)").font(DaybookType.caption)
+                button(.restore, input: .init(target: target, expectedRevision: value.reference.revision))
+                    .disabled(busy || collections.pending[value.reference.object] != nil || collections.drafts[value.reference.object]?.isDirty == true)
+            }
+        } else {
+            Button { workspace.invokeCollection(.open, input: .init(target: target)) } label: {
+                HStack { Text(value.title); Spacer(); Text("\(value.members.count)").font(DaybookType.caption) }
+            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
+        }
+    }
+
     private func button(_ operation: CoreCollectionOperation, input: CoreCollectionActionInput = .init()) -> some View {
         Button(LocalizedStringKey("collections.action." + operation.rawValue)) { workspace.invokeCollection(operation, input: input) }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier(operation.id)

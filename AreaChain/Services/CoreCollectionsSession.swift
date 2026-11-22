@@ -4,6 +4,8 @@ import Domain
 import Foundation
 import Observation
 
+enum CoreCollectionListMode: String, Sendable { case active, recycled }
+
 private struct CoreCollectionIntent: Sendable {
     let request: LocalCollectionRequest
     let expected: ManualCollectionSnapshot
@@ -23,7 +25,7 @@ private struct CoreCollectionIntent: Sendable {
     private var knownVersions: [ObjectRevisionRef: ManualCollectionSnapshot] = [:]
     private var currentVersions: [ObjectRef: ObjectRevisionRef] = [:]
     private var retiredVersions: Set<ObjectRevisionRef> = []
-    private var deletedObjects: Set<ObjectRef> = []
+    private var tombstones: [ObjectRef: ManualCollectionSnapshot] = [:]
     private var intents: [CommitRequestRef: CoreCollectionIntent] = [:]
     private(set) var pending: [ObjectRef: CommitRequestRef] = [:]
     private(set) var creator: CoreCollectionCreateDraft
@@ -31,6 +33,18 @@ private struct CoreCollectionIntent: Sendable {
     private(set) var editing: ObjectRef?
     private(set) var items: [ManualCollectionSnapshot] = []
     private(set) var next: ObjectID?
+    private(set) var recycledItems: [ManualCollectionSnapshot] = []
+    private var recycledNext: ObjectID?
+    private(set) var listMode: CoreCollectionListMode = .active
+    var displayedItems: [ManualCollectionSnapshot] { listMode == .active ? items : recycledItems }
+    var displayedNext: ObjectID? { listMode == .active ? next : recycledNext }
+    var recycledDrafts: [CoreCollectionEditDraft] {
+        drafts.values.filter {
+            let object = $0.baseline.reference.object
+            return $0.isDirty && object != editing && currentVersions[object] == tombstones[object]?.reference && tombstones[object] != nil
+        }
+            .sorted { $0.baseline.reference.object.object.rawValue.uuidString < $1.baseline.reference.object.object.rawValue.uuidString }
+    }
     private(set) var work: Task<Void, Never>?
     private(set) var messageKey = "collections.ready"
     var memberKind = "task"
@@ -47,15 +61,20 @@ private struct CoreCollectionIntent: Sendable {
     func replacePort(_ port: any CollectionPersistencePort) throws {
         guard canClose else { throw CoreCollectionFailure.unresolved }; self.port = port
     }
-    func reload(more: Bool = false, command: CoreCommandSubmission? = nil) throws {
-        try idle(); guard !more || next != nil else { throw CoreCollectionFailure.invalidInput }
-        let port = port, cursor = more ? next : nil
+    func reload(more: Bool = false, mode requested: CoreCollectionListMode? = nil, command: CoreCommandSubmission? = nil) throws {
+        try idle()
+        let mode = requested ?? listMode
+        let cursor = more ? (mode == .active ? next : recycledNext) : nil, port = port
+        guard !more || (mode == listMode && cursor != nil) else { throw CoreCollectionFailure.invalidInput }
         start {
-            let page = try await Self.io { try port.listCollections(limit: 50, after: cursor) }
+            let page = try await Self.io {
+                try mode == .active ? port.listCollections(limit: 50, after: cursor) : port.listRecycledCollections(limit: 50, after: cursor)
+            }
             guard page.items.count <= 50, Set(page.items.map(\.reference.object)).count == page.items.count else { throw CoreCollectionFailure.invalidInput }
             var previous = cursor?.rawValue.uuidString ?? ""
             for item in page.items {
-                try self.qualify(item, deleted: false)
+                guard item.isDeleted == (mode == .recycled) else { throw CoreCollectionFailure.invalidInput }
+                try await self.qualify(item, deleted: mode == .recycled)
                 let key = item.reference.object.object.rawValue.uuidString
                 guard key > previous else { throw CoreCollectionFailure.invalidInput }; previous = key
             }
@@ -65,15 +84,24 @@ private struct CoreCollectionIntent: Sendable {
             let displayed: [ManualCollectionSnapshot]
             if more {
                 // 搜索或直接打开可能已把后续页的对象放进列表，游标仍只随已验证页推进。
-                var merged = Dictionary(uniqueKeysWithValues: self.items.map { ($0.reference.object, $0) })
+                var merged = Dictionary(uniqueKeysWithValues: self.displayedItems.map { ($0.reference.object, $0) })
                 for item in page.items { merged[item.reference.object] = item }
                 displayed = merged.values.sorted { $0.reference.object.object.rawValue.uuidString < $1.reference.object.object.rawValue.uuidString }
             } else {
                 displayed = page.items
             }
             page.items.forEach(self.remember)
-            self.items = displayed; self.next = page.next
-            page.items.forEach { self.onDisplaySnapshot?($0) }
+            if mode == .active {
+                self.items = displayed; self.next = page.next
+                for item in page.items {
+                    self.recycledItems.removeAll { $0.reference.object == item.reference.object }
+                    self.onDisplaySnapshot?(item)
+                }
+            } else {
+                self.recycledItems = displayed; self.recycledNext = page.next
+                page.items.forEach(self.hideTombstone)
+            }
+            self.listMode = mode
             if let command { self.buffer.acknowledge(command) }; self.feedback("collections.listed")
         }
     }
@@ -81,7 +109,7 @@ private struct CoreCollectionIntent: Sendable {
         try idle(); let port = port
         start {
             let value = try await Self.io { try port.readCollectionTarget(lookup) }
-            try self.qualify(value, deleted: false); try self.match(value, lookup: lookup)
+            try await self.qualify(value, deleted: false); try self.match(value, lookup: lookup)
             self.remember(value)
             let object = value.reference.object
             if let draft = self.drafts[object] {
@@ -110,7 +138,7 @@ private struct CoreCollectionIntent: Sendable {
         try idle(); let port = port
         start {
             let old = try await Self.io { try port.readCollectionTarget(lookup) }
-            try self.qualify(old, deleted: false); try self.match(old, lookup: lookup); try self.clean(old.reference.object)
+            try await self.qualify(old, deleted: false); try self.match(old, lookup: lookup); try self.clean(old.reference.object)
             let value = try self.replacement(old, title: title ?? old.title, members: members(old))
             let intent = self.freeze(.replace(value, expectedRevision: old.reference.revision), expected: value,
                 changed: value != old, creator: nil, editor: self.drafts[old.reference.object].map { ($0.id, $0.title) }, command: command)
@@ -121,7 +149,7 @@ private struct CoreCollectionIntent: Sendable {
         try idle(); let port = port
         start {
             let old = try await Self.io { try port.readCollectionTarget(lookup) }
-            try self.qualify(old, deleted: false); try self.match(old, lookup: lookup); try self.clean(old.reference.object)
+            try await self.qualify(old, deleted: false); try self.match(old, lookup: lookup); try self.clean(old.reference.object)
             let time = try Instant(self.clock()), revision = ObjectRevision.fresh()
             let value = try ManualCollectionSnapshot(reference: .init(object: old.reference.object, revision: revision), title: old.title,
                 createdAt: old.createdAt, modifiedAt: time, protection: old.protection, isDeleted: true, members: old.members)
@@ -131,9 +159,36 @@ private struct CoreCollectionIntent: Sendable {
                 editor: self.drafts[old.reference.object].map { ($0.id, $0.title) }, command: command))
         }
     }
+
+    func restore(_ lookup: CollectionTargetLookup, revision expected: ObjectRevision?, command: CoreCommandSubmission? = nil) throws {
+        try idle()
+        if case .reference(let object) = lookup { try clean(object) }
+        let port = port
+        start {
+            let old = try await Self.io { try port.readCollectionRestoreTarget(lookup) }
+            try self.match(old, lookup: lookup); try self.clean(old.reference.object)
+            if let expected, old.reference.revision != expected { self.feedback("collections.rejected"); return }
+            if case .name = lookup, !old.isDeleted { throw CoreCollectionFailure.invalidInput }
+            try await self.qualify(old, deleted: true)
+            try self.clean(old.reference.object)
+            self.remember(old)
+            if old.isDeleted { self.hideTombstone(old) }
+            let revision = ObjectRevision.fresh(), time = try Instant(self.clock())
+            let value = old.isDeleted ? try self.restored(old, revision: revision, time: time) : old
+            let mutation = LocalCollectionMutation.restore(.init(object: old.reference.object, expectedRevision: old.reference.revision,
+                newRevision: revision, modifiedAt: time))
+            let intent = self.freeze(mutation, expected: value, changed: old.isDeleted, creator: nil, editor: nil, command: command)
+            _ = try await self.commit(intent)
+        }
+    }
+
+    private func restored(_ old: ManualCollectionSnapshot, revision: ObjectRevision, time: Instant) throws -> ManualCollectionSnapshot {
+        try .init(reference: .init(object: old.reference.object, revision: revision), title: old.title,
+            createdAt: old.createdAt, modifiedAt: time, protection: old.protection, members: old.members)
+    }
     func recover(_ ref: CommitRequestRef, retry: Bool, command: CoreCommandSubmission? = nil) throws {
         try idle(); guard ref.library == library else { throw CoreCollectionFailure.invalidInput }
-        guard let intent = intents[ref] else {
+        guard let intent = intents[ref], pending[intent.request.mutation.target] == ref else {
             start { try await self.verifyStoredResult(ref, command: command) }; return
         }
         let port = port
@@ -168,7 +223,7 @@ private struct CoreCollectionIntent: Sendable {
     }
     func readCurrent(_ lookup: CollectionTargetLookup) async throws -> ManualCollectionSnapshot {
         let port = port, value = try await Self.io { try port.readCollectionTarget(lookup) }
-        try qualify(value, deleted: false); try match(value, lookup: lookup); remember(value); return value
+        try await qualify(value, deleted: false); try match(value, lookup: lookup); remember(value); return value
     }
     private func replacement(_ old: ManualCollectionSnapshot, title: String, members: [CollectionMember]) throws -> ManualCollectionSnapshot {
         if title.utf8.elementsEqual(old.title.utf8), members == old.members { return old }
@@ -200,17 +255,31 @@ private struct CoreCollectionIntent: Sendable {
         case .indeterminate(let returned):
             guard returned == ref else { throw CoreCollectionFailure.invalidInput }; feedback("collections.uncertain"); return false
         case .rejected:
-            if pending[object] == ref { pending.removeValue(forKey: object) }; feedback("collections.rejected"); return false
+            if pending[object] == ref { pending.removeValue(forKey: object) }
+            intents.removeValue(forKey: ref)
+            feedback("collections.rejected"); return false
         }
+        try recordHistoricalTombstone(intent.expected)
         if pending[object] == ref { noteReceipt(intent); pending.removeValue(forKey: object) }
+        intents.removeValue(forKey: ref)
         if let command = intent.command { buffer.acknowledge(command) }
         if let (id, original) = intent.creator, creator.id == id {
             let later = creator.title.utf8.elementsEqual(original.utf8) ? "" : creator.title
             creator = .init(library: library, title: later)
         }
-        feedback("collections.saved")
+        if case .restore = intent.request.mutation {
+            feedback(intent.changed ? "collections.restored" : "collections.alreadyActive")
+        } else {
+            feedback("collections.saved")
+        }
         // 已确认效果与当前读取分开；刷新失败不把已确认提交重新标成未知。
-        do { _ = try await reconcile(object, expected: intent.expected, editor: intent.editor) }
+        do {
+            let current = try await reconcile(object, expected: intent.expected, editor: intent.editor)
+            if current.reference != intent.expected.reference {
+                knownVersions[intent.expected.reference] = intent.expected
+                retiredVersions.insert(intent.expected.reference)
+            }
+        }
         catch { feedback("collections.savedRefreshFailed") }; return true
     }
     private func verifyStoredResult(_ ref: CommitRequestRef, command: CoreCommandSubmission?) async throws {
@@ -227,6 +296,7 @@ private struct CoreCollectionIntent: Sendable {
         for value in history {
             if let old = knownVersions[value.reference], old != value { throw CoreCollectionFailure.invalidInput }
         }
+        if let tombstone = history.last(where: \.isDeleted) { try recordHistoricalTombstone(tombstone) }
         // 历史成功只读核对，不注册为可写intent；随后缺结果也不能回退到commit。
         let current = try await reconcile(stored.request.mutation.target, historical: stored)
         verifiedStoredResults[ref] = stored
@@ -240,18 +310,23 @@ private struct CoreCollectionIntent: Sendable {
                            editor: (UUID, String)? = nil, historical: CollectionStoredResult? = nil) async throws -> ManualCollectionSnapshot {
         let port = port
         guard let current = try await Self.io({ try port.readCollection(object) }) else { throw CoreCollectionFailure.invalidInput }
-        try qualify(current, deleted: true); guard current.reference.object == object else { throw CoreCollectionFailure.invalidInput }
+        guard current.reference.object == object else { throw CoreCollectionFailure.invalidInput }
+        let historicalTombstone = [historical?.baseline, historical?.output, expected].compactMap { $0 }.last(where: \.isDeleted)
+        try await qualify(current, deleted: true, historical: historicalTombstone)
+        if let receipt = historical?.output ?? expected {
+            guard current.createdAt == receipt.createdAt, current.modifiedAt.value >= receipt.modifiedAt.value,
+                  current.reference != receipt.reference || current == receipt else { throw CoreCollectionFailure.invalidInput }
+        }
         if let historical {
-            guard current.createdAt == historical.output.createdAt, current.modifiedAt.value >= historical.output.modifiedAt.value,
-                  current.reference != historical.output.reference || current == historical.output,
-                  !historical.output.isDeleted || current.isDeleted else { throw CoreCollectionFailure.invalidInput }
             if historical.commitID != nil, let baseline = historical.baseline,
                current.reference == baseline.reference, current.reference != historical.output.reference { throw CoreCollectionFailure.invalidInput }
         }
         remember(current)
         if current.isDeleted {
-            items.removeAll { $0.reference.object == object }
-            if drafts[object]?.isDirty != true { drafts.removeValue(forKey: object); if editing == object { editing = nil } }
+            hideTombstone(current)
+            recycledItems.removeAll { $0.reference.object == object }
+            recycledItems.append(current)
+            recycledItems.sort { $0.reference.object.object.rawValue.uuidString < $1.reference.object.object.rawValue.uuidString }
             return current
         }
         upsert(current)
@@ -266,33 +341,52 @@ private struct CoreCollectionIntent: Sendable {
         guard drafts[object]?.isDirty != true else { throw CoreCollectionFailure.dirtyDraft }
     }
     private func idle() throws { guard work == nil else { throw CoreCollectionFailure.busy } }
-    private func qualify(_ value: ManualCollectionSnapshot, deleted: Bool) throws {
+    private func qualify(_ value: ManualCollectionSnapshot, deleted: Bool, historical: ManualCollectionSnapshot? = nil) async throws {
         guard value.reference.object.library == library, value.protection == .ordinary,
               deleted || !value.isDeleted, value.members.allSatisfy({ $0.target.object.library == library }),
-              !retiredVersions.contains(value.reference), !deletedObjects.contains(value.reference.object) || value.isDeleted else {
+              !retiredVersions.contains(value.reference) else {
             throw CoreCollectionFailure.invalidInput
         }
         if let known = knownVersions[value.reference], known != value { throw CoreCollectionFailure.invalidInput }
         if let reference = currentVersions[value.reference.object], let known = knownVersions[reference] {
             guard value.createdAt == known.createdAt, value.modifiedAt.value >= known.modifiedAt.value else { throw CoreCollectionFailure.invalidInput }
         }
+        if !value.isDeleted {
+            let known = tombstones[value.reference.object]
+            var observed = known.map { [$0] } ?? []
+            if let historical, historical.isDeleted, historical != known { observed.append(historical) }
+            let port = port
+            for tombstone in observed {
+                guard try await Self.io({ try port.verifiesCollectionRestoration(from: tombstone, to: value) }) else {
+                    throw CoreCollectionFailure.invalidInput
+                }
+            }
+        }
     }
     private func remember(_ value: ManualCollectionSnapshot) {
         let object = value.reference.object
         if let old = currentVersions[object], old != value.reference { retiredVersions.insert(old) }
         knownVersions[value.reference] = value; currentVersions[object] = value.reference
-        if value.isDeleted { deletedObjects.insert(object) }
+        if value.isDeleted { tombstones[object] = value }
+    }
+    private func recordHistoricalTombstone(_ value: ManualCollectionSnapshot) throws {
+        guard value.isDeleted else { return }
+        let object = value.reference.object
+        if let known = knownVersions[value.reference], known != value { throw CoreCollectionFailure.invalidInput }
+        knownVersions[value.reference] = value
+        // 已核回执可以补上首个墓碑锚，不可覆盖后来已观察的墓碑或活动头。
+        if tombstones[object] == nil { tombstones[object] = value }
     }
     private func noteReceipt(_ intent: CoreCollectionIntent) {
         let value = intent.expected, object = value.reference.object
-        if value.isDeleted { deletedObjects.insert(object) }
+        guard !value.isDeleted else { return }
         let baseline: ObjectRevision?
         switch intent.request.mutation {
         case .create: baseline = nil
         case .replace(_, let revision): baseline = revision
-        case .delete(let deletion): baseline = deletion.expectedRevision
+        case .delete(let deletion), .restore(let deletion): baseline = deletion.expectedRevision
         }
-        guard !retiredVersions.contains(value.reference), !deletedObjects.contains(object) || value.isDeleted else { return }
+        guard !retiredVersions.contains(value.reference), tombstones[object] == nil else { return }
         if currentVersions[object] == nil || currentVersions[object]?.revision == baseline || currentVersions[object] == value.reference { remember(value) }
     }
     private func match(_ value: ManualCollectionSnapshot, lookup: CollectionTargetLookup) throws {
@@ -302,16 +396,27 @@ private struct CoreCollectionIntent: Sendable {
         }
     }
     private func upsert(_ value: ManualCollectionSnapshot) {
+        recycledItems.removeAll { $0.reference.object == value.reference.object }
         if let index = items.firstIndex(where: { $0.reference.object == value.reference.object }) { items[index] = value }
         else { items.append(value); items.sort { $0.reference.object.object.rawValue.uuidString < $1.reference.object.object.rawValue.uuidString } }
         onDisplaySnapshot?(value)
+    }
+
+    private func hideTombstone(_ value: ManualCollectionSnapshot) {
+        let object = value.reference.object
+        items.removeAll { $0.reference.object == object }
+        guard drafts[object]?.isDirty != true, pending[object] == nil else { return }
+        drafts.removeValue(forKey: object)
+        if editing == object { editing = nil }
     }
     private func feedback(_ key: String) { messageKey = key; onFeedback?(key) }
     private func start(_ body: @escaping @MainActor () async throws -> Void) {
         feedback("collections.processing")
         work = Task {
             defer { self.work = nil }
-            do { try await body() } catch { self.feedback(self.pending.isEmpty ? "collections.failed" : "collections.uncertain") }
+            do { try await body() }
+            catch CoreCollectionFailure.dirtyDraft { self.feedback("collections.dirty") }
+            catch { self.feedback(self.pending.isEmpty ? "collections.failed" : "collections.uncertain") }
         }
     }
     private nonisolated static func io<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {

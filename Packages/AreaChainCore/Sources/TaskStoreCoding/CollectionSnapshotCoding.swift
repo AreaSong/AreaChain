@@ -80,11 +80,14 @@ private struct Request: Codable {
 }
 private enum Mutation: Codable {
     case create(Snapshot), replace(Snapshot, String), delete(String, String, String, String, Double)
+    case restore(String, String, String, String, Double)
     init(_ value: LocalCollectionMutation) {
         switch value {
         case .create(let value): self = .create(.init(value))
         case .replace(let value, let expected): self = .replace(.init(value), expected.rawValue.uuidString)
         case .delete(let value): self = .delete(value.object.library.rawValue.uuidString, value.object.object.rawValue.uuidString,
+            value.expectedRevision.rawValue.uuidString, value.newRevision.rawValue.uuidString, value.modifiedAt.value.timeIntervalSinceReferenceDate)
+        case .restore(let value): self = .restore(value.object.library.rawValue.uuidString, value.object.object.rawValue.uuidString,
             value.expectedRevision.rawValue.uuidString, value.newRevision.rawValue.uuidString, value.modifiedAt.value.timeIntervalSinceReferenceDate)
         }
     }
@@ -94,6 +97,10 @@ private enum Mutation: Codable {
         case .replace(let value, let expected): return try .replace(value.value(), expectedRevision: .init(rawValue: StoreCoding.uuid(expected)))
         case .delete(let library, let object, let expected, let revision, let modified):
             return try .delete(.init(object: StoreCoding.object(library: library, object: object),
+                expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(revision)),
+                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified))))
+        case .restore(let library, let object, let expected, let revision, let modified):
+            return try .restore(.init(object: StoreCoding.object(library: library, object: object),
                 expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(revision)),
                 modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified))))
         }

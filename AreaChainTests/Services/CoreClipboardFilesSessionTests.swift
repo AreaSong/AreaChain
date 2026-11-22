@@ -142,6 +142,9 @@ final class FilesSessionPort: FileImportBatchPort, @unchecked Sendable {
         if losePrepareReply { losePrepareReply = false; throw CoreClipboardFailure.unavailable }; return result
     }
     func readFileImportBatch(_ ref: FileImportBatchRef) throws -> FileImportBatchSnapshot? { try base.readFileImportBatch(ref) }
+    func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
+        try base.verifiesCollectionRestoration(from: tombstone, to: current)
+    }
     func listFileImportBatches(limit: Int, after: UUID?) throws -> FileImportBatchPage { try page ?? base.listFileImportBatches(limit: limit, after: after) }
     func prepareFileImportMember(_ ref: FileImportBatchRef, member: UUID, source: (any ResourceByteSource)?) throws -> FileImportMemberPreparation {
         try base.prepareFileImportMember(ref, member: member, source: source)

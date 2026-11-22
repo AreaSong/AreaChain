@@ -46,6 +46,16 @@ struct CollectionRequestRecord {
         }
         return false
     }
+    static func committed(for object: ObjectRef, in db: Database, scope: LibraryScope) throws -> [CollectionStoredResult] {
+        let rows = try Row.fetchCursor(db, sql: "SELECT * FROM requests WHERE library=? AND kind='collection' AND commit_id IS NOT NULL",
+            arguments: [object.library.rawValue.uuidString])
+        var history: [CollectionStoredResult] = []
+        while let row = try rows.next() {
+            let output = try CollectionSnapshotCoding.snapshot(from: row["output"])
+            if output.reference.object == object { history.append(try Self(row: row, scope: scope).result) }
+        }
+        return history
+    }
     func insert(in db: Database) throws {
         try db.execute(sql: "INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id) VALUES (?,?,?,'collection',?,?,?,?)",
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,

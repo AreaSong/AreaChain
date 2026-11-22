@@ -13,31 +13,44 @@ final class CollectionLocalStore: Sendable {
     func read(_ object: ObjectRef) throws -> ManualCollectionSnapshot? {
         try queue.read { db in try validate(db); return try CollectionStoreValidation.read(object, in: db, scope: scope) }
     }
-    func target(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+    func target(_ target: CollectionTargetLookup, restoring: Bool = false) throws -> ManualCollectionSnapshot {
         try queue.read { db in
             try validate(db)
             let value: ManualCollectionSnapshot?
             switch target {
             case .reference(let object): value = try CollectionStoreValidation.read(object, in: db, scope: scope)
             case .name(let title):
-                let rows = try Row.fetchAll(db, sql: "SELECT * FROM collections WHERE library=? AND deleted=0 ORDER BY object",
-                    arguments: [scope.library.rawValue.uuidString])
+                let rows = try Row.fetchAll(db, sql: "SELECT * FROM collections WHERE library=? AND deleted=? ORDER BY object",
+                    arguments: [scope.library.rawValue.uuidString, restoring ? 1 : 0])
                 let matches = try rows.map { try CollectionStoreValidation.snapshot($0, in: db, scope: scope) }
                     .filter { $0.title.utf8.elementsEqual(title.utf8) }
                 guard matches.count <= 1 else { throw TaskTargetLookupError.ambiguousName }; value = matches.first
             }
             guard let value else { throw CollectionValidation.missingCollection }
-            guard !value.isDeleted else { throw CollectionValidation.deletedCollection }; return value
+            guard restoring || !value.isDeleted else { throw CollectionValidation.deletedCollection }; return value
         }
     }
-    func page(_ limit: Int, after: ObjectID?) throws -> CollectionPage {
+    func page(_ limit: Int, after: ObjectID?, deleted: Bool = false) throws -> CollectionPage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
         return try queue.read { db in
             try validate(db)
-            let rows = try Row.fetchAll(db, sql: "SELECT * FROM collections WHERE library=? AND deleted=0 AND object>? ORDER BY object LIMIT ?",
-                arguments: [scope.library.rawValue.uuidString, after?.rawValue.uuidString ?? "", limit + 1])
+            let rows = try Row.fetchAll(db, sql: "SELECT * FROM collections WHERE library=? AND deleted=? AND object>? ORDER BY object LIMIT ?",
+                arguments: [scope.library.rawValue.uuidString, deleted ? 1 : 0, after?.rawValue.uuidString ?? "", limit + 1])
             let items = try rows.prefix(limit).map { try CollectionStoreValidation.snapshot($0, in: db, scope: scope) }
             return .init(items: items, next: rows.count > limit ? items.last?.reference.object.object : nil)
+        }
+    }
+
+    func verifiesRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
+        try scope.validate(tombstone.reference.object)
+        try scope.validate(current.reference.object)
+        guard tombstone.isDeleted, !current.isDeleted, tombstone.reference.object == current.reference.object else { return false }
+        return try queue.read { db in
+            try validate(db)
+            let object = current.reference.object
+            guard try CollectionStoreValidation.read(object, in: db, scope: scope) == current else { return false }
+            let history = try CollectionRequestRecord.committed(for: object, in: db, scope: scope)
+            return CollectionRestorationLineage.proves(from: tombstone, to: current, history: history)
         }
     }
     func resolve(_ ref: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? {
@@ -149,6 +162,15 @@ extension TemporaryTaskStore: CollectionPersistencePort {
     public func readCollection(_ reference: ObjectRef) throws -> ManualCollectionSnapshot? { try collectionStore.read(reference) }
     public func readCollectionTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot { try collectionStore.target(target) }
     public func listCollections(limit: Int, after: ObjectID? = nil) throws -> CollectionPage { try collectionStore.page(limit, after: after) }
+    public func listRecycledCollections(limit: Int, after: ObjectID? = nil) throws -> CollectionPage {
+        try collectionStore.page(limit, after: after, deleted: true)
+    }
+    public func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+        try collectionStore.target(target, restoring: true)
+    }
+    public func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
+        try collectionStore.verifiesRestoration(from: tombstone, to: current)
+    }
     public func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> { try collectionStore.commit(request) }
     public func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? { try collectionStore.resolve(reference) }
     public func readCollectionResult(_ reference: CommitRequestRef) throws -> CollectionStoredResult? { try collectionStore.result(reference) }

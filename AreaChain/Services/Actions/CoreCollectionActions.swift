@@ -4,7 +4,7 @@ import Domain
 import Foundation
 
 enum CoreCollectionOperation: String, CaseIterable {
-    case create, open, rename, add, remove, move, delete, save, discard, list, more, resolve, retry
+    case create, open, rename, add, remove, move, delete, restore, save, discard, list, more, resolve, retry
     case openMember = "open-member"
     var id: String { "collection." + rawValue }
     var chinese: String {
@@ -16,6 +16,7 @@ enum CoreCollectionOperation: String, CaseIterable {
         case .remove: "移除"
         case .move: "移动"
         case .delete: "回收"
+        case .restore: "恢复"
         case .save: "保存标题"
         case .discard: "放弃草稿"
         case .list: "列表"
@@ -27,7 +28,7 @@ enum CoreCollectionOperation: String, CaseIterable {
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if [.open, .rename, .add, .remove, .move, .delete, .openMember].contains(self) {
+        if [.open, .rename, .add, .remove, .move, .delete, .restore, .openMember].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .create || self == .rename { parameters.append(.init(key: "title", type: .text, required: true)) }
@@ -38,6 +39,8 @@ enum CoreCollectionOperation: String, CaseIterable {
         if [.remove, .move, .openMember].contains(self) { parameters.append(.init(key: "member", type: .text, required: true)) }
         if self == .move { parameters.append(.init(key: "position", type: .text, required: true)) }
         if self == .save || self == .discard { parameters.append(.init(key: "target", type: .target)) }
+        if self == .list { parameters.append(.init(key: "scope", type: .choice(["active", "recycled"]))) }
+        if self == .restore { parameters.append(.init(key: "revision", type: .text)) }
         if self == .resolve || self == .retry {
             parameters += [.init(key: "request", type: .text, required: true), .init(key: "invocation", type: .text, required: true)]
         }
@@ -53,6 +56,8 @@ struct CoreCollectionActionInput {
     var member: RelationID?
     var position: Int?
     var request: CommitRequestRef?
+    var mode: CoreCollectionListMode?
+    var expectedRevision: ObjectRevision?
 }
 @MainActor final class CoreCollectionAction: BaseAction, CoreCommandAction {
     let operation: CoreCollectionOperation
@@ -68,7 +73,7 @@ struct CoreCollectionActionInput {
         guard let workspace, let collections = workspace.collections else { return .init(success: false, messageKey: "collections.failed") }
         do {
             switch operation {
-            case .list, .more: try collections.reload(more: operation == .more, command: command)
+            case .list, .more: try collections.reload(more: operation == .more, mode: input.mode, command: command)
             case .create:
                 guard let title = input.title else { throw CoreCollectionFailure.invalidInput }
                 try collections.create(title, fromCreator: input.creator, command: command)
@@ -97,6 +102,8 @@ struct CoreCollectionActionInput {
                     var result = old.members; let member = result.remove(at: index); result.insert(member, at: position - 1); return result
                 }, command: command)
             case .delete: try collections.delete(try target(input), command: command)
+            case .restore:
+                try collections.restore(try target(input), revision: input.expectedRevision, command: command)
             case .save:
                 guard let object = try draftTarget(input.target, collections: collections), let draft = collections.drafts[object] else {
                     throw CoreCollectionFailure.invalidInput
@@ -146,6 +153,11 @@ struct CoreCollectionActionInput {
             }
         }
         var input = CoreCollectionActionInput(title: fields["title"])
+        if operation == .list { input.mode = fields["scope"].flatMap(CoreCollectionListMode.init(rawValue:)) ?? .active }
+        if let raw = fields["revision"] {
+            guard let revision = UUID(uuidString: raw) else { throw CoreCollectionFailure.invalidInput }
+            input.expectedRevision = .init(rawValue: revision)
+        }
         if let word = targets["target"] { input.target = try Self.lookup(word, collections: collections) }
         if operation == .add {
             guard let kind = fields["kind"], let word = targets["member"] else { throw CoreCollectionFailure.invalidInput }

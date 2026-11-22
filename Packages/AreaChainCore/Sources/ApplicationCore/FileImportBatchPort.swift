@@ -123,7 +123,7 @@ public struct FileImportBatchPage: Equatable, Sendable {
     public let next: UUID?
     public init(items: [FileImportBatchSnapshot], next: UUID?) { self.items = items; self.next = next }
 }
-public protocol FileImportBatchPort: Sendable {
+public protocol FileImportBatchPort: CollectionRestorationVerificationPort {
     func prepareFileImportBatch(_ input: FileImportBatchInput) throws -> FileImportBatchPreparation
     func readFileImportBatch(_ reference: FileImportBatchRef) throws -> FileImportBatchSnapshot?
     func listFileImportBatches(limit: Int, after: UUID?) throws -> FileImportBatchPage

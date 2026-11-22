@@ -84,6 +84,7 @@ struct CoreCollectionsNativeInputTests {
         f.workspace.navigation.selectedTab = .collections
         let host = try CoreTaskNativeHost(data: f.base.task, language: "en", workspace: f.workspace)
         defer { host.close() }; try await NativeSyntaxUI.prepareFocus(in: host.window)
+        try await SystemPageHost.settle(host.window)
         try await type("Native collection / 集合", into: try field("Collection name", host: host), host: host)
         #expect(f.collections.creator.title == "Native collection / 集合")
         try await click("collection.create", host: host); await f.collections.work?.value
@@ -108,13 +109,17 @@ struct CoreCollectionsNativeInputTests {
         #expect(f.base.task.session.activeEditDraft?.baseline.definition.reference.object == first.members[0].target.object)
         try host.attachPNG("collection-native-original-task")
     }
-    @Test func recycleButtonKeepsSharedMembersAndDoesNotCreateASecondContentPage() async throws {
+    @Test(arguments: ["en", "zh-Hans"])
+    func recycleAndRestoreButtonsKeepSharedMembersInTheOriginalPage(language: String) async throws {
         let f = try CollectionsAppFixture(); defer { f.close() }
         let resource = try await f.seedMixed(), object = try await f.create("Native delete")
         try await f.command("/collection add \"Native delete\" --kind record --member \"Collection record\"")
         try await f.command("/collection add \"Native delete\" --kind resource --member \"Collection resource\"")
         let original = try #require(f.collections.items.first)
-        let host = try CoreTaskNativeHost(data: f.base.task, language: "zh-Hans", workspace: f.workspace)
+        let host = try CoreTaskNativeHost(data: f.base.task, language: language,
+            scheme: language == "en" ? .light : .dark,
+            size: language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize,
+            workspace: f.workspace)
         defer { host.close() }; try await NativeSyntaxUI.prepareFocus(in: host.window)
         try await click("collection.delete", host: host); await f.collections.work?.value
         #expect(f.collections.items.isEmpty && f.collections.editing == nil && f.workspace.navigation.selectedTab == .collections)
@@ -122,6 +127,15 @@ struct CoreCollectionsNativeInputTests {
         #expect(tombstone.isDeleted && tombstone.members == original.members)
         #expect(try f.base.task.store.readResource(resource.metadata.reference.object) != nil)
         #expect(try f.base.task.store.readRecordTarget(.name("Collection record")).metadata.title == "Collection record")
+        try await click("collections.mode.recycled", host: host); await f.collections.work?.value
+        #expect(f.collections.displayedItems == [tombstone])
+        try host.attachPNG("collection-recycled-" + language)
+        try await click("collection.restore", host: host); await f.collections.work?.value
+        let updated = try f.base.task.store.readCollection(object)
+        #expect(updated?.isDeleted == false && updated?.members == original.members)
+        #expect(f.collections.displayedItems.isEmpty && f.workspace.navigation.selectedTab == .collections)
+        try await click("collections.mode.active", host: host); await f.collections.work?.value
+        #expect(f.collections.displayedItems == updated.map { [$0] } ?? [])
     }
     private func node(_ id: String, host: CoreTaskNativeHost) throws -> NSObject {
         try #require(SettingsButtonTestSupport.elements(host.window.contentView).first {

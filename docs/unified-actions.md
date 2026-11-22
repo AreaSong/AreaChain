@@ -125,9 +125,11 @@
 
 ### 手动集合动作
 
-[CoreCollectionActions](../AreaChain/Services/Actions/CoreCollectionActions.swift) 通过 StandardActionCatalog 装配到显式 QA 的同一注册表。集合页按钮和统一搜索命令共享动作与 CoreCollectionsSession。完整命令使用 `/collection create`、`open`、`rename`、`add`、`remove`、`move`、`delete`、`save`、`discard`、`list`、`more`、`resolve`、`retry`、`open-member`，并提供中文「集合」路径。
+[CoreCollectionActions](../AreaChain/Services/Actions/CoreCollectionActions.swift) 通过 StandardActionCatalog 装配到显式 QA 的同一注册表。集合页按钮和统一搜索命令共享动作与 CoreCollectionsSession。完整命令使用 `/collection create`、`open`、`rename`、`add`、`remove`、`move`、`delete`、`restore`、`save`、`discard`、`list`、`more`、`resolve`、`retry`、`open-member`，并提供中文「集合」路径。
 
 成员的事项、记录和资源目标由原入口权威读取。资源省略版本时跟随当前，显式版本按固定版本处理。移除、移动与打开定位稳定关系，移动的位置参数从 1 开始。回收仅写集合墓碑；进程内保留的原意图允许明确重试，fresh 会话中 `resolve` 与 `retry` 均只读核对历史后刷新当前。当前装配覆盖直接命令和页面动作，管道目标适配、生产撤销历史与日用入口仍待接通。见[作用域与证据](redesign.md#手动混合集合的接续状态)。
+
+原页的「活动」「已回收」对应 `/collection list --scope active|recycled`。省略范围回到活动列表，`/collection more` 继续当前范围。以 `/collection restore <标题或对象引用>` 或 `/集合 恢复 <标题或对象引用>` 恢复原集合。名称从全库墓碑精确消歧，重名须明确对象。按钮提交所见墓碑的修订；命令也可传 `--revision`。同对象存在未保存标题或待定写入时保留相关状态，拒绝新恢复。
 
 ### 剪贴板正式保留动作
 

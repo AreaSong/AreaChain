@@ -178,9 +178,11 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
     private var storedMode: Mode = .normal
     private var storedResultMode: ResultMode = .normal
     private var storedRequests: [LocalCollectionRequest] = []
+    private var storedRestorationAnchors: [ObjectRevisionRef] = []
     var mode: Mode { get { lock.withLock { storedMode } } set { lock.withLock { storedMode = newValue } } }
     var resultMode: ResultMode { get { lock.withLock { storedResultMode } } set { lock.withLock { storedResultMode = newValue } } }
     var requests: [LocalCollectionRequest] { lock.withLock { storedRequests } }
+    var restorationAnchors: [ObjectRevisionRef] { lock.withLock { storedRestorationAnchors } }
     var page: CollectionPage?
     var readOverride: ManualCollectionSnapshot?
     var resultOverride: CollectionStoredResult?
@@ -188,6 +190,16 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
     func readCollection(_ ref: ObjectRef) throws -> ManualCollectionSnapshot? { try readOverride ?? base.readCollection(ref) }
     func readCollectionTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot { try readOverride ?? base.readCollectionTarget(target) }
     func listCollections(limit: Int, after: ObjectID?) throws -> CollectionPage { try page ?? base.listCollections(limit: limit, after: after) }
+    func listRecycledCollections(limit: Int, after: ObjectID?) throws -> CollectionPage {
+        try base.listRecycledCollections(limit: limit, after: after)
+    }
+    func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+        try readOverride ?? base.readCollectionRestoreTarget(target)
+    }
+    func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
+        lock.withLock { storedRestorationAnchors.append(tombstone.reference) }
+        return try base.verifiesCollectionRestoration(from: tombstone, to: current)
+    }
     func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> {
         lock.withLock { storedRequests.append(request) }
         if mode == .wrongIndeterminate {

@@ -130,4 +130,44 @@ struct CoreClipboardCollectTests {
             mutation: .replace(updated, expectedRevision: old.reference.revision)))
         return updated
     }
+
+    @Test func previouslyObservedBatchTombstoneAcceptsExternalRestoreWithoutReimportOrDraftReplacement() async throws {
+        let f = try FilesSessionFixture(collections: true); defer { f.close() }
+        let data = Data("Existing original bytes".utf8)
+        let source = try f.base.file("Restore batch.txt", data)
+        try await f.observe([source])
+        let id = try #require(f.files.observations.first?.input.observation)
+        let reference = try f.files.retain(id, collection: .init(title: "Restored batch", mode: .fixed))
+        await f.files.work?.value
+        let original = try #require(f.files.rows.first?.collection)
+        let collections = try #require(f.workspace.collections)
+        let object = original.current.reference.object
+        try collections.open(.reference(object)); await collections.work?.value
+        let draft = try #require(collections.activeDraft)
+        draft.title = "Keep draft"
+        let external = try TemporaryTaskStore(temporaryRoot: f.base.task.root, scope: .init(library: f.base.task.library))
+        defer { try? external.close() }
+        let deletion = CollectionDeletion(object: object, expectedRevision: original.current.reference.revision,
+            newRevision: .fresh(), modifiedAt: original.current.modifiedAt)
+        _ = try external.commitCollection(.init(reference: f.base.task.request(), mutation: .delete(deletion)))
+        try f.files.recover(reference, retry: true); await f.files.work?.value
+        let tombstone = try #require(f.files.rows.first?.collection?.current)
+        #expect(tombstone.isDeleted)
+        try collections.reload(mode: .recycled); await collections.work?.value
+        #expect(collections.activeDraft === draft && draft.isDirty)
+        let restoration = CollectionRestoration(object: object, expectedRevision: tombstone.reference.revision,
+            newRevision: .fresh(), modifiedAt: tombstone.modifiedAt)
+        _ = try external.commitCollection(.init(reference: f.base.task.request(), mutation: .restore(restoration)))
+        try FileManager.default.removeItem(at: source)
+        try f.files.recover(reference, retry: true); await f.files.work?.value
+        let recovered = try #require(f.files.rows.first?.collection)
+        #expect(recovered.result == original.result && !recovered.current.isDeleted)
+        #expect(recovered.current.members == original.current.members && f.port.collectionPublications == 1)
+        let bytes = try external.openResource(recovered.current.members[0].target.reference).bytes
+        #expect(bytes == data)
+        #expect(!f.workspace.invokeFiles(.openCollection, input: .init(batch: reference)))
+        await collections.work?.value
+        #expect(collections.items == [recovered.current] && collections.activeDraft === draft)
+        #expect(draft.title == "Keep draft" && draft.isDirty)
+    }
 }
