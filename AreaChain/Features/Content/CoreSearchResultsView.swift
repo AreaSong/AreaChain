@@ -17,6 +17,7 @@ struct CoreSearchResultsView: View {
                 Text(LocalizedStringKey(search.isOpening ? "content.search.opening" : search.phase.messageKey))
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("content.search.feedback")
+                CoreCommandFeedbackText(session: workspace.tasks, alongside: search.isOpening ? "content.search.opening" : search.phase.messageKey)
                 if let snapshot = search.snapshot {
                     Text(L10n.format("content.search.count", locale: locale, search.items.count, snapshot.knownCount))
                         .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)

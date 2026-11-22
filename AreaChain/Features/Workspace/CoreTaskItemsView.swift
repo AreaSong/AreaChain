@@ -21,7 +21,7 @@ struct CoreTaskItemsView: View {
             })
             CoreTaskBodyInput(text: $session.createBody, focused: $bodyFocused, submit: create)
                 .frame(height: DaybookMetrics.inputHeight * 2)
-            Text(LocalizedStringKey(session.messageKey)).font(DaybookType.caption)
+            Text(verbatim: session.feedbackText(locale: locale)).font(DaybookType.caption)
                 .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("core.tasks.feedback")
             if session.pendingRequest != nil {
                 HStack {

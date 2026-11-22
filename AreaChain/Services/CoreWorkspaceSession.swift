@@ -145,10 +145,10 @@ final class CoreWorkspaceSession {
                 showsCommandHelp = true; tasks.reportFeedback("content.command.help"); return true
             case .command(let syntax):
                 let result = try registry.performCoreCommand(syntax, source: source)
-                tasks.reportFeedback(result.messageKey)
+                tasks.reportFeedback(result)
                 return result.success
             }
-        } catch { tasks.reportFeedback("core.tasks.invalid"); return false }
+        } catch { tasks.reportFeedback(.init(success: false, messageKey: "core.tasks.invalid")); return false }
     }
 
     private func installSearch(_ port: any ContentSearchPort) {

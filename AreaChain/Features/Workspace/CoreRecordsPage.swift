@@ -24,7 +24,7 @@ struct CoreRecordsPage: View {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                     editorHeader
                     metadata
-                    Text(LocalizedStringKey(workspace.messageKey))
+                    Text(verbatim: workspace.tasks.feedbackText(locale: locale))
                         .font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary)
                         .fixedSize(horizontal: false, vertical: true)

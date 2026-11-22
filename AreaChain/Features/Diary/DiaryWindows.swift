@@ -94,7 +94,7 @@ final class DiaryWindowController: BaseWindow {
         window.identifier = NSUserInterfaceItemIdentifier("diary.window." + session.id.uuidString)
         let root = DiaryHostedWindowContent(
             session: session,
-            pinTarget: { [weak self] in self.flatMap(WindowPinTarget.init) },
+            pinTarget: { [weak self] in self.flatMap(ManagedWindowTarget.init) },
             onStateChange: { [weak self] in self?.refreshChrome() }
         )
         .modelContainer(session.context.container)
@@ -216,7 +216,7 @@ final class DiaryWindowController: BaseWindow {
 
 private struct DiaryHostedWindowContent: View {
     let session: DiaryEditorSession
-    let pinTarget: () -> WindowPinTarget?
+    let pinTarget: () -> ManagedWindowTarget?
     let onStateChange: () -> Void
 
     var body: some View {

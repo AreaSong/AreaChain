@@ -3,6 +3,7 @@ import ApplicationCore
 struct CoreCommandResult {
     let success: Bool
     let messageKey: String
+    var messageArguments: [String] = []
 }
 
 /// 仅组合实际已注册动作的声明和执行对象；补全/帮助/解析不维护第二份语法。

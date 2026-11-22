@@ -5,13 +5,14 @@ import SwiftUI
 /// 候选只投影已经载入的真实对象；分页与选择仍交会话，不把某次执行当作事项正文身份。
 struct CoreReferencePickerView: View {
     @Bindable var workspace: CoreWorkspaceSession
+    @Environment(\.locale) private var locale
 
     var body: some View {
         DaybookPage(title: "content.reference.choose", systemImage: "link") {
             Text("content.reference.loadedOnly")
                 .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(LocalizedStringKey(workspace.messageKey))
+            Text(verbatim: workspace.tasks.feedbackText(locale: locale))
                 .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("content.reference.feedback")

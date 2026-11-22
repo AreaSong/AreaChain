@@ -129,6 +129,18 @@ enum AppWindows {
             window.center()
         }
     }
+
+    @discardableResult
+    static func centerWindow(_ window: NSWindow, in visibleFrame: NSRect?) -> Bool {
+        guard let visibleFrame, !visibleFrame.isEmpty,
+              visibleFrame.midX.isFinite, visibleFrame.midY.isFinite else { return false }
+        let desired = centeredFrame(size: window.frame.size, in: visibleFrame)
+        window.setFrameOrigin(desired.origin)
+        let actual = window.frame
+        let tolerance = 1 / max(window.backingScaleFactor, 1)
+        return actual.size == desired.size
+            && abs(actual.minX - desired.minX) <= tolerance && abs(actual.minY - desired.minY) <= tolerance
+    }
 }
 
 @MainActor

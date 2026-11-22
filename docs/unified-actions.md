@@ -184,7 +184,7 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 | `win.close` | `/close-window`, `/win-close`, `/关闭窗口` | 关闭窗口 | `.normal` / `.direct` |
 | `win.pin` | `/pin-window`, `/win-pin`, `/置顶窗口` | 置顶窗口 | `.normal` / `.direct` |
 | `win.unpin` | `/unpin-window`, `/win-unpin`, `/取消置顶` | 取消置顶 | `.normal` / `.direct` |
-| `win.size` | `/window-size`, `/win-size`, `/窗口尺寸` | 窗口尺寸档位 | `.normal` / `.direct` |
+| `win.resize` | `/window-size`, `/win-size`, `/窗口尺寸` | 窗口尺寸档位 | `.normal` / `.direct` |
 | `win.center` | `/center-window`, `/win-center`, `/窗口居中` | 窗口居中 | `.normal` / `.direct` |
 | `nav.tab` | `/tab`, `/go`, `/去页面` | 切换工作台页面 | `.normal` / `.direct` |
 | `nav.focusSearch` | `/focus-search`, `/聚焦搜索` | 聚焦搜索框 | `.normal` / `.direct` |
@@ -194,6 +194,14 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 [`WindowPinAction`](../AreaChain/Services/Actions/WindowPinAction.swift) 同时供日用命令、手记标题栏和剪贴板历史小窗按钮调用。日用输入可用 `/win-pin --target window.clipboard`、`/pin-window --target "#2"` 或 `窗口标题 > unpin`。省略目标时取当前窗口。显式 `--all` 要求作用域内只有一个登记窗口，该窗口也须已打开。命令按实际窗口层级确认成功，反馈不带窗口标题；原输入已变化时保留后来输入。
 
 Core 宿主安装能力后可用 `/window pin --target window.clipboard` 和 `/窗口 取消置顶 @current`。其中窗口 ID 由宿主已登记的名单决定，`@current` 指宿主明确提供的窗口。Core 也支持原单词别名和 `--all` 的唯一目标语义。未接能力的 Core 工作台不登记置顶。主工作台和截图测试靶既有的不可置顶规则继续生效。
+
+#### 自有窗口调整尺寸和居中
+
+日用可输入 `/win-size 1120x740 --target window.workspace`、`手记窗口标题 > resize compact` 或 `/win-center --target window.workspace`。可以用原 `compact`、`standard`、`expanded`、`wide`、`tall` 及对应中文预设；省略尺寸用 `standard`。自定义宽高用逻辑点，起点为 240 × 180。输入保护上限每轴取当前可用屏幕和原预设中较大的尺寸，超限报告失败。窗口另有最小尺寸时，回显 AppKit 调整后的实际内容尺寸。
+
+Core 宿主明确登记窗口后，可用 `/window resize compact --target @current`、`/窗口 居中 @current`。目标和尺寸分开解析，目标必须唯一、已打开且属于当前装配。未登记能力的工作台不接几何命令。居中按当前屏幕可用区域移动，保持窗口尺寸，缺屏时保留原窗口与命令输入。
+
+日用置顶和几何命令的 `--target` 必须有值，且同一命令只可写一次。已明确输入的标题或序号保留原匹配规则。
 
 ### 2. 待办任务族（[`TaskMutationActions.swift`](../AreaChain/Services/Actions/TaskMutationActions.swift)）
 

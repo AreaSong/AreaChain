@@ -15,7 +15,11 @@ enum L10n {
     }
 
     static func format(_ key: String, locale: Locale, _ args: CVarArg...) -> String {
+        format(key, locale: locale, arguments: args)
+    }
+
+    static func format(_ key: String, locale: Locale, arguments: [CVarArg]) -> String {
         let template = bundle(for: locale).localizedString(forKey: key, value: key, table: nil)
-        return String(format: template, locale: locale, arguments: args)
+        return String(format: template, locale: locale, arguments: arguments)
     }
 }

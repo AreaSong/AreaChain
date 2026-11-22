@@ -66,7 +66,7 @@ final class ClipboardHistoryPanel: BaseWindow {
     }
 
     func setStaysOnTop(_ enabled: Bool) {
-        guard let target = WindowPinTarget(self) else { return }
+        guard let target = ManagedWindowTarget(self) else { return }
         _ = try? WindowPinAction.dailyButton(target, pinned: enabled)
     }
 
@@ -114,7 +114,7 @@ final class ClipboardHistoryPanel: BaseWindow {
         window.backgroundColor = .clear
         window.delegate = self
         window.contentView = NSHostingView(rootView:
-            ClipboardHistoryPanelView(pinTarget: { [weak self] in self.flatMap(WindowPinTarget.init) })
+            ClipboardHistoryPanelView(pinTarget: { [weak self] in self.flatMap(ManagedWindowTarget.init) })
                 .environment(\.locale, AppPreferences.shared.resolvedLocale)
                 .appChrome()
         )
@@ -141,7 +141,7 @@ final class ClipboardHistoryPanel: BaseWindow {
 
 private struct ClipboardHistoryPanelView: View {
     @Bindable var session = ClipboardHistorySession.shared
-    let pinTarget: () -> WindowPinTarget?
+    let pinTarget: () -> ManagedWindowTarget?
 
     var body: some View {
         let target = pinTarget()

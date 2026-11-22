@@ -10,7 +10,7 @@ import Testing
         let owner = PinTestWindow("window.synthetic.pin-button", registry: .shared)
         let native = owner.attach()
         defer { owner.detachHostedWindow(); owner.registry.unregister(owner) }
-        let target = try #require(WindowPinTarget(owner))
+        let target = try #require(ManagedWindowTarget(owner))
         let bridge = fixture.controller.cliSession
         let context = ActionContext(activeWindowID: owner.windowID)
 
@@ -54,6 +54,27 @@ import Testing
         #expect(native.level == .normal)
     }
 
+    @Test func dailyPinRequiresOneValuedTargetOption() {
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        defer { registry.reset() }
+        let owner = PinTestWindow("window.synthetic.truth", title: "true", registry: registry)
+        let native = owner.attach()
+        let other = PinTestWindow("window.synthetic.yes", title: "yes", registry: registry).attach()
+        let actions = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
+        actions.register([WindowPinAction(pin: true, scope: .registered(registry)),
+                          WindowPinAction(pin: false, scope: .registered(registry))])
+        let context = ActionContext(activeWindowID: owner.windowID)
+        #expect(!actions.executeCLI("/pin --target", context: context).isSuccess)
+        #expect(!actions.executeCLI("/pin --target true --TARGET=yes", context: context).isSuccess)
+        #expect(native.level == .normal && other.level == .normal)
+        #expect(actions.executeCLI("/pin --target true", context: context).isSuccess)
+        #expect(native.level == .floating)
+        #expect(!actions.executeCLI("/unpin --target", context: context).isSuccess)
+        #expect(native.level == .floating)
+        #expect(actions.executeCLI("/unpin --target true", context: context).isSuccess)
+        #expect(native.level == .normal)
+    }
+
     @Test func coreCommandsRequireTheInjectedWindowAndAcknowledgeOnlyAnActualChangeOfLevel() throws {
         let fixture = try CoreSearchFixture()
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
@@ -94,17 +115,17 @@ import Testing
         defer { fixture.close(); registry.reset() }
         let owner = PinTestWindow("window.held", registry: registry)
         let native = owner.attach()
-        let captured = try #require(WindowPinTarget(owner))
+        let captured = try #require(ManagedWindowTarget(owner))
         let action = WindowPinAction(pin: true, scope: .registered(registry))
         fixture.workspace.installWindowPinning(registry: registry, windows: [owner], current: owner)
 
         owner.markWindowClosedInRegistry()
         owner.attachHostedWindow(native)
-        #expect(throws: WindowPinFailure.changed) { try action.apply(captured) }
+        #expect(throws: ManagedWindowFailure.changed) { try action.apply(captured) }
         #expect(!fixture.command("/window pin @current"))
-        #expect(fixture.task.session.messageKey == WindowPinFailure.changed.messageKey && native.level == .normal)
+        #expect(fixture.task.session.messageKey == ManagedWindowFailure.changed.messageKey && native.level == .normal)
         fixture.workspace.installWindowPinning(registry: registry, windows: [owner], current: owner)
-        let reopened = try #require(WindowPinTarget(owner))
+        let reopened = try #require(ManagedWindowTarget(owner))
         #expect(fixture.command("/window pin @current"))
         #expect(native.level == .floating)
 
@@ -113,7 +134,7 @@ import Testing
         #expect(!fixture.command("/window unpin @current"))
         #expect(replacement.level == .normal && native.level == .floating)
         registry.register(owner)
-        #expect(throws: WindowPinFailure.changed) { try action.apply(reopened) }
+        #expect(throws: ManagedWindowFailure.changed) { try action.apply(reopened) }
         successor.detachHostedWindow()
     }
 }

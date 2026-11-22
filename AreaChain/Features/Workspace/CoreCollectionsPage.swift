@@ -21,6 +21,7 @@ struct CoreCollectionsPage: View {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                     Text("collections.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     Text(LocalizedStringKey(collections.messageKey)).font(DaybookType.caption).accessibilityIdentifier("collections.feedback")
+                    CoreCommandFeedbackText(session: workspace.tasks, alongside: collections.messageKey)
                     DaybookSectionHeader(title: "collections.new", icon: "plus")
                     DaybookInputShell(kind: .editor, focused: creatorFocused, leading: { EmptyView() }, field: {
                         DaybookTextField(text: Binding(get: { collections.creator.title }, set: { collections.creator.title = $0 }),

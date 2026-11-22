@@ -79,7 +79,7 @@
 
 公共顶栏的页面接入走 `WorkspaceHeaderContent` / `workspaceHeader`；详情能力走当前页面投影登记，入口与消费者见 [组件目录](docs/component-catalog.md)。验收补 `WorkspaceHeaderStateTests`、`WorkspaceHeaderInteractionTests` 和 `WorkspaceRenderingTests`，由原生 UI 技能实施、验证技能执行，公共状态交独立只读子代理（见[指定只读复核入口](#指定只读复核入口)）只读复核。
 
-自有窗口置顶沿 [WindowPinAction](docs/unified-actions.md#自有窗口置顶) 复用窗口命令与标题栏操作。定向验证实际层级、窗口代次、缺能力和输入确认。Core 宿主显式提供可用窗口。
+自有窗口的[置顶](docs/unified-actions.md#自有窗口置顶)和[调整尺寸与居中](docs/unified-actions.md#自有窗口调整尺寸和居中)复用受管窗口的注册、代次和目标匹配。定向验证实际层级或几何、缺能力和输入确认。Core 宿主显式提供可用窗口。
 
 ### 5. 质量门禁
 

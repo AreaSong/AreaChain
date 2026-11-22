@@ -140,6 +140,18 @@ struct ActionCLIParserTests {
         #expect(quotedArgs.option("tag") == "家庭 采购")
     }
 
+    @Test func repeatingAnOptionRemainsDetectableWithoutChangingLegacyParsedArguments() throws {
+        let source = #"窗名 > resize 800x600 --TARGET="目标一" --target 目标二 // --target 忽略备注"#
+        let args = try #require(ActionCLIParser.parse(source).actionArguments)
+        #expect(args.option("target") == "目标二")
+        #expect(ActionCLIParser.hasRepeatedOption("target", in: source))
+        #expect(!ActionCLIParser.hasRepeatedOption("target", in: #"/resize --target "名称 --target 字样""#))
+        #expect(!ActionCLIParser.hasRepeatedOption("target", in: "/resize --target=true"))
+        let encoded = try JSONEncoder().encode(args)
+        let roundTrip = try JSONDecoder().decode(ParsedActionArguments.self, from: encoded)
+        #expect(roundTrip == args && ActionCLIParser.hasRepeatedOption("target", in: roundTrip.rawInput))
+    }
+
     @Test func matchActionsByCommandAliasAndTitleInSearchMode() {
         let byShort = ActionCLIParser.matchActions(query: "mv", in: sampleMetadata)
         #expect(byShort.first?.id == "task.move")

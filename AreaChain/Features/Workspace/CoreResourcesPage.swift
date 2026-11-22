@@ -28,7 +28,7 @@ struct CoreResourcesPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                     if resources.activeDraft != nil || workspace.resourceSourceReader != nil { editor }
-                    Text(LocalizedStringKey(workspace.messageKey)).font(DaybookType.caption)
+                    Text(verbatim: workspace.tasks.feedbackText(locale: locale)).font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("resources.feedback")
                     if let capture = workspace.capture { CoreCapturePanel(workspace: workspace, capture: capture) }

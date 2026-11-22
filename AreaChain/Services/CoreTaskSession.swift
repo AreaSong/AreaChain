@@ -18,7 +18,12 @@ final class CoreTaskSession {
     private var pendingTimingEffect: OccurrenceMutation?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
     private(set) var editing: OccurrenceRef?
-    private(set) var messageKey = "core.tasks.ready"
+    private var feedback = (key: "core.tasks.ready", arguments: [String](), fromCommand: false)
+    private(set) var messageKey: String {
+        get { feedback.key }
+        set { feedback = (newValue, [], false) }
+    }
+    var messageArguments: [String] { feedback.arguments }
     var createTitle = ""
     var createBody = ""
     var query = ""
@@ -44,6 +49,17 @@ final class CoreTaskSession {
 
     func installReconnect(_ reconnect: @escaping () throws -> any TaskAggregatePersistencePort) { self.reconnect = reconnect }
     func reportFeedback(_ key: String) { messageKey = key }
+    func reportFeedback(_ result: CoreCommandResult) { feedback = (result.messageKey, result.messageArguments, true) }
+
+    func feedbackText(locale: Locale) -> String {
+        if messageArguments.isEmpty { return L10n.string(String.LocalizationValue(messageKey), locale: locale) }
+        return L10n.format(messageKey, locale: locale, arguments: messageArguments)
+    }
+
+    func commandFeedbackText(locale: Locale, alongside pageKey: String?) -> String? {
+        guard feedback.fromCommand, messageKey != pageKey || !messageArguments.isEmpty else { return nil }
+        return feedbackText(locale: locale)
+    }
 
     func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
         let snapshot = try port.readTarget(lookup)

@@ -69868,7 +69868,7 @@
         }
       }
     },
-    "window.pin.missing": {
+    "window.target.missing": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -69884,7 +69884,7 @@
         }
       }
     },
-    "window.pin.ambiguous": {
+    "window.target.ambiguous": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -69916,7 +69916,7 @@
         }
       }
     },
-    "window.pin.changed": {
+    "window.target.changed": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -69948,7 +69948,7 @@
         }
       }
     },
-    "window.pin.invalid": {
+    "window.target.invalid": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -69960,6 +69960,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "请指定一种窗口目标。"
+          }
+        }
+      }
+    },
+    "window.geometry.resized": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window content is %@ × %@ pt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口内容尺寸为 %@ × %@ 点。"
+          }
+        }
+      }
+    },
+    "window.geometry.centered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window centered."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口已居中。"
+          }
+        }
+      }
+    },
+    "window.geometry.invalidSize": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a size preset or a width and height of at least 240 × 180 pt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择尺寸预设，或输入至少 240 × 180 点的宽和高。"
+          }
+        }
+      }
+    },
+    "window.geometry.sizeLimit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size exceeds the current screen and preset limits."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尺寸超出当前屏幕和预设范围。"
+          }
+        }
+      }
+    },
+    "window.geometry.resizeFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The window could not be resized."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能调整窗口尺寸。"
+          }
+        }
+      }
+    },
+    "window.geometry.noScreen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no available screen to center the window on."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用于窗口居中的屏幕。"
+          }
+        }
+      }
+    },
+    "window.geometry.centerFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The window could not be centered at its current size."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能保持窗口当前尺寸并居中。"
           }
         }
       }

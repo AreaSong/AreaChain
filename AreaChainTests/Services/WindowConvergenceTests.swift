@@ -92,7 +92,7 @@ struct WindowConvergenceTests {
         let diary = DiaryWindowController(session: diarySession)
         defer { diary.window.close() }
 
-        let diaryTarget = try #require(WindowPinTarget(diary))
+        let diaryTarget = try #require(ManagedWindowTarget(diary))
         #expect(diary.isPinned == false)
         try #expect(WindowPinAction.dailyButton(diaryTarget))
         #expect(diary.isPinned == true)

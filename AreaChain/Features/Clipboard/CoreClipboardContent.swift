@@ -25,6 +25,7 @@ struct CoreClipboardContent: View {
                     }, trailing: { EmptyView() })
                     Text(LocalizedStringKey(clipboard.messageKey)).font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("clipboard.retention.feedback")
+                    CoreCommandFeedbackText(session: workspace.tasks, alongside: clipboard.messageKey)
                     DaybookSectionHeader(title: "clipboard.retention.history", icon: "clipboard", count: clipboard.observations.count)
                     ForEach(clipboard.observations) { item in
                         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {

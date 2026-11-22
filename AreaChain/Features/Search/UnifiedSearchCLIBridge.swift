@@ -142,18 +142,18 @@ final class UnifiedSearchCLISession {
         let query = arguments?.commandName ?? trimmed
         let directAction = arguments.flatMap { resolveCLIAction($0.commandName) }
         let matched = directAction ?? registry.action(forCommand: query) ?? registry.matchingActions(for: query).first
-        let isWindowPin = matched is WindowPinAction
+        let isWindowOperation = matched is WindowPinAction || matched is WindowGeometryAction
         let frozenInput = source ?? controller?.buffer
         let result: ActionExecutionStatus
-        if isWindowPin && controller?.validatesExactInput(frozenInput) == false {
-            result = .failed(WindowPinAction.localized(WindowPinFailure.changed.messageKey))
+        if isWindowOperation && controller?.validatesExactInput(frozenInput) == false {
+            result = .failed(localizedWindowFeedback(ManagedWindowFailure.changed.messageKey))
         } else if let directAction, let arguments {
             result = registry.execute(id: directAction.id, arguments: arguments, context: context)
         } else {
             result = registry.executeCLI(trimmed, context: context)
         }
         applyResult(result, rawInput: trimmed, controller: controller,
-                    consumeInput: !isWindowPin || controller?.validatesExactInput(frozenInput) != false)
+                    consumeInput: !isWindowOperation || controller?.validatesExactInput(frozenInput) != false)
         return result
     }
 

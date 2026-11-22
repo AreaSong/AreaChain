@@ -18,7 +18,8 @@ enum SystemPageHost {
         size: NSSize,
         embedded: Bool = true,
         prefs: AppPreferences? = nil,
-        suppliedWindow: NSWindow? = nil
+        suppliedWindow: NSWindow? = nil,
+        resizable: Bool = false
     ) -> NSWindow {
         retainedContainers.append(container)
         let root = content
@@ -27,10 +28,10 @@ enum SystemPageHost {
             .environment(\.workspaceEmbedded, embedded)
             .environment(prefs ?? .shared)
             .preferredColorScheme(scheme)
-            .frame(width: size.width, height: size.height)
+            .frame(width: resizable ? nil : size.width, height: resizable ? nil : size.height)
             .transaction { $0.disablesAnimations = true }
         return makeWindow(root, size: size, appearance: NSAppearance(named: scheme == .dark ? .darkAqua : .aqua),
-                          suppliedWindow: suppliedWindow)
+                          usesHostingController: resizable, suppliedWindow: suppliedWindow, resizable: resizable)
     }
 
     /// 动态偏好只沿生产 AppChrome 传播，不能被静态矩阵的 locale/主题/窗口外观覆盖。
@@ -49,15 +50,17 @@ enum SystemPageHost {
 
     private static func makeWindow<Content: View>(
         _ root: Content, size: NSSize, appearance: NSAppearance?, usesHostingController: Bool = false,
-        suppliedWindow: NSWindow? = nil
+        suppliedWindow: NSWindow? = nil, resizable: Bool = false
     ) -> NSWindow {
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         // 与生产 PanelWindowController 一致，用 hosting controller 承载根视图。
         let controller = usesHostingController ? NSHostingController(rootView: root) : nil
+        if resizable { controller?.sizingOptions = [] }
         let hosting = (controller?.view as? NSHostingView<Content>) ?? NSHostingView(rootView: root)
         hosting.safeAreaRegions = []
         let window = suppliedWindow ?? NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                                                styleMask: [.titled], backing: .buffered, defer: false)
+                                                styleMask: resizable ? [.titled, .resizable] : [.titled],
+                                                backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = appearance
         if let controller { window.contentViewController = controller }

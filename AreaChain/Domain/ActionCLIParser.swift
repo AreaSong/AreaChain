@@ -107,16 +107,20 @@ struct ActionCompletionCandidate: Equatable, Hashable, Codable, Sendable {
 enum ActionCLIParser {
     static func parse(_ rawInput: String) -> ParsedCLIInput {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .search(query: "") }
-        if trimmed.hasPrefix("/") {
-            let withoutSlash = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-            return .command(parseCommandBody(withoutSlash, rawInput: rawInput, targetQuery: nil))
-        }
-        if let pipeSplit = splitPipeline(in: trimmed) {
-            let args = parseCommandBody(pipeSplit.commandPart, rawInput: rawInput, targetQuery: pipeSplit.targetPart)
+        if let source = commandSource(in: trimmed) {
+            let args = parseCommandBody(source.body, rawInput: rawInput, targetQuery: source.target)
+            if source.target == nil { return .command(args) }
             if !args.commandName.isEmpty { return .pipeline(args) }
         }
         return .search(query: trimmed)
+    }
+
+    /// 按原命令词法核对重复选项，保留调用方一贯的选项值和参数编码。
+    static func hasRepeatedOption(_ key: String, in rawInput: String) -> Bool {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let source = commandSource(in: trimmed) else { return false }
+        let tokens = tokenizeShellWords(splitNoteSegment(in: source.body).head)
+        return extractOptionsAndPositionalTokens(from: Array(tokens.dropFirst()), tracking: key).hasDuplicate
     }
 
     /// 根据普通搜索词匹配已注册动作的名称、简写或中英文别名。
@@ -155,6 +159,13 @@ enum ActionCLIParser {
     }
 
     // MARK: - 内部解析实现
+
+    private static func commandSource(in trimmed: String) -> (body: String, target: String?)? {
+        if trimmed.hasPrefix("/") {
+            return (String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces), nil)
+        }
+        return splitPipeline(in: trimmed).map { ($0.commandPart, $0.targetPart) }
+    }
 
     private static func splitPipeline(in text: String) -> (targetPart: String, commandPart: String)? {
         guard let range = findPipelineOperatorRange(in: text) else { return nil }
@@ -232,12 +243,17 @@ enum ActionCLIParser {
     ]
 
     private static func extractOptionsAndPositionalTokens(
-        from tokens: [String]
-    ) -> (options: [String: String], flags: Set<String>, nonOptionTokens: [String]) {
+        from tokens: [String], tracking trackedKey: String? = nil
+    ) -> (options: [String: String], flags: Set<String>, nonOptionTokens: [String], hasDuplicate: Bool) {
         var options: [String: String] = [:]
         var flags: Set<String> = []
         var nonOptionTokens: [String] = []
         var index = 0
+        var occurrences = 0
+        func store(_ key: String, value: String) {
+            options[key] = value
+            if let trackedKey, key.caseInsensitiveCompare(trackedKey) == .orderedSame { occurrences += 1 }
+        }
         while index < tokens.count {
             let token = tokens[index]
             if token.hasPrefix("--"), token.count > 2 {
@@ -245,22 +261,22 @@ enum ActionCLIParser {
                 if let eqIndex = body.firstIndex(of: "=") {
                     let key = String(body[..<eqIndex]).trimmingCharacters(in: .whitespaces)
                     let value = unquote(String(body[body.index(after: eqIndex)...]))
-                    if !key.isEmpty { options[key] = value }
+                    if !key.isEmpty { store(key, value: value) }
                 } else if !booleanFlags.contains(body.lowercased()),
                           index + 1 < tokens.count,
                           !tokens[index + 1].hasPrefix("--") {
-                    options[body] = unquote(tokens[index + 1])
+                    store(body, value: unquote(tokens[index + 1]))
                     index += 1
                 } else {
                     flags.insert(body)
-                    options[body] = "true"
+                    store(body, value: "true")
                 }
             } else {
                 nonOptionTokens.append(token)
             }
             index += 1
         }
-        return (options, flags, nonOptionTokens)
+        return (options, flags, nonOptionTokens, occurrences > 1)
     }
 
     private static func buildNLPInput(nonOptionTokens: [String], noteSegment: String?) -> String {

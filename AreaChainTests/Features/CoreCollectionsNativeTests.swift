@@ -8,6 +8,40 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreCollectionsNativeRenderingTests {
+    @Test(arguments: ["en", "zh-Hans"])
+    func collectionPageShowsSharedWindowCommandFeedbackBesideItsOwnStatus(language: String) async throws {
+        let f = try CollectionsAppFixture()
+        defer { f.close() }
+        f.workspace.navigation.selectedTab = .collections
+        let host = try CoreTaskNativeHost(data: f.base.task, language: language, workspace: f.workspace, resizable: true)
+        defer { host.close() }
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let owner = BaseWindow(registry: registry)
+        owner.attachHostedWindow(host.window)
+        defer { owner.detachHostedWindow(); registry.unregister(owner) }
+        f.workspace.installWindowGeometry(registry: registry, windows: [owner], current: owner, visibleFrame: { nil })
+        let collectionKey = f.collections.messageKey
+
+        let size = "/window resize 1040x680"
+        f.workspace.tasks.commandDraft = size
+        #expect(f.workspace.tasks.submitCommand())
+        try await SystemPageHost.settle(host.window)
+        #expect(host.window.contentRect(forFrameRect: host.window.frame).size == NSSize(width: 1040, height: 680))
+        #expect(try host.strings(identifier: "core.command.feedback").contains("1040 × 680"))
+        #expect(try !host.strings(identifier: "collections.feedback").isEmpty)
+        #expect(f.collections.messageKey == collectionKey)
+
+        let center = "/window center"
+        let frame = host.window.frame
+        f.workspace.tasks.commandDraft = center
+        #expect(!f.workspace.tasks.submitCommand())
+        try await SystemPageHost.settle(host.window)
+        let noScreen = L10n.string("window.geometry.noScreen", locale: host.locale)
+        #expect(try host.strings(identifier: "core.command.feedback").contains(noScreen))
+        #expect(host.window.frame == frame && f.workspace.tasks.commandDraft == center)
+        #expect(f.workspace.tasks.messageArguments.isEmpty && f.collections.messageKey == collectionKey)
+    }
+
     @Test(arguments: ["en", "zh-Hans"], [ColorScheme.light, .dark])
     func mixedCollectionUsesOnePageAndDisplaysCurrentFixedAndOrderedMembers(language: String, scheme: ColorScheme) async throws {
         let f = try CollectionsAppFixture(); defer { f.close() }

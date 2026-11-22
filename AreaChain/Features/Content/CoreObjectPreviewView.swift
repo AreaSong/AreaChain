@@ -14,6 +14,7 @@ struct CoreObjectPreviewView: View {
                     Button("content.preview.close") { workspace.invokePreviewClose() }
                         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                 }
+                CoreCommandFeedbackText(session: workspace.tasks)
                 ScrollView {
                     CoreResourcePreviewView(workspace: workspace, presentation: resource)
                     backlinkList
@@ -29,7 +30,7 @@ struct CoreObjectPreviewView: View {
                     Button("content.preview.close") { workspace.invokePreviewClose() }
                         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                 }
-                Text(LocalizedStringKey(workspace.messageKey))
+                Text(verbatim: workspace.tasks.feedbackText(locale: locale))
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("content.preview.feedback")
@@ -53,6 +54,7 @@ struct CoreObjectPreviewView: View {
                 }
                 Text("content.search.noBody").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .accessibilityIdentifier("content.search.noBody")
+                CoreCommandFeedbackText(session: workspace.tasks, alongside: "content.search.noBody")
                 backlinkList
             }
             .accessibilityElement(children: .contain)

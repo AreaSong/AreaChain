@@ -27,10 +27,8 @@ enum WindowAndNavActions {
             HistoryQueryAction(historyStore: targetHistory),
             WindowOpenAction(),
             WindowCloseAction(),
-        ] + WindowPinAction.registeredActions + [
-            WindowResizeAction(),
-            WindowCenterAction(),
-        ] + navigationSpecs.map(WorkspaceTabNavigateAction.init) + [
+        ] + WindowPinAction.registeredActions + WindowGeometryAction.registeredActions
+          + navigationSpecs.map(WorkspaceTabNavigateAction.init) + [
             InspectorToggleAction(),
             MenuBarOverlayToggleAction(),
             AppQuitAction(),
@@ -156,68 +154,6 @@ private final class WindowCloseAction: BaseAction {
             return ActionExecutionOutput(message: "窗口含未保存修改，已请求确认：\(blockedTitles.joined(separator: "、"))")
         }
         return ActionExecutionOutput(message: "已关闭 \(closedCount) 个窗口")
-    }
-}
-
-@MainActor
-private final class WindowResizeAction: BaseAction {
-    init() {
-        super.init(
-            id: "win.resize", englishTitle: "Resize Window", chineseTitle: "调整窗口尺寸",
-            commandNames: ["win-size", "resize", "size", "窗口尺寸", "窗口大小"], iconName: "arrow.up.left.and.arrow.down.right", category: .window,
-            parameters: [
-                ActionParameterSpec(
-                    id: "preset", englishName: "Preset or WxH", chineseName: "预设或宽高",
-                    defaultValue: "standard", allowedValues: ["compact", "standard", "expanded", "wide", "tall"]
-                ),
-            ],
-            recordsUndo: false
-        )
-    }
-
-    override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
-        let token = (arguments.value(for: "preset", index: 0, defaultValue: "standard") ?? "standard").lowercased()
-        let size = try Self.parseSize(token)
-        if let target = WindowAndNavActions.resolveTargetWindows(arguments: arguments, context: context).first {
-            target.resize(width: size.width, height: size.height)
-        } else if let wsWindow = PanelWindowController.workspace.hostedWindow {
-            wsWindow.setContentSize(size)
-        }
-        return ActionExecutionOutput(message: "窗口尺寸已设为 \(Int(size.width))×\(Int(size.height))")
-    }
-
-    private static func parseSize(_ token: String) throws -> NSSize {
-        switch token {
-        case "compact", "紧凑": return NSSize(width: 900, height: 620)
-        case "standard", "标准": return NSSize(width: 1120, height: 740)
-        case "wide", "expanded", "宽屏", "展开": return NSSize(width: 1360, height: 800)
-        case "tall", "修长": return NSSize(width: 1000, height: 920)
-        default:
-            let parts = token.replacingOccurrences(of: "*", with: "x").split(separator: "x")
-            if parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w >= 240, h >= 180 {
-                return NSSize(width: w, height: h)
-            }
-            throw ActionExecutionError.invalidParameterValue(parameter: "preset", value: token)
-        }
-    }
-}
-
-@MainActor
-private final class WindowCenterAction: BaseAction {
-    init() {
-        super.init(
-            id: "win.center", englishTitle: "Center Window", chineseTitle: "窗口居中",
-            commandNames: ["win-center", "center", "窗口居中"], iconName: "viewfinder", category: .window, recordsUndo: false
-        )
-    }
-
-    override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
-        if let target = WindowAndNavActions.resolveTargetWindows(arguments: arguments, context: context).first {
-            target.centerOnActiveScreen()
-        } else if let wsWindow = PanelWindowController.workspace.hostedWindow {
-            AppWindows.centerWindow(wsWindow)
-        }
-        return ActionExecutionOutput(message: "已将窗口居中")
     }
 }
 

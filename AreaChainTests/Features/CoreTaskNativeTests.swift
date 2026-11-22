@@ -139,7 +139,7 @@ struct CoreTaskNativeInputTests {
     let locale: Locale
 
     init(data: CoreTaskSessionFixture, language: String = "zh-Hans", scheme: ColorScheme = .light,
-         size: NSSize = DaybookMetrics.Window.workspaceSize, workspace: CoreWorkspaceSession? = nil) throws {
+         size: NSSize = DaybookMetrics.Window.workspaceSize, workspace: CoreWorkspaceSession? = nil, resizable: Bool = false) throws {
         locale = Locale(identifier: language)
         let navigation = workspace?.navigation ?? WorkspaceNavigation(boardSelection: BoardSelection())
         if workspace == nil { navigation.selectedTab = .allItems }
@@ -147,7 +147,7 @@ struct CoreTaskNativeInputTests {
         let preferences = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.CoreTaskNative." + UUID().uuidString)))
         preferences.language = language == "en" ? .english : .chinese
         window = SystemPageHost.window(MainSplitWorkspaceView(isolatedCore: navigation, tasks: data.session, workspace: workspace),
-            container: container, scheme: scheme, locale: language, size: size, prefs: preferences)
+            container: container, scheme: scheme, locale: language, size: size, prefs: preferences, resizable: resizable)
     }
 
     var fields: [DaybookAppKitTextField] {

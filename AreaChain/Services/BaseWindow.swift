@@ -43,7 +43,7 @@ final class WindowRegistry {
 
     func register(_ window: BaseWindow) {
         if let index = windows.firstIndex(where: { $0 === window || $0.windowID == window.windowID }) {
-            if windows[index] !== window { windows[index].pinLifetime.advance() }
+            if windows[index] !== window { windows[index].mountLifetime.advance() }
             windows[index] = window
         } else {
             windows.append(window)
@@ -56,7 +56,7 @@ final class WindowRegistry {
 
     func unregister(_ window: BaseWindow) {
         for existing in windows where existing === window || existing.windowID == window.windowID {
-            existing.pinLifetime.advance()
+            existing.mountLifetime.advance()
         }
         windows.removeAll { $0 === window || $0.windowID == window.windowID }
         if lastActivatedWindowID == window.windowID {
@@ -186,7 +186,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
     private(set) var hostedWindow: NSWindow?
     private(set) var isPinned: Bool = false
     private(set) var isOpen: Bool = false
-    let pinLifetime = WindowPinLifetime()
+    let mountLifetime = WindowMountLifetime()
     private var isClosingInternally = false
     private var createdByBaseOpenWindow = false
 
@@ -255,7 +255,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
         hostedWindow = window
         isOpen = window != nil
         isPinned = supportsPinning && window?.level == .floating
-        if changed { pinLifetime.advance() }
+        if changed { mountLifetime.advance() }
         registry.register(self)
     }
 
@@ -263,13 +263,13 @@ class BaseWindow: NSObject, NSWindowDelegate {
         hostedWindow = nil
         isOpen = false
         isPinned = false
-        pinLifetime.advance()
+        mountLifetime.advance()
         registry.updateActivationPolicy()
     }
 
     func markWindowClosedInRegistry() {
         isOpen = false
-        pinLifetime.advance()
+        mountLifetime.advance()
         registry.updateActivationPolicy()
     }
 
@@ -306,7 +306,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
         syncWindowChrome()
         isOpen = true
         isPinned = supportsPinning && hostedWindow?.level == .floating
-        if opening { pinLifetime.advance() }
+        if opening { mountLifetime.advance() }
         registry.markActivated(self)
         guard let window = hostedWindow else { return }
         if window.isMiniaturized {
@@ -327,7 +327,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
         isClosingInternally = true
         defer { isClosingInternally = false }
         isOpen = false
-        pinLifetime.advance()
+        mountLifetime.advance()
         if let window = hostedWindow {
             if createdByBaseOpenWindow {
                 tearDownHostedWindow(window)
@@ -355,14 +355,25 @@ class BaseWindow: NSObject, NSWindowDelegate {
         return isPinned
     }
 
-    func resize(width: CGFloat, height: CGFloat) {
+    @discardableResult
+    final func resize(width: CGFloat, height: CGFloat) -> NSSize? {
+        guard let window = hostedWindow, isOpen,
+              width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+        let before = window.contentRect(forFrameRect: window.frame).size
+        let minimum = minimumContentSize
+        let native = window.contentMinSize
+        let limit = window.contentMaxSize
         let clamped = NSSize(
-            width: max(width, minimumContentSize.width),
-            height: max(height, minimumContentSize.height)
+            width: max(min(width, limit.width), minimum.width, native.width),
+            height: max(min(height, limit.height), minimum.height, native.height)
         )
-        hostedWindow?.minSize = minimumContentSize
-        hostedWindow?.contentMinSize = minimumContentSize
-        hostedWindow?.setContentSize(clamped)
+        guard clamped.width.isFinite, clamped.height.isFinite else { return nil }
+        window.setContentSize(clamped)
+        let actual = window.contentRect(forFrameRect: window.frame).size
+        guard actual.width.isFinite, actual.height.isFinite, actual.width > 0, actual.height > 0 else { return nil }
+        let tolerance = 1 / max(window.backingScaleFactor, 1)
+        let satisfied = abs(actual.width - clamped.width) <= tolerance && abs(actual.height - clamped.height) <= tolerance
+        return actual != before || satisfied ? actual : nil
     }
 
     func centerOnActiveScreen() {
@@ -398,7 +409,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard !isClosingInternally else { return }
         isOpen = false
-        pinLifetime.advance()
+        mountLifetime.advance()
         if createdByBaseOpenWindow {
             if let closing = notification.object as? NSWindow, closing === hostedWindow {
                 tearDownHostedWindow(closing)
