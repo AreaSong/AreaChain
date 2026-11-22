@@ -31,8 +31,12 @@ struct LocalPreferenceStorage {
 
 @MainActor
 struct LocalPreferenceEffects {
+    enum LanguageProjection { case initial, changed }
+
     var applyAppearance: (AppAppearance) throws -> Void
     var post: (Notification) throws -> Void
+    var projectLanguage: (AppLanguage, LanguageProjection) -> Void = { _, _ in }
+    static let isolated = LocalPreferenceEffects(applyAppearance: { _ in }, post: { _ in })
 
     static let live = LocalPreferenceEffects(
         applyAppearance: { appearance in
@@ -42,6 +46,13 @@ struct LocalPreferenceEffects {
             case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
             }
         },
-        post: { NotificationCenter.default.post($0) }
+        post: { NotificationCenter.default.post($0) },
+        projectLanguage: { language, projection in
+            guard AppStartup.policy == .application else { return }
+            AppGroup.writeLanguagePreference(language.rawValue)
+            if projection == .changed {
+                UserDefaults(suiteName: AppGroup.identifier)?.set(language.rawValue, forKey: AppPreferences.languageKey)
+            }
+        }
     )
 }

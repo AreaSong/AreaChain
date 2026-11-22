@@ -34,19 +34,25 @@ struct ActionExecutionOutput {
     let undoPayload: ActionUndoPayload?
     let undoClosure: (@MainActor () throws -> Void)?
     let redoClosure: (@MainActor () throws -> Void)?
+    let replayFeedback: (@MainActor () -> String?)?
+    let recordsHistory: Bool
 
     init(
         message: String,
         diff: ActionDiff? = nil,
         undoPayload: ActionUndoPayload? = nil,
         undoClosure: (@MainActor () throws -> Void)? = nil,
-        redoClosure: (@MainActor () throws -> Void)? = nil
+        redoClosure: (@MainActor () throws -> Void)? = nil,
+        replayFeedback: (@MainActor () -> String?)? = nil,
+        recordsHistory: Bool = true
     ) {
         self.message = message
         self.diff = diff
         self.undoPayload = undoPayload
         self.undoClosure = undoClosure
         self.redoClosure = redoClosure
+        self.replayFeedback = replayFeedback
+        self.recordsHistory = recordsHistory
     }
 }
 

@@ -29,8 +29,8 @@ enum SettingsAndPrivacyActions {
         restoreBackupHandler: (@MainActor (URL?) throws -> Int)? = nil
     ) -> [BaseAction] {
         [
-            PreferenceOperationAction(kind: .theme, defaultPrefs: preferences),
-            PreferenceOperationAction(kind: .language, defaultPrefs: preferences),
+            AppearanceLanguageAction(kind: .theme, preferences: { resolvePrefs(preferences) }),
+            AppearanceLanguageAction(kind: .language, preferences: { resolvePrefs(preferences) }),
             PreferenceOperationAction(kind: .truncation, defaultPrefs: preferences),
             PreferenceOperationAction(kind: .calendarSync, defaultPrefs: preferences),
             PreferenceOperationAction(kind: .stampApp, defaultPrefs: preferences),
@@ -67,7 +67,7 @@ enum SettingsAndPrivacyActions {
         explicit ?? context.modelContext ?? contextProvider?() ?? Persistence.session.container.mainContext
     }
 
-    fileprivate static func extractValueToken(_ arguments: ParsedActionArguments, keys: [String]) -> String {
+    static func extractValueToken(_ arguments: ParsedActionArguments, keys: [String]) -> String {
         for key in keys {
             if let val = arguments.option(key)?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty {
                 return val.lowercased()
@@ -94,13 +94,9 @@ enum SettingsAndPrivacyActions {
 @MainActor
 private final class PreferenceOperationAction: BaseAction {
     enum Kind {
-        case theme, language, truncation, calendarSync, stampApp
+        case truncation, calendarSync, stampApp
         var spec: (id: ActionID, en: String, zh: String, cmds: [String], icon: String, param: String) {
             switch self {
-            case .theme:
-                return ("pref.theme", "Set Appearance Theme", "切换外观主题", ["theme", "appearance", "外观", "主题"], "circle.lefthalf.filled", "light/dark/system")
-            case .language:
-                return ("pref.language", "Set App Language", "切换界面语言", ["lang", "language", "语言"], "globe", "zh/en/system")
             case .truncation:
                 return ("pref.truncation", "Set Title Truncation", "切换省略方式", ["truncation", "省略方式"], "text.line.first.and.arrowtriangle.forward", "tail/middle")
             case .calendarSync:
@@ -128,53 +124,9 @@ private final class PreferenceOperationAction: BaseAction {
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         let prefs = SettingsAndPrivacyActions.resolvePrefs(defaultPrefs)
         switch kind {
-        case .theme: return try performTheme(arguments, prefs: prefs)
-        case .language: return try performLanguage(arguments, prefs: prefs)
         case .truncation: return try performTruncation(arguments, prefs: prefs)
         case .calendarSync, .stampApp: return try performBoolPref(arguments, prefs: prefs)
         }
-    }
-
-    private func performTheme(_ arguments: ParsedActionArguments, prefs: AppPreferences) throws -> ActionExecutionOutput {
-        let token = SettingsAndPrivacyActions.extractValueToken(arguments, keys: ["value", "mode", "theme"])
-        let before = prefs.appearance
-        let next: AppAppearance
-        switch token {
-        case "light", "浅色", "亮色", "日间": next = .light
-        case "dark", "深色", "暗色", "夜间": next = .dark
-        case "system", "auto", "跟随系统", "系统": next = .system
-        case "":
-            next = (before == .system) ? .light : (before == .light ? .dark : .system)
-        default:
-            throw ActionExecutionError.invalidParameterValue(parameter: "theme", value: token)
-        }
-        prefs.appearance = next
-        return makePrefOutput(
-            target: "外观主题", field: "主题", before: before.rawValue, after: next.rawValue,
-            message: "已将外观主题切换为 \(next.rawValue)",
-            undo: { prefs.appearance = before }, redo: { prefs.appearance = next }
-        )
-    }
-
-    private func performLanguage(_ arguments: ParsedActionArguments, prefs: AppPreferences) throws -> ActionExecutionOutput {
-        let token = SettingsAndPrivacyActions.extractValueToken(arguments, keys: ["value", "lang", "language"])
-        let before = prefs.language
-        let next: AppLanguage
-        switch token {
-        case "zh", "zh-hans", "cn", "chinese", "中文", "简体中文": next = .chinese
-        case "en", "english", "英文", "英语": next = .english
-        case "system", "auto", "跟随系统", "系统": next = .system
-        case "":
-            next = (before == .system) ? .chinese : (before == .chinese ? .english : .system)
-        default:
-            throw ActionExecutionError.invalidParameterValue(parameter: "language", value: token)
-        }
-        prefs.language = next
-        return makePrefOutput(
-            target: "界面语言", field: "语言", before: before.rawValue, after: next.rawValue,
-            message: "已将界面语言切换为 \(next.rawValue)",
-            undo: { prefs.language = before }, redo: { prefs.language = next }
-        )
     }
 
     private func performTruncation(_ arguments: ParsedActionArguments, prefs: AppPreferences) throws -> ActionExecutionOutput {

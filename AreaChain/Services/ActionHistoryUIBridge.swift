@@ -17,7 +17,7 @@ enum ActionHistoryUIBridge {
         undo: @escaping @MainActor () throws -> Void,
         redo: @escaping @MainActor () throws -> Void
     ) {
-        guard !ActionRegistry.shared.isExecutingAction, !isReplayingUndoRedo else {
+        guard !ActionRegistry.suppressesUIHistory, !isReplayingUndoRedo else {
             return
         }
         let diff = ActionDiff(

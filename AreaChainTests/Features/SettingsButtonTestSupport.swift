@@ -21,9 +21,10 @@ final class SettingsButtonTestSupport {
         try #require(ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil)
         self.isolatedPreferences = isolatedPreferences
         preferenceCenter = isolatedPreferences ? NotificationCenter() : .default
+        let live = LocalPreferenceEffects.live
         preferenceEffects = isolatedPreferences
             ? LocalPreferenceEffects(applyAppearance: { _ in }, post: { [preferenceCenter] in preferenceCenter.post($0) })
-            : .live
+            : LocalPreferenceEffects(applyAppearance: live.applyAppearance, post: live.post)
         previousAppearance = NSApp.appearance
         defaults = try #require(UserDefaults(suiteName: suite))
         container = try ModelContainer(for: Schema(AreaChainSchema.models),

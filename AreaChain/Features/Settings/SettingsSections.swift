@@ -8,6 +8,7 @@ struct GeneralSettingsSection: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var prefs = AppPreferences.shared
     @Bindable var gateway = ExternalActionGateway.shared
+    @State private var preferenceMessage: String?
     @Binding var launchesAtLogin: Bool
     var loginNeedsApproval: Bool
     var statusMessage: String?
@@ -15,20 +16,27 @@ struct GeneralSettingsSection: View {
 
     var body: some View {
         Section("settings.chrome") {
-            DaybookPicker("settings.language", selection: $prefs.language, options: [
+            DaybookPicker("settings.language", selection: Binding(get: { prefs.language }, set: { choose(.language($0), kind: .language) }), options: [
                 DaybookPickerOption(.system, "language.system"),
                 DaybookPickerOption(.chinese, "language.chinese"),
                 DaybookPickerOption(.english, "language.english")
             ], layout: .formRow)
             .accessibilityIdentifier("settings.language")
             .systemPageMarker("settings.language")
-            DaybookPicker("settings.look", selection: $prefs.appearance, options: [
+            DaybookPicker("settings.look", selection: Binding(get: { prefs.appearance }, set: { choose(.appearance($0), kind: .theme) }), options: [
                 DaybookPickerOption(.system, "appearance.system"),
                 DaybookPickerOption(.light, "appearance.light"),
                 DaybookPickerOption(.dark, "appearance.dark")
             ], layout: .formRow)
             .accessibilityIdentifier("settings.look")
             .systemPageMarker("settings.look")
+            if let preferenceMessage {
+                Text(verbatim: preferenceMessage)
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.chrome.feedback")
+            }
             Button("controls.preview.title") {
                 AppWindows.openControlsPreview(localeID: prefs.resolvedLocale.identifier,
                     dark: (prefs.resolvedColorScheme ?? colorScheme) == .dark)
@@ -36,7 +44,7 @@ struct GeneralSettingsSection: View {
             .buttonStyle(DaybookButtonStyle(.quiet))
             .accessibilityIdentifier("settings.controlsPreview")
             .systemPageMarker("settings.controlsPreview")
-            if prefs === AppPreferences.shared && AppStartup.policy == .application {
+            if AppStartup.policy == .application && prefs === AppPreferences.shared {
                 Toggle(isOn: Bindable(WorkspaceShellPreviewSettings.shared).isEnabled) {
                     Text("settings.workspaceShellPreview.toggle")
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,6 +150,9 @@ struct GeneralSettingsSection: View {
                 .systemPageMarker("settings.login.openSystem")
             }
         }
+    }
+    private func choose(_ value: LocalPreferenceValue, kind: AppearanceLanguageAction.Kind) {
+        preferenceMessage = AppearanceLanguageAction(kind: kind, preferences: { prefs }).choose(value)
     }
 }
 

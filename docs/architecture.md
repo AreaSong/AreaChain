@@ -341,6 +341,12 @@ AreaChain/
 - **Features**：组合 Domain 与 Services，不重复领域过滤规则。
 - **Theme**：令牌层是 `DaybookPalette`、`DaybookMetrics`、`DaybookTokens`、`DaybookElevation`、`DaybookColor`；基座层是 `DaybookInputShell`、`DaybookButtonStyle`、`daybookSurface`、`DaybookChip`、`DaybookSectionHeader`、`DaybookDivider`、`DaybookSegmentedBar`。基准是菜单栏浮层任务页：输入高 34、聚焦为墨色 35% 描边、列表是纸底加分隔线、浮层阴影是黑 14% / 模糊 8 / 偏移 2。搜索框高 28、圆角 6。按钮悬停是淡灰圆角底，点击区 regular 28 / compact 22 / inline 18。工作台只在 `WorkspaceLayout` 保留页头、侧栏和内容宽度。新增 UI 先查 [共享组件与复用目录](component-catalog.md)，Feature 复合视图不反向塞入 Theme。`LiveComposerPreviewHeader` 与 `LiveDiaryComposerPreview` 保持为 Theme 中的历史例外，不新增生产业务消费者、不搬文件；设置控件预览仅复用固定合成展示并接管复制反馈，不产生业务或系统写入；实时预览只接主外壳，不扩大业务职责。生产搜索只走工作台顶栏和菜单栏底栏，没有无入口的独立搜索页。
 
+### 主题与界面语言
+
+设置中的两项选择器和原命令共用 [AppearanceLanguageAction](../AreaChain/Services/Actions/AppearanceLanguageAction.swift)，由 [AppPreferences](../AreaChain/Services/AppPreferences.swift) 执行现有读回确认及发布。命令从可表示的已读偏好取轮转前像和撤销值。同值设置保持已有写入和通知，命令撤销栈只记录已确认的值变化。通知或外观效果异常时保留已确认值并反馈。
+
+生产共享实例显式装配全局外观及语言镜像。注入偏好默认隔离，宿主可明确接本进程的原生外观和观察效果。Core 原生宿主把同一偏好交给内容界面与动作注册，不借全局存储或历史；缺少偏好注入的工作台维持原动作范围。文件候选仍按自己的原结果与就绪状态运行。
+
 ### 工作台公共顶栏
 
 `MainSplitWorkspaceView` 在主内容区消费 `WorkspaceHeaderContentKey`，由 `WorkspaceHeaderBar` 统一呈现标题、帮助、居中搜索和操作。页面经 `workspaceHeader` 提供动作描述与原回调，不另建导航、筛选或保存状态。顶栏固定为单行：WorkspaceHeaderRowLayout 只放置一个搜索输入，左右空间相等；操作候选按真实本地化控件、菜单箭头和状态宽度测量，按声明顺序收纳到原生更多菜单。搜索以不含侧栏及检查器的主内容区居中，标题单行截断并保留完整提示。`DaybookPage` 的普通页标题在工作台中由公共顶栏承担，实体/分组标题及非工作台宿主页头保留。重复事项 sheet 显式使用非工作台页头能力。

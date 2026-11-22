@@ -83,7 +83,7 @@ enum CalendarMonthLayoutMode: String, CaseIterable, Identifiable, Sendable {
 @Observable
 @MainActor
 final class AppPreferences {
-    static let shared = AppPreferences()
+    static let shared = AppPreferences(effects: .live)
 
     nonisolated static let languageKey = "areachain.prefs.language"
     nonisolated static let appearanceKey = "areachain.prefs.appearance"
@@ -97,7 +97,6 @@ final class AppPreferences {
     static let calendarMonthLayoutModeKey = "areachain.prefs.calendarMonthLayoutMode"
 
     private let defaults: UserDefaults
-    private let publishesToAppGroup: Bool
     private var isLoading = true
 
     @ObservationIgnored private var localState: LocalPreferencePublishedState
@@ -191,12 +190,11 @@ final class AppPreferences {
     init(defaults: UserDefaults = .standard, localStorage: LocalPreferenceStorage? = nil,
          effects: LocalPreferenceEffects? = nil) {
         self.defaults = defaults
-        publishesToAppGroup = AppStartup.policy == .application
         let storage = localStorage ?? LocalPreferenceStorage(defaults: defaults)
         self.localStorage = storage
         fileStore = nil
-        self.effects = effects ?? .live
-        presentations = LocalPreferencePresentationLedger(effects: effects ?? .live)
+        self.effects = effects ?? .isolated
+        presentations = LocalPreferencePresentationLedger(effects: effects ?? .isolated)
         localPreferenceBackend = .legacy
         localPreferenceSource = LocalPreferenceSource(instanceID: UUID(), storageID: storage.identity)
         var values = LocalPreferenceValues.legacyDefaults
@@ -214,7 +212,7 @@ final class AppPreferences {
             calendarMonthLayoutMode = .split
         }
         isLoading = false
-        if publishesToAppGroup { AppGroup.writeLanguagePreference(values.language.rawValue) }
+        self.effects.projectLanguage(values.language, .initial)
         startupAppearance = applyAppAppearance()
     }
 
@@ -222,7 +220,6 @@ final class AppPreferences {
     init(defaults: UserDefaults, fileStore: LocalPreferenceFileStore, startup: LocalPreferenceMigrationResult,
          effects: LocalPreferenceEffects) {
         self.defaults = defaults
-        publishesToAppGroup = AppStartup.policy == .application
         localStorage = nil
         self.fileStore = fileStore
         self.effects = effects
@@ -241,7 +238,7 @@ final class AppPreferences {
             calendarMonthLayoutMode = .split
         }
         isLoading = false
-        if publishesToAppGroup { AppGroup.writeLanguagePreference(loaded.published.values.language.rawValue) }
+        effects.projectLanguage(loaded.published.values.language, .initial)
         startupAppearance = applyAppAppearance()
     }
 
@@ -312,10 +309,7 @@ final class AppPreferences {
         // 旧后端仍只使该字段的观察失效，避免无关赋值重绘语言/外观消费者。
         switch value.field {
         case .language:
-            if publishesToAppGroup { AppGroup.writeLanguagePreference(values.language.rawValue) }
-            if publishesToAppGroup {
-                UserDefaults(suiteName: AppGroup.identifier)?.set(values.language.rawValue, forKey: Self.languageKey)
-            }
+            effects.projectLanguage(values.language, .changed)
             withMutation(keyPath: \.language) { localState = .legacy(values) }
         case .appearance: withMutation(keyPath: \.appearance) { localState = .legacy(values) }
         case .quadrantTitleTruncation: withMutation(keyPath: \.quadrantTitleTruncation) { localState = .legacy(values) }
@@ -328,11 +322,21 @@ final class AppPreferences {
         else { access(keyPath: \.committedLocalPreferenceRecord) }
     }
 
-    private func setLocalPreference(_ value: LocalPreferenceValue) {
-        if usesLegacyLocalPreferences { applyLocalSetting(value); return }
-        guard !isApplyingLocalSetting else { return }
-        guard let baseline = committedLocalPreferenceRecord else { return }
-        applyLocalPreferences(basedOn: baseline, changes: [value])
+    enum LocalWrite {
+        case legacy(LocalPreferenceWriteResult), file(LocalPreferenceFileCommit)
+    }
+
+    @discardableResult
+    func setLocalPreference(_ value: LocalPreferenceValue, expecting expected: LocalPreferenceSnapshot? = nil,
+                            validateBeforeWrite: (() throws -> Void)? = nil) -> LocalWrite {
+        if usesLegacyLocalPreferences {
+            return .legacy(applyLocalSetting(value, expecting: expected, validateBeforeWrite: validateBeforeWrite))
+        }
+        guard !isApplyingLocalSetting else { return .file(.notCommitted(.reentrant)) }
+        guard let baseline = committedLocalPreferenceRecord else {
+            return .file(.recoveryRequired(localPreferenceBackend.blockedRead))
+        }
+        return .file(applyLocalPreferences(basedOn: baseline, changes: [value], validateBeforeCommit: validateBeforeWrite))
     }
 
     /// 后续组适配的窄入口；一次后端 commit，文件结果不转换成 UserDefaults 读回事实。
@@ -421,10 +425,7 @@ final class AppPreferences {
         let change = LocalPreferenceGroupChange(source: localPreferenceSource, record: record, fields: fields)
         presentations.begin(change)
         // 单次赋值包含四值、记录身份及全部字段修订；willSet 只能读到完整旧状态。
-        if publishesToAppGroup {
-            AppGroup.writeLanguagePreference(record.values.language.rawValue)
-            UserDefaults(suiteName: AppGroup.identifier)?.set(record.values.language.rawValue, forKey: Self.languageKey)
-        }
+        effects.projectLanguage(record.values.language, .changed)
         withMutation(keyPath: \.committedLocalPreferenceRecord) { localState = .committed(record) }
         presentations.apply(record.commitID) { self.committedLocalPreferenceRecord }
     }
@@ -468,7 +469,7 @@ struct AppChrome: ViewModifier {
 
 extension View {
     @MainActor
-    func appChrome() -> some View {
-        modifier(AppChrome())
+    func appChrome(prefs: AppPreferences? = nil) -> some View {
+        modifier(AppChrome(prefs: prefs))
     }
 }

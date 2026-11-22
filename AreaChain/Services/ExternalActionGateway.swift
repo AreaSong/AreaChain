@@ -217,12 +217,12 @@ final class ExternalActionGateway {
             todayKey: baseContext?.todayKey ?? DayKey.today(), isVaultUnlocked: baseContext?.isVaultUnlocked ?? true,
             allowedExternalPermission: policy.maxPermissionLevel, confirmed: true
         )
-        let beforeTopID = historyStore.appliedEntries.last?.id
+        let beforeTopID = registry.historyStore.appliedEntries.last?.id
         let status = registry.execute(id: action.id, arguments: finalArgs, context: gatewayContext)
         switch status {
         case .succeeded(let message, let diff):
-            if historyStore !== registry.historyStore, action.recordsUndo,
-               let latest = registry.historyStore.appliedEntries.last, latest.id != beforeTopID {
+            if historyStore !== registry.historyStore, action.recordsUndo, let diff,
+               let latest = registry.historyStore.appliedEntries.last, latest.id != beforeTopID, latest.diff.id == diff.id {
                 historyStore.record(diff: latest.diff, message: latest.message, undoPayload: latest.undoPayload)
             }
             return ActionResult(succeeded: true, message: message, diff: diff)

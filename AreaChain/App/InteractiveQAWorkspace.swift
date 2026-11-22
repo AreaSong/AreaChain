@@ -9,6 +9,7 @@ import SwiftUI
     private let descriptor: InteractiveQASessionDescriptor
     private var store: TemporaryTaskStore
     private let container: ModelContainer
+    private let preferences: AppPreferences
     private let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
     var tasks: CoreTaskSession { workspace.tasks }
     var records: CoreRecordSession { workspace.records }
@@ -24,7 +25,9 @@ import SwiftUI
         let opened = try TemporaryTaskStore(temporaryRoot: descriptor.root, scope: .init(library: library))
         store = opened
         container = try AppStartup.memoryContainer()
-        let assembly = try CoreWorkspaceAssembly(port: opened, library: library, navigation: navigation)
+        let effects = LocalPreferenceEffects.live
+        preferences = AppPreferences(effects: .init(applyAppearance: effects.applyAppearance, post: effects.post))
+        let assembly = try CoreWorkspaceAssembly(port: opened, library: library, navigation: navigation, preferences: preferences)
         let commandBuffer = assembly.tasks.commandBuffer
         resources = CoreResourceSession(port: opened, library: library, commandBuffer: commandBuffer)
         ocr = CoreOCRSession(port: opened, resources: opened, library: library, commandBuffer: commandBuffer,
@@ -99,9 +102,10 @@ import SwiftUI
     }
 
     func show() {
+        AppWindows.workspacePreferences = preferences
         AppWindows.workspaceViewProvider = { [self] in
             AnyView(MainSplitWorkspaceView(isolatedCore: workspace.navigation, workspace: workspace)
-                .appChrome().modelContainer(container))
+                .appChrome(prefs: preferences).modelContainer(container))
         }
         AppWindows.revealWorkspace(opening: .init(navigation: navigation, dismissOverlay: {},
             activate: AppWindows.activateForOpening, show: AppWindows.showWorkspaceWindow))

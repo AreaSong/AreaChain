@@ -34,6 +34,7 @@ private struct ActionHistoryStorageFile: Codable, Sendable {
 private struct RuntimeUndoRedoHooks {
     let undo: (@MainActor () throws -> Void)?
     let redo: (@MainActor () throws -> Void)?
+    let feedback: (@MainActor () -> String?)?
 }
 
 /// 持久化修改明细历史及双向后退（Undo）/前进（Redo）引擎，默认滚动保留最近 1000 条记录。
@@ -55,6 +56,7 @@ final class ActionHistoryStore {
 
     @ObservationIgnored
     private var runtimeHooks: [UUID: RuntimeUndoRedoHooks] = [:]
+    private(set) var lastReplayFeedback: String?
 
     @ObservationIgnored
     var payloadUndoHandler: (@MainActor (ActionUndoPayload, ActionDiff) throws -> Void)?
@@ -104,7 +106,8 @@ final class ActionHistoryStore {
         message: String,
         undoPayload: ActionUndoPayload? = nil,
         undoClosure: (@MainActor () throws -> Void)? = nil,
-        redoClosure: (@MainActor () throws -> Void)? = nil
+        redoClosure: (@MainActor () throws -> Void)? = nil,
+        replayFeedback: (@MainActor () -> String?)? = nil
     ) -> ActionHistoryEntry {
         for abandoned in undoneEntries {
             runtimeHooks.removeValue(forKey: abandoned.id)
@@ -119,7 +122,7 @@ final class ActionHistoryStore {
             isUndone: false
         )
         if undoClosure != nil || redoClosure != nil {
-            runtimeHooks[entry.id] = RuntimeUndoRedoHooks(undo: undoClosure, redo: redoClosure)
+            runtimeHooks[entry.id] = RuntimeUndoRedoHooks(undo: undoClosure, redo: redoClosure, feedback: replayFeedback)
         }
         appliedEntries.append(entry)
         trimToMaxCapacity()
@@ -130,6 +133,7 @@ final class ActionHistoryStore {
     /// 后退上一步（Undo）：弹出最近一条已生效记录并压入已撤销栈。
     @discardableResult
     func undo(isVaultUnlocked: Bool = true) throws -> ActionDiff {
+        lastReplayFeedback = nil
         guard var entry = appliedEntries.popLast() else {
             throw ActionExecutionError.unavailable("没有可撤销的操作")
         }
@@ -148,6 +152,7 @@ final class ActionHistoryStore {
             throw error
         }
         entry.isUndone = true
+        lastReplayFeedback = runtimeHooks[entry.id]?.feedback?()
         undoneEntries.append(entry)
         saveToDisk()
         return entry.diff
@@ -156,6 +161,7 @@ final class ActionHistoryStore {
     /// 前进下一步（Redo）：弹出最近一条已撤销记录并重新压回已生效栈。
     @discardableResult
     func redo(isVaultUnlocked: Bool = true) throws -> ActionDiff {
+        lastReplayFeedback = nil
         guard var entry = undoneEntries.popLast() else {
             throw ActionExecutionError.unavailable("没有可重做的操作")
         }
@@ -174,6 +180,7 @@ final class ActionHistoryStore {
             throw error
         }
         entry.isUndone = false
+        lastReplayFeedback = runtimeHooks[entry.id]?.feedback?()
         appliedEntries.append(entry)
         trimToMaxCapacity()
         saveToDisk()
@@ -256,9 +263,11 @@ final class ActionHistoryStore {
 @MainActor
 final class UndoAction: BaseAction {
     private unowned let historyStore: ActionHistoryStore
+    private let locale: (() -> Locale)?
 
-    init(historyStore: ActionHistoryStore) {
+    init(historyStore: ActionHistoryStore, locale: (() -> Locale)? = nil) {
         self.historyStore = historyStore
+        self.locale = locale
         super.init(
             id: .undo,
             titleKey: "action.history.undo",
@@ -290,7 +299,8 @@ final class UndoAction: BaseAction {
     ) throws -> ActionExecutionOutput {
         let diff = try historyStore.undo(isVaultUnlocked: context.isVaultUnlocked)
         let summary = diff.formattedSummary(isVaultUnlocked: context.isVaultUnlocked)
-        return ActionExecutionOutput(message: "已撤销：\(summary)", diff: diff)
+        let message = locale.map { L10n.string("pref.feedback.undone", locale: $0()) } ?? "已撤销：\(summary)"
+        return ActionExecutionOutput(message: historyStore.lastReplayFeedback ?? message, diff: diff)
     }
 }
 
@@ -298,9 +308,11 @@ final class UndoAction: BaseAction {
 @MainActor
 final class RedoAction: BaseAction {
     private unowned let historyStore: ActionHistoryStore
+    private let locale: (() -> Locale)?
 
-    init(historyStore: ActionHistoryStore) {
+    init(historyStore: ActionHistoryStore, locale: (() -> Locale)? = nil) {
         self.historyStore = historyStore
+        self.locale = locale
         super.init(
             id: .redo,
             titleKey: "action.history.redo",
@@ -332,7 +344,8 @@ final class RedoAction: BaseAction {
     ) throws -> ActionExecutionOutput {
         let diff = try historyStore.redo(isVaultUnlocked: context.isVaultUnlocked)
         let summary = diff.formattedSummary(isVaultUnlocked: context.isVaultUnlocked)
-        return ActionExecutionOutput(message: "已重做：\(summary)", diff: diff)
+        let message = locale.map { L10n.string("pref.feedback.redone", locale: $0()) } ?? "已重做：\(summary)"
+        return ActionExecutionOutput(message: historyStore.lastReplayFeedback ?? message, diff: diff)
     }
 }
 

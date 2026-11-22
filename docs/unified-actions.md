@@ -313,6 +313,8 @@ Core 宿主明确登记窗口后，可用 `/window resize compact --target @curr
 | `data.exportBackup` | `/backup-export`, `/导出加密备份` | 导出加密备份 | `.system` / `.direct` |
 | `data.restoreBackup` | `/backup-restore`, `/恢复加密备份` | 恢复加密备份 | `.system` / `.confirm` |
 
+原设置的主题、语言选择器和 `pref.theme`、`pref.language` 完整命令共用 [AppearanceLanguageAction](../AreaChain/Services/Actions/AppearanceLanguageAction.swift)。命令按实际读取的当前值处理无参数轮转，保留原别名；写入和呈现效果分别反馈。选择器保持原来的同值写入与通知，命令只对已确认的值变化登记撤销。显式注入偏好的 Core 宿主在自己的注册表提供这些命令及局部撤销、重做。
+
 ### 多文件默认导入动作
 
 [CoreClipboardFilesActions](../AreaChain/Services/Actions/CoreClipboardFilesActions.swift) 在原Clipboard页注册9个中英动作，按钮与完整命令共用同实例，全页累计37：

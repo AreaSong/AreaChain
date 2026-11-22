@@ -26,12 +26,13 @@ struct SettingsPickerConsumerTests {
         let observer = observe(state, fixture: fixture)
         defer { fixture.preferenceCenter.removeObserver(observer) }
         try Native.snapshot(window, name: "picker-general-layout-\(locale)-\(scheme)")
-        #expect(Menus.menus(in: window).count == 3)
+        let menus = try Self.groups.map { try Menus.menu($0.0, locale: locale, in: window) }
+        #expect(menus.count == 3)
         let identifiers = Set(Native.elements(window.contentView).compactMap {
             Native.value($0, "accessibilityIdentifier") as? String
         })
         #expect(Set(Self.groups.map(\.0)).isSubset(of: identifiers))
-        try Native.assertBounds(Menus.menus(in: window), in: window)
+        try Native.assertBounds(menus, in: window)
         for (key, prefix, options, storage) in Self.groups {
             let node = try Menus.menu(key, locale: locale, in: window)
             #expect(Native.value(node, "accessibilityValue") as? String == Menus.localized("\(prefix).\(options[0])", locale))
@@ -60,6 +61,32 @@ struct SettingsPickerConsumerTests {
 
     func stored(_ fixture: Native) -> [String: NSObject] {
         (fixture.defaults.persistentDomain(forName: fixture.suite) ?? [:]).compactMapValues { $0 as? NSObject }
+    }
+
+    @Test func pickerAndLanguageCommandsUseOneObservedInstanceAndOnlyCommandsRecordHistory() async throws {
+        let fixture = try Native(isolatedPreferences: true)
+        defer { fixture.cleanup() }
+        fixture.prefs.language = .english
+        let state = SettingsPickerProbe()
+        let window = dynamicWindow(fixture, state: state)
+        defer { SystemPageHost.release(window) }
+        try await prepare(window)
+        let observer = observe(state, fixture: fixture)
+        defer { fixture.preferenceCenter.removeObserver(observer) }
+        let registry = ActionRegistry(historyStore: .inMemory())
+        registry.register(SettingsAndPrivacyActions.all(preferences: fixture.prefs).filter { $0.id == "pref.language" })
+        try await choose("settings.language", option: "chinese", locale: "en", fixture: fixture, state: state, in: window)
+        #expect(registry.historyStore.appliedEntries.isEmpty)
+        try #require(registry.executeCLI("/language en", context: .init()).isSuccess)
+        try await SystemPageHost.settle(window)
+        try await assertLocalized("en", prefs: fixture.prefs, in: window)
+        #expect(registry.historyStore.appliedEntries.count == 1)
+        try #require(registry.executeCLI("/undo", context: .init()).isSuccess)
+        try await SystemPageHost.settle(window)
+        try await assertLocalized("zh-Hans", prefs: fixture.prefs, in: window)
+        try #require(registry.executeCLI("/redo", context: .init()).isSuccess)
+        try await SystemPageHost.settle(window)
+        try await assertLocalized("en", prefs: fixture.prefs, in: window)
     }
 
     @Test func languageChangesThroughAppChromeWithoutFallback() async throws {
@@ -186,7 +213,8 @@ struct SettingsPickerConsumerTests {
         defer { SystemPageHost.release(window) }
         try await prepare(window)
         let before = stored(fixture)
-        for node in Menus.menus(in: window) {
+        for group in Self.groups {
+            let node = try Menus.menu(group.0, locale: locale, in: window)
             #expect((node.value(forKey: "accessibilityEnabled") as? NSNumber)?.boolValue == false)
             try await Native.click(node, in: window)
         }
@@ -201,7 +229,7 @@ struct SettingsPickerConsumerTests {
         defer { fixture.preferenceCenter.removeObserver(observer) }
         try await assertLocalized(locale, prefs: fixture.prefs, in: window)
         #expect(stored(fixture) == saved && state.notifications == 0)
-        let menus = Menus.menus(in: window)
+        let menus = try Self.groups.map { try Menus.menu($0.0, locale: locale, in: window) }
         try Native.assertBounds(menus, in: window)
         let frames = try menus.map { try Native.frame($0, in: window) }
         for rect in frames {

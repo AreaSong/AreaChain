@@ -9,27 +9,35 @@ struct CoreWorkspaceAssembly {
     private let objects: any DocumentObjectPersistencePort
     private let search: any ContentSearchPort
     private let navigation: WorkspaceNavigation
+    private let preferences: AppPreferences?
 
     init(port: any TaskAggregatePersistencePort & RecordPersistencePort & DocumentObjectPersistencePort & ContentSearchPort,
-         library: LibraryID, navigation: WorkspaceNavigation, commandBuffer: CoreCommandBuffer? = nil) throws {
+         library: LibraryID, navigation: WorkspaceNavigation, commandBuffer: CoreCommandBuffer? = nil,
+         preferences: AppPreferences? = nil) throws {
         try self.init(tasks: CoreTaskSession(port: port, library: library, commandBuffer: commandBuffer), recordPort: port,
-            objects: port, search: port, navigation: navigation)
+            objects: port, search: port, navigation: navigation, preferences: preferences)
     }
 
     init(tasks: CoreTaskSession, recordPort: any RecordPersistencePort, objects: any DocumentObjectPersistencePort,
-         search: any ContentSearchPort, navigation: WorkspaceNavigation) throws {
+         search: any ContentSearchPort, navigation: WorkspaceNavigation, preferences: AppPreferences? = nil) throws {
         self.tasks = tasks
         records = try CoreRecordSession(port: recordPort, library: tasks.library, commandBuffer: tasks.commandBuffer)
         self.objects = objects
         self.search = search
         self.navigation = navigation
+        self.preferences = preferences
     }
 
     func makeWorkspace(companions: CoreWorkspaceCompanions = .init()) -> CoreWorkspaceSession {
-        CoreWorkspaceSession(tasks: tasks, records: records, objects: objects, navigation: navigation, searchPort: search,
+        let workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: objects, navigation: navigation, searchPort: search,
             resources: companions.resources, resourceSourceReader: companions.sourceReader, ocr: companions.ocr,
             capture: companions.capture, imageEdits: companions.imageEdits, resourceDelivery: companions.delivery,
             clipboard: companions.clipboard)
+        if let preferences {
+            tasks.registry.register(StandardActionCatalog.coreAppearanceLanguageActions(preferences: preferences,
+                registry: tasks.registry, commandBuffer: tasks.commandBuffer))
+        }
+        return workspace
     }
 }
 

@@ -8,7 +8,8 @@ final class ActionRegistry {
     static let shared = ActionRegistry(historyStore: .shared)
 
     let historyStore: ActionHistoryStore
-    private(set) var isExecutingAction: Bool = false
+    private(set) var isExecutingAction = false
+    private(set) static var suppressesUIHistory = false
     private(set) var actionsByID: [ActionID: BaseAction] = [:]
     private(set) var orderedActionIDs: [ActionID] = []
     private var commandIndex: [String: ActionID] = [:]
@@ -149,23 +150,23 @@ final class ActionRegistry {
         if let gateStatus = verifyExecutionGate(for: action, arguments: resolvedArgs, context: context) {
             return gateStatus
         }
-        let wasExecuting = isExecutingAction
-        let wasSharedExecuting = Self.shared.isExecutingAction
+        let wasExecuting = isExecutingAction, wasSuppressed = Self.suppressesUIHistory
         isExecutingAction = true
-        Self.shared.isExecutingAction = true
+        Self.suppressesUIHistory = true
         defer {
             isExecutingAction = wasExecuting
-            Self.shared.isExecutingAction = wasSharedExecuting
+            Self.suppressesUIHistory = wasSuppressed
         }
         do {
             let output = try action.perform(arguments: resolvedArgs, context: context)
-            guard action.recordsUndo else {
+            guard action.recordsUndo, output.recordsHistory else {
                 return .succeeded(message: output.message, diff: output.diff)
             }
             let recordedDiff = output.diff ?? makeDefaultDiff(for: action, arguments: resolvedArgs, context: context)
             historyStore.record(
                 diff: recordedDiff, message: output.message, undoPayload: output.undoPayload,
-                undoClosure: wrapExecutionFlag(output.undoClosure), redoClosure: wrapExecutionFlag(output.redoClosure)
+                undoClosure: wrapExecutionFlag(output.undoClosure), redoClosure: wrapExecutionFlag(output.redoClosure),
+                replayFeedback: output.replayFeedback
             )
             return .succeeded(message: output.message, diff: recordedDiff)
         } catch {
@@ -178,13 +179,12 @@ final class ActionRegistry {
     ) -> (@MainActor () throws -> Void)? {
         guard let closure else { return nil }
         return { [weak self] in
-            let wasSelf = self?.isExecutingAction ?? false
-            let wasShared = Self.shared.isExecutingAction
+            let wasExecuting = self?.isExecutingAction ?? false, wasSuppressed = Self.suppressesUIHistory
             self?.isExecutingAction = true
-            Self.shared.isExecutingAction = true
+            Self.suppressesUIHistory = true
             defer {
-                self?.isExecutingAction = wasSelf
-                Self.shared.isExecutingAction = wasShared
+                self?.isExecutingAction = wasExecuting
+                Self.suppressesUIHistory = wasSuppressed
             }
             try closure()
         }

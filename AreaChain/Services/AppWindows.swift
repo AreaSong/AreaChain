@@ -5,6 +5,7 @@ import SwiftUI
 enum AppWindows {
     /// 注入的工作台主视图构造器，由 App 启动时或 Features 协调层注册
     static var workspaceViewProvider: (@MainActor () -> AnyView)?
+    static var workspacePreferences: AppPreferences?
     static var diaryWindowsProvider: (@MainActor () -> [NSWindow])?
     /// 剪贴板小窗。关工作台时不能把它当成杂散窗口关掉。
     static var clipboardWindowProvider: (@MainActor () -> [NSWindow])?
@@ -149,6 +150,7 @@ final class PanelWindowController: BaseWindow {
         titleKey: "window.workspace",
         size: DaybookMetrics.Window.workspaceSize,
         minSize: DaybookMetrics.Window.workspaceMinSize,
+        preferences: AppWindows.workspacePreferences,
         root: {
             AppWindows.workspaceViewProvider?() ?? AnyView(EmptyView())
         }
@@ -158,11 +160,12 @@ final class PanelWindowController: BaseWindow {
     private let size: NSSize
     private let configuredMinSize: NSSize?
     private let root: @MainActor () -> AnyView
+    private let preferences: AppPreferences
     private var preferenceObservation: PreferenceObservation?
 
     override var windowID: String { "window.workspace" }
     override var windowCategory: String { "workspace" }
-    override var windowTitle: String { L10n.format(titleKey, locale: AppPreferences.shared.resolvedLocale) }
+    override var windowTitle: String { L10n.format(titleKey, locale: preferences.resolvedLocale) }
     override var minimumContentSize: NSSize { configuredMinSize ?? size }
     override var defaultContentSize: NSSize { size }
     override var minSize: NSSize { minimumContentSize }
@@ -173,14 +176,16 @@ final class PanelWindowController: BaseWindow {
         titleKey: String,
         size: NSSize,
         minSize: NSSize? = nil,
+        preferences: AppPreferences? = nil,
         root: @escaping @MainActor () -> AnyView
     ) {
         self.titleKey = titleKey
         self.size = size
         self.configuredMinSize = minSize
         self.root = root
+        self.preferences = preferences ?? .shared
         super.init()
-        preferenceObservation = PreferenceObservation(preferences: AppPreferences.shared,
+        preferenceObservation = PreferenceObservation(preferences: self.preferences,
             consumer: .windowChrome, presentation: { [weak self] in self?.refreshChrome() },
             legacy: { [weak self] in self?.refreshChrome() })
     }

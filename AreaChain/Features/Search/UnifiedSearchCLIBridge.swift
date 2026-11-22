@@ -42,27 +42,24 @@ final class UnifiedSearchCLISession {
     }
 
     /// 按命令名、别名或旧式斜杠路径（如 `todo/create`、`win/open`）解析为统一动作。
-    func resolveCLIAction(_ commandName: String) -> BaseAction? {
-        StandardActionCatalog.bootstrapIfNeeded()
+    func resolveCLIAction(_ commandName: String, registry suppliedRegistry: ActionRegistry? = nil) -> BaseAction? {
+        if suppliedRegistry == nil { StandardActionCatalog.bootstrapIfNeeded() }
+        let registry = suppliedRegistry ?? .shared
         let cleaned = commandName
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingPrefix("/")
             .trimmingCharacters(in: .whitespaces)
         guard !cleaned.isEmpty else { return nil }
-        if let direct = ActionRegistry.shared.resolve(commandOrID: cleaned) {
+        if let direct = registry.resolve(commandOrID: cleaned) {
             return direct
         }
         let dotNormalized = cleaned.replacingOccurrences(of: "/", with: ".")
-        if let byDot = ActionRegistry.shared.resolve(commandOrID: dotNormalized) {
+        if let byDot = registry.resolve(commandOrID: dotNormalized) {
             return byDot
         }
         let dashNormalized = cleaned.replacingOccurrences(of: "/", with: "-")
-        if let byDash = ActionRegistry.shared.resolve(commandOrID: dashNormalized) {
-            return byDash
-        }
-        return nil
+        return registry.resolve(commandOrID: dashNormalized)
     }
-
     /// 判断输入是否应由统一搜索 CLI 会话直接拦截。
     func shouldIntercept(text rawText: String) -> Bool {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,27 +130,37 @@ final class UnifiedSearchCLISession {
         text rawText: String,
         context: ActionContext,
         controller: UnifiedSearchController? = nil,
-        source: UnifiedSearchBuffer? = nil
+        source: UnifiedSearchBuffer? = nil,
+        registry suppliedRegistry: ActionRegistry? = nil
     ) -> ActionExecutionStatus {
-        StandardActionCatalog.bootstrapIfNeeded()
+        if suppliedRegistry == nil { StandardActionCatalog.bootstrapIfNeeded() }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let registry = ActionRegistry.shared
+        let registry = suppliedRegistry ?? .shared
         let arguments = ActionCLIParser.parse(trimmed).actionArguments
         let query = arguments?.commandName ?? trimmed
-        let directAction = arguments.flatMap { resolveCLIAction($0.commandName) }
+        let directAction = arguments.flatMap { resolveCLIAction($0.commandName, registry: registry) }
         let matched = directAction ?? registry.action(forCommand: query) ?? registry.matchingActions(for: query).first
-        let isWindowOperation = matched is WindowPinAction || matched is WindowGeometryAction
+        let preference = matched as? AppearanceLanguageAction
+        let exactInput = matched is WindowPinAction || matched is WindowGeometryAction || preference != nil
         let frozenInput = source ?? controller?.buffer
+        let execute = {
+            if let directAction, let arguments {
+                return registry.execute(id: directAction.id, arguments: arguments, context: context)
+            }
+            return registry.executeCLI(trimmed, context: context)
+        }
         let result: ActionExecutionStatus
-        if isWindowOperation && controller?.validatesExactInput(frozenInput) == false {
-            result = .failed(localizedWindowFeedback(ManagedWindowFailure.changed.messageKey))
-        } else if let directAction, let arguments {
-            result = registry.execute(id: directAction.id, arguments: arguments, context: context)
+        if exactInput && controller?.validatesExactInput(frozenInput) == false {
+            result = .failed(preference?.inputChangedFeedback ?? localizedWindowFeedback(ManagedWindowFailure.changed.messageKey))
+        } else if let preference, let controller {
+            result = preference.validatingInput({
+                controller.validatesExactInput(frozenInput) && registry.action(for: preference.id) === preference
+            }, perform: execute)
         } else {
-            result = registry.executeCLI(trimmed, context: context)
+            result = execute()
         }
         applyResult(result, rawInput: trimmed, controller: controller,
-                    consumeInput: !isWindowOperation || controller?.validatesExactInput(frozenInput) != false)
+                    consumeInput: !exactInput || controller?.validatesExactInput(frozenInput) != false)
         return result
     }
 
@@ -233,8 +240,7 @@ final class UnifiedSearchCLISession {
         case .unavailable, .permissionDenied, .failed:
             confirmationPrompt = nil
             pendingConfirmationInput = nil
-            let isZh = AppPreferences.shared.resolvedLocale.identifier.hasPrefix("zh")
-            statusMessage = result.message ?? (isZh ? "执行失败" : "Execution failed")
+            statusMessage = result.message ?? (AppPreferences.shared.resolvedLocale.identifier.hasPrefix("zh") ? "执行失败" : "Execution failed")
             isErrorStatus = true
         }
     }
