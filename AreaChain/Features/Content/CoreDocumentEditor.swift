@@ -22,11 +22,13 @@ struct CoreDocumentEditor: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
+        let tableNumbers = Dictionary(uniqueKeysWithValues: CoreDocumentOperations.tableBlocks(in: editor.document)
+            .enumerated().map { ($0.element.id, $0.offset + 1) })
         VStack(alignment: .leading, spacing: DaybookSpacing.md) {
             if !readOnly { toolbar }
             ForEach(Array(editor.document.blocks.enumerated()), id: \.element.id) { index, block in
                 VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-                    blockToolbar(block, index: index)
+                    blockToolbar(block, index: index, tableNumber: tableNumbers[block.id])
                     content(block)
                 }
                 .id(BodyLocation.Position.block(block.id))
@@ -71,9 +73,9 @@ struct CoreDocumentEditor: View {
         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
     }
 
-    private func blockToolbar(_ block: ContentBlock, index: Int) -> some View {
+    private func blockToolbar(_ block: ContentBlock, index: Int, tableNumber: Int?) -> some View {
         HStack(spacing: DaybookSpacing.xs) {
-            Text(kindTitle(block)).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+            Text(kindTitle(block, tableNumber: tableNumber)).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
             Spacer()
             DaybookIconButton(systemName: "arrow.up", label: "content.move.up", size: .inline) {
                 move(block.id, offset: -1)
@@ -156,7 +158,8 @@ struct CoreDocumentEditor: View {
         }
     }
 
-    private func kindTitle(_ block: ContentBlock) -> String {
+    private func kindTitle(_ block: ContentBlock, tableNumber: Int?) -> String {
+        if let tableNumber { return L10n.format("content.table.number", locale: locale, tableNumber) }
         let key: String
         switch block.content {
         case .paragraph: key = "paragraph"

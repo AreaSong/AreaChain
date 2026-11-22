@@ -28,6 +28,11 @@ struct CoreRecordNativeRenderingTests {
                 #expect(buttons.contains(L10n.string("content.draft.discard", locale: host.locale)))
                 #expect(host.editors.contains { $0.string == "Shared structured body / 共用正文" })
                 #expect(host.editors.contains { $0.string == "Table cell / 表格单元格" })
+                let labels = try host.strings(role: "AXStaticText")
+                #expect(labels.contains(L10n.format("content.table.number", locale: host.locale, 1)))
+                #expect(labels.contains(L10n.format("content.table.number", locale: host.locale, 2)))
+                #expect(labels.contains(L10n.format("content.table.row.number", locale: host.locale, 1)))
+                #expect(labels.contains(L10n.format("content.table.column.number", locale: host.locale, 2)))
                 try SystemPageHost.assertContained(["syntax.workspace.header.bounds", "syntax.workspace.search.bounds",
                                                    "syntax.workspace.actions.bounds"], in: host.window)
                 #expect(host.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == (scheme == .dark ? .darkAqua : .aqua))
@@ -44,6 +49,32 @@ struct CoreRecordNativeRenderingTests {
 
 @Suite(.serialized) @MainActor
 struct CoreRecordNativeInputTests {
+    @Test func workspaceSearchReturnEditsTheNumberedTableDirectly() async throws {
+        let data = try CoreRecordNativeData(); defer { data.close() }
+        data.workspace.navigation.selectedTab = .diary
+        let host = try CoreTaskNativeHost(data: data.task, language: "en", workspace: data.workspace)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        try await SystemPageHost.settle(host.window)
+        let field = try #require(host.fields.first {
+            $0.placeholderString == L10n.string("content.search.currentList", locale: host.locale)
+        })
+        try #require(host.window.makeFirstResponder(field))
+        let input = try #require(field.currentEditor() as? NSTextView)
+        let command = #"/content cell-set "Structured record / 结构化记录" --owner record --table-index 2 --row-index 2 --column-index 1 --text targeted"#
+        input.insertText(command, replacementRange: .init(location: 0, length: input.string.utf16.count))
+        host.window.sendEvent(try host.returnEvent())
+        try await SystemPageHost.settle(host.window)
+        let saved = try data.records.readTarget(.name("Structured record / 结构化记录"))
+        let tables = CoreDocumentOperations.tableBlocks(in: saved.document)
+        let first = try CoreDocumentOperations.table(tables[0].id, in: saved.document)
+        let second = try CoreDocumentOperations.table(tables[1].id, in: saved.document)
+        #expect(first.rows[0].cells[0].text == "Table cell / 表格单元格")
+        #expect(second.rows[1].cells[0].text == "targeted")
+        #expect(host.editors.contains { $0.string == "targeted" })
+        #expect(data.task.session.commandDraft.isEmpty)
+    }
+
     @Test(arguments: ["task", "record"])
     func sharedBodyProtectsMarkedTextAndKeepsSingleInsertionUndoBeforeSaving(owner: String) async throws {
         let data = try CoreRecordNativeData(); defer { data.close() }
@@ -117,6 +148,8 @@ struct CoreRecordNativeInputTests {
             guard case .table(let table) = block.content else { throw CoreContentFailure.invalidTarget }
             try CoreDocumentOperations.apply(.setCell(block.id, row: table.rows[0].id,
                 column: table.columns[0], text: "Table cell / 表格单元格"), to: editor)
+            try CoreDocumentOperations.apply(.insertText(.paragraph, text: "Between tables / 表格之间", before: nil), to: editor)
+            try CoreDocumentOperations.apply(.insertTable(before: nil), to: editor)
         }
         #expect(records.saveCreator())
     }

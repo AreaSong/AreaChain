@@ -84,7 +84,14 @@ enum CoreDocumentOperation {
         return try ContentBlock(id: .fresh(), content: .table(DocumentTable(columns: columns, rows: rows)))
     }
 
-    private static func table(_ id: BodyBlockID, in document: ContentDocument) throws -> DocumentTable {
+    static func tableBlocks(in document: ContentDocument) -> [ContentBlock] {
+        document.blocks.filter {
+            if case .table = $0.content { return true }
+            return false
+        }
+    }
+
+    static func table(_ id: BodyBlockID, in document: ContentDocument) throws -> DocumentTable {
         guard let block = document.blocks.first(where: { $0.id == id }), case .table(let table) = block.content else {
             throw DocumentValidation.missingBlock
         }

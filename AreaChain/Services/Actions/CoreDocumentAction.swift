@@ -55,10 +55,10 @@ import Foundation
             result = .init(success: success, messageKey: workspace.tasks.messageKey)
         } else if let record {
             guard ![.undoDraft, .redoDraft].contains(kind) else { throw CoreContentFailure.invalidTarget }
-            let success = workspace.records.documentCommand(record, operation: operation, source: source)
+            let success = workspace.records.documentCommand(record, operation: operation, command: submitted)
             result = .init(success: success, messageKey: workspace.records.messageKey)
         } else { throw CoreContentFailure.invalidTarget }
-        if result.success { workspace.tasks.commandBuffer.acknowledge(submitted) }
+        if input.draft, result.success { workspace.tasks.commandBuffer.acknowledge(submitted) }
         return result
     }
 

@@ -23888,6 +23888,23 @@
         }
       }
     },
+    "content.table.number": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table %d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %d 张表格"
+          }
+        }
+      }
+    },
     "content.table.row.add": {
       "extractionState": "manual",
       "localizations": {

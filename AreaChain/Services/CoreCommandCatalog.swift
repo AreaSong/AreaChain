@@ -17,12 +17,22 @@ struct CoreCommandHelpEntry: Identifiable {
             guard let path = declaration.paths.dropFirst(chinese ? 1 : 0).first else { return nil }
             let prefix = "/" + path.joined(separator: " ")
             guard query.isEmpty || query == "/" || prefix.hasPrefix(query) || query.hasPrefix(prefix + " ") else { return nil }
-            let parameters = declaration.parameters.map { parameter in
-                let name = parameter.positional ? "<\(parameter.key)>" : "--\(parameter.key) " + value(parameter.type)
-                return parameter.required ? name : "[\(name)]"
-            }
+            let alternatives = (action as? CoreDocumentAction)?.kind.indexAlternatives ?? [:]
+            let parameters = synopsis(declaration.parameters, alternatives: alternatives)
             return .init(id: action.registration.contract.id, prefix: prefix,
                 synopsis: ([prefix] + parameters).joined(separator: " "))
+        }
+    }
+
+    private static func synopsis(_ parameters: [CommandParameter], alternatives: [String: String]) -> [String] {
+        parameters.compactMap { parameter in
+            guard !alternatives.values.contains(parameter.key) else { return nil }
+            if let index = alternatives[parameter.key] {
+                let choice = "--\(index) <1+> | --\(parameter.key) <UUID>"
+                return parameter.key == "before" ? "[\(choice)]" : "(\(choice))"
+            }
+            let name = parameter.positional ? "<\(parameter.key)>" : "--\(parameter.key) " + value(parameter.type)
+            return parameter.required ? name : "[\(name)]"
         }
     }
 

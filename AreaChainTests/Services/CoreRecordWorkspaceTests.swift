@@ -88,7 +88,8 @@ struct CoreRecordWorkspaceTests {
         try CoreDocumentOperations.apply(.insertReference(.current(task.definition.reference.object), before: nil), to: editor)
         let referenceBlock = try #require(editor.document.blocks.last)
         guard case .reference(_, let relation) = referenceBlock.content else { Issue.record("missing ref"); return }
-        #expect(records.documentCommand(value, operation: .insertReference(.current(task.definition.reference.object), before: nil), source: ""))
+        #expect(records.documentCommand(value, operation: .insertReference(.current(task.definition.reference.object), before: nil),
+            command: records.commandBuffer.capture("")))
         let stored = try records.readTarget(.name("Record"))
         let storedBlock = try #require(stored.document.blocks.last)
         guard case .reference(_, let storedRelation) = storedBlock.content else { Issue.record("missing stored ref"); return }
@@ -96,7 +97,8 @@ struct CoreRecordWorkspaceTests {
         #expect(backlinks == [storedRelation])
         let exact = try fixture.store.readLocation(.current(stored.metadata.reference.object), position: .block(storedBlock.id))
         #expect(exact.location.position == .block(storedBlock.id))
-        #expect(records.documentCommand(stored, operation: .replaceReference(storedBlock.id, .fixed(task.document.version)), source: ""))
+        #expect(records.documentCommand(stored, operation: .replaceReference(storedBlock.id, .fixed(task.document.version)),
+            command: records.commandBuffer.capture("")))
         let changed = try records.readTarget(.name("Record"))
         guard case .reference(_, let replaced) = changed.document.blocks.last?.content else { Issue.record("missing replaced ref"); return }
         #expect(replaced.id == storedRelation.id && replaced.source == storedRelation.source)
@@ -350,16 +352,25 @@ struct CoreRecordWorkspaceTests {
     }
 }
 
-private final class CoreRecordAcknowledgementPort: RecordPersistencePort, @unchecked Sendable {
+final class CoreRecordAcknowledgementPort: RecordPersistencePort, @unchecked Sendable {
     private let store: TemporaryTaskStore
     private let lock = NSLock()
     private var losesReply = false
     private var recorded: [LocalRecordRequest] = []
+    private var nextTargetRead: (() throws -> Void)?
     var requests: [LocalRecordRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func loseNextReply() { lock.lock(); losesReply = true; lock.unlock() }
     func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? { try store.readRecord(reference) }
-    func readRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot { try store.readRecordTarget(lookup) }
+    func afterNextTargetRead(_ action: @escaping () throws -> Void) {
+        lock.lock(); defer { lock.unlock() }; nextTargetRead = action
+    }
+    func readRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot {
+        let snapshot = try store.readRecordTarget(lookup)
+        lock.lock(); let action = nextTargetRead; nextTargetRead = nil; lock.unlock()
+        try action?()
+        return snapshot
+    }
     func listRecords(limit: Int, after: RecordListCursor?) throws -> RecordPage { try store.listRecords(limit: limit, after: after) }
     func resolveRecord(_ request: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? { try store.resolveRecord(request) }
     func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot> {

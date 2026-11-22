@@ -29,27 +29,72 @@ struct CoreDocumentCommandInput {
             return .insertText(CoreDocumentTextKind(rawValue: text("kind") ?? "paragraph") ?? .paragraph,
                 text: text("text") ?? "", before: try optionalBlock("before"))
         case .setText: return .setText(try block(), try required("text"))
-        case .removeBlock: return .removeBlock(try block())
-        case .moveBlock: return .moveBlock(try block(), before: try optionalBlock("before"))
+        case .removeBlock: return .removeBlock(try tableOrBlock(in: document))
+        case .moveBlock: return .moveBlock(try tableOrBlock(in: document), before: try beforeTableOrBlock(in: document))
         case .checklist:
             guard case .boolean(let value) = values["checked"] else { throw CoreContentFailure.invalidTarget }
             return .checklist(try block(), value)
-        case .insertTable: return .insertTable(before: try optionalBlock("before"))
-        case .setCell: return .setCell(try block(), row: .init(rawValue: try uuid("row")),
-            column: .init(rawValue: try uuid("column")), text: try required("text"))
-        case .insertRow: return .insertRow(try block(), before: try optionalUUID("before").map(TableRowID.init(rawValue:)))
-        case .removeRow: return .removeRow(try block(), .init(rawValue: try uuid("row")))
-        case .moveRow: return .moveRow(try block(), .init(rawValue: try uuid("row")),
-            before: try optionalUUID("before").map(TableRowID.init(rawValue:)))
-        case .insertColumn: return .insertColumn(try block(), before: try optionalUUID("before").map(TableColumnID.init(rawValue:)))
-        case .removeColumn: return .removeColumn(try block(), .init(rawValue: try uuid("column")))
-        case .moveColumn: return .moveColumn(try block(), .init(rawValue: try uuid("column")),
-            before: try optionalUUID("before").map(TableColumnID.init(rawValue:)))
+        case .insertTable: return .insertTable(before: try beforeTableOrBlock(in: document))
+        case .setCell, .insertRow, .removeRow, .moveRow, .insertColumn, .removeColumn, .moveColumn:
+            return try tableOperation(kind, in: document)
         case .insertReference: return .insertReference(try reference(workspace), before: try optionalBlock("before"))
         case .replaceReference: return .replaceReference(try block(), try reference(workspace))
         case .undoDraft: return .undoDraft
         case .redoDraft: return .redoDraft
         }
+    }
+
+    @MainActor private func tableOperation(_ kind: CoreDocumentActionKind, in document: ContentDocument) throws -> CoreDocumentOperation {
+        let block = try tableOrBlock(in: document)
+        let table = try CoreDocumentOperations.table(block, in: document)
+        func row() throws -> TableRowID {
+            try require(resolve("row", index: "row-index", in: table.rows.map(\.id), TableRowID.init(rawValue:)))
+        }
+        func column() throws -> TableColumnID {
+            try require(resolve("column", index: "column-index", in: table.columns, TableColumnID.init(rawValue:)))
+        }
+        func beforeRow() throws -> TableRowID? {
+            try resolve("before", index: "before-row-index", in: table.rows.map(\.id), TableRowID.init(rawValue:))
+        }
+        func beforeColumn() throws -> TableColumnID? {
+            try resolve("before", index: "before-column-index", in: table.columns, TableColumnID.init(rawValue:))
+        }
+        switch kind {
+        case .setCell: return .setCell(block, row: try row(), column: try column(), text: try required("text"))
+        case .insertRow: return .insertRow(block, before: try beforeRow())
+        case .removeRow: return .removeRow(block, try row())
+        case .moveRow: return .moveRow(block, try row(), before: try beforeRow())
+        case .insertColumn: return .insertColumn(block, before: try beforeColumn())
+        case .removeColumn: return .removeColumn(block, try column())
+        case .moveColumn: return .moveColumn(block, try column(), before: try beforeColumn())
+        default: throw CoreContentFailure.invalidTarget
+        }
+    }
+
+    @MainActor private func tableOrBlock(in document: ContentDocument) throws -> BodyBlockID {
+        try require(resolve("block", index: "table-index", in: CoreDocumentOperations.tableBlocks(in: document).map(\.id),
+            BodyBlockID.init(rawValue:)))
+    }
+
+    @MainActor private func beforeTableOrBlock(in document: ContentDocument) throws -> BodyBlockID? {
+        try resolve("before", index: "before-table-index", in: CoreDocumentOperations.tableBlocks(in: document).map(\.id),
+            BodyBlockID.init(rawValue:))
+    }
+
+    private func resolve<ID>(_ idKey: String, index indexKey: String, in ids: @autoclosure () -> [ID],
+                             _ makeID: (UUID) -> ID) throws -> ID? {
+        guard let index = values[indexKey] else { return try optionalUUID(idKey).map(makeID) }
+        guard values[idKey] == nil, case .unsignedInteger(let number) = index, number > 0 else {
+            throw CoreContentFailure.invalidTarget
+        }
+        let candidates = ids()
+        guard number <= UInt(candidates.count) else { throw CoreContentFailure.invalidTarget }
+        return candidates[Int(number) - 1]
+    }
+
+    private func require<ID>(_ value: ID?) throws -> ID {
+        guard let value else { throw CoreContentFailure.invalidTarget }
+        return value
     }
 
     @MainActor private func reference(_ workspace: CoreWorkspaceSession) throws -> ContentReference {

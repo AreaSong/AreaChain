@@ -89,7 +89,8 @@
 同一工作台“全部事项”与“灵感手记”的显式 QA 分支使用 CoreWorkspaceSession 的同一 registry/buffer；[CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift)、[CoreRecordActions](../AreaChain/Services/Actions/CoreRecordActions.swift)、[CoreDocumentAction](../AreaChain/Services/Actions/CoreDocumentAction.swift) 、[CoreObjectAction](../AreaChain/Services/Actions/CoreObjectAction.swift) 与 [CoreSearchActions](../AreaChain/Services/Actions/CoreSearchActions.swift) 均继承 BaseAction，由 StandardActionCatalog 注册。既有47项QA动作加资源13项、OCR18项、截图12项、图片编辑24项及图片查看7项，共121项，不是下面96项生产动作的迁移。按钮与完整命令直接使用同一typed应用入口；公共 parser/binder/classify 保留引号、上下文与完整引用，不回分页缓存取目标。
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
-- `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，不带则准备并提交完整持久操作。undo/redo只对草稿开放。稳定块/行/列ID是明确目标，不按画面序号猜。
+- `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，省略时直接提交持久操作。undo/redo 只对草稿开放。
+- 表格命令接受 [从 1 开始的表格、行和列序号](usage.md#隔离-qa-中的基础表格)，也保留原块/行/列 ID 参数。每个目标或插入位置只能指定一种定位方式；同份已读正文或显式草稿把所有序号一次解析为稳定 ID。正文修订冲突沿原提交检测，核对或重试沿原请求。
 - `content open/backlinks` 接对象和可选版本/块/格参数，`content close` 与预览返回按钮同入口；固定版本或确切位置不可得就拒绝，不回退最新/邻块。任务定义多执行不能任取执行。
 - `search query/next/open/cancel/clear` 与 `搜索 查询/下一页/打开/取消/清空` 共用CoreSearchAction。普通文字查询当前库Task+Record自身标题/结构正文，结果按对象合并位置；分页只切该次冻结结果。open可用明确id或完整当前结果中唯一标题，partial不按名称猜唯一；可明确title/block/row/column位置。旧UI来源不影响新查询，控制动作只消费自己的输入；content.close从搜索预览回原query/结果。
 

@@ -10,6 +10,26 @@ enum CoreDocumentActionKind: String, CaseIterable {
     case undoDraft = "content.draft-undo", redoDraft = "content.draft-redo"
 
     var command: String { String(rawValue.dropFirst("content.".count)) }
+    private var editsTable: Bool {
+        switch self {
+        case .setCell, .insertRow, .removeRow, .moveRow, .insertColumn, .removeColumn, .moveColumn: true
+        default: false
+        }
+    }
+    private var acceptsTableIndex: Bool { editsTable || self == .removeBlock || self == .moveBlock }
+    var indexAlternatives: [String: String] {
+        var alternatives: [String: String] = [:]
+        if acceptsTableIndex { alternatives["block"] = "table-index" }
+        if [.setCell, .removeRow, .moveRow].contains(self) { alternatives["row"] = "row-index" }
+        if [.setCell, .removeColumn, .moveColumn].contains(self) { alternatives["column"] = "column-index" }
+        switch self {
+        case .insertTable, .moveBlock: alternatives["before"] = "before-table-index"
+        case .insertRow, .moveRow: alternatives["before"] = "before-row-index"
+        case .insertColumn, .moveColumn: alternatives["before"] = "before-column-index"
+        default: break
+        }
+        return alternatives
+    }
     var chinese: String {
         switch self {
         case .insertText: "新增块"
@@ -33,20 +53,22 @@ enum CoreDocumentActionKind: String, CaseIterable {
     }
 
     var registration: CommandRegistration {
+        let alternatives = indexAlternatives
         var parameters: [CommandParameter] = [
             .init(key: "target", type: .target, required: true, positional: true),
             .init(key: "owner", type: .choice(["task", "record"]), required: true), .init(key: "draft", type: .boolean)
         ]
         if ![.insertText, .insertTable, .insertReference, .undoDraft, .redoDraft].contains(self) {
-            parameters.append(.init(key: "block", type: .text, required: true))
+            parameters.append(.init(key: "block", type: .text, required: alternatives["block"] == nil))
         }
         if self == .insertText { parameters.append(.init(key: "kind", type: .choice(CoreDocumentTextKind.allCases.map(\.rawValue)))) }
         if [.insertText, .setText, .setCell].contains(self) { parameters.append(.init(key: "text", type: .text, required: self != .insertText)) }
         if [.insertText, .insertTable, .insertReference, .moveBlock, .insertRow, .moveRow, .insertColumn, .moveColumn].contains(self) {
             parameters.append(.init(key: "before", type: .text))
         }
-        if [.setCell, .removeRow, .moveRow].contains(self) { parameters.append(.init(key: "row", type: .text, required: true)) }
-        if [.setCell, .removeColumn, .moveColumn].contains(self) { parameters.append(.init(key: "column", type: .text, required: true)) }
+        if alternatives["row"] != nil { parameters.append(.init(key: "row", type: .text)) }
+        if alternatives["column"] != nil { parameters.append(.init(key: "column", type: .text)) }
+        parameters += alternatives.values.sorted().map { CommandParameter(key: $0, type: .unsignedInteger) }
         if self == .checklist { parameters.append(.init(key: "checked", type: .boolean, required: true)) }
         if [.insertReference, .replaceReference].contains(self) {
             parameters += [.init(key: "to", type: .target, required: true),

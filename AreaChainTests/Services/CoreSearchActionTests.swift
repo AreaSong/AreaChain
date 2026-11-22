@@ -44,7 +44,8 @@ struct CoreSearchActionTests {
         let f = try CoreSearchFixture(); defer { f.close() }
         let target = try f.seedTask("UniqueTarget")
         let record = try f.seedRecord("Source", body: "own body")
-        #expect(f.records.documentCommand(record, operation: .insertReference(.current(target.definition.reference.object), before: nil), source: ""))
+        #expect(f.records.documentCommand(record, operation: .insertReference(.current(target.definition.reference.object), before: nil),
+            command: f.records.commandBuffer.capture("")))
         f.task.session.commandDraft = "UniqueTarget"
         try await f.settle()
         #expect(f.search.items.map { $0.object.object } == [target.definition.reference.object])

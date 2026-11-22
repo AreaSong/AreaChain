@@ -181,14 +181,15 @@ final class CoreRecordSession {
         }
     }
 
-    @discardableResult func documentCommand(_ value: RecordAggregateSnapshot, operation: CoreDocumentOperation, source: String) -> Bool {
+    @discardableResult func documentCommand(_ value: RecordAggregateSnapshot, operation: CoreDocumentOperation,
+                                            command: CoreCommandSubmission) -> Bool {
         run {
             guard !self.isDirty(value.metadata.reference.object) else { throw CoreContentFailure.dirtyDraft }
             let draft = try CoreRecordEditDraft(value)
             try CoreDocumentOperations.apply(operation, to: draft.document)
             let submission = try draft.document.prepareSubmission()
             try self.submit(CoreRecordRequests.edit(draft, submission: submission, at: self.clock(), calendar: self.calendar()),
-                origin: .command(self.commandBuffer.capture(source)))
+                origin: .command(command))
         }
     }
 
