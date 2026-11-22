@@ -7,6 +7,7 @@ extension CoreTaskSession {
     /// 保留词法器的引号与引用信息；解析和领域冻结使用共享实现。
     func input(for step: BoundCommandStep, context: CommandTargetContext? = nil) throws -> CoreTaskActionInput {
         var input = CoreTaskActionInput()
+        let frozen = context ?? currentTargetContext()
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreTaskFailure.invalidInput }
             switch values[0] {
@@ -14,11 +15,16 @@ extension CoreTaskSession {
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
             case .target(let word):
+                if key == "parent" {
+                    input.parent = try target(word, context: frozen).definition.reference.object
+                    continue
+                }
+                guard key == "target" else { throw CoreTaskFailure.invalidInput }
                 if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
                     input.target = try documentDraftTarget(word).baseline.occurrence.reference
                     continue
                 }
-                let snapshot = try target(word, context: context)
+                let snapshot = try target(word, context: frozen)
                 input.target = snapshot.occurrence.reference
                 input.snapshot = snapshot
             default: throw CoreTaskFailure.invalidInput
@@ -41,10 +47,14 @@ extension CoreTaskSession {
         return draft
     }
 
+    private func currentTargetContext() -> CommandTargetContext {
+        let current = activeEditDraft.map { [TaskTargetCandidate.occurrence($0.baseline.occurrence)] } ?? []
+        return .init(definitions: [], current: current, selected: [])
+    }
+
     private func target(_ word: CommandWord, context supplied: CommandTargetContext?) throws -> TaskAggregateSnapshot {
         let scope = LibraryScope(library: library)
-        let current = activeEditDraft.map { [TaskTargetCandidate.occurrence($0.baseline.occurrence)] } ?? []
-        let context = supplied ?? .init(definitions: [], current: current, selected: [])
+        let context = supplied ?? currentTargetContext()
         let candidates: [TaskTargetCandidate]
         switch try CommandTargetResolver.classify(word, in: scope) {
         case .lookup(let lookup): return try readTarget(lookup)

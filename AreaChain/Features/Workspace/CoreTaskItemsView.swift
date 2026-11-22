@@ -23,7 +23,7 @@ struct CoreTaskItemsView: View {
                 .frame(height: DaybookMetrics.inputHeight * 2)
             Text(verbatim: session.feedbackText(locale: locale)).font(DaybookType.caption)
                 .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("core.tasks.feedback")
-            if session.pendingRequest != nil {
+            if session.hasPendingWrite {
                 HStack {
                     Button("core.task.resolve") { session.invoke(.resolve) }
                     Button("core.task.retry") { session.invoke(.retry) }
@@ -111,6 +111,7 @@ private struct CoreTaskEditor: View {
                 DaybookTextField(text: $draft.title, placeholder: L10n.string("core.tasks.title", locale: locale),
                     focus: $titleFocused, onSubmit: save, allowsShiftNewline: false)
             }, trailing: { EmptyView() })
+            if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }
             CoreDocumentEditor(editor: draft.document, actions: editorActions)
 
         }

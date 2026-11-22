@@ -7,12 +7,18 @@ enum CoreTaskOperation: String, CaseIterable {
 
     case open = "task.open", draftSave = "task.draft-save", draftDiscard = "task.draft-discard"
     case schedule = "task.schedule"
+    case parent = "task.parent", unparent = "task.unparent", childrenMore = "task.children-more"
+
+    var requiresParents: Bool { self == .parent || self == .unparent || self == .childrenMore }
 
     var names: [String] {
         switch self {
         case .create: ["create", "新建"]
         case .edit: ["edit", "编辑"]
         case .schedule: ["schedule", "改期"]
+        case .parent: ["parent", "设父项"]
+        case .unparent: ["unparent", "解除归属"]
+        case .childrenMore: ["children-more", "更多子项"]
         case .complete: ["complete", "完成"]
         case .reopen: ["reopen", "重开"]
         case .refresh: ["refresh", "刷新"]
@@ -29,9 +35,10 @@ enum CoreTaskOperation: String, CaseIterable {
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        if [.edit, .schedule, .complete, .reopen, .open, .draftSave, .draftDiscard].contains(self) {
+        if [.edit, .schedule, .complete, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
+        if self == .parent { parameters.append(.init(key: "parent", type: .target, required: true)) }
         if self == .edit { parameters.append(.init(key: "title", type: .text, required: true)) }
         if self == .create || self == .edit { parameters.append(.init(key: "body", type: .text, required: false)) }
         if self == .create || self == .schedule { parameters += CoreTaskTimingInput.parameters(allowsClear: self == .schedule) }
@@ -60,8 +67,9 @@ enum CoreTaskOperation: String, CaseIterable {
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let session else { throw CoreTaskFailure.invalidInput }
+        let submitted = session.commandBuffer.capture(source)
         var input = try session.input(for: step)
-        input.origin = .command(source: source, submission: session.commandBuffer.capture(source))
+        input.origin = .command(source: source, submission: submitted)
         return .init(success: session.invoke(operation, input: input), messageKey: session.messageKey)
     }
 
@@ -72,8 +80,9 @@ enum CoreTaskOperation: String, CaseIterable {
         let bound = try CommandBinder.bind(syntax, registrations: CoreTaskOperation.allCases.map(\.registration))
         guard bound.steps.count == 1, let step = bound.steps.first,
               step.registration.contract.id == operation.rawValue else { throw CoreTaskFailure.invalidInput }
+        let submitted = session.commandBuffer.capture(arguments.rawInput)
         var input = try session.input(for: step)
-        input.origin = .command(source: arguments.rawInput, submission: session.commandBuffer.capture(arguments.rawInput))
+        input.origin = .command(source: arguments.rawInput, submission: submitted)
         try invoke(input)
         return .init(message: L10n.string(String.LocalizationValue(session.messageKey), locale: .current))
     }
@@ -81,6 +90,7 @@ enum CoreTaskOperation: String, CaseIterable {
 
 extension StandardActionCatalog {
     static func coreTaskActions(session: CoreTaskSession) -> [BaseAction] {
-        CoreTaskOperation.allCases.map { CoreTaskAction($0, session: session) }
+        CoreTaskOperation.allCases.filter { !$0.requiresParents || session.taskParents.isEnabled }
+            .map { CoreTaskAction($0, session: session) }
     }
 }

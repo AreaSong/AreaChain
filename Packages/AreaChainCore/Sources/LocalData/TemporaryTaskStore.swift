@@ -13,7 +13,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let ownedQueue: DatabaseQueue
     private let audit = WriteAuditState()
     private let resourceBytes: ResourceByteStore
-    private let ocrStore: OCRLocalStore
+    let ocrStore: OCRLocalStore
     private let resourceOutputs: ResourceOutputJournalStore
     private let releaseAfterClose: (@Sendable () -> Void)?
     var fileBatchStore: FileImportBatchStore {
@@ -21,6 +21,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
     var collectionStore: CollectionLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
+    var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()
@@ -81,6 +82,9 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 let reference = replacement.reference.object
                 guard let current = try definition(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
                 guard current.reference.revision == expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
+                if replacement.kind != .oneTime, try TaskParentStore.isLinked(reference, in: db) {
+                    throw ValidatedRejection(reason: .invalidOccurrence)
+                }
                 try updatePrimitiveDefinition(replacement, expected: expectedRevision, in: db)
             }
         } catch { throw Self.mapped(error) }
@@ -472,15 +476,6 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         }
     }
 }
-extension TemporaryTaskStore: OCRPersistencePort {
-    public func readOCRJob(_ reference: OCRJobRef) throws -> OCRJobSnapshot? { try ocrStore.readOCRJob(reference) }
-    public func listOCRJobs(source: ContentVersionRef, limit: Int, after: InvocationID?) throws -> OCRJobPage {
-        try ocrStore.listOCRJobs(source: source, limit: limit, after: after)
-    }
-    public func commitOCR(_ request: LocalOCRRequest) throws -> CommitOutcome<OCRJobSnapshot> { try ocrStore.commitOCR(request) }
-    public func resolveOCR(_ reference: CommitRequestRef) throws -> CommitOutcome<OCRJobSnapshot>? { try ocrStore.resolveOCR(reference) }
-}
-
 extension TemporaryTaskStore: CapturedImportPort {
     public func prepareCapturedImport(_ input: CapturedImportInput, bytes: any ResourceByteSource) throws -> CapturedImportPreparation {
         try resourceOutputs.prepareCapture(input, source: bytes)

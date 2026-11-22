@@ -123,3 +123,12 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
         }
     }
 }
+
+extension TemporaryTaskStore: OCRPersistencePort {
+    public func readOCRJob(_ reference: OCRJobRef) throws -> OCRJobSnapshot? { try ocrStore.readOCRJob(reference) }
+    public func listOCRJobs(source: ContentVersionRef, limit: Int, after: InvocationID?) throws -> OCRJobPage {
+        try ocrStore.listOCRJobs(source: source, limit: limit, after: after)
+    }
+    public func commitOCR(_ request: LocalOCRRequest) throws -> CommitOutcome<OCRJobSnapshot> { try ocrStore.commitOCR(request) }
+    public func resolveOCR(_ reference: CommitRequestRef) throws -> CommitOutcome<OCRJobSnapshot>? { try ocrStore.resolveOCR(reference) }
+}

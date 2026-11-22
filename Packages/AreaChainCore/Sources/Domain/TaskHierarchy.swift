@@ -15,10 +15,10 @@ public struct HierarchyEditContext: Hashable, Sendable {
 }
 
 /// 两种层级共用结构校验；定义归属不能代替某次执行已冻结的成员关系。
-struct ForestIndex<Reference: Hashable & Sendable>: Equatable, Sendable {
+package struct ForestIndex<Reference: Hashable & Sendable>: Equatable, Sendable {
     let nodes: Set<Reference>
     let parents: [Reference: Reference]
-    let children: [Reference: [Reference]]
+    private let children: [Reference: [Reference]]
 
     init(nodes: [Reference], links: [(parent: Reference, child: Reference)]) throws {
         let unique = Set(nodes)
@@ -43,6 +43,21 @@ struct ForestIndex<Reference: Hashable & Sendable>: Equatable, Sendable {
         self.nodes = unique
         self.parents = parents
         self.children = children
+    }
+
+    /// 审计只需要父边，通过同一森林索引的规则沿祖先验证，不重建或扫描子表。
+    package static func changeParent(
+        _ child: Reference, to parent: Reference?, nodes: Set<Reference>,
+        parents: inout [Reference: Reference]
+    ) throws {
+        guard nodes.contains(child), parent.map(nodes.contains) ?? true else { throw HierarchyValidation.missingEndpoint }
+        guard parents[child] != parent else { return }
+        var ancestor = parent
+        while let current = ancestor {
+            guard current != child else { throw HierarchyValidation.cycle }
+            ancestor = parents[current]
+        }
+        parents[child] = parent
     }
 
     func descendantsIncluding(_ root: Reference) throws -> [Reference] {

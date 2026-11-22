@@ -180,12 +180,12 @@ struct CoreTaskSessionTests {
     let port: CoreTaskFaultPort
     let session: CoreTaskSession
 
-    init() throws {
+    init(withTaskParents: Bool = false) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("AreaChain-CoreTaskSession-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         store = try TemporaryTaskStore(temporaryRoot: root, scope: .init(library: library))
         port = CoreTaskFaultPort(store)
-        session = CoreTaskSession(port: port, library: library)
+        session = CoreTaskSession(port: port, library: library, taskParentPort: withTaskParents ? store : nil)
         try session.refresh()
     }
 

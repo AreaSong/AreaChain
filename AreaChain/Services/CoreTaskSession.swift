@@ -13,6 +13,8 @@ final class CoreTaskSession {
     private(set) var items: [TaskAggregateSnapshot] = []
     private(set) var next: OccurrenceRef?
     private(set) var pendingRequest: LocalTaskRequest?
+    let taskParents: CoreTaskParentSession
+    var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil }
     private var pendingOrigin: CoreTaskDraftOrigin?
     private var pendingCommand: CoreCommandSubmission?
     private var pendingTimingEffect: OccurrenceMutation?
@@ -34,9 +36,11 @@ final class CoreTaskSession {
     let registry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
 
     init(port: any TaskAggregatePersistencePort, library: LibraryID,
-         reconnect: (() throws -> any TaskAggregatePersistencePort)? = nil, commandBuffer: CoreCommandBuffer? = nil) {
+         reconnect: (() throws -> any TaskAggregatePersistencePort)? = nil, commandBuffer: CoreCommandBuffer? = nil,
+         taskParentPort: (any TaskParentPersistencePort)? = nil) {
         self.port = port; self.library = library; self.reconnect = reconnect
         self.commandBuffer = commandBuffer ?? CoreCommandBuffer()
+        taskParents = .init(port: taskParentPort ?? (port as? any TaskParentPersistencePort))
         registry.register(StandardActionCatalog.coreTaskActions(session: self))
     }
 
@@ -82,6 +86,7 @@ final class CoreTaskSession {
             }
         } else { editDrafts[reference] = CoreTaskEditDraft(item) }
         editing = reference
+        taskParents.refresh(reference.task, session: self)
     }
 
     func cancelEditing() {
@@ -90,6 +95,7 @@ final class CoreTaskSession {
         }
         if let editing { editDrafts.removeValue(forKey: editing) }
         editing = nil
+        taskParents.clear()
     }
 
     @discardableResult func createFromDraft() -> Bool {
@@ -98,7 +104,7 @@ final class CoreTaskSession {
     }
 
     @discardableResult func save(_ draft: CoreTaskEditDraft, command: CoreCommandSubmission? = nil) -> Bool {
-        guard pendingRequest == nil else { messageKey = "core.tasks.uncertain"; return false }
+        guard !hasPendingWrite else { messageKey = "core.tasks.uncertain"; return false }
         guard draft.rejectedPlainText == nil else { messageKey = "content.rich.required"; return false }
         do {
             let submission = try draft.document.prepareSubmission()
@@ -134,9 +140,11 @@ final class CoreTaskSession {
 
     @discardableResult
     func submitCommand() -> Bool {
-        if let commandRouter { return commandRouter(commandDraft) }
+        let source = commandDraft
+        if let commandRouter { return commandRouter(source) }
+        let submitted = commandBuffer.capture(source)
         do {
-            switch try CommandParser.parse(commandDraft) {
+            switch try CommandParser.parse(source) {
             case .search(let query): self.query = query; return true
             case .help: messageKey = "core.tasks.help"; return true
             case .command(let pipeline):
@@ -146,7 +154,7 @@ final class CoreTaskSession {
                     throw CoreTaskFailure.invalidInput
                 }
                 var prepared = try input(for: step)
-                prepared.origin = .command(source: commandDraft, submission: commandBuffer.capture(commandDraft))
+                prepared.origin = .command(source: source, submission: submitted)
                 return invoke(operation, input: prepared)
             }
         } catch { messageKey = "core.tasks.invalid"; return false }
@@ -169,18 +177,35 @@ final class CoreTaskSession {
             guard let ref = input.target, editDrafts[ref] != nil else { throw CoreTaskFailure.invalidInput }
             if case .editor(let pendingRef, _, _, _) = pendingOrigin, pendingRef == ref { throw CoreTaskFailure.unresolvedRequest }
             editDrafts.removeValue(forKey: ref)
-            if editing == ref { editing = nil }
+            if editing == ref {
+                editing = nil
+                taskParents.clear()
+            }
         case .refresh: try refresh()
         case .more: try loadMore()
         case .reconnect:
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
-            port = try reconnect(); try refresh()
-        case .resolve: try resolve()
+            let replacement = try reconnect()
+            try taskParents.replacePort(from: replacement)
+            port = replacement
+            registry.register(StandardActionCatalog.coreTaskActions(session: self))
+            try refresh()
+        case .resolve:
+            if taskParents.pending != nil { try taskParents.resolve(session: self) } else { try resolve() }
         case .retry:
+            if taskParents.pending != nil {
+                try taskParents.retry(session: self); finishCommand(input.origin); return
+            }
             guard let request = pendingRequest else { throw CoreTaskFailure.invalidInput }
             try accept(port.commit(request))
+        case .parent, .unparent:
+            guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+            guard let target = input.target, operation != .parent || input.parent != nil else { throw CoreTaskFailure.invalidInput }
+            try taskParents.change(target.task, to: operation == .parent ? input.parent : nil, input: input, session: self)
+        case .childrenMore:
+            try taskParents.loadMore(session: self)
         case .create, .edit, .schedule, .complete, .reopen:
-            guard pendingRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
+            guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
             var item = input.snapshot
             if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
             if case .editor(let reference, let id, _, _) = input.origin {
@@ -206,7 +231,7 @@ final class CoreTaskSession {
             pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
             try accept(port.commit(request))
         }
-        if ![.create, .edit, .schedule, .complete, .reopen].contains(operation) { finishCommand(input.origin) }
+        if ![.create, .edit, .schedule, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
     }
 
     private func blocksDirtyDraft(_ operation: CoreTaskOperation, input: CoreTaskActionInput) -> Bool {
@@ -218,11 +243,12 @@ final class CoreTaskSession {
     func refresh() throws {
         let page = try port.listTasks(limit: 100, after: nil)
         items = page.items; next = page.next
-        messageKey = pendingRequest == nil ? "core.tasks.ready" : "core.tasks.uncertain"
+        messageKey = hasPendingWrite ? "core.tasks.uncertain" : "core.tasks.ready"
+        taskParents.refresh(editing?.task, session: self)
     }
 
     func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
-        guard pendingRequest == nil else { messageKey = "core.tasks.uncertain"; return false }
+        guard !hasPendingWrite else { messageKey = "core.tasks.uncertain"; return false }
         let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittingClose = libraryCloseCommand.map { commandBuffer.matches($0) && OrdinaryLibraryOperation.isCloseCommand($0.source) } == true
         guard createTitle.isEmpty, createBody.isEmpty, !editDrafts.values.contains(where: \.isDirty),

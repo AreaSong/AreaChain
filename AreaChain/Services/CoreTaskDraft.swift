@@ -53,6 +53,7 @@ struct CoreTaskActionInput {
     var fields: [String: String] = [:]
     var target: OccurrenceRef?
     var snapshot: TaskAggregateSnapshot?
+    var parent: ObjectRef?
     var documentSubmission: CoreDocumentSubmission?
     var commandSubmission: CoreCommandSubmission?
     var origin: CoreTaskDraftOrigin?

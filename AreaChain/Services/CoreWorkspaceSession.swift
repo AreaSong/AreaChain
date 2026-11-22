@@ -184,7 +184,7 @@ final class CoreWorkspaceSession {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             search.clear()
             if previewFromSearch { dismissPreview() }
-            let pending = tasks.pendingRequest != nil || records.hasPendingRequests || resources?.hasPendingRequests == true
+            let pending = tasks.hasPendingWrite || records.hasPendingRequests || resources?.hasPendingRequests == true
             tasks.reportFeedback(pending ? "core.tasks.uncertain" : "core.tasks.ready")
         } else if case .search = try? CommandParser.parse(text) {
             invokeSearch(.query, input: .init(text: text, immediately: false))

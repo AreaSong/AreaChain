@@ -107,6 +107,10 @@
 
 [CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift) 在合成 Core 工作台登记 `/task schedule` 和 `/事项 改期`，共用原事项读取、请求、回执和原请求重试。创建可附时间，修改以明确事项为目标并仅写给出的时间字段。清除两类时间各有独立参数；完整指令可直接执行。旧草稿或回执不能替换当前显示，提醒投递和重复事项不在该动作内。见[参数示例](usage.md#隔离-qa-中的一次性事项时间)。
 
+### 一次性事项父子归属动作
+
+可用 `/task parent "子事项" --parent "父事项"` 与 `/task unparent "子事项"`，也可用 `/事项 设父项`、`/事项 解除归属`。标题分别按原事项目标查找，父项和子项都须唯一。改变同一子项的父命令即可移动原事项。详情中点击父项或子项打开原事项，`/task children-more` 与详情按钮沿同一分页动作。归属请求的 `/task resolve` 与 `/task retry` 仍操作原意图，失败保留原输入或后来输入。
+
 ### 合成工作台的本地资料库动作
 
 [OrdinaryLibraryActions](../AreaChain/Services/Actions/OrdinaryLibraryActions.swift) 由 StandardActionCatalog 的宿主方法局部登记。闭合会话支持 `/library create`、`/library open`，已打开会话支持 `/library close`，均有「资料库」中文路径。顶栏按钮与同一会话的指令执行同一动作实例。旧注册实例及旧缓冲不能消费新会话的输入。日用菜单栏、全局注册表和外部命令网关未登记三项生命周期动作。见[普通本地新库候选](architecture.md#普通本地新库候选)。

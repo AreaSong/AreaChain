@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -94,9 +94,12 @@ enum LocalRequestLedger {
             """) == nil else { throw TaskPersistenceError.corruptRecord }
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests")
         var committedCollectionRevisions = Set<ObjectRevisionRef>()
+        var parentRequests: [TaskParentRequestRecord] = []
         while let row = try cursor.next() {
             try cancellation?.check()
             switch row["kind"] as String {
+            case "taskParent":
+                parentRequests.append(try TaskParentRequestRecord(row: row, scope: scope))
             case "task":
                 let record = try TaskRequestRecord(row: row, scope: scope)
                 try OccurrenceRevisionHistory.requireRecorded(record.output.occurrence, in: db)
@@ -123,5 +126,6 @@ enum LocalRequestLedger {
             default: throw TaskPersistenceError.corruptRecord
             }
         }
+        try TaskParentHistory.validate(parentRequests, in: db, scope: scope, cancellation: cancellation)
     }
 }

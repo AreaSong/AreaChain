@@ -6,13 +6,25 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 15
+    static let format = 16
     static let statements = [
         "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
         """
         CREATE TABLE objects (
             library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection')),
             PRIMARY KEY(library, object), UNIQUE(library, object, kind), FOREIGN KEY(library) REFERENCES store_scope(library))
+        """,
+        """
+        CREATE TABLE task_parent_state (
+            library TEXT PRIMARY KEY NOT NULL, initial_revision TEXT NOT NULL, revision TEXT NOT NULL,
+            FOREIGN KEY(library) REFERENCES store_scope(library))
+        """,
+        """
+        CREATE TABLE task_parent_links (
+            library TEXT NOT NULL, child TEXT NOT NULL, parent TEXT NOT NULL, CHECK(child <> parent),
+            PRIMARY KEY(library, child), UNIQUE(library, parent, child),
+            FOREIGN KEY(library, child) REFERENCES tasks(library, object),
+            FOREIGN KEY(library, parent) REFERENCES tasks(library, object))
         """,
         """
         CREATE TABLE tasks (
@@ -64,7 +76,7 @@ enum TaskStoreSchema {
         """
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection')),
+            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection', 'taskParent')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -153,6 +165,9 @@ enum TaskStoreSchema {
             for statement in statements { try db.execute(sql: statement) }
             try db.execute(sql: "PRAGMA user_version = \(format)")
             try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, ?)", arguments: [scope.library.rawValue.uuidString, format])
+            let revision = UUID().uuidString
+            try db.execute(sql: "INSERT INTO task_parent_state(library,initial_revision,revision) VALUES (?,?,?)",
+                arguments: [scope.library.rawValue.uuidString, revision, revision])
         }
         try validateExisting(db, scope: scope)
     }
@@ -168,7 +183,7 @@ enum TaskStoreSchema {
         guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
                                  "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
                                  "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members",
-                                 "occurrence_revisions"]),
+                                 "occurrence_revisions", "task_parent_state", "task_parent_links"]),
               try Int.fetchOne(db, sql: "PRAGMA user_version") == format,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
               try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == format else { throw TaskPersistenceError.unsupportedStore }
