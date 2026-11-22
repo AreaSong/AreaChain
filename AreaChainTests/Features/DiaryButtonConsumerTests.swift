@@ -10,6 +10,36 @@ struct DiaryButtonConsumerTests {
     // SwiftUI 的延迟通知可能晚于窗口释放；沿现有窗口夹具保留内存容器。
     private static var retainedContainers: [ModelContainer] = []
 
+    @Test func hostedDiaryTitlebarPinsTheRealWindowAfterReopen() async throws {
+        let enhancedUI = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previousAccessibility = NSApp.accessibilityAttributeValue(enhancedUI)
+        NSApp.accessibilitySetValue(true, forAttribute: enhancedUI)
+        defer { NSApp.accessibilitySetValue(previousAccessibility ?? false, forAttribute: enhancedUI) }
+        let f = try await PrivacyFixture.make()
+        defer { f.cleanup() }
+        Self.retainedContainers.append(f.container)
+        let session = DiaryEditorSession(source: .draft(BoardComposerDraft(), dayKey: "2026-10-01"),
+                                         context: f.context, vault: f.vault)
+        let owner = DiaryWindowController(session: session)
+        let window = owner.window
+        defer { window.close() }
+        let locale = AppPreferences.shared.resolvedLocale.identifier
+        owner.show(activate: false)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        try await click("diary.window.pin", locale: locale, in: window, inNativeAccessory: true)
+        #expect(window.level == .floating && owner.isPinned && session.isWindowPinned)
+        try await click("diary.window.unpin", locale: locale, in: window, inNativeAccessory: true)
+        #expect(window.level == .normal && !owner.isPinned && !session.isWindowPinned)
+
+        #expect(owner.closeWindow(force: true))
+        owner.show(activate: false)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        try await click("diary.window.pin", locale: locale, in: window, inNativeAccessory: true)
+        #expect(owner.hostedWindow === window && window.level == .floating && owner.isPinned && session.isWindowPinned)
+    }
+
     @Test(arguments: ["en", "zh-Hans"], [ColorScheme.light, .dark])
     func windowSavePinAndFailure(locale: String, scheme: ColorScheme) async throws {
         let f = try await PrivacyFixture.make()
@@ -201,15 +231,21 @@ struct DiaryButtonConsumerTests {
         return SystemPageHost.window(content, container: f.container, scheme: scheme, locale: locale, size: size, embedded: false)
     }
 
-    private func click(_ key: String, locale: String, in window: NSWindow) async throws {
+    private func click(_ key: String, locale: String, in window: NSWindow, inNativeAccessory: Bool = false) async throws {
         let title = L10n.string(String.LocalizationValue(key), locale: Locale(identifier: locale))
         let contentView = try #require(window.contentView)
         let frameRoot = contentView.superview ?? contentView
-        let button = try #require(elements(frameRoot).first {
-            value($0, "accessibilityRole") as? String == "AXButton"
-                && ((value($0, "accessibilityLabel") as? String) == title
-                    || (value($0, "accessibilityTitle") as? String) == title)
-        }, "未找到生产按钮：\(key)")
+        let roots = inNativeAccessory ? window.titlebarAccessoryViewControllers.map(\.view) : [frameRoot]
+        let button = try #require(roots.flatMap { elements($0) }.first { candidate in
+            guard value(candidate, "accessibilityRole") as? String == "AXButton" else { return false }
+            if inNativeAccessory { return value(candidate, "accessibilityIdentifier") as? String == "diary.window.pin" }
+            return (value(candidate, "accessibilityLabel") as? String) == title
+                || (value(candidate, "accessibilityTitle") as? String) == title
+        }, "未找到生产按钮：\(key)；标题栏附件数 \(window.titlebarAccessoryViewControllers.count)")
+        if inNativeAccessory {
+            #expect((value(button, "accessibilityLabel") as? String) == title
+                || (value(button, "accessibilityTitle") as? String) == title)
+        }
         let screenRect = try #require(button.value(forKey: "accessibilityFrame") as? NSValue).rectValue
         let rect = window.convertFromScreen(screenRect)
         let bounds = frameRoot.bounds

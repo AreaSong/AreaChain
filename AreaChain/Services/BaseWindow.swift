@@ -43,6 +43,7 @@ final class WindowRegistry {
 
     func register(_ window: BaseWindow) {
         if let index = windows.firstIndex(where: { $0 === window || $0.windowID == window.windowID }) {
+            if windows[index] !== window { windows[index].pinLifetime.advance() }
             windows[index] = window
         } else {
             windows.append(window)
@@ -54,6 +55,9 @@ final class WindowRegistry {
     }
 
     func unregister(_ window: BaseWindow) {
+        for existing in windows where existing === window || existing.windowID == window.windowID {
+            existing.pinLifetime.advance()
+        }
         windows.removeAll { $0 === window || $0.windowID == window.windowID }
         if lastActivatedWindowID == window.windowID {
             lastActivatedWindowID = windows.last?.windowID
@@ -88,12 +92,13 @@ final class WindowRegistry {
     }
 
     /// 按 windowID、窗口类型、标题关键词或 1 基序号查找目标窗口；不传参取最近激活窗口，传 "all" 批量匹配。
-    func resolveWindows(target: String? = nil, category: String? = nil) -> [BaseWindow] {
+    func resolveWindows(target: String? = nil, category: String? = nil, limitedTo allowed: [BaseWindow]? = nil) -> [BaseWindow] {
+        let registered = windows.filter { window in allowed?.contains { $0 === window } ?? true }
         let candidates: [BaseWindow]
         if let category, !category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            candidates = windows.filter { Self.matchesCategory($0.windowCategory, query: category) }
+            candidates = registered.filter { Self.matchesCategory($0.windowCategory, query: category) }
         } else {
-            candidates = windows
+            candidates = registered
         }
         guard !candidates.isEmpty else { return [] }
 
@@ -162,17 +167,6 @@ final class WindowRegistry {
         return closedCount
     }
 
-    @discardableResult
-    func setPinned(_ pinned: Bool, target: String? = nil, category: String? = nil) -> Int {
-        let targets = resolveWindows(target: target, category: category)
-        var updated = 0
-        for window in targets where window.supportsPinning {
-            window.setPinned(pinned)
-            updated += 1
-        }
-        return updated
-    }
-
     func reset() {
         let snapshot = windows
         for window in snapshot {
@@ -192,6 +186,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
     private(set) var hostedWindow: NSWindow?
     private(set) var isPinned: Bool = false
     private(set) var isOpen: Bool = false
+    let pinLifetime = WindowPinLifetime()
     private var isClosingInternally = false
     private var createdByBaseOpenWindow = false
 
@@ -255,9 +250,12 @@ class BaseWindow: NSObject, NSWindowDelegate {
     // MARK: - 宿主窗口挂载与卸载
 
     func attachHostedWindow(_ window: NSWindow?) {
+        let changed = hostedWindow !== window || !isOpen
         createdByBaseOpenWindow = false
         hostedWindow = window
         isOpen = window != nil
+        isPinned = supportsPinning && window?.level == .floating
+        if changed { pinLifetime.advance() }
         registry.register(self)
     }
 
@@ -265,11 +263,13 @@ class BaseWindow: NSObject, NSWindowDelegate {
         hostedWindow = nil
         isOpen = false
         isPinned = false
+        pinLifetime.advance()
         registry.updateActivationPolicy()
     }
 
     func markWindowClosedInRegistry() {
         isOpen = false
+        pinLifetime.advance()
         registry.updateActivationPolicy()
     }
 
@@ -277,6 +277,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
 
     func openWindow() {
         let isCreating = hostedWindow == nil
+        let opening = isCreating || !isOpen
         if isCreating {
             createdByBaseOpenWindow = true
             let clampedInitialSize = NSSize(
@@ -295,7 +296,6 @@ class BaseWindow: NSObject, NSWindowDelegate {
             window.isReleasedWhenClosed = false
             window.isRestorable = false
             window.delegate = self
-            window.level = (supportsPinning && isPinned) ? .floating : .normal
             let hosting = NSHostingController(rootView: makeRootView())
             hosting.sizingOptions = []
             window.contentViewController = hosting
@@ -305,6 +305,8 @@ class BaseWindow: NSObject, NSWindowDelegate {
         }
         syncWindowChrome()
         isOpen = true
+        isPinned = supportsPinning && hostedWindow?.level == .floating
+        if opening { pinLifetime.advance() }
         registry.markActivated(self)
         guard let window = hostedWindow else { return }
         if window.isMiniaturized {
@@ -324,6 +326,8 @@ class BaseWindow: NSObject, NSWindowDelegate {
         }
         isClosingInternally = true
         defer { isClosingInternally = false }
+        isOpen = false
+        pinLifetime.advance()
         if let window = hostedWindow {
             if createdByBaseOpenWindow {
                 tearDownHostedWindow(window)
@@ -334,20 +338,15 @@ class BaseWindow: NSObject, NSWindowDelegate {
             hostedWindow = nil
             registry.unregister(self)
         }
-        isOpen = false
         isPinned = false
         registry.updateActivationPolicy()
         return true
     }
 
     func setPinned(_ pinned: Bool) {
-        guard supportsPinning else {
-            isPinned = false
-            hostedWindow?.level = .normal
-            return
-        }
-        isPinned = pinned
-        hostedWindow?.level = pinned ? .floating : .normal
+        guard supportsPinning, isOpen, let window = hostedWindow else { return }
+        window.level = pinned ? .floating : .normal
+        isPinned = window.level == .floating
     }
 
     @discardableResult
@@ -398,6 +397,8 @@ class BaseWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard !isClosingInternally else { return }
+        isOpen = false
+        pinLifetime.advance()
         if createdByBaseOpenWindow {
             if let closing = notification.object as? NSWindow, closing === hostedWindow {
                 tearDownHostedWindow(closing)
@@ -405,7 +406,6 @@ class BaseWindow: NSObject, NSWindowDelegate {
             hostedWindow = nil
             registry.unregister(self)
         }
-        isOpen = false
         isPinned = false
         registry.updateActivationPolicy()
     }

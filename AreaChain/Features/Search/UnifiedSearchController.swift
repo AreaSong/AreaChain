@@ -89,6 +89,11 @@ final class UnifiedSearchController {
             && (try? coordinator.validate(buffer.lease)) != nil
     }
 
+    func validatesExactInput(_ source: UnifiedSearchBuffer?) -> Bool {
+        guard let source else { return false }
+        return validates(source) && buffer.text.utf8.elementsEqual(source.text.utf8)
+    }
+
     func accept(_ request: UnifiedSearchEdit) -> UnifiedSearchBuffer? {
         edit(request)
     }

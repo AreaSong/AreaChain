@@ -92,25 +92,35 @@ struct WindowConvergenceTests {
         let diary = DiaryWindowController(session: diarySession)
         defer { diary.window.close() }
 
+        let diaryTarget = try #require(WindowPinTarget(diary))
         #expect(diary.isPinned == false)
-        diary.setPinned(true)
+        try #expect(WindowPinAction.dailyButton(diaryTarget))
         #expect(diary.isPinned == true)
         #expect(diary.session.isWindowPinned == true)
         #expect(diary.window.level == .floating)
 
-        diary.setPinned(false)
+        try #expect(!WindowPinAction.dailyButton(diaryTarget))
         #expect(diary.isPinned == false)
         #expect(diary.session.isWindowPinned == false)
         #expect(diary.window.level == .normal)
 
         let clipboard = ClipboardHistoryPanel.shared
         let previousStaysOnTop = ClipboardHistorySession.shared.panelStaysOnTop
-        defer { clipboard.setStaysOnTop(previousStaysOnTop) }
+        let native = NSPanel(contentRect: .init(x: 0, y: 0, width: 380, height: 460),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        native.isReleasedWhenClosed = false
+        defer {
+            clipboard.detachHostedWindow()
+            ClipboardHistorySession.shared.setPanelStaysOnTop(previousStaysOnTop)
+        }
+        clipboard.setStaysOnTop(!previousStaysOnTop)
+        #expect(ClipboardHistorySession.shared.panelStaysOnTop == previousStaysOnTop)
+        clipboard.attachHostedWindow(native)
 
         clipboard.setStaysOnTop(true)
-        #expect(clipboard.isPinned == true)
+        #expect(clipboard.isPinned && native.level == .floating)
         clipboard.setStaysOnTop(false)
-        #expect(clipboard.isPinned == false)
+        #expect(!clipboard.isPinned && native.level == .normal)
     }
 
     @Test func syntaxTextFieldConvergesToBaseSingleLineTextField() {

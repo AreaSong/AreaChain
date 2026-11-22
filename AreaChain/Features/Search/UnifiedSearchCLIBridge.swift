@@ -137,18 +137,23 @@ final class UnifiedSearchCLISession {
     ) -> ActionExecutionStatus {
         StandardActionCatalog.bootstrapIfNeeded()
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let registry = ActionRegistry.shared
+        let arguments = ActionCLIParser.parse(trimmed).actionArguments
+        let query = arguments?.commandName ?? trimmed
+        let directAction = arguments.flatMap { resolveCLIAction($0.commandName) }
+        let matched = directAction ?? registry.action(forCommand: query) ?? registry.matchingActions(for: query).first
+        let isWindowPin = matched is WindowPinAction
+        let frozenInput = source ?? controller?.buffer
         let result: ActionExecutionStatus
-        switch ActionCLIParser.parse(trimmed) {
-        case .command(let args), .pipeline(let args):
-            if !args.commandName.isEmpty, let action = resolveCLIAction(args.commandName) {
-                result = ActionRegistry.shared.execute(id: action.id, arguments: args, context: context)
-            } else {
-                result = ActionRegistry.shared.executeCLI(trimmed, context: context)
-            }
-        case .search:
-            result = ActionRegistry.shared.executeCLI(trimmed, context: context)
+        if isWindowPin && controller?.validatesExactInput(frozenInput) == false {
+            result = .failed(WindowPinAction.localized(WindowPinFailure.changed.messageKey))
+        } else if let directAction, let arguments {
+            result = registry.execute(id: directAction.id, arguments: arguments, context: context)
+        } else {
+            result = registry.executeCLI(trimmed, context: context)
         }
-        applyResult(result, rawInput: trimmed, controller: controller, source: source)
+        applyResult(result, rawInput: trimmed, controller: controller,
+                    consumeInput: !isWindowPin || controller?.validatesExactInput(frozenInput) != false)
         return result
     }
 
@@ -188,7 +193,7 @@ final class UnifiedSearchCLISession {
         _ result: ActionExecutionStatus,
         rawInput: String,
         controller: UnifiedSearchController?,
-        source: UnifiedSearchBuffer?
+        consumeInput: Bool
     ) {
         switch result {
         case .succeeded(let message, _):
@@ -200,7 +205,7 @@ final class UnifiedSearchCLISession {
                ["history", "日志", "历史", "action.history"].contains(args.commandName.lowercased()) {
                 showingHistory = true
                 historyKeyword = args.option("query") ?? args.joinedPositional
-            } else if let controller {
+            } else if consumeInput, let controller {
                 _ = controller.publishOperation(text: "")
                 controller.refresh()
             }

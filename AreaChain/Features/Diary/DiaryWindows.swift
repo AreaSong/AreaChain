@@ -91,11 +91,10 @@ final class DiaryWindowController: BaseWindow {
         window.isRestorable = false
         window.minSize = NSSize(width: 360, height: 300)
         window.delegate = self
-        window.level = .normal
         window.identifier = NSUserInterfaceItemIdentifier("diary.window." + session.id.uuidString)
-        let root = DiaryWindowView(
+        let root = DiaryHostedWindowContent(
             session: session,
-            onPin: { [weak self] in self?.setPinned(!session.isWindowPinned) },
+            pinTarget: { [weak self] in self.flatMap(WindowPinTarget.init) },
             onStateChange: { [weak self] in self?.refreshChrome() }
         )
         .modelContainer(session.context.container)
@@ -128,10 +127,8 @@ final class DiaryWindowController: BaseWindow {
     }
 
     override func setPinned(_ pinned: Bool) {
-        session.isWindowPinned = pinned
         super.setPinned(pinned)
-        // 只改变窗口层级，不复用记录 isPinned，也不重新激活应用或抢焦点。
-        window.level = pinned ? .floating : .normal
+        session.isWindowPinned = isPinned
     }
 
     override func windowDidBecomeKey(_ notification: Notification) {
@@ -214,5 +211,18 @@ final class DiaryWindowController: BaseWindow {
                 }
             })
         }
+    }
+}
+
+private struct DiaryHostedWindowContent: View {
+    let session: DiaryEditorSession
+    let pinTarget: () -> WindowPinTarget?
+    let onStateChange: () -> Void
+
+    var body: some View {
+        let target = pinTarget()
+        DiaryWindowView(session: session, onPin: {
+            if let target { _ = try? WindowPinAction.dailyButton(target) }
+        }, onStateChange: onStateChange, pinGeneration: target?.generation)
     }
 }

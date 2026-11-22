@@ -189,6 +189,12 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 | `nav.tab` | `/tab`, `/go`, `/去页面` | 切换工作台页面 | `.normal` / `.direct` |
 | `nav.focusSearch` | `/focus-search`, `/聚焦搜索` | 聚焦搜索框 | `.normal` / `.direct` |
 
+#### 自有窗口置顶
+
+[`WindowPinAction`](../AreaChain/Services/Actions/WindowPinAction.swift) 同时供日用命令、手记标题栏和剪贴板历史小窗按钮调用。日用输入可用 `/win-pin --target window.clipboard`、`/pin-window --target "#2"` 或 `窗口标题 > unpin`。省略目标时取当前窗口。显式 `--all` 要求作用域内只有一个登记窗口，该窗口也须已打开。命令按实际窗口层级确认成功，反馈不带窗口标题；原输入已变化时保留后来输入。
+
+Core 宿主安装能力后可用 `/window pin --target window.clipboard` 和 `/窗口 取消置顶 @current`。其中窗口 ID 由宿主已登记的名单决定，`@current` 指宿主明确提供的窗口。Core 也支持原单词别名和 `--all` 的唯一目标语义。未接能力的 Core 工作台不登记置顶。主工作台和截图测试靶既有的不可置顶规则继续生效。
+
 ### 2. 待办任务族（[`TaskMutationActions.swift`](../AreaChain/Services/Actions/TaskMutationActions.swift)）
 
 | `ActionID` | 主命令与常用别名 | 中文名称 | 权限 / 风险 |

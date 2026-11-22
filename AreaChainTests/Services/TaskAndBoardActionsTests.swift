@@ -65,12 +65,17 @@ struct TaskAndBoardActionsTests {
         #expect(!WorkspaceNavigation.shared.isInspectorPresented)
 
         let mockWin = MockManagedWindow(id: "win.diary.1", title: "测试手记小窗", registry: .shared)
-        defer { _ = mockWin.closeWindow(force: true) }
+        #expect(!registry.executeCLI("测试手记小窗 > pin", context: context).isSuccess)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 480, height: 360),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        mockWin.attachHostedWindow(window)
+        defer { mockWin.detachHostedWindow(); mockWin.registry.unregister(mockWin) }
 
         #expect(registry.executeCLI("测试手记小窗 > pin", context: context).isSuccess)
-        #expect(mockWin.isPinned)
+        #expect(mockWin.isPinned && window.level == .floating)
         #expect(registry.executeCLI("测试手记小窗 > unpin", context: context).isSuccess)
-        #expect(!mockWin.isPinned)
+        #expect(!mockWin.isPinned && window.level == .normal)
         #expect(registry.executeCLI("测试手记小窗 > resize 800x600", context: context).isSuccess)
 
         mockWin.dirty = true

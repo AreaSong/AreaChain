@@ -54,7 +54,7 @@ final class ClipboardHistoryPanel: BaseWindow {
         attachHostedWindow(window)
         registry.markActivated(self)
         window.setFrame(frameNearCursor(), display: false)
-        applyLevel()
+        super.setPinned(ClipboardHistorySession.shared.panelStaysOnTop)
         AppWindows.becomeActive()
         window.makeKeyAndOrderFront(nil)
     }
@@ -66,25 +66,22 @@ final class ClipboardHistoryPanel: BaseWindow {
     }
 
     func setStaysOnTop(_ enabled: Bool) {
-        ClipboardHistorySession.shared.setPanelStaysOnTop(enabled)
-        super.setPinned(enabled)
-        applyLevel()
+        guard let target = WindowPinTarget(self) else { return }
+        _ = try? WindowPinAction.dailyButton(target, pinned: enabled)
     }
 
     override func setPinned(_ pinned: Bool) {
-        setStaysOnTop(pinned)
-    }
-
-    func applyLevel() {
-        panel?.level = ClipboardHistorySession.shared.panelStaysOnTop ? .floating : .normal
+        guard isOpen, hostedWindow != nil else { return }
+        super.setPinned(pinned)
+        if isPinned == pinned { ClipboardHistorySession.shared.setPanelStaysOnTop(isPinned) }
     }
 
     func closeReturning() {
         guard !isClosing else { return }
         isClosing = true
         let app = previousApp
-        panel?.orderOut(nil)
         markWindowClosedInRegistry()
+        panel?.orderOut(nil)
         if let app, app.bundleIdentifier != Bundle.main.bundleIdentifier {
             app.activate()
         }
@@ -117,13 +114,11 @@ final class ClipboardHistoryPanel: BaseWindow {
         window.backgroundColor = .clear
         window.delegate = self
         window.contentView = NSHostingView(rootView:
-            ClipboardHistoryPanelView()
+            ClipboardHistoryPanelView(pinTarget: { [weak self] in self.flatMap(WindowPinTarget.init) })
                 .environment(\.locale, AppPreferences.shared.resolvedLocale)
                 .appChrome()
         )
         panel = window
-        attachHostedWindow(window)
-        applyLevel()
         return window
     }
 
@@ -146,8 +141,10 @@ final class ClipboardHistoryPanel: BaseWindow {
 
 private struct ClipboardHistoryPanelView: View {
     @Bindable var session = ClipboardHistorySession.shared
+    let pinTarget: () -> WindowPinTarget?
 
     var body: some View {
+        let target = pinTarget()
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             HStack {
                 Text("window.clipboard")
@@ -160,8 +157,9 @@ private struct ClipboardHistoryPanelView: View {
                     size: .compact,
                     isActive: session.panelStaysOnTop
                 ) {
-                    ClipboardHistoryPanel.shared.setStaysOnTop(!session.panelStaysOnTop)
+                    if let target { _ = try? WindowPinAction.dailyButton(target) }
                 }
+                .disabled(target == nil)
                 DaybookIconButton(systemName: "macwindow", label: "clipboard.openPage", size: .compact) {
                     ClipboardHistoryPanel.shared.closeReturning()
                     AppWindows.openWorkspace(tab: .clipboard)

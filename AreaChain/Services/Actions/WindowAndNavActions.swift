@@ -27,8 +27,7 @@ enum WindowAndNavActions {
             HistoryQueryAction(historyStore: targetHistory),
             WindowOpenAction(),
             WindowCloseAction(),
-            WindowPinAction(pin: true),
-            WindowPinAction(pin: false),
+        ] + WindowPinAction.registeredActions + [
             WindowResizeAction(),
             WindowCenterAction(),
         ] + navigationSpecs.map(WorkspaceTabNavigateAction.init) + [
@@ -157,34 +156,6 @@ private final class WindowCloseAction: BaseAction {
             return ActionExecutionOutput(message: "窗口含未保存修改，已请求确认：\(blockedTitles.joined(separator: "、"))")
         }
         return ActionExecutionOutput(message: "已关闭 \(closedCount) 个窗口")
-    }
-}
-
-@MainActor
-private final class WindowPinAction: BaseAction {
-    private let pin: Bool
-
-    init(pin: Bool) {
-        self.pin = pin
-        super.init(
-            id: pin ? "win.pin" : "win.unpin",
-            englishTitle: pin ? "Pin Window on Top" : "Unpin Window",
-            chineseTitle: pin ? "窗口置顶" : "取消窗口置顶",
-            commandNames: pin ? ["win-pin", "pin", "top", "置顶", "置顶窗口"] : ["win-unpin", "unpin", "untop", "取消置顶"],
-            iconName: pin ? "pin.fill" : "pin.slash", category: .window,
-            parameters: [ActionParameterSpec(id: "target", englishName: "Window", chineseName: "目标窗口")],
-            recordsUndo: false
-        )
-    }
-
-    override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
-        guard let target = WindowAndNavActions.resolveTargetWindows(arguments: arguments, context: context).first else {
-            throw ActionExecutionError.targetNotFound("当前无可用窗口")
-        }
-        guard target.supportsPinning else { throw ActionExecutionError.unavailable("该窗口不支持置顶") }
-        target.setPinned(pin)
-        let label = target.windowTitle.isEmpty ? target.windowID : target.windowTitle
-        return ActionExecutionOutput(message: "\(pin ? "已置顶" : "已取消置顶")窗口：\(label)")
     }
 }
 

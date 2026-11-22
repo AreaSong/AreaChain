@@ -7,6 +7,7 @@ struct DiaryWindowView: View {
     @Bindable var session: DiaryEditorSession
     var onPin: () -> Void
     var onStateChange: () -> Void = {}
+    private let pinGeneration: UUID?
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
     @Query private var attachments: [AttachmentItem]
@@ -16,11 +17,12 @@ struct DiaryWindowView: View {
     @State private var confirmsReload = false
 
     init(session: DiaryEditorSession, onPin: @escaping () -> Void, onStateChange: @escaping () -> Void = {},
-         shortcuts: ShortcutStore? = nil) {
+         shortcuts: ShortcutStore? = nil, pinGeneration: UUID? = nil) {
         self.session = session
         self.onPin = onPin
         self.onStateChange = onStateChange
         self.shortcuts = shortcuts ?? .shared
+        self.pinGeneration = pinGeneration
     }
 
     private var bodyPlaceholder: String {
@@ -60,6 +62,7 @@ struct DiaryWindowView: View {
                 colorScheme: colorScheme,
                 onPin: onPin
             )
+            .id(pinGeneration)
         )
         .syntaxOverlayHost()
         .onAppear { editorFocused = session.canRevealContent }
