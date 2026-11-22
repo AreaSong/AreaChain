@@ -371,6 +371,13 @@
 | 已打开的内容端口 | [CoreWorkspaceAssembly.swift](../AreaChain/Services/CoreWorkspaceAssembly.swift) | 显式交互 QA 与搜索测试夹具共用事项、记录、对象定位和搜索会话装配。键盘与页面动作仍沿原调用链 |
 | 隔离页面能力 | [IsolatedCoreWorkspace.swift](../AreaChain/Features/Workspace/IsolatedCoreWorkspace.swift) | 工作台侧栏、页头和正文使用同一已装配页面清单；缺能力时复用已有中英不可用文案 |
 
+### 普通本地新库候选
+
+| 入口 | 源码 | 当前复用与消费者 |
+|---|---|---|
+| 固定位置与生命周期 | [OrdinaryLocalLibrary.swift](../Packages/AreaChainCore/Sources/LocalData/OrdinaryLocalLibrary.swift)、[OrdinaryLocalWorkspaceLocation.swift](../AreaChain/Services/OrdinaryLocalWorkspaceLocation.swift) | App 只推导自身沙盒候选，合成夹具用同一创建与仅重开入口。复用现有 Task、Record、Resource 等存储端口 |
+| SQLite 和文件准入 | [OrdinaryStoreOpening.swift](../Packages/AreaChainCore/Sources/LocalData/OrdinaryStoreOpening.swift)、[ManagedStoreFiles.swift](../Packages/AreaChainCore/Sources/LocalData/ManagedStoreFiles.swift) | 主库预审与实际 WAL 全审分步，已发布目录在显式创建后可重开；原 QA 临时库准入保持独立 |
+
 ### 手动集合
 
 | 入口 | 源码 | 当前复用与消费者 |

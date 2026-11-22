@@ -458,6 +458,10 @@ def check_domain(root):
         for match in imports.finditer(content):
             if path == source / "LocalData/ResourceByteStore.swift" and match.group(1) in {"CryptoKit", "Darwin"}:
                 continue
+            if path == source / "LocalData/ManagedStoreFiles.swift" and match.group(1) == "Darwin":
+                continue
+            if path == source / "LocalData/OrdinaryStoreOpening.swift" and match.group(1) == "SQLite3":
+                continue
             if module and match.group(1) in shared_modules[module]:
                 continue
             issues.append(issue(path, f"{module or 'Domain'} 不允许导入 {match.group(1)}。",

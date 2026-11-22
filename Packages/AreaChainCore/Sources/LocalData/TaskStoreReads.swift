@@ -19,13 +19,7 @@ extension TemporaryTaskStore {
             return nil
         }
         guard try objectKind(reference, in: db) == "task" else { throw TaskPersistenceError.corruptRecord }
-        do {
-            let value = try TaskSnapshotCoding.definition(from: row["payload"])
-            guard value.reference.object == reference, value.reference.revision.rawValue.uuidString == row["revision"] else {
-                throw TaskPersistenceError.corruptRecord
-            }
-            return value
-        } catch { throw TaskPersistenceError.corruptRecord }
+        return try TaskStoreRowValidation.definition(row, reference: reference)
     }
 
     func objectKind(_ reference: ObjectRef, in db: Database) throws -> String? {
@@ -40,6 +34,26 @@ extension TemporaryTaskStore {
             SELECT revision, payload FROM occurrences WHERE library = ? AND task = ? AND occurrence = ?
             """, arguments: keys(reference)) else { return nil }
         guard parent != nil else { throw TaskPersistenceError.corruptRecord }
+        return try TaskStoreRowValidation.occurrence(row, reference: reference)
+    }
+
+    func keys(_ reference: OccurrenceRef) -> StatementArguments {
+        [reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString]
+    }
+}
+
+enum TaskStoreRowValidation {
+    static func definition(_ row: Row, reference: ObjectRef) throws -> TaskDefinition {
+        do {
+            let value = try TaskSnapshotCoding.definition(from: row["payload"])
+            guard value.reference.object == reference, value.reference.revision.rawValue.uuidString == row["revision"] else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            return value
+        } catch { throw TaskPersistenceError.corruptRecord }
+    }
+
+    static func occurrence(_ row: Row, reference: OccurrenceRef) throws -> TaskOccurrence {
         do {
             let value = try TaskSnapshotCoding.occurrence(from: row["payload"])
             guard value.reference == reference, value.revision.rawValue.uuidString == row["revision"] else {
@@ -49,7 +63,25 @@ extension TemporaryTaskStore {
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
-    func keys(_ reference: OccurrenceRef) -> StatementArguments {
-        [reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString]
+    static func validateCurrent(_ db: Database, scope: LibraryScope) throws {
+        let tasks = try Row.fetchCursor(db, sql: "SELECT * FROM tasks")
+        while let row = try tasks.next() {
+            let reference = try taskReference(row, field: "object", scope: scope)
+            _ = try definition(row, reference: reference)
+        }
+        let occurrences = try Row.fetchCursor(db, sql: "SELECT * FROM occurrences")
+        while let row = try occurrences.next() {
+            let task = try taskReference(row, field: "task", scope: scope)
+            let key: String = row["occurrence"]
+            guard let id = UUID(uuidString: key), id.uuidString == key else { throw TaskPersistenceError.corruptRecord }
+            _ = try occurrence(row, reference: .init(task: task, occurrence: .init(rawValue: id)))
+        }
+    }
+
+    private static func taskReference(_ row: Row, field: String, scope: LibraryScope) throws -> ObjectRef {
+        let key: String = row[field]
+        guard row["library"] as String == scope.library.rawValue.uuidString,
+              let id = UUID(uuidString: key), id.uuidString == key else { throw TaskPersistenceError.corruptRecord }
+        return .init(library: scope.library, object: .init(rawValue: id))
     }
 }

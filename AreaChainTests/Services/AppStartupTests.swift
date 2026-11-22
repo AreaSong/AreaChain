@@ -1,10 +1,21 @@
 import AppKit
+import LocalData
 import SwiftData
 import Testing
 @testable import AreaChain
 
 @Suite(.serialized) @MainActor
 struct AppStartupTests {
+    @Test func testingHostCannotCreateAnApplicationLibraryCandidate() throws {
+        try #require(AppStartup.policy == .testing)
+        #expect(throws: OrdinaryLocalLibraryError.invalidLocation) {
+            try OrdinaryLocalWorkspaceLocation.candidate(library: .fresh())
+        }
+        #expect(throws: OrdinaryLocalLibraryError.invalidLocation) {
+            try OrdinaryLocalLibrary.managedCandidate(library: .fresh())
+        }
+    }
+
     private func evidence(qa: Bool = true, marker: Bool = true, injection: Bool = true) -> AppLaunchPolicy.Evidence {
         .init(compiledForQA: qa, schema: "1", role: qa ? "qa" : "application",
               qaIdentifier: qa ? "com.areachain.privacy-qa.test" : "",

@@ -7,7 +7,7 @@ import TaskStoreCoding
 
 private struct ValidatedRejection: Error { let reason: TaskPersistenceError }
 
-/// 只接受已有的独立临时目录；不是生产路径、访问控制或通用数据库装配入口。
+/// 公共临时初始化保留原位置准入，普通本地库通过独立装配复用同一存储。
 public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistencePort, Sendable {
     public enum JournalMode: String, Sendable { case wal = "wal", rollbackDelete = "delete" }
     private let ownedQueue: DatabaseQueue
@@ -15,6 +15,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let resourceBytes: ResourceByteStore
     private let ocrStore: OCRLocalStore
     private let resourceOutputs: ResourceOutputJournalStore
+    private let releaseAfterClose: (@Sendable () -> Void)?
     var fileBatchStore: FileImportBatchStore {
         .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs)
     }
@@ -32,14 +33,20 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope,
                       busyTimeout: busyTimeout, journal: journal, auditTrace: nil)
     }
-    init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
-         busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
+    convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
+                     busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
         let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename, scope: scope)
         guard busyTimeout.isFinite, busyTimeout >= 0 else { throw TaskPersistenceError.invalidLocation }
+        try self.init(storeURL: url, scope: scope) {
+            try TemporaryStoreOpening.open(url: url, scope: scope, busyTimeout: busyTimeout, journal: journal, audit: $0, auditTrace: auditTrace)
+        }
+    }
+    init(storeURL: URL, scope: LibraryScope, managedRoot: ManagedStoreFile? = nil, releaseAfterClose: (@Sendable () -> Void)? = nil,
+         open: (WriteAuditState) throws -> DatabaseQueue) throws {
         self.scope = scope
-        resourceBytes = .init(root: url.appendingPathExtension("resources"), scope: scope)
-        ownedQueue = try TemporaryStoreOpening.open(url: url, scope: scope, busyTimeout: busyTimeout, journal: journal,
-                                                   audit: audit, auditTrace: auditTrace)
+        self.releaseAfterClose = releaseAfterClose
+        resourceBytes = .init(root: storeURL.appendingPathExtension("resources"), scope: scope, managedRoot: managedRoot)
+        ownedQueue = try open(audit)
         ocrStore = .init(queue: ownedQueue, scope: scope, audit: audit)
         resourceOutputs = .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes)
     }
@@ -49,7 +56,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         } catch { throw Self.mapped(error) }
     }
     public func close() throws {
-        do { audit.close(); try ownedQueue.close() } catch { throw Self.mapped(error) }
+        do { audit.close(); try ownedQueue.close(); releaseAfterClose?() } catch { throw Self.mapped(error) }
     }
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         try validatePrimitiveTask(definition, occurrence: occurrence)
@@ -120,7 +127,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }
         } catch { throw documentError(error) }
     }
-
     private func documentError(_ error: Error) -> Error {
         if Self.mapped(error) as? TaskPersistenceError == .invalidOccurrence { return DocumentPersistenceError.invalidDocument }
         return Self.mapped(error)
@@ -134,7 +140,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         } }
         catch { throw Self.mapped(error) }
     }
-
     public func readOccurrence(_ reference: OccurrenceRef) throws -> TaskOccurrence? {
         try validate(reference.task)
         do { return try ownedQueue.read { db in
@@ -144,7 +149,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         } }
         catch { throw Self.mapped(error) }
     }
-
     public func readDocument(_ owner: DocumentOwner) throws -> ContentDocument? {
         try validate(owner.object)
         do { return try ownedQueue.read { db in
@@ -154,7 +158,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         } }
         catch { throw Self.mapped(error) }
     }
-
     private func controlledWrite<Value>(changes: ClosedRange<Int64>, verify: (Database, Value) throws -> Void,
                                         _ body: (Database) throws -> Value) throws -> Value {
         try ownedQueue.writeWithoutTransaction { db in
@@ -196,13 +199,11 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             return result!
         }
     }
-
     private func fullAudit(_ db: Database) throws {
         try TaskStoreSchema.validateRelations(db, scope: scope)
         audit.didFullAudit()
     }
 }
-
 extension TemporaryTaskStore: TaskAggregatePersistencePort {
     public func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? {
         try validate(reference.task)

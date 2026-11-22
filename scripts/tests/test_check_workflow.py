@@ -356,6 +356,30 @@ class WorkflowCheckTests(unittest.TestCase):
                     self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
                     path.unlink()
 
+    def test_managed_store_darwin_scope_is_exact_and_does_not_allow_crypto_or_sqlite_imports(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        filename = "Packages/AreaChainCore/Sources/LocalData/ManagedStoreFiles.swift"
+        self.write(filename, "import Foundation\nimport Darwin\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        for statement in ("import CryptoKit\n", "import SQLite3\n"):
+            self.write(filename, "import Darwin\n" + statement)
+            self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+        self.write(filename, "import Darwin\n")
+        self.write("Packages/AreaChainCore/Sources/LocalData/Nested/ManagedStoreFiles.swift", "import Darwin\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+
+    def test_ordinary_store_sqlite_import_has_exact_scope(self):
+        self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
+        filename = "Packages/AreaChainCore/Sources/LocalData/OrdinaryStoreOpening.swift"
+        self.write(filename, "import GRDB\nimport SQLite3\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
+        for relative in ("Other.swift", "Nested/OrdinaryStoreOpening.swift"):
+            file = self.write("Packages/AreaChainCore/Sources/LocalData/" + relative, "import SQLite3\n")
+            self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+            file.unlink()
+        self.write(filename, "import SQLite3\nimport Darwin\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+
     def test_probe_fingerprint_crypto_import_cannot_leak_to_other_layers(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         self.write("Packages/AreaChainCore/Sources/TaskStoreProcessProbe/Fingerprint.swift", "import CryptoKit\n")

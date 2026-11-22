@@ -147,6 +147,12 @@ enum TaskStoreSchema {
     }
 
     static func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+        try validateIdentity(db, scope: scope)
+        try cancellation?.check()
+        try validateRelations(db, scope: scope, cancellation: cancellation)
+    }
+
+    static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
                                  "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
@@ -162,8 +168,6 @@ enum TaskStoreSchema {
         guard Set(sql.map(normalize)) == Set(statements.map(normalize)) else {
             throw TaskPersistenceError.unsupportedStore
         }
-        try cancellation?.check()
-        try validateRelations(db, scope: scope, cancellation: cancellation)
     }
 
     static func validateScope(_ db: Database, scope: LibraryScope) throws {

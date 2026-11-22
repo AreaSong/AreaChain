@@ -10,7 +10,11 @@ import TaskStoreCoding
 struct ResourceByteStore: Sendable {
     let root: URL
     let scope: LibraryScope
+    private let managedRoot: ManagedStoreFile?
     private let chunkSize = 1024 * 1024
+    init(root: URL, scope: LibraryScope, managedRoot: ManagedStoreFile? = nil) {
+        self.root = root; self.scope = scope; self.managedRoot = managedRoot
+    }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     func openVersion(_ version: ResourceContentVersion) throws -> ResourceVersionRead {
@@ -114,6 +118,7 @@ struct ResourceByteStore: Sendable {
         return inline
     }
     private func ensureDirectory() throws {
+        if managedRoot != nil { try validateDirectory(); return }
         if !FileManager.default.fileExists(atPath: root.path) {
             do { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false) }
             catch { guard FileManager.default.fileExists(atPath: root.path) else { throw error } }
@@ -122,14 +127,23 @@ struct ResourceByteStore: Sendable {
         try validateDirectory()
     }
     private func validateDirectory() throws {
+        if let managedRoot {
+            do { try managedRoot.verify() } catch { throw ResourceValidation.invalidLocation }
+            return
+        }
         guard root.resolvingSymlinksInPath().standardizedFileURL.path == root.standardizedFileURL.path,
               (try root.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else { throw ResourceValidation.invalidLocation }
     }
     private func checkedURL(_ name: String) throws -> URL {
         try validateDirectory()
         let value = root.appendingPathComponent(name)
-        guard value.resolvingSymlinksInPath().standardizedFileURL.path == value.standardizedFileURL.path,
-              value.deletingLastPathComponent().path == root.path else { throw ResourceValidation.invalidLocation }
+        guard value.deletingLastPathComponent().path == root.path else { throw ResourceValidation.invalidLocation }
+        if let managedRoot {
+            do { try ManagedStoreFiles.verifyOptionalRegularFile(name, in: managedRoot) }
+            catch { throw ResourceValidation.invalidLocation }
+        } else if value.resolvingSymlinksInPath().standardizedFileURL.path != value.standardizedFileURL.path {
+            throw ResourceValidation.invalidLocation
+        }
         return value
     }
     private func blobURL(_ version: ResourceContentVersion) throws -> URL {
@@ -157,7 +171,7 @@ struct ResourceByteStore: Sendable {
         guard fstat(descriptor, &actual) == 0, [S_IFREG, S_IFDIR].contains(actual.st_mode & S_IFMT) else {
             throw ResourceValidation.invalidLocation
         }
-        guard Darwin.fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        try ManagedStoreFiles.synchronize(descriptor)
     }
     private func matches(_ expected: Data, at url: URL) throws -> Bool {
         let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
