@@ -205,24 +205,11 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
               !name.contains("\\"), !name.contains("\0") else { throw CoreResourceDeliveryFailure.invalidInput }
     }
     private static func openDirectory(_ url: URL) throws -> Int32 {
-        guard url.isFileURL, url.standardizedFileURL.path == url.resolvingSymlinksInPath().standardizedFileURL.path else {
-            throw CoreResourceDeliveryFailure.unavailable
-        }
-        // 沙盒只需搜索祖先，不请求读取/枚举其它目录；最终自有叶目录仍持可sync的读FD。
-        var descriptor = Darwin.open("/", O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { Self.diagnose("open-root"); throw CoreResourceDeliveryFailure.unavailable }
         do {
-            let parts = Array(url.standardizedFileURL.pathComponents.dropFirst())
-            for (index, part) in parts.enumerated() {
-                let access = index == parts.count - 1 ? O_RDONLY | O_DIRECTORY : O_SEARCH
-                let next = openat(descriptor, part, access | O_NOFOLLOW | O_CLOEXEC)
-                guard next >= 0 else {
-                    Self.diagnose("openat-directory", component: index); throw CoreResourceDeliveryFailure.unavailable
-                }
-                Darwin.close(descriptor); descriptor = next
+            return try AppFileIO.openDirectory(url) { operation, component in
+                diagnose(operation, component: component)
             }
-            return descriptor
-        } catch { Darwin.close(descriptor); throw error }
+        } catch { throw CoreResourceDeliveryFailure.unavailable }
     }
     private static func diagnose(_ operation: String, component: Int = -1, code: Int32 = errno) {
         #if AREACHAIN_QA
@@ -237,14 +224,8 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
             let count = min(1024 * 1024, payload.byteCount - offset)
             let data = try payload.read(offset: offset, maximumByteCount: count)
             guard !data.isEmpty, data.count <= count else { throw CoreResourceDeliveryFailure.integrity }
-            try data.withUnsafeBytes { buffer in
-                var written = 0
-                while written < buffer.count {
-                    let result = Darwin.write(descriptor, buffer.baseAddress!.advanced(by: written), buffer.count - written)
-                    if result < 0, errno == EINTR { continue }
-                    guard result > 0 else { throw CoreResourceDeliveryFailure.failed }; written += result
-                }
-            }
+            do { try AppFileIO.writeAll(data, into: descriptor) }
+            catch { throw CoreResourceDeliveryFailure.failed }
             hasher.update(data: data); offset += data.count
         }
         guard try payload.read(offset: payload.byteCount, maximumByteCount: 1).isEmpty,

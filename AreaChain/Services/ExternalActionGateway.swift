@@ -198,6 +198,9 @@ final class ExternalActionGateway {
     }
 
     private func dispatchVerified(action: BaseAction, arguments: ParsedActionArguments, baseContext: ActionContext?) -> ActionResult {
+        guard action.id != ProjectDiagnosticAction.actionID else {
+            return .init(succeeded: false, message: L10n.string("project.diagnostics.externalUnavailable", locale: .current))
+        }
         var finalArgs = arguments
         if action.riskLevel == .confirm && !finalArgs.hasFlag("confirm") && !finalArgs.hasFlag("yes") {
             var opts = finalArgs.options

@@ -198,7 +198,9 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func currentStatus() async -> UNAuthorizationStatus {
-        await center.authorizationStatus
+        let status = await center.authorizationStatus
+        if center.attachesSystemCenter { ProjectDiagnostics.observeNotification(status) }
+        return status
     }
 
     func requestAuthorizationAndRefresh() async {
@@ -301,7 +303,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     private func refresh() async {
         let pending = await center.pendingRecords()
         let ours = pending.filter { $0.identifier.hasPrefix(ReminderPlanning.identifierPrefix) }
-        let status = await center.authorizationStatus
+        let status = await currentStatus()
         NSLog("[NotificationScheduler] refresh() authorization status: %ld", status.rawValue)
         guard status == .authorized || status == .provisional else {
             NSLog("[NotificationScheduler] refresh() skipped: not authorized (status=%ld)", status.rawValue)

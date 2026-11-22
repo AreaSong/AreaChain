@@ -4,6 +4,13 @@ import SwiftUI
 struct ProjectSupportSections: View {
     @Environment(\.locale) private var locale
     @State private var notice: Notice?
+    @Bindable private var diagnostics: ProjectDiagnostics
+    private let diagnosticsRegistry: ActionRegistry?
+
+    init(diagnostics: ProjectDiagnostics? = nil, diagnosticsRegistry: ActionRegistry? = nil) {
+        self.diagnostics = diagnostics ?? .shared
+        self.diagnosticsRegistry = diagnosticsRegistry
+    }
 
     private enum Notice {
         case copied
@@ -74,6 +81,8 @@ struct ProjectSupportSections: View {
             }
         }
 
+        if diagnostics.available { diagnosticSection }
+
         Section("project.about.section") {
             Text("project.about.summary")
                 .font(DaybookType.subtitle)
@@ -102,23 +111,47 @@ struct ProjectSupportSections: View {
         }
     }
 
-    private var versionText: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        return "\(version) (\(build))"
-    }
+    private var versionText: String { currentEnvironment.versionText }
 
     private var currentEnvironment: ProjectSupport.Environment {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        let system = ProcessInfo.processInfo.operatingSystemVersion
-        let language = locale.identifier.hasPrefix("zh") ? "zh-Hans" : "en"
-        return ProjectSupport.Environment(
-            appVersion: version,
-            buildNumber: build,
-            macOSVersion: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)",
-            interfaceLanguage: language
-        )
+        ProjectSupport.Environment.current(locale: locale)
+            .diagnosticValues(unknown: L10n.string("project.diagnostics.unknown", locale: locale))
+    }
+
+    private var diagnosticSection: some View {
+        Section("project.diagnostics.title") {
+            if let preview = diagnostics.previewText {
+                Text(verbatim: preview)
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("project.diagnostics.preview")
+            }
+            Button("project.diagnostics.export") { executeDiagnostic(.export) }
+                .buttonStyle(DaybookButtonStyle(.quiet))
+                .accessibilityIdentifier("project.diagnostics.export")
+                .systemPageMarker("project.diagnostics.export")
+            Button("project.diagnostics.reveal") { executeDiagnostic(.reveal) }
+                .buttonStyle(DaybookButtonStyle(.quiet))
+                .disabled(!diagnostics.hasReport)
+                .accessibilityIdentifier("project.diagnostics.reveal")
+            if let message = diagnostics.messageKey {
+                Text(LocalizedStringKey(message))
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("project.diagnostics.feedback")
+            }
+        }
+        .onAppear { diagnostics.preparePreview(locale: locale) }
+        .onChange(of: locale.identifier) { diagnostics.preparePreview(locale: locale) }
+        .onDisappear { diagnostics.endPreview() }
+    }
+
+    private func executeDiagnostic(_ operation: ProjectDiagnosticAction.Operation) {
+        let registry = diagnosticsRegistry ?? .shared
+        _ = registry.execute(id: ProjectDiagnosticAction.actionID, arguments: operation.arguments, context: .init())
     }
 
     private func open(_ url: URL) {

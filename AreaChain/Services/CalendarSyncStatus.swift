@@ -8,6 +8,7 @@ final class CalendarSyncStatus {
     static let shared = CalendarSyncStatus()
 
     var phase: CalendarSyncPhase = .off
+    private(set) var diagnosticPhase: CalendarSyncPhase?
     var lastSyncedAt: Date?
     var conflictTaskIDs: Set<UUID> = []
     var conflictComparisons: [CalendarConflictComparison] = []
@@ -20,6 +21,7 @@ final class CalendarSyncStatus {
 
     func mark(_ phase: CalendarSyncPhase) {
         self.phase = phase
+        diagnosticPhase = phase
         if phase != .conflict {
             conflictTaskIDs = []
             conflictComparisons = []

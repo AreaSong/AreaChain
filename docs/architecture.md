@@ -431,6 +431,12 @@ AreaChain/
 - `EventKitCalendarClient` 按年分片查询，补查绑定 ID，并在写入前验证事件版本和所属日历。夏令时归一化保存原始本地时刻和实际远端时刻，避免把正常顺延误判为冲突。
 - 测试宿主在 `Persistence.makeSession` 的磁盘访问之前切换内存库；端到端系统权限/真实日历验证与单元测试证据分开报告。
 
+### 本地诊断报告
+
+[ProjectSupport](../AreaChain/Domain/ProjectSupport.swift) 为设置版本、用户问题报告与本地诊断提供共同的环境元数据。诊断另取可信启动角色及已观察的存储、日历同步与通知权限类别。报告生成不打开资料库、不触发系统状态查询，待定或缺失值保持未知。原设置支持区保存当前预览文本，显示期间导出这份文本，切换界面语言时重新采样；命令在没有活动预览时按次采样。
+
+[ProjectDiagnosticFiles](../AreaChain/Services/ProjectDiagnosticFiles.swift) 在确认的应用自身沙盒 Application Support 下使用固定诊断目录。目录和文件只因显式导出创建，临时文件同目录独占写入，发布禁止覆盖，返回成功前校验文件身份和内容。查找命令重新核对当前进程最后确认的报告，之后请求访达显示。导出与查找由 [ProjectDiagnosticAction](../AreaChain/Services/Actions/ProjectDiagnosticAction.swift) 使用同一注册入口，外部网关在分派前按动作 ID 拒绝。原问题报告的浏览器导航继续独立。
+
 ## 私密锁、加密与恢复
 
 - `PrivacyVault` 管理单个私密锁、共享会话与认证代次。系统认证和主密码是两条可选解锁路径，不是双重验证。随机 256 位数据密钥只在解锁会话中使用；`VaultKeyAccess` 提供受锁保护的访问，锁定时先通知编辑会话封存草稿，再清除可用密钥。迟到认证必须同时满足代次和当前配置一致，不能重新写回旧配置。

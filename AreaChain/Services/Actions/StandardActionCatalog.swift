@@ -18,7 +18,7 @@ enum StandardActionCatalog {
             + DiaryAndTagActions.all(context: context)
             + ClipboardAndTrashActions.all(context: context)
             + SettingsAndPrivacyActions.all(context: context)
-            + [ExternalAccessPreferenceAction(gateway: gateway)]
+            + [ExternalAccessPreferenceAction(gateway: gateway), ProjectDiagnosticAction(diagnostics: .shared)]
     }
 
     static func registerAll(
