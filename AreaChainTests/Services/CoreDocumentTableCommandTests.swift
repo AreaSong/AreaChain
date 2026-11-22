@@ -139,27 +139,118 @@ struct CoreDocumentTableCommandTests {
         #expect(latest.rows.flatMap(\.cells).allSatisfy { $0.text.isEmpty })
     }
 
-    @Test(arguments: ["task", "record"])
-    func retryAfterUnknownUsesExactlyTheOriginalRequestDespiteExternalReorder(owner: String) throws {
+    @Test(arguments: ["task", "record"], TableCommandRecovery.allCases)
+    func historicalRecoveryKeepsNewerDisplayedOrderAndOriginalRequest(owner: String, recovery: TableCommandRecovery) throws {
+        for noChange in [false, true] {
+            try assertRecoveryOrder(owner: owner, recovery: recovery, noChange: noChange)
+        }
+    }
+
+    private func assertRecoveryOrder(owner: String, recovery: TableCommandRecovery, noChange: Bool) throws {
         let f = try TableCommandFixture(owner); defer { f.close() }
         try f.prepareTables()
         let original = try f.table(2)
-        f.loseNextReply()
-        let input = f.source("cell-set", "--table-index 2 --row-index 1 --column-index 1 --text original-target")
-        #expect(!f.submit(input))
-        #expect(f.tasks.commandDraft == input)
-        try f.reorderSecondTableOutsideCommandSession()
+        let input = try f.loseReplyAndReorder(noChange: noChange)
         let reordered = try f.stored()
+        let opened = noChange ? try #require(f.activeEditor) : try f.openEditor()
+        #expect((opened.document == reordered) == !noChange)
         f.tasks.commandDraft = input
-        let recovered = try f.retry()
-        #expect(recovered)
+        let recovered = try f.recover(recovery)
+        try #require(recovered)
         #expect(f.tasks.commandDraft == input)
+        let currentEditor = try #require(f.activeEditor)
+        #expect(currentEditor.document == reordered)
+        if !noChange { #expect(currentEditor === opened) }
         let latest = try f.stored(), table = try f.table(2, in: latest)
         #expect(latest == reordered)
         #expect(table.rows.last?.id == original.rows[0].id)
         #expect(table.columns.last == original.columns[0])
-        #expect(table.rows.last?.cells.last?.text == "original-target")
-        #expect(table.rows.first?.cells.first?.text == "")
+        #expect(table.rows.last?.cells.last?.text == (noChange ? "" : "original-target"))
+        let displayed = try f.table(2, in: currentEditor.document)
+        try f.run("cell-set", "--table-index 2 --row-index 1 --column-index 1 --text visible-target")
+        let saved = try f.table(2)
+        #expect(saved.rows[0].id == displayed.rows[0].id && saved.columns[0] == displayed.columns[0])
+        #expect(saved.rows[0].cells[0].text == "visible-target")
+        #expect(saved.rows[1].cells[1].text == (noChange ? "" : "original-target"))
+    }
+
+    @Test(arguments: ["task", "record"], TableCommandRecovery.allCases)
+    func recoveryReadFailureKeepsTheEditorAndReportsTheConfirmedSave(owner: String, recovery: TableCommandRecovery) throws {
+        let f = try TableCommandFixture(owner); defer { f.close() }
+        try f.prepareTables()
+        let input = try f.loseReplyAndReorder()
+        let current = try f.stored()
+        let opened = try f.openEditor()
+        try #require(opened.document == current)
+        f.tasks.commandDraft = input
+        f.afterNextRead { throw TaskPersistenceError.unavailable }
+        let recovered = try f.recover(recovery)
+        try #require(recovered)
+        #expect(f.tasks.messageKey == "core.tasks.savedRefreshFailed")
+        #expect(f.tasks.feedbackText(locale: .init(identifier: "en")) == "Saved. Automatic refresh failed.")
+        #expect(f.tasks.feedbackText(locale: .init(identifier: "zh-Hans")) == "已保存。自动刷新失败。")
+        #expect(!f.tasks.hasPendingWrite && !f.records.hasPendingRequests)
+        #expect(f.tasks.commandDraft == input)
+        #expect(f.activeEditor === opened && opened.document == current)
+        let latest = try f.stored()
+        #expect(latest == current)
+    }
+
+    @Test(arguments: ["task", "record"], TableCommandRecovery.allCases)
+    func recoveryLeavesAnEditorWithNewerLocalChangesUntouched(owner: String, recovery: TableCommandRecovery) throws {
+        let f = try TableCommandFixture(owner); defer { f.close() }
+        try f.prepareTables()
+        _ = try f.loseReplyAndReorder()
+        let current = try f.stored()
+        let opened = try f.openEditor()
+        try #require(opened.document == current)
+        try f.run("cell-set", "--table-index 2 --row-index 1 --column-index 1 --text draft-only --draft")
+        let draft = opened.document
+        f.afterNextRead { Issue.record("脏稿恢复无需读取现时正文") }
+        let recovered = try f.recover(recovery)
+        try #require(recovered)
+        #expect(f.tasks.messageKey == "core.tasks.saved")
+        #expect(f.activeEditor === opened && opened.isDirty && opened.document == draft && opened.baseline == current)
+        let latest = try f.stored()
+        #expect(latest == current)
+    }
+
+    @Test(arguments: TableCommandRecovery.allCases)
+    func recordRecoveryRefreshesANowCleanEditorAfterItsOwnSave(recovery: TableCommandRecovery) throws {
+        let f = try TableCommandFixture("record"); defer { f.close() }
+        try f.prepareTables()
+        let editor = try f.openEditor()
+        let draft = try #require(f.records.activeDraft)
+        try f.run("cell-set", "--table-index 2 --row-index 1 --column-index 1 --text submitted --draft")
+        f.recordPort.loseNextReply()
+        try #require(!f.records.save(draft))
+        try #require(editor.pending != nil)
+        try f.reorderSecondTableOutsideCommandSession()
+        try assertCurrentRecordAfterRecovery(f, recovery: recovery)
+    }
+
+    @Test(arguments: TableCommandRecovery.allCases)
+    func recordRecoveryRefreshesTheCleanEditorCreatedFromItsOriginalReceipt(recovery: TableCommandRecovery) throws {
+        let f = try TableCommandFixture("record"); defer { f.close() }
+        f.records.creator.title = "Table subject"
+        let editor = f.records.creator.document
+        for _ in 0..<2 { try CoreDocumentOperations.apply(.insertTable(before: nil), to: editor) }
+        f.recordPort.loseNextReply()
+        try #require(!f.records.saveCreator())
+        try #require(editor.pending != nil)
+        try f.reorderSecondTableOutsideCommandSession()
+        try assertCurrentRecordAfterRecovery(f, recovery: recovery)
+    }
+
+    private func assertCurrentRecordAfterRecovery(_ f: TableCommandFixture, recovery: TableCommandRecovery) throws {
+        let current = try f.stored()
+        let recovered = try f.recover(recovery)
+        try #require(recovered)
+        let opened = try #require(f.activeEditor)
+        #expect(opened.document == current && !opened.isDirty && opened.pending == nil)
+        let latest = try f.stored()
+        #expect(latest == current)
+        #expect(f.tasks.messageKey == "core.tasks.saved")
     }
 
     @Test(arguments: ["en", "zh-Hans"])
@@ -176,6 +267,8 @@ struct CoreDocumentTableCommandTests {
         #expect(move.synopsis.contains("[--before-row-index <1+> | --before <UUID>]"))
     }
 }
+
+enum TableCommandRecovery: CaseIterable { case resolve, retry }
 
 @MainActor private final class TableCommandFixture {
     let disk: OrdinaryLibraryWorkspaceFixture
@@ -256,26 +349,58 @@ struct CoreDocumentTableCommandTests {
         else { recordPort.afterNextTargetRead(action) }
     }
 
-    func loseNextReply() {
+    func loseReplyAndReorder(noChange: Bool = false) throws -> String {
+        _ = try openEditor()
         if owner == "task" { taskPort.behavior = .loseReply }
         else { recordPort.loseNextReply() }
-    }
-
-    func retry() throws -> Bool {
+        let text = noChange ? #""""# : "original-target"
+        let input = source("cell-set", "--table-index 2 --row-index 1 --column-index 1 --text " + text)
+        try #require(!submit(input))
+        #expect(tasks.commandDraft == input)
         if owner == "task" {
             let request = try #require(tasks.pendingRequest)
-            let writes = writeCount
-            let success = tasks.invoke(.retry)
-            #expect(writeCount == writes + 1)
-            #expect(taskPort.requests.suffix(2).allSatisfy { $0 == request })
+            let outcome = try store.resolve(request.reference)
+            try assertReceipt(outcome, noChange: noChange)
+        } else {
+            let request = try #require(recordPort.requests.last)
+            let outcome = try store.resolveRecord(request.reference)
+            try assertReceipt(outcome, noChange: noChange)
+        }
+        try reorderSecondTableOutsideCommandSession()
+        return input
+    }
+
+    func openEditor() throws -> CoreDocumentEditorSession {
+        try #require(submit("/\(owner) open \"Table subject\""))
+        return try #require(activeEditor)
+    }
+
+    private func assertReceipt<Output>(_ outcome: CommitOutcome<Output>?, noChange: Bool) throws {
+        let matches: Bool
+        switch (outcome, noChange) {
+        case (.some(.noChange), true), (.some(.alreadyCommitted), false): matches = true
+        default: matches = false
+        }
+        try #require(matches, "原请求必须已持久记录对应的结果")
+    }
+
+    func recover(_ operation: TableCommandRecovery) throws -> Bool {
+        let writes = writeCount
+        let replaying = operation == .retry
+        if owner == "task" {
+            let request = try #require(tasks.pendingRequest)
+            let success = tasks.invoke(replaying ? .retry : .resolve)
+            #expect(writeCount == writes + (replaying ? 1 : 0))
+            if replaying { #expect(taskPort.requests.suffix(2).allSatisfy { $0 == request }) }
+            #expect(tasks.pendingRequest == nil)
             return success
         }
         let object = try stored().owner.object
         let request = try #require(recordPort.requests.last)
-        let writes = writeCount
-        let success = workspace.invokeRecord(.retry, input: .init(target: object))
-        #expect(writeCount == writes + 1)
-        #expect(recordPort.requests.suffix(2).allSatisfy { $0 == request })
+        let success = workspace.invokeRecord(replaying ? .retry : .resolve, input: .init(target: object))
+        #expect(writeCount == writes + (replaying ? 1 : 0))
+        if replaying { #expect(recordPort.requests.suffix(2).allSatisfy { $0 == request }) }
+        #expect(!records.hasPendingRequests)
         return success
     }
 

@@ -608,7 +608,11 @@ App/包关键路径最终独立复核通过，无剩余代码必修。本单元�
 
 表格、行、列显示从 1 开始的编号，表格编号只计表格块。原编辑动作支持同份正文快照中用序号定位，存储仍以稳定 ID 和正文修订校验提交；未知回执按原请求恢复。显式 `--draft` 在草稿当前顺序内定位。用法见[基础表格](usage.md#隔离-qa-中的基础表格)。
 
-序号命令的终轮隔离 QA 前台 51 方法、67 实例，后台渲染 1 方法、4 实例，均无失败或跳过。两种正文在普通合成库内通过改格、行列增删移动、关闭重开、旧 ID 兼容、冲突与同请求重试；原生搜索框 Return 直接写入第 2 张表格。原生编号检查涵盖双宿主、中英、浅深色与正常/最小窗共 16 状态。报告为 `build/table-indices-final-front-summary.json`、`build/table-indices-final-render-summary.json`，执行前后 1720 份构建输入的清单摘要均为 `a13ebb44b1917c7b8f5688e695a724a9225f625613ad368a43c10cd2cf522a16`。常规 development 签名缺应用和扩展的描述文件，独立 local Debug 已完成应用分支编译与验签，见 `build/table-indices-local-debug.json`。
+序号命令初版隔离 QA 前台 51 方法、67 实例，后台渲染 1 方法、4 实例，均无失败或跳过。两种正文在普通合成库内通过改格、行列增删移动、关闭重开、旧 ID 兼容、冲突与同请求重试；原生搜索框 Return 直接写入第 2 张表格。原生编号检查涵盖双宿主、中英、浅深色与正常/最小窗共 16 状态。初版报告为 `build/table-indices-final-front-summary.json`、`build/table-indices-final-render-summary.json`，执行前后 1720 份构建输入的清单摘要均为 `a13ebb44b1917c7b8f5688e695a724a9225f625613ad368a43c10cd2cf522a16`。
+
+独立复核发现，已保存的请求丢回执、外部重排之后，历史回执可能使干净编辑器恢复旧顺序。补修沿原身份确认请求及其草稿前缀，包括 noChange，再读取权威当前正文以同步干净编辑器。仍有本地修改的草稿继续使用原基线。当前读取失败时保留已确认的保存结果并显示刷新失败。
+
+补修的定向验证覆盖 62 方法、85 个不同实例。恢复、草稿、时序与普通合成资料库等七个套件共 76 实例，含表格命令 28 实例及实际加载的双语失败反馈。另一套权威事项命令首次有三个旧合成夹具报 `.corruptRecord`，独立基线 `6968882` 复现同三例。夹具补齐执行修订登记后，原套件 9 例全过，生产校验与原断言保留。见 `build/table-recovery-confirmed-summary.json`、`build/table-recovery-baseline-authoritative-summary.json`、`build/table-recovery-fixture-summary.json`。两次修复构建的 1720 份输入仅该测试夹具不同。普通 development 缺应用和扩展描述文件；独立 local Debug 同源应用分支编译验签通过，见 `build/table-recovery-local-debug.json`。
 
 | 证据 | 实际范围 |
 |---|---|

@@ -279,7 +279,7 @@ ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳�
 
 [CoreDocumentEditorSession](../AreaChain/Services/CoreDocumentEditorSession.swift) 与 [CoreDocumentEditor](../AreaChain/Features/Content/CoreDocumentEditor.swift) 是两个真实消费者共用的正文会话/组件：直接准备 DocumentEdit，保 BlockID、表格行列/单元格及 RelationID，不用整段字符串重建。空批为 no-op；ACK 以完整冻结 submission 经 Domain 重算完整文档（含 revision/noChange），只移去已保存前缀，并保留等待期间尾部及其 undo/redo。记录只走 RecordPersistencePort，任务只走聚合 edit，不借旧 DocumentPort 绕元数据。普通 `--body` 只允许空或单段正文；富块/表格/引用必须用结构操作，不能静默扁平覆盖。
 
-同对象未保存草稿拒绝完整正文/争同字段的编辑命令，输入保留，先保存或明确放弃；其它对象、读取导航及任务状态动作不受这道 dirty 门槛阻挡。保存/放弃均有统一动作/完整命令。命令回执（包括 noChange）仅刷新同身份仍 clean 的 owned editor；待定期间变 dirty 则保原输入/旧 CAS，不假合并。Task 回执只更新对应执行；另一执行明确打开时读自身权威快照，不套用前一执行。A pending 时 B 保存先检查资格，不产生没有持久请求归属的孤儿 submission。
+同对象未保存草稿拒绝完整正文/争同字段的编辑命令，输入保留，先保存或明确放弃；其它对象、读取导航及任务状态动作不受这道 dirty 门槛阻挡。保存/放弃均有统一动作/完整命令。核对或重试先按历史回执确认原请求，包括 noChange，再按同一事项执行或记录对象读取当前正文，刷新仍干净的编辑器。待定期间留下的修改保留原输入和 CAS 基线。读失败单独反馈已保存、刷新失败；请求仍结束。另一执行明确打开时读取自己的权威快照。A pending 时 B 保存先检查资格，不产生没有持久请求归属的孤儿 submission。
 
 [CoreDocumentActions](../AreaChain/Services/Actions/CoreDocumentAction.swift) 和 CoreObjectAction 注册块、表格、引用、草稿及 open/backlinks/close；按钮与完整命令使用同一 typed 入口。帮助与准备式补全从实际注册声明投影，点选只填命令。对象预览仍用同一组件只读模式；current/fixed 与反链/精确位置沿上述端口，任务定义多执行不能静默选首个执行。尚未访问的引用在进程重启后可显示 `↗` 占位，定位仍按稳定身份；命名展示留待后续优化。
 

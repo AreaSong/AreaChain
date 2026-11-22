@@ -197,7 +197,7 @@ final class CoreTaskSession {
                 try taskParents.retry(session: self); finishCommand(input.origin); return
             }
             guard let request = pendingRequest else { throw CoreTaskFailure.invalidInput }
-            try accept(port.commit(request))
+            try accept(port.commit(request), recovering: true)
         case .parent, .unparent:
             guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
             guard let target = input.target, operation != .parent || input.parent != nil else { throw CoreTaskFailure.invalidInput }
@@ -270,10 +270,10 @@ final class CoreTaskSession {
     private func resolve() throws {
         guard let request = pendingRequest else { throw CoreTaskFailure.invalidInput }
         guard let result = try port.resolve(request.reference) else { messageKey = "core.tasks.notRecorded"; return }
-        try accept(result)
+        try accept(result, recovering: true)
     }
 
-    private func accept(_ outcome: CommitOutcome<TaskAggregateSnapshot>) throws {
+    private func accept(_ outcome: CommitOutcome<TaskAggregateSnapshot>, recovering: Bool = false) throws {
         let output: TaskAggregateSnapshot
         let reference: CommitRequestRef
         let changed: Bool
@@ -294,11 +294,17 @@ final class CoreTaskSession {
               acceptsTimingReceipt(output.occurrence, for: request.mutation, changed: changed) else {
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
-        try finishDraft(after: output)
+        // 恢复的回执可早于当前正文；它只能确认原操作，不能提供现时的表格顺序。
+        let refreshCurrent = if case .timing = request.mutation { true } else { recovering }
+        try finishDraft(after: output, deferEditorRefresh: refreshCurrent)
         clearPending()
         // 刷新失败仍明确保留提交成功的事实，不把重试变成第二次业务操作。
-        do { try refresh(); messageKey = "core.tasks.saved" }
-        catch { messageKey = "core.tasks.savedRefreshFailed" }
+        var refreshed = true
+        do { try refresh() } catch { refreshed = false }
+        do {
+            if refreshCurrent { try refreshCleanDraft(output.occurrence.reference) }
+        } catch { refreshed = false }
+        messageKey = refreshed ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
     }
 
     private func acceptsTimingReceipt(_ output: TaskOccurrence, for mutation: LocalTaskMutation, changed: Bool) -> Bool {
@@ -311,8 +317,7 @@ final class CoreTaskSession {
         pendingRequest = nil; pendingOrigin = nil; pendingCommand = nil; pendingTimingEffect = nil
     }
 
-    private func finishDraft(after output: TaskAggregateSnapshot) throws {
-
+    private func finishDraft(after output: TaskAggregateSnapshot, deferEditorRefresh: Bool) throws {
         switch pendingOrigin {
         case .composer(let title, let body):
             if createTitle.utf8.elementsEqual(title.utf8), createBody.utf8.elementsEqual(body.utf8) {
@@ -327,16 +332,16 @@ final class CoreTaskSession {
                 if editing == reference { editing = nil }
             }
         case .command:
-            if case .timing(let edit) = pendingRequest?.mutation {
-                // 回执固定的是原请求结果；更新编辑草稿须读取现时执行，不能重放历史值。
-                if let current = try? readTarget(.occurrence(edit.reference)) { synchronizeCleanDraft(current) }
-            } else {
-                synchronizeCleanDraft(output)
-            }
+            if !deferEditorRefresh { synchronizeCleanDraft(output) }
             finishCommand(pendingOrigin)
         case nil: break
         }
         if let pendingCommand { commandBuffer.acknowledge(pendingCommand) }
+    }
+
+    private func refreshCleanDraft(_ reference: OccurrenceRef) throws {
+        guard let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil else { return }
+        synchronizeCleanDraft(try readTarget(.occurrence(reference)))
     }
 
     func synchronizeCleanDraft(_ output: TaskAggregateSnapshot) {

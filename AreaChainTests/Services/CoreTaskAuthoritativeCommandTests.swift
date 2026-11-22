@@ -237,9 +237,16 @@ struct CoreTaskAuthoritativeCommandTests {
         try #require(sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
         defer { sqlite3_close(database) }
         let ref = item.occurrence.reference
+        let identity = """
+        library='\(ref.task.library.rawValue.uuidString)' AND task='\(ref.task.object.rawValue.uuidString)'
+        AND occurrence='\(ref.occurrence.rawValue.uuidString)'
+        """
         let sql = """
-        DELETE FROM occurrences WHERE library='\(ref.task.library.rawValue.uuidString)'
-        AND task='\(ref.task.object.rawValue.uuidString)' AND occurrence='\(ref.occurrence.rawValue.uuidString)'
+        PRAGMA foreign_keys=ON;
+        BEGIN IMMEDIATE;
+        DELETE FROM occurrence_revisions WHERE \(identity);
+        DELETE FROM occurrences WHERE \(identity);
+        COMMIT;
         """
         try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
         try #require(sqlite3_changes(database) == 1)
@@ -259,9 +266,15 @@ struct CoreTaskAuthoritativeCommandTests {
         defer { sqlite3_close(database) }
         let path = root.appendingPathComponent("tasks.sqlite").path.replacingOccurrences(of: "'", with: "''")
         try #require(sqlite3_exec(database, "ATTACH DATABASE '\(path)' AS execution_fixture", nil, nil, nil) == SQLITE_OK)
+        // 测试注入跨执行场景，须同时复制真实 Port 写出的执行修订登记，满足正常存储准入。
         let sql = """
+        PRAGMA foreign_keys=ON;
+        BEGIN IMMEDIATE;
         INSERT INTO main.occurrences(library,task,occurrence,revision,payload)
-        SELECT library,task,occurrence,revision,payload FROM execution_fixture.occurrences
+        SELECT library,task,occurrence,revision,payload FROM execution_fixture.occurrences;
+        INSERT INTO main.occurrence_revisions(library,task,occurrence,revision)
+        SELECT library,task,occurrence,revision FROM execution_fixture.occurrence_revisions;
+        COMMIT;
         """
         try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
         try #require(sqlite3_changes(database) == 1)

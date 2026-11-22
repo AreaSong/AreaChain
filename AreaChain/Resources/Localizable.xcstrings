@@ -24931,13 +24931,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saved, but the list could not refresh. Refresh the list instead of saving again."
+            "value": "Saved. Automatic refresh failed."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已保存，但列表刷新失败。请刷新列表，无需重复保存。"
+            "value": "已保存。自动刷新失败。"
           }
         }
       }

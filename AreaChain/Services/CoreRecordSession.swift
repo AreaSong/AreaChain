@@ -199,14 +199,14 @@ final class CoreRecordSession {
             guard let result = try self.port.resolveRecord(pending.request.reference) else {
                 self.messageKey = "core.tasks.notRecorded"; return
             }
-            try self.accept(result, object: object)
+            try self.accept(result, object: object, recovering: true)
         }
     }
 
     @discardableResult func retry(_ object: ObjectRef) -> Bool {
         run {
             guard let pending = self.pending[object] else { throw CoreRecordFailure.invalidInput }
-            try self.accept(self.port.commitRecord(pending.request), object: object)
+            try self.accept(self.port.commitRecord(pending.request), object: object, recovering: true)
         }
     }
 
@@ -260,7 +260,7 @@ final class CoreRecordSession {
         try accept(port.commitRecord(request), object: object)
     }
 
-    private func accept(_ outcome: CommitOutcome<RecordAggregateSnapshot>, object: ObjectRef) throws {
+    private func accept(_ outcome: CommitOutcome<RecordAggregateSnapshot>, object: ObjectRef, recovering: Bool = false) throws {
         guard let submitted = pending[object] else { throw CoreRecordFailure.invalidInput }
         let output: RecordAggregateSnapshot
         switch outcome {
@@ -279,13 +279,18 @@ final class CoreRecordSession {
         }
         try qualify(output)
         guard output.metadata.reference.object == object else { throw CoreRecordFailure.invalidInput }
-        try finishDraft(submitted.origin, saved: output)
+        try finishDraft(submitted.origin, saved: output, deferEditorRefresh: recovering)
         if let command = submitted.command { commandBuffer.acknowledge(command) }
         pending.removeValue(forKey: object)
-        if refresh() { messageKey = "core.tasks.saved" } else { messageKey = "core.tasks.savedRefreshFailed" }
+        let refreshed = refresh()
+        do {
+            // 恢复先确认原草稿和输入；干净编辑器随后以当前正文为准。
+            if recovering { try refreshCleanDraft(object) }
+            messageKey = refreshed ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
+        } catch { messageKey = "core.tasks.savedRefreshFailed" }
     }
 
-    private func finishDraft(_ origin: CoreRecordOrigin, saved: RecordAggregateSnapshot) throws {
+    private func finishDraft(_ origin: CoreRecordOrigin, saved: RecordAggregateSnapshot, deferEditorRefresh: Bool) throws {
         switch origin {
         case .creator(let id, let title, let day, let document):
             guard creator.id == id else { return }
@@ -304,9 +309,14 @@ final class CoreRecordSession {
             if draft.title.utf8.elementsEqual(title.utf8) { draft.title = saved.metadata.title ?? "" }
             if draft.dayText == day { draft.dayText = CoreRecordDates.key(saved.metadata.day) }
         case .command(let source):
-            try synchronizeCleanDraft(saved)
+            if !deferEditorRefresh { try synchronizeCleanDraft(saved) }
             commandBuffer.acknowledge(source)
         }
+    }
+
+    private func refreshCleanDraft(_ reference: ObjectRef) throws {
+        guard let draft = drafts[reference], !draft.isDirty, draft.document.pending == nil else { return }
+        try synchronizeCleanDraft(readTarget(.reference(reference)))
     }
 
     func synchronizeCleanDraft(_ saved: RecordAggregateSnapshot) throws {
