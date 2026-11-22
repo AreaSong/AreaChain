@@ -11,7 +11,12 @@ struct FileImportBatchJournal {
     init(row: Row, scope: LibraryScope) throws {
         input = try FileImportBatchCoding.input(from: row["input"])
         guard input.reference.library == scope.library, row["library"] as String == scope.library.rawValue.uuidString,
-              row["batch"] as String == input.reference.batch.uuidString else { throw TaskPersistenceError.corruptRecord }
+              row["batch"] as String == input.reference.batch.uuidString,
+              row["collection_invocation"] as String? == input.collectionRequest?.reference.invocation.rawValue.uuidString,
+              row["collection_request"] as String? == input.collectionRequest?.reference.request.rawValue.uuidString,
+              row["collection_object"] as String? == input.collectionRequest?.mutation.target.object.rawValue.uuidString else {
+            throw TaskPersistenceError.corruptRecord
+        }
     }
     static func read(_ ref: FileImportBatchRef, in db: Database, scope: LibraryScope) throws -> Self? {
         try Row.fetchOne(db, sql: "SELECT * FROM file_import_batches WHERE library=? AND batch=?",
@@ -27,6 +32,11 @@ struct FileImportBatchJournal {
         try containing(ref, in: db, scope: scope)?.input.members.first { $0.request.reference == ref }
     }
     static func reserves(_ object: ObjectRef, in db: Database) throws -> Bool {
+        if try reservesMember(object, in: db) { return true }
+        return try Row.fetchOne(db, sql: "SELECT 1 FROM file_import_batches WHERE library=? AND collection_object=?",
+            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
+    }
+    static func reservesMember(_ object: ObjectRef, in db: Database) throws -> Bool {
         try Row.fetchOne(db, sql: "SELECT 1 FROM file_import_members WHERE library=? AND object=?",
             arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
     }
@@ -60,13 +70,17 @@ struct FileImportBatchJournal {
             if result == nil { unfinished = true }
             items.append(.init(member: member, outcome: result))
         }
-        return try .init(input: input, items: items)
+        let collection = try input.collectionRequest.map {
+            try FileImportCollectionReservation.projection($0, complete: !unfinished, in: db, scope: scope)
+        } ?? nil
+        return try .init(input: input, items: items, collection: collection)
     }
     static func prepare(_ input: FileImportBatchInput, in db: Database, scope: LibraryScope) throws -> FileImportBatchSnapshot {
         if let old = try read(input.reference, in: db, scope: scope) {
             guard try FileImportBatchCoding.encode(old.input) == FileImportBatchCoding.encode(input) else { throw OutputJournalMismatch() }
             return try old.snapshot(in: db, scope: scope)
         }
+        try FileImportCollectionReservation.mayPrepare(input, in: db)
         for member in input.members {
             let object = member.resource.metadata.reference.object
             guard try LocalRequestLedger.kind(member.request.reference, in: db) == nil,
@@ -77,8 +91,13 @@ struct FileImportBatchJournal {
                     """, arguments: [scope.library.rawValue.uuidString, object.object.rawValue.uuidString,
                         scope.library.rawValue.uuidString, object.object.rawValue.uuidString]) == nil else { throw OutputJournalMismatch() }
         }
-        try db.execute(sql: "INSERT INTO file_import_batches(library,batch,input) VALUES (?,?,?)",
-            arguments: [scope.library.rawValue.uuidString, input.reference.batch.uuidString, try FileImportBatchCoding.encode(input)])
+        let collection = input.collectionRequest
+        try db.execute(sql: """
+            INSERT INTO file_import_batches(library,batch,input,collection_invocation,collection_request,collection_object)
+            VALUES (?,?,?,?,?,?)
+            """, arguments: [scope.library.rawValue.uuidString, input.reference.batch.uuidString, try FileImportBatchCoding.encode(input),
+                collection?.reference.invocation.rawValue.uuidString, collection?.reference.request.rawValue.uuidString,
+                collection?.mutation.target.object.rawValue.uuidString])
         for (index, member) in input.members.enumerated() {
             let ref = member.request.reference, content = member.resource.content.reference
             try db.execute(sql: """
@@ -87,13 +106,17 @@ struct FileImportBatchJournal {
                     ref.invocation.rawValue.uuidString, ref.request.rawValue.uuidString,
                     content.object.object.rawValue.uuidString, content.contentRevision.rawValue.uuidString])
         }
-        guard let saved = try read(input.reference, in: db, scope: scope) else { throw TaskPersistenceError.corruptRecord }
+        guard let saved = try read(input.reference, in: db, scope: scope),
+              try FileImportBatchCoding.encode(saved.input) == FileImportBatchCoding.encode(input) else {
+            throw TaskPersistenceError.corruptRecord
+        }
         return try saved.snapshot(in: db, scope: scope)
     }
     static func validateAll(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM file_import_batches")
         while let raw = try cursor.next() {
             try cancellation?.check(); let row = try Self(row: raw, scope: scope)
+            try FileImportCollectionReservation.validate(row.input, in: db)
             let indices = try Row.fetchAll(db, sql: "SELECT * FROM file_import_members WHERE library=? AND batch=? ORDER BY ordinal",
                 arguments: [scope.library.rawValue.uuidString, row.input.reference.batch.uuidString])
             guard indices.count == row.input.members.count else { throw TaskPersistenceError.corruptRecord }

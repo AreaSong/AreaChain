@@ -47,6 +47,8 @@ final class FileImportBatchTests: XCTestCase {
         XCTAssertEqual(try reopened.openResource(.fixed(first.resource.content.reference)).bytes, a)
         XCTAssertEqual(try reopened.openResource(.fixed(second.resource.content.reference)).bytes, b)
         XCTAssertEqual(try reopened.listResources(limit: 10).items.count, 2)
+        XCTAssertTrue(try reopened.listCollections(limit: 10).items.isEmpty)
+        XCTAssertNil(try reopened.readFileImportBatch(batch.reference)?.collection)
     }
     func testLostStageAndPublishRepliesRecoverWithoutReadingReplacementAndEmptyFilesRemainResources() throws {
         let fixture = try TaskStoreExamples(), store = try fixture.open(), first = try member(2, bytes: Data()), second = try member(3, bytes: Data())
@@ -65,6 +67,130 @@ final class FileImportBatchTests: XCTestCase {
         XCTAssertEqual(try reopened.listResources(limit: 10).items.count, 2)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: ResourceExamples.bytesRoot(fixture).path)
             .filter { $0.hasPrefix("blob-") }.count, 1)
+    }
+}
+
+extension FileImportBatchTests {
+    func testCombinedBatchReservesIdentityAndCannotPublishCollectionBeforeBothOriginalChildren() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open()
+        let data = Data("Same independent bytes".utf8)
+        let first = try member(111, bytes: data), second = try member(112, bytes: data)
+        let batch = try combined([second, first], mode: .fixed)
+        let request = try XCTUnwrap(batch.collectionRequest), object = request.mutation.target
+        XCTAssertEqual(try prepared(store.prepareFileImportBatch(batch)).input, batch)
+        XCTAssertEqual(try store.commitCollection(request), .rejected(.expectedStateMismatch))
+        let alternateID = LocalCollectionRequest(reference: RecordPersistenceExamples.request(object.library), mutation: request.mutation)
+        XCTAssertEqual(try store.commitCollection(alternateID), .rejected(.requestIdentityMismatch))
+        let different = try XCTUnwrap(combined([second, first], mode: .current, index: 102).collectionRequest)
+        XCTAssertEqual(try store.commitCollection(.init(reference: request.reference, mutation: different.mutation)), .rejected(.requestIdentityMismatch))
+        let task = try TaskAggregateExamples.snapshot()
+        XCTAssertEqual(try store.commit(.init(reference: request.reference, mutation: .create(task))), .rejected(.requestIdentityMismatch))
+        XCTAssertThrowsError(try store.createTask(DomainExamples.definition(object: object), occurrence: DomainExamples.occurrence(object: object)))
+        XCTAssertThrowsError(try store.stageResource(.init(request: RecordPersistenceExamples.request(object.library),
+            version: .init(object: object, contentRevision: .fresh()), filename: "wrong.bin", mediaType: "application/octet-stream", data: data)))
+        XCTAssertEqual(try store.commitResource(.init(reference: request.reference, mutation: second.request.mutation)),
+            .rejected(.requestIdentityMismatch))
+        try publish(second, data, batch: batch.reference, store: store)
+        XCTAssertEqual(try store.publishFileImportCollection(batch.reference), .rejected(.expectedStateMismatch))
+        XCTAssertNil(try store.readCollection(object))
+        try store.close()
+
+        let reopened = try fixture.open(); defer { try? reopened.close() }
+        let partial = try XCTUnwrap(reopened.readFileImportBatch(batch.reference))
+        XCTAssertEqual(partial.input, batch)
+        XCTAssertNil(partial.collection)
+        let unusedSource = CaptureExamples.Source(poison: true)
+        guard case .published = try reopened.prepareFileImportMember(batch.reference, member: second.id, source: unusedSource) else {
+            return XCTFail("已发布资源应只核原回执")
+        }
+        XCTAssertEqual(unusedSource.reads, 0)
+        try publish(first, data, batch: batch.reference, store: reopened)
+        guard case .committed(let receipt) = try reopened.publishFileImportCollection(batch.reference) else {
+            return XCTFail("全部原成员发布后应成功建集合")
+        }
+        XCTAssertEqual(receipt.request, request.reference)
+        XCTAssertEqual(receipt.output.members.map(\.target), [.resource(.fixed(second.resource.content.reference)),
+                                                               .resource(.fixed(first.resource.content.reference))])
+        let complete = try XCTUnwrap(reopened.readFileImportBatch(batch.reference)?.collection)
+        XCTAssertEqual(complete.result.request, request)
+        XCTAssertEqual(complete.current, receipt.output)
+        XCTAssertEqual(try reopened.listResources(limit: 10).items.count, 2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: ResourceExamples.bytesRoot(fixture).path)
+            .filter { $0.hasPrefix("blob-") }.count, 1)
+    }
+
+    func testFailedCollectionTransactionKeepsResourcesAndHistoricalRetryNeverUndoesRenameOrTrash() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let bytes = Data([4]), member = try member(113, bytes: bytes), batch = try combined([member], mode: .current)
+        let request = try XCTUnwrap(batch.collectionRequest)
+        _ = try prepared(store.prepareFileImportBatch(batch))
+        try publish(member, bytes, batch: batch.reference, store: store)
+        try store.queue.write { try $0.execute(sql: """
+            CREATE TEMP TRIGGER fail_collection BEFORE INSERT ON collections
+            BEGIN SELECT RAISE(ABORT, 'synthetic final failure'); END
+            """) }
+        XCTAssertThrowsError(try store.publishFileImportCollection(batch.reference))
+        XCTAssertNil(try store.readCollection(request.mutation.target))
+        XCTAssertNil(try store.readCollectionResult(request.reference))
+        XCTAssertEqual(try store.readResource(member.resource.metadata.reference.object), member.resource)
+        try store.queue.write { try $0.execute(sql: "DROP TRIGGER fail_collection") }
+        guard case .committed(let original) = try store.publishFileImportCollection(batch.reference) else {
+            return XCTFail("应继续原集合请求")
+        }
+        let output = original.output
+        XCTAssertEqual(output.members.map(\.target), [.resource(.current(member.resource.metadata.reference.object))])
+        let renamed = try ManualCollectionSnapshot(reference: .init(object: output.reference.object, revision: .fresh()),
+            title: "Later name", createdAt: output.createdAt, modifiedAt: output.modifiedAt, members: output.members)
+        _ = try store.commitCollection(.init(reference: RecordPersistenceExamples.request(output.reference.object.library),
+            mutation: .replace(renamed, expectedRevision: output.reference.revision)))
+        XCTAssertEqual(try store.publishFileImportCollection(batch.reference), .alreadyCommitted(original))
+        XCTAssertEqual(try store.readFileImportBatch(batch.reference)?.collection?.current, renamed)
+        let deletion = CollectionDeletion(object: renamed.reference.object, expectedRevision: renamed.reference.revision,
+            newRevision: .fresh(), modifiedAt: renamed.modifiedAt)
+        _ = try store.commitCollection(.init(reference: RecordPersistenceExamples.request(output.reference.object.library), mutation: .delete(deletion)))
+        XCTAssertEqual(try store.publishFileImportCollection(batch.reference), .alreadyCommitted(original))
+        let tombstone = try XCTUnwrap(store.readFileImportBatch(batch.reference)?.collection)
+        XCTAssertEqual(tombstone.result.output, output)
+        XCTAssertTrue(tombstone.current.isDeleted)
+        XCTAssertEqual(tombstone.current.title, "Later name")
+        XCTAssertTrue(try store.listCollections(limit: 10).items.isEmpty)
+    }
+
+    func testBatchWithoutCollectionRetainsItsOriginalWireEncoding() throws {
+        struct OldMember: Encodable { let id: String; let path: String; let identity: String; let request: Data }
+        struct OldBatch: Encodable {
+            let library: String; let batch: String; let observation: String; let capturedAt: Double; let members: [OldMember]
+        }
+        let members = try [member(114, bytes: Data([1])), member(115, bytes: Data())]
+        let batch = try input(members)
+        let old = try OldBatch(library: batch.reference.library.rawValue.uuidString, batch: batch.reference.batch.uuidString,
+            observation: batch.observation.uuidString, capturedAt: batch.capturedAt.value.timeIntervalSinceReferenceDate, members: members.map {
+                try OldMember(id: $0.id.uuidString, path: $0.source.relativePath, identity: $0.source.identity,
+                    request: ResourceSnapshotCoding.encode($0.request))
+            })
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        XCTAssertEqual(try FileImportBatchCoding.encode(batch), try encoder.encode(old))
+        XCTAssertEqual(try FileImportBatchCoding.input(from: encoder.encode(old)), batch)
+    }
+
+    private func combined(_ members: [FileImportMember], mode: FileImportCollectionMode, index: Int = 100) throws -> FileImportBatchInput {
+        let ref = FileImportBatchRef(library: DomainExamples.scope.library, batch: UUID())
+        let object = DomainExamples.numberedObject(160_000 + index), now = try DomainExamples.instant(30)
+        let values = members.map { member -> CollectionMember in
+            let version = member.resource.content.reference
+            return .init(id: .fresh(), target: .resource(mode == .current ? .current(version.object) : .fixed(version)))
+        }
+        let expected = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+            title: "Frozen import", createdAt: now, modifiedAt: now, members: values)
+        let request = LocalCollectionRequest(reference: RecordPersistenceExamples.request(ref.library), mutation: .create(expected))
+        return try .init(reference: ref, capturedAt: now, members: members, collectionRequest: request)
+    }
+
+    private func publish(_ member: FileImportMember, _ bytes: Data, batch: FileImportBatchRef, store: TemporaryTaskStore) throws {
+        let result = try store.prepareFileImportMember(batch, member: member.id, source: ResourceMemorySource(bytes))
+        XCTAssertEqual(result, .ready(member.request))
+        _ = try ResourceExamples.output(store.publishFileImportMember(batch, member: member.id))
     }
 }
 

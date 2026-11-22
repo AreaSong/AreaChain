@@ -87,9 +87,12 @@ final class CollectionLocalStore: Sendable {
             return try CollectionSnapshotCoding.encode(old.request) == CollectionSnapshotCoding.encode(request)
                 ? old.outcome : .rejected(.requestIdentityMismatch)
         }
+        if let reason = try FileImportCollectionReservation.rejection(for: request, in: db, scope: scope) {
+            return .rejected(reason)
+        }
         let object = request.mutation.target
         if case .create = request.mutation {
-            if try LocalRequestLedger.clipboardRecordReserves(object, in: db) || FileImportBatchJournal.reserves(object, in: db) ||
+            if try LocalRequestLedger.clipboardRecordReserves(object, in: db) || FileImportBatchJournal.reservesMember(object, in: db) ||
                 Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=?",
                     arguments: [scope.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil {
                 return .rejected(.requestIdentityMismatch)

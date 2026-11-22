@@ -1,0 +1,133 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+import LocalData
+import Testing
+@testable import AreaChain
+
+@Suite(.serialized) @MainActor
+struct CoreClipboardCollectTests {
+    @Test func partialColdRecoveryAndUnknownFinalUseOnlyTheOriginalBatchAndChildRequests() async throws {
+        let f = try FilesSessionFixture(collections: true); defer { f.close() }
+        let bytes = Data("Ordered shared bytes".utf8)
+        let first = try f.base.file("Z first.txt", bytes), second = try f.base.file("A second.txt", bytes)
+        try await f.observe([first, second])
+        let observation = try #require(f.files.observations.first?.input.observation)
+        let source = "/clipboard import-and-collect --observation \(observation) --title \"Exact original\" --mode fixed"
+        f.port.failPublicationAt = 2
+        f.base.task.session.commandBuffer.text = source
+        #expect(!f.workspace.submit(source)); await f.files.work?.value
+        let partial = try #require(f.files.rows.first)
+        let frozen = try #require(partial.input.collectionRequest)
+        #expect(partial.items[0].outcome != nil && partial.items[1].outcome == nil)
+        #expect(partial.collection == nil && f.files.canClose)
+        #expect(f.base.task.session.commandBuffer.text == source)
+        #expect(try f.base.task.store.listCollections(limit: 10).items.isEmpty)
+        try FileManager.default.removeItem(at: first); try FileManager.default.removeItem(at: second)
+        try f.base.task.store.close()
+
+        let reopened = try TemporaryTaskStore(temporaryRoot: f.base.task.root, scope: .init(library: f.base.task.library))
+        defer { try? reopened.close() }
+        let port = FilesSessionPort(reopened), buffer = CoreCommandBuffer()
+        port.loseCollectionReply = true
+        let fresh = CoreClipboardFilesSession(port: port, library: f.base.task.library, commandBuffer: buffer, reader: f.reader)
+        let retry = "/clipboard file-retry --batch \(partial.input.reference.batch)"
+        buffer.text = retry
+        try fresh.recover(partial.input.reference, retry: true, command: buffer.capture(retry))
+        await fresh.work?.value
+        #expect(fresh.rows.first?.input == partial.input && fresh.rows.first?.collection == nil)
+        #expect(port.collectionPublications == 1 && buffer.text == retry)
+        buffer.text = "Keep newer input"
+        try fresh.recover(partial.input.reference, retry: true); await fresh.work?.value
+        let saved = try #require(fresh.rows.first?.collection)
+        #expect(saved.result.request == frozen && buffer.text == "Keep newer input")
+        #expect(port.collectionPublications == 1 && fresh.observations.isEmpty)
+        #expect(saved.current.members.map(\.target) == partial.input.members.map { .resource(.fixed($0.resource.content.reference)) })
+        let resources = try reopened.listResources(limit: 10), collections = try reopened.listCollections(limit: 10)
+        #expect(resources.items.count == 2 && collections.items.count == 1)
+    }
+
+    @Test func repeatingTheUnacknowledgedCommandRecoversAndNeverOverwritesTheCurrentCollectionDraft() async throws {
+        let f = try FilesSessionFixture(collections: true); defer { f.close() }
+        let file = try f.base.file("Original.txt", Data([3])); try await f.observe([file])
+        let observation = try #require(f.files.observations.first?.input.observation)
+        let bad = "/clipboard import-and-collect --observation \(observation) --title \"  \""
+        f.base.task.session.commandBuffer.text = bad
+        #expect(!f.workspace.submit(bad) && f.files.work == nil && f.files.pending.isEmpty)
+        #expect(f.base.task.session.commandBuffer.text == bad)
+        let source = "/剪贴板 导入并建集合 --observation \(observation) --title \"Original name\""
+        f.port.wrongCollectionReceipt = true
+        f.base.task.session.commandBuffer.text = source
+        #expect(!f.workspace.submit(source)); await f.files.work?.value
+        let input = try #require(f.files.pending.values.first)
+        #expect(f.base.task.session.commandBuffer.text == source)
+        #expect(!f.workspace.submit(source)); await f.files.work?.value
+        let original = try #require(f.files.rows.first?.collection)
+        #expect(f.files.rows.first?.input == input && f.port.collectionPublications == 1)
+        #expect(f.base.task.session.commandBuffer.text.isEmpty)
+        let target = try #require(input.members.first?.resource.metadata.reference.object)
+        #expect(original.current.members.map(\.target) == [.resource(.current(target))])
+        #expect(!f.workspace.invokeFiles(.openCollection, input: .init(batch: input.reference)))
+        let collections = try #require(f.workspace.collections)
+        await collections.work?.value
+        #expect(f.workspace.navigation.selectedTab == .collections)
+        let open = try #require(collections.activeDraft)
+        #expect(!f.workspace.invokeCollection(.add, input: .init(target: .reference(original.current.reference.object),
+            memberTarget: .resource(.current(target)))))
+        await collections.work?.value
+        #expect(try f.base.task.store.readCollection(original.current.reference.object) == original.current)
+        open.title = "Keep later draft"
+        let renamed = try rename(original.current, in: f.base.task.store)
+        try f.files.recover(input.reference, retry: true); await f.files.work?.value
+        #expect(f.files.rows.first?.collection?.current == renamed)
+        #expect(open.title == "Keep later draft" && open.isDirty)
+        #expect(f.port.collectionPublications == 1)
+    }
+
+    @Test func buttonDraftGenerationIsRetriedAndAnObservedTombstoneCannotReappearAcrossPages() async throws {
+        let f = try FilesSessionFixture(collections: true); defer { f.close() }
+        let file = try f.base.file("Button.txt", Data([4])); try await f.observe([file])
+        let observation = try #require(f.files.observations.first?.input.observation)
+        f.files.editCollectionDraft(observation, title: "Button scope", mode: .fixed)
+        f.port.loseCollectionReply = true
+        let form = f.files.collectionDraft(observation)
+        let ref = try f.files.retain(observation, collection: form)
+        await f.files.work?.value
+        #expect(f.files.collectionDraft(observation) == form)
+        let retried = try f.files.retain(observation, collection: form)
+        #expect(retried == ref)
+        f.files.editCollectionDraft(observation, title: "New form", mode: .current)
+        await f.files.work?.value
+        #expect(f.files.collectionDraft(observation).title == "New form" && f.port.collectionPublications == 1)
+        let active = try #require(f.files.rows.first)
+        let original = try #require(active.collection)
+        let renamed = try rename(original.current, in: f.base.task.store)
+        try f.files.recover(ref, retry: true); await f.files.work?.value
+        #expect(f.files.rows.first?.collection?.current == renamed)
+        f.port.page = .init(items: [active], next: nil)
+        try f.files.reload(); await f.files.work?.value
+        #expect(f.files.rows.first?.collection?.current == renamed)
+        let object = renamed.reference.object
+        let deletion = CollectionDeletion(object: object, expectedRevision: renamed.reference.revision,
+            newRevision: .fresh(), modifiedAt: renamed.modifiedAt)
+        _ = try f.base.task.store.commitCollection(.init(reference: f.base.task.request(), mutation: .delete(deletion)))
+        try f.files.recover(ref, retry: true); await f.files.work?.value
+        #expect(f.files.rows.first?.collection?.current.isDeleted == true)
+        f.port.page = .init(items: [], next: nil)
+        try f.files.reload(); await f.files.work?.value
+        f.port.page = .init(items: [active], next: nil)
+        try f.files.reload(); await f.files.work?.value
+        #expect(f.files.rows.isEmpty && f.files.collectionDraft(observation).title == "New form")
+        #expect(throws: CoreClipboardFailure.invalidTarget) { try f.files.collectionToOpen(ref) }
+    }
+
+    private func rename(_ old: ManualCollectionSnapshot, in store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+        let object = old.reference.object
+        let updated = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+            title: "Later name", createdAt: old.createdAt, modifiedAt: old.modifiedAt, members: old.members)
+        _ = try store.commitCollection(.init(reference: .init(library: object.library, invocation: .fresh(), request: .fresh()),
+            mutation: .replace(updated, expectedRevision: old.reference.revision)))
+        return updated
+    }
+}

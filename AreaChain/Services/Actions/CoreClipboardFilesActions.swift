@@ -1,11 +1,13 @@
 import ApplicationCore
 import CoreContracts
+import Domain
 import Foundation
 
 enum CoreClipboardFilesOperation: String, CaseIterable {
     case cancel = "cancel-files"
     case sample = "sample-files", observe = "observe-files", retain = "import-files", list = "file-batches", more = "more-file-batches"
     case resolve = "file-resolve", retry = "file-retry", open = "file-open"
+    case collect = "import-and-collect", openCollection = "file-open-collection"
     var id: String { "clipboard." + rawValue }
     var chinese: String {
         switch self {
@@ -18,12 +20,21 @@ enum CoreClipboardFilesOperation: String, CaseIterable {
         case .resolve: "核对文件批次"
         case .retry: "继续文件批次"
         case .open: "打开批次文件"
+        case .collect: "导入并建集合"
+        case .openCollection: "打开批次集合"
         }
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
         if self == .retain { parameters = [.init(key: "observation", type: .text, required: true)] }
-        if [.resolve, .retry, .open].contains(self) { parameters = [.init(key: "batch", type: .text, required: true)] }
+        if self == .collect {
+            parameters = [.init(key: "observation", type: .text, required: true),
+                .init(key: "title", type: .text, required: true),
+                .init(key: "mode", type: .choice(FileImportCollectionMode.allCases.map(\.rawValue)))]
+        }
+        if [.resolve, .retry, .open, .openCollection].contains(self) {
+            parameters = [.init(key: "batch", type: .text, required: true)]
+        }
         if self == .open { parameters.append(.init(key: "member", type: .text, required: true)) }
         return .init(contract: .init(id: id, version: 1), syntax: .init(paths: [["clipboard", rawValue], ["剪贴板", chinese]],
             parameters: parameters, input: .none, output: .none))
@@ -33,6 +44,8 @@ struct CoreClipboardFilesActionInput {
     var observation: UUID?
     var batch: FileImportBatchRef?
     var member: UUID?
+    var collectionTitle: String?
+    var collectionMode: FileImportCollectionMode = .current
 }
 @MainActor final class CoreClipboardFilesAction: BaseAction, CoreCommandAction {
     let operation: CoreClipboardFilesOperation
@@ -58,6 +71,11 @@ struct CoreClipboardFilesActionInput {
             case .retain:
                 guard let observation = input.observation else { throw CoreClipboardFailure.invalidTarget }
                 try files.retain(observation, command: command)
+            case .collect:
+                guard workspace.collections != nil, let observation = input.observation, let title = input.collectionTitle else {
+                    throw CoreClipboardFailure.invalidTarget
+                }
+                try files.retain(observation, collection: .init(title: title, mode: input.collectionMode), command: command)
             case .list, .more: try files.reload(more: operation == .more, command: command)
             case .resolve, .retry:
                 guard let batch = input.batch else { throw CoreClipboardFailure.invalidTarget }
@@ -67,20 +85,38 @@ struct CoreClipboardFilesActionInput {
                 workspace.startResourcePreview(.fixed(try files.published(batch, member: member)))
                 if let command { clipboard.commandBuffer.acknowledge(command) }
                 return .init(success: true, messageKey: files.messageKey)
+            case .openCollection:
+                guard let batch = input.batch, let collections = workspace.collections else { throw CoreClipboardFailure.invalidTarget }
+                try collections.open(.reference(files.collectionToOpen(batch)), command: command)
+                workspace.dismissPreview(); workspace.navigation.selectedTab = .collections
+                return .init(success: false, messageKey: collections.messageKey)
             }
             workspace.revealClipboard(); return .init(success: false, messageKey: files.messageKey)
         } catch CoreClipboardFailure.busy { return .init(success: false, messageKey: "clipboard.files.processing") }
+        catch CollectionValidation.emptyTitle { return .init(success: false, messageKey: "clipboard.files.collectionTitleRequired") }
         catch { return .init(success: false, messageKey: "clipboard.files.stopped") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace else { throw CoreClipboardFailure.unavailable }
-        var fields: [String: UUID] = [:]
+        var input = CoreClipboardFilesActionInput()
         for (key, values) in step.parameters {
-            guard values.count == 1, case .text(let text) = values[0], let id = UUID(uuidString: text) else { throw CoreClipboardFailure.invalidTarget }
-            fields[key] = id
+            guard values.count == 1 else { throw CoreClipboardFailure.invalidTarget }
+            switch (key, values[0]) {
+            case ("title", .text(let text)): input.collectionTitle = text
+            case ("mode", .choice(let value)):
+                guard let mode = FileImportCollectionMode(rawValue: value) else { throw CoreClipboardFailure.invalidTarget }
+                input.collectionMode = mode
+            case ("observation", .text(let text)): input.observation = try Self.uuid(text)
+            case ("batch", .text(let text)): input.batch = try .init(library: workspace.library, batch: Self.uuid(text))
+            case ("member", .text(let text)): input.member = try Self.uuid(text)
+            default: throw CoreClipboardFailure.invalidTarget
+            }
         }
-        return invoke(.init(observation: fields["observation"], batch: fields["batch"].map { .init(library: workspace.library, batch: $0) },
-            member: fields["member"]), command: workspace.tasks.commandBuffer.capture(source))
+        return invoke(input, command: workspace.tasks.commandBuffer.capture(source))
+    }
+    private static func uuid(_ text: String) throws -> UUID {
+        guard let id = UUID(uuidString: text) else { throw CoreClipboardFailure.invalidTarget }
+        return id
     }
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         guard case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else { throw CoreClipboardFailure.invalidTarget }
@@ -94,7 +130,10 @@ struct CoreClipboardFilesActionInput {
 extension CoreWorkspaceSession {
     func installClipboardFiles(_ files: CoreClipboardFilesSession) {
         clipboard?.files = files
-        registry.register(CoreClipboardFilesOperation.allCases.map { CoreClipboardFilesAction($0, workspace: self) })
+        let operations = CoreClipboardFilesOperation.allCases.filter {
+            collections != nil || ($0 != .collect && $0 != .openCollection)
+        }
+        registry.register(operations.map { CoreClipboardFilesAction($0, workspace: self) })
         files.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
         files.onPublished = { [weak resources] _ in _ = resources?.refresh() }
     }

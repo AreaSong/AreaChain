@@ -297,4 +297,4 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 - `/clipboard file-resolve --batch UUID`、`file-retry --batch UUID`：只沿原完整child请求核对，needsSource才按原身份重开；失败保成功/停后续，unknown先resolve，不换新板/重做成功资源。
 - `/clipboard file-open --batch UUID --member UUID`：已核对后打开原固定版本；正文引用继续用原content reference-add，引用失败不撤销已导入资源，分别反馈。
 
-默认逐文件独立受管副本/原读取顺序/不自动集合，0byte合法。原batch不是长期集合，显式“导入并建集合”仍待实现；不general/TCC/根外/递归/跟链接/真实外链持久授权，见[架构](architecture.md#多文件有序导入与原资源事实)。
+默认逐文件独立保存，保留读取顺序，空文件可导入。原剪贴板页另登记 `/clipboard import-and-collect`（「剪贴板 导入并建集合」）及 `/clipboard file-open-collection`，前者必填观察及集合标题，可选 `--mode fixed`，否则跟随当前版本。原批次核对和继续动作恢复两类导入；组合需在原集合账确认后才消费原输入。打开沿唯一集合页并读当前集合。入口限显式 QA 的命名板和受限合成来源。见[架构](architecture.md#显式导入并建集合)。

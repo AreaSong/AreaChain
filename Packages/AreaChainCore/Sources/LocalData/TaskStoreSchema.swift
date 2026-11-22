@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 14
+    static let format = 15
     static let statements = [
         "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
         """
@@ -104,7 +104,11 @@ enum TaskStoreSchema {
         """,
         """
         CREATE TABLE file_import_batches (
-            library TEXT NOT NULL, batch TEXT NOT NULL, input BLOB NOT NULL, PRIMARY KEY(library,batch),
+            library TEXT NOT NULL, batch TEXT NOT NULL, input BLOB NOT NULL,
+            collection_invocation TEXT, collection_request TEXT, collection_object TEXT,
+            CHECK((collection_invocation IS NULL AND collection_request IS NULL AND collection_object IS NULL) OR
+                (collection_invocation IS NOT NULL AND collection_request IS NOT NULL AND collection_object IS NOT NULL)),
+            PRIMARY KEY(library,batch), UNIQUE(library,collection_invocation,collection_request), UNIQUE(library,collection_object),
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """

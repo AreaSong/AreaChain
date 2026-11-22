@@ -28,6 +28,7 @@ enum LocalRequestLedger {
         }
         if try ClipboardRichJournal.read(reference, in: db, scope: .init(library: reference.library)) != nil { return .record }
         if try FileImportBatchJournal.member(reference, in: db, scope: .init(library: reference.library)) != nil { return .resource }
+        if try FileImportCollectionReservation.contains(reference, in: db) { return .collection }
         return nil
     }
     static func acceptsRecord(_ request: LocalRecordRequest, in db: Database) throws -> Bool {

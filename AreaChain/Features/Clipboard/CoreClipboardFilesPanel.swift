@@ -25,6 +25,9 @@ struct CoreClipboardFilesPanel: View {
                         Text("\(index + 1). \(member.resource.content.filename)").font(DaybookType.body)
                     }
                     button(.retain, input: .init(observation: value.input.observation))
+                    if workspace.collections != nil {
+                        CoreClipboardCollectControls(workspace: workspace, files: files, observation: value.input.observation)
+                    }
                 }.disabled(busy)
             }
             HStack { Text("clipboard.files.batches").font(DaybookType.title); Spacer(); button(.list) }.disabled(busy)
@@ -32,6 +35,16 @@ struct CoreClipboardFilesPanel: View {
                 VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                     Text(row.input.reference.batch.uuidString).font(DaybookType.caption).textSelection(.enabled)
                     HStack { button(.resolve, input: .init(batch: row.input.reference)); button(.retry, input: .init(batch: row.input.reference)) }
+                    if let collection = row.collection {
+                        Text(collection.current.title).font(DaybookType.body)
+                        if collection.current.isDeleted {
+                            Text("clipboard.files.collectionDeleted").font(DaybookType.caption)
+                        } else {
+                            button(.openCollection, input: .init(batch: row.input.reference))
+                        }
+                    } else if row.input.collectionRequest != nil {
+                        Text("clipboard.files.collectionPending").font(DaybookType.caption)
+                    }
                     ForEach(Array(row.items.enumerated()), id: \.element.member.id) { index, item in
                         HStack {
                             VStack(alignment: .leading) {
@@ -60,5 +73,36 @@ struct CoreClipboardFilesPanel: View {
     private func button(_ operation: CoreClipboardFilesOperation, input: CoreClipboardFilesActionInput = .init()) -> some View {
         Button(LocalizedStringKey("clipboard.files.action." + operation.rawValue)) { workspace.invokeFiles(operation, input: input) }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("clipboard." + operation.rawValue)
+    }
+}
+
+private struct CoreClipboardCollectControls: View {
+    @Bindable var workspace: CoreWorkspaceSession
+    @Bindable var files: CoreClipboardFilesSession
+    let observation: UUID
+    @Environment(\.locale) private var locale
+    @State private var focused = false
+
+    var body: some View {
+        DaybookInputShell(kind: .composer, focused: focused, leading: { EmptyView() }, field: {
+            DaybookTextField(text: Binding(get: { draft.title }, set: { files.editCollectionDraft(observation, title: $0) }),
+                placeholder: L10n.string("clipboard.files.collectionTitle", locale: locale),
+                focus: $focused, onSubmit: collect, allowsShiftNewline: false)
+                .accessibilityIdentifier("clipboard.files.collectionTitle")
+        }, trailing: { EmptyView() })
+        DaybookSegmentedControl(selection: Binding(get: { draft.mode }, set: { files.editCollectionDraft(observation, mode: $0) }), options: [
+            DaybookSegmentOption(.current, "clipboard.files.collectionMode.current"),
+            DaybookSegmentOption(.fixed, "clipboard.files.collectionMode.fixed")
+        ])
+        Button("clipboard.files.action.import-and-collect", action: collect)
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("clipboard.import-and-collect")
+    }
+
+    private var draft: CoreFileImportCollectionInput { files.collectionDraft(observation) }
+
+    private func collect() {
+        workspace.invokeFiles(.collect, input: .init(observation: observation, collectionTitle: draft.title, collectionMode: draft.mode))
     }
 }

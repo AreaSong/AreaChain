@@ -4,10 +4,18 @@ import CryptoKit
 import Domain
 import Foundation
 
+struct CoreFileImportCollectionInput: Equatable, Sendable {
+    let title: String
+    let mode: FileImportCollectionMode
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title.utf8.elementsEqual(rhs.title.utf8) && lhs.mode == rhs.mode
+    }
+}
+
 struct CoreFileImportObservation: Sendable {
     let input: FileImportBatchInput
     /// 新明确导入重新分配目标；恢复只用已准备的原input，不经过此入口。
-    func executionInput(at date: Date = .now) throws -> FileImportBatchInput {
+    func executionInput(at date: Date = .now, collection: CoreFileImportCollectionInput? = nil) throws -> FileImportBatchInput {
         let now = try Instant(date), library = input.reference.library
         let members = try input.members.map { original -> FileImportMember in
             let old = original.resource.content, object = ObjectRef(library: library, object: .fresh())
@@ -19,8 +27,19 @@ struct CoreFileImportObservation: Sendable {
                 mutation: .create(try .init(metadata: metadata, content: content)))
             return try .init(id: UUID(), source: original.source, request: request)
         }
+        let request: LocalCollectionRequest? = try collection.map { options in
+            let object = ObjectRef(library: library, object: .fresh())
+            let targets = members.map { member -> CollectionMember in
+                let version = member.resource.content.reference
+                let reference: ContentReference = options.mode == .current ? .current(version.object) : .fixed(version)
+                return .init(id: .fresh(), target: .resource(reference))
+            }
+            let value = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+                title: options.title, createdAt: now, modifiedAt: now, members: targets)
+            return .init(reference: .init(library: library, invocation: .fresh(), request: .fresh()), mutation: .create(value))
+        }
         return try .init(reference: .init(library: library, batch: UUID()), capturedAt: input.capturedAt,
-                         members: members, observation: input.observation)
+                         members: members, observation: input.observation, collectionRequest: request)
     }
 }
 

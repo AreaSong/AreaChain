@@ -6,6 +6,10 @@ import Observation
 
 /// 批次只保存来源和原child请求；成功成果来自原Resource回执，失败不会回滚已发布成员。
 @MainActor @Observable final class CoreClipboardFilesSession {
+    private struct CollectionDraft {
+        var input: CoreFileImportCollectionInput
+        let generation = UUID()
+    }
     private var port: any FileImportBatchPort
     let reader: CoreClipboardFilesReader
     let library: LibraryID
@@ -17,6 +21,11 @@ import Observation
     private var commands: [FileImportBatchRef: CoreCommandSubmission] = [:]
     private(set) var verified: Set<CommitRequestRef> = []
     private var confirmed: [FileImportBatchRef: FileImportBatchInput] = [:]
+    private var confirmedCollections: [FileImportBatchRef: CollectionStoredResult] = [:]
+    private var confirmedCurrents: [FileImportBatchRef: ManualCollectionSnapshot] = [:]
+    private var retiredCollections: Set<ObjectRevisionRef> = []
+    private var collectionDrafts: [UUID: CollectionDraft] = [:]
+    private var submittedCollectionDrafts: [FileImportBatchRef: UUID] = [:]
     private(set) var next: UUID?
     private(set) var work: Task<Void, Never>?
     private(set) var observing = false
@@ -47,13 +56,47 @@ import Observation
         if let command { buffer.acknowledge(command) }
     }
     func clearHistory() throws {
-        guard canClose else { throw CoreClipboardFailure.busy }; observations = []
+        guard canClose else { throw CoreClipboardFailure.busy }
+        observations = []; collectionDrafts = [:]; submittedCollectionDrafts = [:]
     }
-    @discardableResult func retain(_ observation: UUID, command: CoreCommandSubmission? = nil) throws -> FileImportBatchRef {
+
+    func collectionDraft(_ observation: UUID) -> CoreFileImportCollectionInput {
+        collectionDrafts[observation]?.input ?? .init(title: "", mode: .current)
+    }
+
+    func editCollectionDraft(_ observation: UUID, title: String? = nil, mode: FileImportCollectionMode? = nil) {
+        guard observations.contains(where: { $0.input.observation == observation }) else { return }
+        let previous = collectionDraft(observation)
+        let next = CoreFileImportCollectionInput(title: title ?? previous.title, mode: mode ?? previous.mode)
+        if next != previous { collectionDrafts[observation] = .init(input: next) }
+    }
+
+    @discardableResult func retain(_ observation: UUID, collection: CoreFileImportCollectionInput? = nil,
+                                   command: CoreCommandSubmission? = nil) throws -> FileImportBatchRef {
         guard work == nil else { throw CoreClipboardFailure.busy }
+        if let collection, let reference = continuingCollection(observation, input: collection, command: command) {
+            try recover(reference, retry: true, command: command)
+            return reference
+        }
         guard let value = observations.first(where: { $0.input.observation == observation }) else { throw CoreClipboardFailure.invalidTarget }
-        let input = try value.executionInput(); pending[input.reference] = input; commands[input.reference] = command
+        let input = try value.executionInput(collection: collection); pending[input.reference] = input; commands[input.reference] = command
+        if command == nil, let collection, let draft = collectionDrafts[observation], draft.input == collection {
+            submittedCollectionDrafts[input.reference] = draft.generation
+        }
         start(command: nil) { try await self.prepare(input) }; return input.reference
+    }
+
+    private func continuingCollection(_ observation: UUID, input: CoreFileImportCollectionInput,
+                                      command: CoreCommandSubmission?) -> FileImportBatchRef? {
+        if let command {
+            return commands.first {
+                $0.value == command && pending[$0.key]?.observation == observation && pending[$0.key]?.collectionRequest != nil
+            }?.key
+        }
+        guard let draft = collectionDrafts[observation], draft.input == input else { return nil }
+        return submittedCollectionDrafts.first {
+            $0.value == draft.generation && pending[$0.key]?.observation == observation
+        }?.key
     }
     func reload(more: Bool = false, command: CoreCommandSubmission? = nil) throws {
         guard work == nil, !more || next != nil else { throw CoreClipboardFailure.busy }
@@ -76,13 +119,13 @@ import Observation
                 throw CoreClipboardFailure.invalidTarget
             }
             self.verified.subtract(page.items.flatMap { $0.input.members.map(\.request.reference) })
+            for row in page.items { self.rememberCollection(row) }
             self.rows = more ? self.rows + page.items : page.items; self.next = page.next
             self.feedback("clipboard.files.listed"); return true
         }
     }
     func recover(_ ref: FileImportBatchRef, retry: Bool, command: CoreCommandSubmission? = nil) throws {
         guard work == nil, ref.library == library else { throw CoreClipboardFailure.busy }
-        guard pending[ref] != nil || rows.contains(where: { $0.input.reference == ref }) else { throw CoreClipboardFailure.invalidTarget }
         start(command: command) {
             let port = self.port
             if let row = try await Self.io({ try port.readFileImportBatch(ref) }) {
@@ -101,6 +144,13 @@ import Observation
         try validateOutcome(result, member: item.member)
         guard Self.saved(result) else { throw CoreClipboardFailure.invalidTarget }; return item.member.resource.content.reference
     }
+    func collectionToOpen(_ ref: FileImportBatchRef) throws -> ObjectRef {
+        guard let row = rows.first(where: { $0.input.reference == ref }),
+              let collection = row.collection, confirmedCollections[ref] == collection.result, !collection.current.isDeleted else {
+            throw CoreClipboardFailure.invalidTarget
+        }
+        return collection.current.reference.object
+    }
     private func prepare(_ input: FileImportBatchInput) async throws -> Bool {
         let port = port
         switch try await Self.io({ try port.prepareFileImportBatch(input) }) {
@@ -111,6 +161,7 @@ import Observation
             guard ref == input.reference else { throw CoreClipboardFailure.invalidTarget }; feedback("clipboard.files.uncertain"); return false
         case .rejected:
             pending.removeValue(forKey: input.reference); commands.removeValue(forKey: input.reference)
+            submittedCollectionDrafts.removeValue(forKey: input.reference)
             feedback("clipboard.files.stopped"); return false
         }
     }
@@ -122,7 +173,10 @@ import Observation
                 guard try consume(result, member: member, batch: ref) else { return false }; continue
             }
             guard !knownPublished(ref, member: member.id) else { throw CoreClipboardFailure.invalidTarget }
-            guard retry else { feedback("clipboard.files.prepared"); return true }
+            guard retry else {
+                feedback("clipboard.files.prepared")
+                return row.input.collectionRequest == nil
+            }
             var preparation = try await Self.io { try port.prepareFileImportMember(ref, member: member.id, source: nil) }
             if case .needsSource = preparation {
                 let reader = reader
@@ -140,9 +194,39 @@ import Observation
             case .needsSource, .rejected: feedback("clipboard.files.stopped"); return false
             }
         }
+        if let request = row.input.collectionRequest {
+            guard try await confirmCollection(ref, request: request, retry: retry) else { return false }
+        }
         pending.removeValue(forKey: ref)
+        if let generation = submittedCollectionDrafts.removeValue(forKey: ref),
+           collectionDrafts[row.input.observation]?.generation == generation {
+            collectionDrafts.removeValue(forKey: row.input.observation)
+        }
         if let command = commands.removeValue(forKey: ref) { buffer.acknowledge(command) }
-        feedback("clipboard.files.saved"); return true
+        feedback(row.input.collectionRequest == nil ? "clipboard.files.saved" : "clipboard.files.collectionSaved"); return true
+    }
+
+    private func confirmCollection(_ ref: FileImportBatchRef, request: LocalCollectionRequest, retry: Bool) async throws -> Bool {
+        let port = port
+        if try await readLatest(ref, from: port).collection != nil { return true }
+        guard retry else { feedback("clipboard.files.collectionPending"); return false }
+        switch try await Self.io({ try port.publishFileImportCollection(ref) }) {
+        case .committed(let receipt), .alreadyCommitted(let receipt):
+            guard receipt.request == request.reference else { throw CoreClipboardFailure.invalidTarget }
+            let result = try CollectionStoredResult(request: request, baseline: nil, output: receipt.output, commitID: receipt.commit)
+            guard try await readLatest(ref, from: port).collection?.result == result else { throw CoreClipboardFailure.invalidTarget }
+            return true
+        case .indeterminate(let returned):
+            guard returned == request.reference else { throw CoreClipboardFailure.invalidTarget }
+            feedback("clipboard.files.uncertain"); return false
+        case .rejected: feedback("clipboard.files.stopped"); return false
+        case .noChange: throw CoreClipboardFailure.invalidTarget
+        }
+    }
+
+    private func readLatest(_ ref: FileImportBatchRef, from port: any FileImportBatchPort) async throws -> FileImportBatchSnapshot {
+        guard let row = try await Self.io({ try port.readFileImportBatch(ref) }) else { throw CoreClipboardFailure.invalidTarget }
+        try validate(row, reference: ref); upsert(row); return row
     }
     private func consume(_ result: CommitOutcome<ResourceSnapshot>, member: FileImportMember, batch: FileImportBatchRef) throws -> Bool {
         try validateOutcome(result, member: member)
@@ -151,7 +235,9 @@ import Observation
         }
         guard let index = rows.firstIndex(where: { $0.input.reference == batch }) else { throw CoreClipboardFailure.invalidTarget }
         let row = rows[index]
-        rows[index] = try .init(input: row.input, items: row.items.map { .init(member: $0.member, outcome: $0.member.id == member.id ? result : $0.outcome) })
+        rows[index] = try .init(input: row.input, items: row.items.map {
+            .init(member: $0.member, outcome: $0.member.id == member.id ? result : $0.outcome)
+        }, collection: row.collection)
         confirmed[batch] = row.input; verified.insert(member.request.reference); onPublished?(member.resource); return true
     }
     private func validate(_ row: FileImportBatchSnapshot, reference: FileImportBatchRef) throws {
@@ -161,6 +247,12 @@ import Observation
         if let old = confirmed[reference], old != row.input { throw CoreClipboardFailure.invalidTarget }
         if let old = pending[reference], old != row.input { throw CoreClipboardFailure.invalidTarget }
         if let old = rows.first(where: { $0.input.reference == reference }), old.input != row.input { throw CoreClipboardFailure.invalidTarget }
+        if let old = confirmedCollections[reference], old != row.collection?.result { throw CoreClipboardFailure.invalidTarget }
+        if let prior = confirmedCurrents[reference] {
+            guard let current = row.collection?.current, current.modifiedAt.value >= prior.modifiedAt.value,
+                  !prior.isDeleted || current.isDeleted, !retiredCollections.contains(current.reference),
+                  current.reference != prior.reference || current == prior else { throw CoreClipboardFailure.invalidTarget }
+        }
         var unfinished = false
         for item in row.items {
             if let result = item.outcome {
@@ -192,7 +284,20 @@ import Observation
         if case .indeterminate = result { return true }; return false
     }
     private func upsert(_ row: FileImportBatchSnapshot) {
+        rememberCollection(row)
         if let index = rows.firstIndex(where: { $0.input.reference == row.input.reference }) { rows[index] = row } else { rows.insert(row, at: 0) }
+    }
+    private func rememberCollection(_ row: FileImportBatchSnapshot) {
+        if let collection = row.collection {
+            let ref = row.input.reference
+            if let prior = confirmedCurrents[ref], prior.reference != collection.current.reference {
+                retiredCollections.insert(prior.reference)
+            }
+            if collection.result.output.reference != collection.current.reference {
+                retiredCollections.insert(collection.result.output.reference)
+            }
+            confirmed[ref] = row.input; confirmedCollections[ref] = collection.result; confirmedCurrents[ref] = collection.current
+        }
     }
     private func start(command: CoreCommandSubmission?, body: @escaping @MainActor () async throws -> Bool) {
         feedback("clipboard.files.processing")

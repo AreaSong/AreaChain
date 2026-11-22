@@ -37,18 +37,35 @@ public struct FileImportMember: Equatable, Sendable {
         self.id = id; self.source = source; self.request = request
     }
 }
-/// 数组就是本次读取顺序；不重扫、不按名称/hash重排，不产生长期集合。
+public enum FileImportCollectionMode: String, CaseIterable, Sendable { case current, fixed }
+
+/// 数组就是本次读取顺序；只有显式组合批次才冻结一次完整集合创建请求。
 public struct FileImportBatchInput: Equatable, Sendable {
     public let reference: FileImportBatchRef
     public let observation: UUID
     public let capturedAt: Instant
     public let members: [FileImportMember]
-    public init(reference: FileImportBatchRef, capturedAt: Instant, members: [FileImportMember], observation: UUID? = nil) throws {
+    public let collectionRequest: LocalCollectionRequest?
+    public init(reference: FileImportBatchRef, capturedAt: Instant, members: [FileImportMember],
+                observation: UUID? = nil, collectionRequest: LocalCollectionRequest? = nil) throws {
         guard !members.isEmpty, Set(members.map(\.id)).count == members.count,
               Set(members.map(\.request.reference)).count == members.count,
               Set(members.map(\.resource.metadata.reference.object)).count == members.count,
               members.allSatisfy({ $0.request.reference.library == reference.library }) else { throw ResourceValidation.invalidMetadata }
         self.reference = reference; self.observation = observation ?? reference.batch; self.capturedAt = capturedAt; self.members = members
+        if let collectionRequest { try Self.validate(collectionRequest, library: reference.library, members: members) }
+        self.collectionRequest = collectionRequest
+    }
+
+    private static func validate(_ request: LocalCollectionRequest, library: LibraryID, members: [FileImportMember]) throws {
+        guard case .create(let value) = request.mutation, value.protection == .ordinary, !value.isDeleted,
+              request.reference.library == library, value.reference.object.library == library,
+              !members.contains(where: { $0.request.reference == request.reference || $0.resource.metadata.reference.object == value.reference.object }),
+              value.members.count == members.count else { throw CollectionValidation.invalidMutation }
+        let pairs = zip(value.members, members)
+        let allCurrent = pairs.allSatisfy { $0.0.target == .resource(.current($0.1.resource.metadata.reference.object)) }
+        let allFixed = pairs.allSatisfy { $0.0.target == .resource(.fixed($0.1.resource.content.reference)) }
+        guard allCurrent || allFixed else { throw CollectionValidation.invalidMutation }
     }
 }
 public struct FileImportMemberSnapshot: Equatable, Sendable {
@@ -60,9 +77,33 @@ public struct FileImportBatchSnapshot: Equatable, Sendable {
     public let input: FileImportBatchInput
     /// 只投影原Resource请求事实，不另存一套成功计数或回执。
     public let items: [FileImportMemberSnapshot]
-    public init(input: FileImportBatchInput, items: [FileImportMemberSnapshot]) throws {
+    public let collection: FileImportCollectionProjection?
+    public init(input: FileImportBatchInput, items: [FileImportMemberSnapshot], collection: FileImportCollectionProjection? = nil) throws {
         guard items.map(\.member) == input.members else { throw ResourceValidation.invalidMetadata }
-        self.input = input; self.items = items
+        if let collection {
+            guard collection.result.request == input.collectionRequest,
+                  items.allSatisfy({ item in
+                      switch item.outcome {
+                      case .committed, .alreadyCommitted: true
+                      default: false
+                      }
+                  }) else { throw CollectionValidation.invalidMutation }
+        }
+        self.input = input; self.items = items; self.collection = collection
+    }
+}
+/// 只读取原集合回执和它的权威当前值；两者都不是新的发布记录。
+public struct FileImportCollectionProjection: Equatable, Sendable {
+    public let result: CollectionStoredResult
+    public let current: ManualCollectionSnapshot
+    public init(result: CollectionStoredResult, current: ManualCollectionSnapshot) throws {
+        guard case .create = result.request.mutation, result.baseline == nil, result.commitID != nil,
+              current.reference.object == result.output.reference.object, current.createdAt == result.output.createdAt,
+              current.protection == .ordinary, current.modifiedAt.value >= result.output.modifiedAt.value,
+              current.reference != result.output.reference || current == result.output else {
+            throw CollectionValidation.invalidMutation
+        }
+        self.result = result; self.current = current
     }
 }
 public enum FileImportBatchPreparation: Equatable, Sendable {
@@ -90,4 +131,6 @@ public protocol FileImportBatchPort: Sendable {
     func prepareFileImportMember(_ reference: FileImportBatchRef, member: UUID, source: (any ResourceByteSource)?) throws -> FileImportMemberPreparation
     func publishFileImportMember(_ reference: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>
     func resolveFileImportMember(_ reference: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>?
+    /// 仅提交该批次冻结的原集合请求。完成检查在集合写事务内执行。
+    func publishFileImportCollection(_ reference: FileImportBatchRef) throws -> CommitOutcome<ManualCollectionSnapshot>
 }

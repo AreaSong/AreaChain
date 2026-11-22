@@ -23,8 +23,10 @@ final class FileImportBatchStore: Sendable {
                 do {
                     try db.inTransaction(.immediate) {
                         try validate(db); audit.didFullAudit()
-                        for member in input.members {
-                            _ = try bytes.hasStage(member.resource.content, request: member.request.reference)
+                        if try input.collectionRequest == nil || FileImportBatchJournal.read(input.reference, in: db, scope: scope) == nil {
+                            for member in input.members {
+                                _ = try bytes.hasStage(member.resource.content, request: member.request.reference)
+                            }
                         }
                         value = try FileImportBatchJournal.prepare(input, in: db, scope: scope)
                         try validate(db); audit.didFullAudit()
@@ -107,5 +109,9 @@ extension TemporaryTaskStore: FileImportBatchPort {
     public func resolveFileImportMember(_ ref: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>? {
         guard let row = try readFileImportBatch(ref), let item = row.items.first(where: { $0.member.id == member }) else { return nil }
         return item.outcome
+    }
+    public func publishFileImportCollection(_ ref: FileImportBatchRef) throws -> CommitOutcome<ManualCollectionSnapshot> {
+        guard let request = try readFileImportBatch(ref)?.input.collectionRequest else { return .rejected(.unavailable) }
+        return try commitCollection(request)
     }
 }

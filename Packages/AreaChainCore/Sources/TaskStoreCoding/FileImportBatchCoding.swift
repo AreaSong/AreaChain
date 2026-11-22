@@ -35,14 +35,16 @@ private struct StoredBatch: Codable {
     let library: String, batch: String, observation: String
     let capturedAt: Double
     let members: [StoredMember]
+    let collectionRequest: Data?
     init(_ value: FileImportBatchInput) throws {
         library = value.reference.library.rawValue.uuidString; batch = value.reference.batch.uuidString
         observation = value.observation.uuidString; capturedAt = value.capturedAt.value.timeIntervalSinceReferenceDate
         members = try value.members.map(StoredMember.init)
+        collectionRequest = try value.collectionRequest.map(CollectionSnapshotCoding.encode)
     }
     func value() throws -> FileImportBatchInput {
         try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), batch: StoreCoding.uuid(batch)),
             capturedAt: .init(Date(timeIntervalSinceReferenceDate: capturedAt)), members: members.map { try $0.value() },
-            observation: StoreCoding.uuid(observation))
+            observation: StoreCoding.uuid(observation), collectionRequest: collectionRequest.map(CollectionSnapshotCoding.request(from:)))
     }
 }

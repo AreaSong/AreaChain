@@ -102,7 +102,7 @@ struct CoreClipboardFilesSessionTests {
     let files: CoreClipboardFilesSession
     let port: FilesSessionPort
     let board: NSPasteboard
-    init(checkpoint: @escaping @Sendable (Int) throws -> Void = { _ in }) throws {
+    init(collections: Bool = false, checkpoint: @escaping @Sendable (Int) throws -> Void = { _ in }) throws {
         base = try CoreResourceWorkspaceFixture()
         let name = "com.areachain.privacy-qa.clipboard.files." + UUID().uuidString
         board = NSPasteboard(name: .init(name))
@@ -113,6 +113,9 @@ struct CoreClipboardFilesSessionTests {
         files = .init(port: port, library: base.task.library, commandBuffer: base.task.session.commandBuffer, reader: reader)
         workspace = .init(tasks: base.task.session, records: base.records, objects: base.task.store,
             navigation: WorkspaceNavigation(boardSelection: BoardSelection()), resources: base.resources, clipboard: clipboard)
+        if collections {
+            workspace.installCollections(.init(port: base.task.store, library: base.task.library, commandBuffer: base.task.session.commandBuffer))
+        }
         workspace.installClipboardFiles(files)
         workspace.navigation.selectedTab = .clipboard
     }
@@ -129,6 +132,9 @@ final class FilesSessionPort: FileImportBatchPort, @unchecked Sendable {
     var losePrepareReply = false
     var corruptPublishReceipt = false
     var failPublicationAt: Int?
+    var loseCollectionReply = false
+    var wrongCollectionReceipt = false
+    private(set) var collectionPublications = 0
     private var publications = 0
     init(_ base: TemporaryTaskStore) { self.base = base }
     func prepareFileImportBatch(_ input: FileImportBatchInput) throws -> FileImportBatchPreparation {
@@ -155,6 +161,17 @@ final class FilesSessionPort: FileImportBatchPort, @unchecked Sendable {
     }
     func resolveFileImportMember(_ ref: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>? {
         try base.resolveFileImportMember(ref, member: member)
+    }
+    func publishFileImportCollection(_ ref: FileImportBatchRef) throws -> CommitOutcome<ManualCollectionSnapshot> {
+        collectionPublications += 1
+        let result = try base.publishFileImportCollection(ref)
+        if case .committed(let receipt) = result {
+            if loseCollectionReply { loseCollectionReply = false; return .indeterminate(receipt.request) }
+            if wrongCollectionReceipt {
+                return .committed(.init(request: receipt.request, commit: .init(rawValue: UUID()), output: receipt.output))
+            }
+        }
+        return result
     }
 }
 
