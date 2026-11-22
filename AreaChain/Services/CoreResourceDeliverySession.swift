@@ -41,9 +41,19 @@ enum CoreResourceDeliveryTarget: Equatable, Sendable {
 }
 
 enum CoreResourceDeliveryStatus: String { case preparing, delivered, failed, uncertain, cancelled, conflicted, abandoned }
+struct CoreDocumentTableSource: Equatable, Sendable {
+    let owner: DocumentOwner
+    let version: ContentVersionRef
+    let block: BodyBlockID
+}
+enum CoreDeliverySource: Equatable, Sendable {
+    case resource(ContentVersionRef), documentTable(CoreDocumentTableSource)
+}
 struct CoreResourceDeliveryItem: Identifiable {
     let id: UUID
-    let source: ContentVersionRef
+    let origin: CoreDeliverySource
+    var source: ContentVersionRef? { if case .resource(let value) = origin { value } else { nil } }
+    var tableSource: CoreDocumentTableSource? { if case .documentTable(let value) = origin { value } else { nil } }
     let target: CoreResourceDeliveryTarget
     var status: CoreResourceDeliveryStatus
     var receipt: CoreResourceDeliveryReceipt?
@@ -67,6 +77,7 @@ struct CoreResourceDeliveryItem: Identifiable {
     private(set) var messageKey = "image.delivery.ready" { didSet { onFeedback?(messageKey) } }
     @ObservationIgnored var onFeedback: ((String) -> Void)?
     @ObservationIgnored private(set) var work: Task<Void, Never>?
+    private(set) var activeRequest: UUID?
     var isBusy: Bool { work != nil }
     var canClose: Bool { !isBusy && unconfirmed.isEmpty }
 
@@ -87,32 +98,50 @@ struct CoreResourceDeliveryItem: Identifiable {
                                  command: CoreCommandSubmission? = nil) throws -> UUID {
         guard !isBusy, source.object.library == library, definition == nil || definition?.source == source,
               !reference || (definition == nil && filename == nil) else { throw CoreResourceDeliveryFailure.invalidInput }
-        let id = UUID(), target: CoreResourceDeliveryTarget = filename.map { .file($0) } ?? .pasteboard(change: effects.changeCount(), reference: reference)
+        let target: CoreResourceDeliveryTarget = filename.map { .file($0) } ?? .pasteboard(change: effects.changeCount(), reference: reference)
+        let resources = self.resources, renderer = self.renderer, budget = self.budget
+        return try start(.resource(source), target: target, encoding: definition == nil ? nil : encoding, command: command) {
+            guard let resource = try resources.readResource(source.object), resource.metadata.protection == .ordinary,
+                  resource.metadata.reference.object == source.object else { throw CoreResourceDeliveryFailure.unavailable }
+            let input = try resources.openResourceVersion(source)
+            guard input.content.reference == source, input.source.byteCount == input.content.byteCount else {
+                throw CoreResourceDeliveryFailure.integrity
+            }
+            if reference { return (Self.payload(Data(Self.referenceText(source).utf8), mediaType: "text/plain"), nil) }
+            if let definition {
+                let rendered = try renderer(definition, input, budget)
+                let encoded = try CoreImageEditEncoder().encode(rendered, format: encoding)
+                return (Self.payload(encoded.bytes, mediaType: encoded.mediaType), encoded.pixelSize)
+            }
+            return (.init(source: input.source, byteCount: input.content.byteCount, digest: input.content.digest,
+                mediaType: input.content.mediaType), nil)
+        }
+    }
+
+    @discardableResult func beginTable(_ source: CoreDocumentTableSource, table: DocumentTable, filename: String,
+                                      command: CoreCommandSubmission?) throws -> UUID {
+        guard source.owner.object.library == library, source.version.object == source.owner.object,
+              filename.lowercased().hasSuffix(".csv") else { throw CoreResourceDeliveryFailure.invalidInput }
+        try CoreResourceDeliveryFiles.validateName(filename)
+        return try start(.documentTable(source), target: .file(filename), encoding: nil, command: command) {
+            (try Self.payload(DocumentTableCSV.encode(table), mediaType: "text/csv"), nil)
+        }
+    }
+
+    private func start(_ origin: CoreDeliverySource, target: CoreResourceDeliveryTarget, encoding: ImageOutputEncoding?,
+                       command: CoreCommandSubmission?,
+                       prepare: @escaping @Sendable () throws -> (CoreResourceDeliveryPayload, ImagePixelSize?)) throws -> UUID {
+        guard !isBusy else { throw CoreResourceDeliveryFailure.invalidInput }
+        let id = UUID()
         guard !items.contains(where: { unconfirmed.contains($0.id) && Self.sameDestination($0.target, target) }) else {
             throw CoreResourceDeliveryFailure.uncertain
         }
-        items.append(.init(id: id, source: source, target: target, status: .preparing, encoding: definition == nil ? nil : encoding))
-        commands[id] = command; messageKey = "image.delivery.processing"
-        let resources = self.resources, renderer = self.renderer, budget = self.budget
+        items.append(.init(id: id, origin: origin, target: target, status: .preparing, encoding: encoding))
+        commands[id] = command; activeRequest = id
         work = Task { [weak self] in
-            guard let self else { return }; defer { self.work = nil }
+            guard let self else { return }; defer { self.work = nil; self.activeRequest = nil }
             do {
-                let prepare = Task.detached { () throws -> (CoreResourceDeliveryPayload, ImagePixelSize?) in
-                    guard let resource = try resources.readResource(source.object), resource.metadata.protection == .ordinary,
-                          resource.metadata.reference.object == source.object else { throw CoreResourceDeliveryFailure.unavailable }
-                    let input = try resources.openResourceVersion(source)
-                    guard input.content.reference == source, input.source.byteCount == input.content.byteCount else {
-                        throw CoreResourceDeliveryFailure.integrity
-                    }
-                    if reference { return (Self.payload(Data(Self.referenceText(source).utf8), mediaType: "text/plain"), nil) }
-                    if let definition {
-                        let rendered = try renderer(definition, input, budget)
-                        let encoded = try CoreImageEditEncoder().encode(rendered, format: encoding)
-                        return (Self.payload(encoded.bytes, mediaType: encoded.mediaType), encoded.pixelSize)
-                    }
-                    return (.init(source: input.source, byteCount: input.content.byteCount, digest: input.content.digest,
-                        mediaType: input.content.mediaType), nil)
-                }
+                let prepare = Task.detached(operation: prepare)
                 let (payload, size) = try await withTaskCancellationHandler { try await prepare.value } onCancel: { prepare.cancel() }
                 try Task.checkCancellation()
                 self.prepared[id] = payload
@@ -120,6 +149,7 @@ struct CoreResourceDeliveryItem: Identifiable {
                 try await self.publish(id, target: target, payload: payload)
             } catch { self.failed(id, error) }
         }
+        messageKey = "image.delivery.processing"
         return id
     }
     func recover(_ id: UUID, retry: Bool, command: CoreCommandSubmission? = nil) throws {
@@ -127,11 +157,13 @@ struct CoreResourceDeliveryItem: Identifiable {
               item.status != .conflicted, item.status != .abandoned, let payload = prepared[id] else {
             throw CoreResourceDeliveryFailure.invalidInput
         }
-        messageKey = "image.delivery.processing"
+        activeRequest = id
         work = Task { [weak self] in
-            guard let self else { return }; defer { self.work = nil }
+            guard let self else { return }; defer { self.work = nil; self.activeRequest = nil }
             do {
-                if let receipt = try await self.effects.resolve(id, item.target, payload) { self.complete(id, receipt) }
+                if let receipt = try await self.effects.resolve(id, item.target, payload) {
+                    try self.complete(id, receipt, target: item.target, payload: payload)
+                }
                 else if retry { try await self.publish(id, target: item.target, payload: payload) }
                 else {
                     let status: CoreResourceDeliveryStatus = self.unconfirmed.contains(id) ? .uncertain : .failed
@@ -140,6 +172,7 @@ struct CoreResourceDeliveryItem: Identifiable {
                 if self.items.first(where: { $0.id == id })?.status == .delivered, let command { self.buffer.acknowledge(command) }
             } catch { self.failed(id, error) }
         }
+        messageKey = "image.delivery.processing"
     }
     func cancel() { work?.cancel() }
     func abandonConflict(_ id: UUID) throws {
@@ -149,9 +182,13 @@ struct CoreResourceDeliveryItem: Identifiable {
     }
     private func publish(_ id: UUID, target: CoreResourceDeliveryTarget, payload: CoreResourceDeliveryPayload) async throws {
         try Task.checkCancellation()
-        complete(id, try await effects.write(id, target, payload))
+        try complete(id, await effects.write(id, target, payload), target: target, payload: payload)
     }
-    private func complete(_ id: UUID, _ receipt: CoreResourceDeliveryReceipt) {
+    private func complete(_ id: UUID, _ receipt: CoreResourceDeliveryReceipt, target: CoreResourceDeliveryTarget,
+                          payload: CoreResourceDeliveryPayload) throws {
+        if case .file(let name) = target, receipt.destination != name || receipt.byteCount != payload.byteCount || receipt.digest != payload.digest {
+            throw CoreResourceDeliveryFailure.uncertain
+        }
         unconfirmed.remove(id)
         update(id) { $0.status = .delivered; $0.receipt = receipt }
         messageKey = "image.delivery.delivered"
@@ -164,7 +201,10 @@ struct CoreResourceDeliveryItem: Identifiable {
         if (error as? CoreResourceDeliveryFailure) == .changed || (error as? CoreResourceDeliveryFailure) == .existingFile {
             status = .conflicted
         } else { status = unconfirmed.contains(id) ? .uncertain : (error is CancellationError ? .cancelled : .failed) }
-        update(id) { $0.status = status }; messageKey = "image.delivery." + status.rawValue
+        update(id) { $0.status = status }
+        if error as? DocumentTableCSVError == .byteLimit || error as? DocumentTableCSVError == .shapeLimit {
+            messageKey = "content.table.csv.limit"
+        } else { messageKey = "image.delivery." + status.rawValue }
     }
     private func update(_ id: UUID, _ mutate: (inout CoreResourceDeliveryItem) -> Void) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }; mutate(&items[index])

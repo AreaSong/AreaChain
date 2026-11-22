@@ -52,6 +52,7 @@ struct CoreResourceDeliveryActionInput {
     var encoding: ImageOutputEncoding = .png
     var name: String?
     var request: UUID?
+    var tableOwner: DocumentOwner?
 }
 
 @MainActor final class CoreResourceDeliveryAction: BaseAction, CoreCommandAction {
@@ -68,15 +69,23 @@ struct CoreResourceDeliveryActionInput {
         guard let workspace, let delivery = workspace.resourceDelivery else { return .init(success: false, messageKey: "image.delivery.unavailable") }
         do {
             guard input.previewID == nil || input.previewID == workspace.resourcePreview?.id else { throw CoreResourceDeliveryFailure.changed }
-            if operation == .cancel { delivery.cancel(); return .init(success: true, messageKey: "image.delivery.cancelling") }
+            if operation == .cancel {
+                if input.tableOwner != nil || input.request != nil {
+                    guard let request = input.request, request == delivery.activeRequest else { throw CoreResourceDeliveryFailure.changed }
+                }
+                try qualifyRecovery(delivery.activeRequest, input: input, in: delivery)
+                delivery.cancel(); return .init(success: true, messageKey: "image.delivery.cancelling")
+            }
             guard !delivery.isBusy else { return .init(success: false, messageKey: "image.delivery.processing") }
             if operation == .abandon {
                 guard let id = input.request else { throw CoreResourceDeliveryFailure.invalidInput }
+                try qualifyRecovery(id, input: input, in: delivery)
                 try delivery.abandonConflict(id)
                 return .init(success: true, messageKey: delivery.messageKey)
             }
             if operation == .resolve || operation == .retry {
                 guard let id = input.request else { throw CoreResourceDeliveryFailure.invalidInput }
+                try qualifyRecovery(id, input: input, in: delivery)
                 try delivery.recover(id, retry: operation == .retry, command: command)
             } else {
                 let source: ContentVersionRef
@@ -98,6 +107,16 @@ struct CoreResourceDeliveryActionInput {
             return .init(success: false, messageKey: delivery.messageKey)
         } catch CoreResourceDeliveryFailure.uncertain { return .init(success: false, messageKey: "image.delivery.uncertain") }
         catch { return .init(success: false, messageKey: "image.delivery.invalid") }
+    }
+
+    private func qualifyRecovery(_ id: UUID?, input: CoreResourceDeliveryActionInput, in delivery: CoreResourceDeliverySession) throws {
+        if let owner = input.tableOwner {
+            guard input.previewID == nil, input.draftID == nil, input.source == nil,
+                  delivery.items.first(where: { $0.id == id })?.tableSource?.owner == owner else { throw CoreResourceDeliveryFailure.changed }
+        } else if input.previewID != nil || input.draftID != nil || input.source != nil {
+            guard let source = delivery.items.first(where: { $0.id == id })?.source,
+                  input.source == nil || input.source == source else { throw CoreResourceDeliveryFailure.changed }
+        }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace else { throw CoreResourceDeliveryFailure.unavailable }
@@ -140,7 +159,8 @@ struct CoreResourceDeliveryActionInput {
 
 extension StandardActionCatalog {
     static func coreResourceDeliveryActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreResourceDeliveryOperation.allCases.map { CoreResourceDeliveryAction($0, workspace: workspace) }
+        CoreResourceDeliveryOperation.allCases.map { CoreResourceDeliveryAction($0, workspace: workspace) } +
+            [CoreDocumentTableExportAction(workspace: workspace)]
     }
 }
 extension CoreWorkspaceSession {

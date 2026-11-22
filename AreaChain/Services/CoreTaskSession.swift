@@ -9,7 +9,8 @@ enum CoreTaskListScope: String, CaseIterable { case tasks, references }
 /// 原生入口的唯一事项会话；仅在确定提交结果后刷新投影，不把异常当空列表。
 @MainActor @Observable
 final class CoreTaskSession {
-    private var port: any TaskAggregatePersistencePort
+    private var port: any TaskAggregatePersistencePort { didSet { documentPortGeneration = UUID() } }
+    private(set) var documentPortGeneration = UUID()
     private var reconnect: (() throws -> any TaskAggregatePersistencePort)?
     let library: LibraryID
     private(set) var items: [TaskAggregateSnapshot] = []
@@ -25,7 +26,8 @@ final class CoreTaskSession {
     private var pendingCommand: CoreCommandSubmission?
     private var pendingTimingEffect: OccurrenceMutation?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
-    private(set) var editing: OccurrenceRef?
+    private(set) var editing: OccurrenceRef? { didSet { if editing != oldValue { editorSelectionGeneration = UUID() } } }
+    private(set) var editorSelectionGeneration = UUID()
     private var feedback = (key: "core.tasks.ready", arguments: [String](), fromCommand: false)
     private(set) var messageKey: String {
         get { feedback.key }

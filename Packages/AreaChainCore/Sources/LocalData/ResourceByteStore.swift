@@ -17,7 +17,8 @@ struct ResourceByteStore: Sendable {
     }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
-    func openVersion(_ version: ResourceContentVersion) throws -> ResourceVersionRead {
+    func openVersion(_ version: ResourceContentVersion, maximumByteCount: Int = .max) throws -> ResourceVersionRead {
+        guard version.byteCount <= maximumByteCount else { throw ResourceValidation.byteBudget }
         guard FileManager.default.fileExists(atPath: root.path) else { throw ResourceValidation.missingBytes }
         let url = try blobURL(version)
         guard FileManager.default.fileExists(atPath: url.path) else { throw ResourceValidation.missingBytes }

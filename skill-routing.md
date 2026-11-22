@@ -133,6 +133,8 @@
 
 显式交互QA仍由上述工作流/UI/验证三技能衔接，使用现有 `build.sh qa-compile --qa-interactive` 独立产物与早期会话门禁；普通测试host不能靠flags变成交互，构建不代表启动或安装。仅在已有明确授权且身份/临时路径复核后操作合成库，入口与精确权限见[签名说明](docs/signing.md#验签门禁)，结果见[原生单元记录](docs/redesign.md#显式交互qa事项链路与原生验收)。
 
+- 基础表格 CSV 复用两种正文的插入与提交，并沿固定版本资源读取和既有文件交付。对照验证字面内容、草稿代次、原请求与输出冲突，见 [CSV 交换](docs/architecture.md#基础表格-csv-交换)。
+
 ### 6. 实施
 
 - 沿 `Domain → Services → Features → Theme` 的责任方向修改；目录名不是依赖证明，需沿实际调用链核对。

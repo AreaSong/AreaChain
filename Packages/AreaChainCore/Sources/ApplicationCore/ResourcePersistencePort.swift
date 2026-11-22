@@ -92,6 +92,14 @@ public protocol ResourcePersistencePort: Sendable {
     func listResources(limit: Int, after: ObjectID?) throws -> ResourcePage
     func openResource(_ reference: ContentReference) throws -> ResourceRead
     func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead
+    /// 受限读取在打开和核对受管字节前检查该固定版本的大小。
+    func openResourceVersion(_ reference: ContentVersionRef, maximumByteCount: Int) throws -> ResourceVersionRead
     func commitResource(_ request: LocalResourceRequest) throws -> CommitOutcome<ResourceSnapshot>
     func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>?
+}
+
+extension ResourcePersistencePort {
+    public func openResourceVersion(_ reference: ContentVersionRef, maximumByteCount: Int) throws -> ResourceVersionRead {
+        throw ResourceValidation.versionUnavailable
+    }
 }

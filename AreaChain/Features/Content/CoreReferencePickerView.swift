@@ -6,9 +6,10 @@ import SwiftUI
 struct CoreReferencePickerView: View {
     @Bindable var workspace: CoreWorkspaceSession
     @Environment(\.locale) private var locale
+    private var importsCSV: Bool { workspace.referencePicker?.tableImport != nil }
 
     var body: some View {
-        DaybookPage(title: "content.reference.choose", systemImage: "link") {
+        DaybookPage(title: importsCSV ? "content.table.csv.chooseSource" : "content.reference.choose", systemImage: importsCSV ? "tablecells" : "link") {
             Text("content.reference.loadedOnly")
                 .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -18,10 +19,13 @@ struct CoreReferencePickerView: View {
                 .accessibilityIdentifier("content.reference.feedback")
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                    records
-                    DaybookDivider()
-                    tasks
-                    if workspace.resources != nil { DaybookDivider(); resources }
+                    if importsCSV { resources }
+                    else {
+                        records
+                        DaybookDivider()
+                        tasks
+                        if workspace.resources != nil { DaybookDivider(); resources }
+                    }
                 }
             }
             HStack {
@@ -32,6 +36,7 @@ struct CoreReferencePickerView: View {
         }
         .accessibilityIdentifier("content.reference.picker")
         .onAppear {
+            if importsCSV { workspace.invokeResource(.refresh); return }
             if workspace.records.listDay != nil {
                 workspace.invokeRecord(.refresh, input: .init(listScope: .references))
             }
@@ -122,9 +127,14 @@ struct CoreReferencePickerView: View {
                 Spacer(minLength: DaybookSpacing.sm)
             }
             HStack(spacing: DaybookSpacing.sm) {
-                Button("content.reference.current") { workspace.chooseReference(object, fixed: false) }
-                    .accessibilityIdentifier("content.reference.current." + object.object.rawValue.uuidString)
-                Button("content.reference.fixed") { workspace.chooseReference(object, fixed: true) }
+                if importsCSV {
+                    Button("content.table.csv.import") { workspace.chooseReference(object, fixed: true) }
+                        .accessibilityIdentifier("content.table.csv.source." + object.object.rawValue.uuidString)
+                } else {
+                    Button("content.reference.current") { workspace.chooseReference(object, fixed: false) }
+                        .accessibilityIdentifier("content.reference.current." + object.object.rawValue.uuidString)
+                    Button("content.reference.fixed") { workspace.chooseReference(object, fixed: true) }
+                }
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
         }

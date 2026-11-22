@@ -13,6 +13,7 @@ enum CoreDocumentOperation {
     case moveBlock(BodyBlockID, before: BodyBlockID?)
     case checklist(BodyBlockID, Bool)
     case insertTable(before: BodyBlockID?)
+    case importCSV(DocumentTable, before: BodyBlockID?)
     case setCell(BodyBlockID, row: TableRowID, column: TableColumnID, text: String)
     case insertRow(BodyBlockID, before: TableRowID?)
     case removeRow(BodyBlockID, TableRowID)
@@ -44,6 +45,7 @@ enum CoreDocumentOperation {
         case .moveBlock(let id, let before): return [.move(id, before: before)]
         case .checklist(let id, let checked): return [.setChecklist(id, checked: checked)]
         case .insertTable(let before): return [.insert(try newTable(), before: before)]
+        case .importCSV(let table, let before): return [.insert(try .init(id: .fresh(), content: .table(table)), before: before)]
         case .setCell(let block, let row, let column, let text): return [.table(block, .setCell(row: row, column: column, text: text))]
         case .insertRow(let block, let before):
             let table = try table(block, in: document)
@@ -82,6 +84,15 @@ enum CoreDocumentOperation {
         let columns = [TableColumnID.fresh(), .fresh()]
         let rows = (0..<2).map { _ in DocumentTableRow(id: .fresh(), cells: columns.map { .init(column: $0, text: "") }) }
         return try ContentBlock(id: .fresh(), content: .table(DocumentTable(columns: columns, rows: rows)))
+    }
+
+    static func table(rows: [[String]]) throws -> DocumentTable {
+        let columns = (rows.first ?? []).map { _ in TableColumnID.fresh() }
+        guard rows.allSatisfy({ $0.count == columns.count }) else { throw DocumentValidation.invalidTable }
+        let rows = rows.map { row in
+            DocumentTableRow(id: .fresh(), cells: zip(columns, row).map { .init(column: $0, text: $1) })
+        }
+        return try .init(columns: columns, rows: rows)
     }
 
     static func tableBlocks(in document: ContentDocument) -> [ContentBlock] {

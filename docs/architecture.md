@@ -101,6 +101,16 @@ UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时
 
 正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
 
+### 基础表格 CSV 交换
+
+[DocumentTableCSV](../Packages/AreaChainCore/Sources/Domain/DocumentTableCSV.swift) 往返矩形 UTF-8 文字格。接受可选文件 BOM、CRLF 或 LF 行分隔，保留引号内原换行、空格、空末格及 Unicode 字面值。首行作为正文格，任何公式样式文字都保留原值。坏引号、非法 UTF-8、空文件或非矩形整份拒绝。本次双向处理上限为 1 MiB、1,000 行、128 列及 32,768 格。写出预算包含所有分隔符和引号转义。独立资源与现有表格容量继续沿其原契约。
+
+[导入协调](../AreaChain/Services/CoreDocumentTableImport.swift) 复用已发布资源的固定版本，受限读取在打开和校验全文前检查声明字节数。后台解析前后复核提交输入、窗口页签、存储端口和活动草稿代次。合法结果作为单次表格插入沿原正文操作提交，另取新的块、行和列身份。显式草稿和持久化各走原路径，持久化遇到同对象脏稿拒绝。未知提交继续沿原冻结请求恢复。
+
+[导出动作](../AreaChain/Services/Actions/CoreDocumentTableExportAction.swift) 从已保存正文冻结 owner、正文版本和表格块。按钮要求所见表格及基线与存储当前值一致。表格和原资源共用 [交付协调](../AreaChain/Services/CoreResourceDeliverySession.swift)，保持来源类型，文件回执核对叶名、长度、摘要。CSV 使用既有显式宿主的 `Exports`，没有新的路径授权。未知结果的核对和重试沿原编码字节与请求，目标冲突保外来文件。原编辑器按正文所有者展示归属请求，表移走或删除后仍可核对旧交付。持久格式沿 schema17。
+
+[原表格编辑器](../AreaChain/Features/Content/CoreDocumentTableEditor.swift) 对超过 48 格的表局部展示每组最多 8 行与 6 列，控件常驻数与整表容量分开。行列仍用全局编号与稳定身份。结构变化时夹取当前显示范围，原生组字结束前保留当前格。经验证的精确格定位先选出对应范围，再走原原生显露链。导出始终使用整个已保存表格。
+
 ### 普通合成资源与受管字节
 
 [ResourceMetadata](../Packages/AreaChainCore/Sources/Domain/ResourceMetadata.swift) 与 [ResourcePersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/ResourcePersistencePort.swift) 分开资源ObjectRef、元数据修订、不可变ContentVersionRef和受管字节；名称/备注独立，原文件名/格式/长度/SHA-256属于内容版本，不是路径。重复导入同字节仍创建独立对象，底层blob复用；明确引用已有资源才共用身份。元数据/内容编辑校验旧修订，noChange/重放不推进修改时刻；current读当前版本，fixed读真实指定旧版，不回退当前。旧版本保留，未实现自动物理清理。

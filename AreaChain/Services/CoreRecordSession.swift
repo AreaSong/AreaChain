@@ -22,7 +22,8 @@ enum CoreRecordListScope: String, CaseIterable { case records, references }
 /// 记录元数据和正文只能通过真实Record聚合端口提交；不借旧DocumentPort绕过修改时刻/双基线。
 @MainActor @Observable
 final class CoreRecordSession {
-    private var port: any RecordPersistencePort
+    private var port: any RecordPersistencePort { didSet { documentPortGeneration = UUID() } }
+    private(set) var documentPortGeneration = UUID()
     let library: LibraryID
     let commandBuffer: CoreCommandBuffer
     private let clock: () -> Date
@@ -30,7 +31,8 @@ final class CoreRecordSession {
     private var pending: [ObjectRef: CoreRecordPending] = [:]
     private(set) var creator: CoreRecordCreateDraft
     private(set) var drafts: [ObjectRef: CoreRecordEditDraft] = [:]
-    private(set) var editing: ObjectRef?
+    private(set) var editing: ObjectRef? { didSet { if editing != oldValue { editorSelectionGeneration = UUID() } } }
+    private(set) var editorSelectionGeneration = UUID()
     private(set) var items: [RecordAggregateSnapshot] = []
     private(set) var next: RecordListCursor?
     private var dayList: (day: CivilDate, items: [RecordAggregateSnapshot], next: RecordDayListCursor?)?

@@ -11,6 +11,9 @@ struct CoreDocumentEditorActions {
     var openReference: (RelationRef) -> Void
     var locate: (BodyLocation.Position) -> Void
     var referenceTitle: (RelationRef) -> String
+    var importCSV: (() -> Void)?
+    var exportCSV: ((ContentDocument, ContentBlock) -> Void)?
+    var tableDelivery: CoreDocumentTableDeliveryControls?
 }
 
 /// 同一结构化编辑组件用于事项说明与记录正文；View仅产生typed意图，修改交共同应用入口。
@@ -38,6 +41,7 @@ struct CoreDocumentEditor: View {
                     }
                 }
             }
+            if let delivery = actions.tableDelivery { delivery }
             if !readOnly { HStack {
                 Button("core.tasks.save", action: actions.save)
                 Button("content.draft.discard", action: actions.discard)
@@ -65,6 +69,9 @@ struct CoreDocumentEditor: View {
                 Button("content.reference.add", action: actions.insertReference)
             } label: { Label("content.block.add", systemImage: "plus") }
             .menuStyle(.borderlessButton)
+            if let importCSV = actions.importCSV {
+                Button("content.table.csv.import", action: importCSV).accessibilityIdentifier("content.table.csv.import")
+            }
             Button("content.draft.undo") { actions.apply(.undoDraft) }.disabled(!editor.canUndo)
             Button("content.draft.redo") { actions.apply(.redoDraft) }.disabled(!editor.canRedo)
             Spacer(minLength: DaybookSpacing.sm)
@@ -74,9 +81,15 @@ struct CoreDocumentEditor: View {
     }
 
     private func blockToolbar(_ block: ContentBlock, index: Int, tableNumber: Int?) -> some View {
-        HStack(spacing: DaybookSpacing.xs) {
+        let baseline = editor.baseline
+        return HStack(spacing: DaybookSpacing.xs) {
             Text(kindTitle(block, tableNumber: tableNumber)).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
             Spacer()
+            if tableNumber != nil, let exportCSV = actions.exportCSV {
+                DaybookIconButton(systemName: "square.and.arrow.up", label: "content.table.csv.exportSaved", size: .inline) {
+                    exportCSV(baseline, block)
+                }.accessibilityIdentifier("content.table.csv.exportSaved")
+            }
             DaybookIconButton(systemName: "arrow.up", label: "content.move.up", size: .inline) {
                 move(block.id, offset: -1)
             }.disabled(readOnly || index == 0)
@@ -183,13 +196,14 @@ struct CoreDocumentTextInput: View {
     @Binding var text: String
     let placeholder: String
     var submit: () -> Void
+    var onMarkedTextChange: ((Bool) -> Void)?
     @State private var focused = false
     @State private var autocomplete = SyntaxAutocompleteState()
 
     var body: some View {
         DaybookInputShell(kind: .editor, focused: focused, leading: { EmptyView() }, field: {
             DaybookTextEditor(text: $text, focused: $focused, placeholder: placeholder,
-                autocomplete: autocomplete, availableTags: [], highlightsSyntax: false, onSubmit: submit)
+                autocomplete: autocomplete, availableTags: [], highlightsSyntax: false, onSubmit: submit, onMarkedTextChange: onMarkedTextChange)
         }, trailing: { EmptyView() })
     }
 }

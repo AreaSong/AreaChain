@@ -1,5 +1,6 @@
 import ApplicationCore
 import CoreContracts
+import CryptoKit
 import Domain
 import Foundation
 import Observation
@@ -22,7 +23,8 @@ private struct CoreResourcePending {
 /// 仅连接普通合成资料库端口；来源和暂存不是发布，明确回执才确认提交。
 @MainActor @Observable
 final class CoreResourceSession {
-    private var port: any ResourcePersistencePort
+    private var port: any ResourcePersistencePort { didSet { resourcePortGeneration = UUID() } }
+    private(set) var resourcePortGeneration = UUID()
     let library: LibraryID
     let commandBuffer: CoreCommandBuffer
     private let clock: () -> Date
@@ -109,6 +111,26 @@ final class CoreResourceSession {
         let value = try await Self.io { try port.openResourceVersion(reference) }
         guard value.content.reference == reference else { throw CoreResourceFailure.invalidInput }
         return value
+    }
+
+    func readTableCSV(_ reference: ContentVersionRef) async throws -> [[String]] {
+        try LibraryScope(library: library).validate(reference.object)
+        let port = self.port
+        return try await Self.io {
+            try Task.checkCancellation()
+            let input = try port.openResourceVersion(reference, maximumByteCount: DocumentTableCSV.maximumBytes)
+            guard input.content.reference == reference, input.source.byteCount == input.content.byteCount else {
+                throw ResourceValidation.corruptBytes
+            }
+            let count = input.content.byteCount
+            guard count <= DocumentTableCSV.maximumBytes else { throw ResourceValidation.byteBudget }
+            let bytes = try input.source.read(offset: 0, maximumByteCount: max(count, 1))
+            guard bytes.count == count, SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == input.content.digest else {
+                throw ResourceValidation.corruptBytes
+            }
+            try Task.checkCancellation()
+            return try DocumentTableCSV.decode(bytes)
+        }
     }
 
     func imageGalleryPage(after cursor: ObjectID, generation: UUID) async throws -> ResourcePage {

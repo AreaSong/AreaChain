@@ -19,9 +19,10 @@ enum CoreDocumentEditorError: Error { case pendingSubmission, mismatchedSubmissi
 final class CoreDocumentEditorSession {
     let id = UUID()
     private(set) var baseline: ContentDocument
-    private(set) var document: ContentDocument
+    private(set) var document: ContentDocument { didSet { editGeneration = UUID() } }
+    private(set) var editGeneration = UUID()
     private(set) var edits: [DocumentEdit] = []
-    private(set) var pending: CoreDocumentSubmission?
+    private(set) var pending: CoreDocumentSubmission? { didSet { editGeneration = UUID() } }
     private var previewRevision = ContentRevision.fresh()
     private var history: [[DocumentEdit]] = []
     private var future: [[DocumentEdit]] = []

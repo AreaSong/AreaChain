@@ -3,6 +3,24 @@ import CoreContracts
 import Domain
 import Foundation
 
+@MainActor enum CoreDocumentCommandTarget {
+    case draft(CoreDocumentEditorSession), task(TaskAggregateSnapshot), record(RecordAggregateSnapshot)
+
+    init(_ input: CoreDocumentCommandInput, workspace: CoreWorkspaceSession) throws {
+        if input.draft { self = .draft(try workspace.draftEditor(input.target, owner: input.owner)) }
+        else if input.owner == "task" { self = .task(try workspace.tasks.documentCommandTarget(input.target)) }
+        else { self = .record(try workspace.records.commandTarget(input.target)) }
+    }
+
+    var document: ContentDocument {
+        switch self {
+        case .draft(let editor): editor.document
+        case .task(let value): value.document
+        case .record(let value): value.document
+        }
+    }
+}
+
 /// 完整命令和按钮进入同一typed应用入口；草稿修改与持久提交由显式draft选项区分。
 @MainActor final class CoreDocumentAction: BaseAction, CoreCommandAction {
     let kind: CoreDocumentActionKind
@@ -30,36 +48,51 @@ import Foundation
         guard let workspace else { throw CoreContentFailure.invalidTarget }
         let input = try CoreDocumentCommandInput(step)
         let submitted = workspace.tasks.commandBuffer.capture(source)
-        let editor: CoreDocumentEditorSession
-        let task: TaskAggregateSnapshot?
-        let record: RecordAggregateSnapshot?
-        if input.draft {
-            editor = try workspace.draftEditor(input.target, owner: input.owner); task = nil; record = nil
-        } else if input.owner == "task" {
-            let value = try workspace.tasks.documentCommandTarget(input.target)
-            task = value; record = nil; editor = CoreDocumentEditorSession(value.document)
-        } else {
-            let value = try workspace.records.commandTarget(input.target)
-            record = value; task = nil; editor = CoreDocumentEditorSession(value.document)
+        if kind == .importCSV, !workspace.tasks.commandBuffer.matches(submitted) {
+            return .init(success: false, messageKey: "content.table.csv.changed")
         }
-        let operation = try input.operation(kind, document: editor.document, workspace: workspace)
-        let result: CoreCommandResult
-        if input.draft { result = invokeDraft(operation, editor: editor) }
-        else if let task {
+        let target = try CoreDocumentCommandTarget(input, workspace: workspace)
+        if kind == .importCSV {
+            let before = try input.beforeTableOrBlock(in: target.document)
+            return try beginImport(target, before: before, command: submitted) { try input.csvSource(in: workspace) }
+        }
+        let operation = try input.operation(kind, document: target.document, workspace: workspace)
+        return try apply(operation, target: target, command: submitted, workspace: workspace)
+    }
+
+    func beginImport(_ target: CoreDocumentCommandTarget, before: BodyBlockID? = nil, command: CoreCommandSubmission? = nil,
+                     source: () throws -> ContentVersionRef) throws -> CoreCommandResult {
+        guard kind == .importCSV, let workspace else { throw CoreContentFailure.invalidTarget }
+        return try workspace.tableImport.begin(target, before: before, command: command,
+            workspace: workspace, source: source) { [weak self, weak workspace] operation in
+            guard let self, let workspace else { throw CoreContentFailure.invalidTarget }
+            return try self.apply(operation, target: target, command: command, workspace: workspace)
+        }
+    }
+
+    private func apply(_ operation: CoreDocumentOperation, target: CoreDocumentCommandTarget,
+                       command: CoreCommandSubmission?, workspace: CoreWorkspaceSession) throws -> CoreCommandResult {
+        switch target {
+        case .draft(let editor):
+            let result = invokeDraft(operation, editor: editor)
+            if result.success, let command { workspace.tasks.commandBuffer.acknowledge(command) }
+            return result
+        case .task(let task):
+            guard let command else { throw CoreContentFailure.invalidTarget }
             guard ![.undoDraft, .redoDraft].contains(kind) else { throw CoreContentFailure.invalidTarget }
+            let editor = CoreDocumentEditorSession(task.document)
             try CoreDocumentOperations.apply(operation, to: editor)
             let submission = try editor.prepareSubmission()
             let success = workspace.tasks.invoke(.edit, input: .init(fields: ["title": task.definition.title],
                 target: task.occurrence.reference, snapshot: task, documentSubmission: submission,
-                origin: .command(source: source, submission: submitted)))
-            result = .init(success: success, messageKey: workspace.tasks.messageKey)
-        } else if let record {
+                origin: .command(source: command.source, submission: command)))
+            return .init(success: success, messageKey: workspace.tasks.messageKey)
+        case .record(let record):
+            guard let command else { throw CoreContentFailure.invalidTarget }
             guard ![.undoDraft, .redoDraft].contains(kind) else { throw CoreContentFailure.invalidTarget }
-            let success = workspace.records.documentCommand(record, operation: operation, command: submitted)
-            result = .init(success: success, messageKey: workspace.records.messageKey)
-        } else { throw CoreContentFailure.invalidTarget }
-        if input.draft, result.success { workspace.tasks.commandBuffer.acknowledge(submitted) }
-        return result
+            let success = workspace.records.documentCommand(record, operation: operation, command: command)
+            return .init(success: success, messageKey: workspace.records.messageKey)
+        }
     }
 
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
@@ -76,6 +109,7 @@ import Foundation
 
 extension StandardActionCatalog {
     static func coreDocumentActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreDocumentActionKind.allCases.map { CoreDocumentAction($0, workspace: workspace) }
+        CoreDocumentActionKind.allCases.filter { $0 != .importCSV || workspace.resources != nil }
+            .map { CoreDocumentAction($0, workspace: workspace) }
     }
 }

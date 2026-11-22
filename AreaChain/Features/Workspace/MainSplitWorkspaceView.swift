@@ -68,7 +68,7 @@ struct MainSplitWorkspaceView: View {
         .onChange(of: navigation.isInspectorPresented) { _, presented in
             if presented { activeInspectorFocus.beginPresentation() }
         }
-        .onDisappear { navigation.updateInspectorSpace(available: true) }
+        .onDisappear { coreWorkspace?.tableImport.cancel(); navigation.updateInspectorSpace(available: true) }
         .onChange(of: tags.filter { $0.deletedAt == nil }.map(\.id)) { _, ids in
             if let tagID = navigation.selectedTagID, !ids.contains(tagID) { navigation.selectedTagID = nil }
         }

@@ -390,12 +390,13 @@ extension TemporaryTaskStore: ContentSearchPort {
 }
 
 extension TemporaryTaskStore: ResourcePersistencePort {
-    public func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead {
+    public func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead { try openResourceVersion(reference, maximumByteCount: .max) }
+    public func openResourceVersion(_ reference: ContentVersionRef, maximumByteCount: Int) throws -> ResourceVersionRead {
         try validate(reference.object)
         return try ownedQueue.read { db in
             try validateAggregateRead(db)
             guard let version = try resourceVersion(reference, in: db) else { throw ResourceValidation.versionUnavailable }
-            return try resourceBytes.openVersion(version)
+            return try resourceBytes.openVersion(version, maximumByteCount: maximumByteCount)
         }
     }
     public func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead {

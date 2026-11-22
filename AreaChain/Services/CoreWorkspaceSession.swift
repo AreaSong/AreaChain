@@ -4,11 +4,6 @@ import CoreContracts
 import Domain
 import Observation
 
-struct CoreReferencePickerState {
-    let editorID: UUID
-    let replacing: BodyBlockID?
-}
-
 @MainActor @Observable
 final class CoreObjectPreview {
     let object: ObjectDocumentSnapshot
@@ -30,6 +25,7 @@ final class CoreWorkspaceSession {
     let imageEdits: CoreImageEditSession?
     let clipboard: CoreClipboardSession?
     let resourceDelivery: CoreResourceDeliverySession?
+    let tableImport = CoreDocumentTableImport()
     let imageViewer = CoreResourceImageSession()
     var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
@@ -219,7 +215,7 @@ final class CoreWorkspaceSession {
         tasks.reportFeedback(opened.location == nil ? "content.search.noBody" : "content.location.opened")
     }
 
-    func replaceObjectPort(_ port: any DocumentObjectPersistencePort) { objects = port }
+    func replaceObjectPort(_ port: any DocumentObjectPersistencePort) { tableImport.cancel(); objects = port }
 
     func draftEditor(_ word: CommandWord, owner: String) throws -> CoreDocumentEditorSession {
         if owner == "task" { return try tasks.documentDraftTarget(word).document }
@@ -267,16 +263,6 @@ final class CoreWorkspaceSession {
         return result.success
     }
 
-    func documentActions(_ editor: CoreDocumentEditorSession, save: @escaping () -> Void,
-                         discard: @escaping () -> Void) -> CoreDocumentEditorActions {
-        .init(apply: { [weak self] in self?.applyDocument($0, editor: editor) }, save: save, discard: discard,
-            insertReference: { [weak self] in self?.referencePicker = .init(editorID: editor.id, replacing: nil) },
-            changeReference: { [weak self] in self?.referencePicker = .init(editorID: editor.id, replacing: $0) },
-            openReference: { [weak self] in self?.open($0.target, position: .object) },
-            locate: { [weak self] in self?.open(.current(editor.document.owner.object), position: $0) },
-            referenceTitle: { [weak self] in self?.referenceTitles[$0.target.object] ?? "↗" })
-    }
-
     func cachedReferenceDisplayTitle(_ object: ObjectRef) -> String? { referenceTitles[object] }
     func referenceDisplayTitle(_ object: ObjectRef, refresh: Bool = false) -> String? {
         if !refresh, let title = referenceTitles[object] { return title }
@@ -299,6 +285,7 @@ final class CoreWorkspaceSession {
 
     func chooseReference(_ object: ObjectRef, fixed: Bool) {
         guard let picker = referencePicker, let editor = editor(picker.editorID) else { return }
+        if let context = picker.tableImport { chooseTableCSV(object, editor: editor, context: context); return }
         do {
             let target: ContentReference
             if let resource = try? resources?.readTarget(.reference(object)) {
@@ -373,7 +360,7 @@ final class CoreWorkspaceSession {
         if let capture, !capture.prepareToClose() { tasks.reportFeedback(capture.messageKey); return false }
         return true
     }
-    func finishClosing() { search?.cancel(); dismissPreview() }
+    func finishClosing() { tableImport.cancel(); search?.cancel(); dismissPreview() }
 
     private func invalidateResourcePreview() {
         cancelImageViewing()

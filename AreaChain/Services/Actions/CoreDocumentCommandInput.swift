@@ -35,6 +35,7 @@ struct CoreDocumentCommandInput {
             guard case .boolean(let value) = values["checked"] else { throw CoreContentFailure.invalidTarget }
             return .checklist(try block(), value)
         case .insertTable: return .insertTable(before: try beforeTableOrBlock(in: document))
+        case .importCSV: throw CoreContentFailure.invalidTarget
         case .setCell, .insertRow, .removeRow, .moveRow, .insertColumn, .removeColumn, .moveColumn:
             return try tableOperation(kind, in: document)
         case .insertReference: return .insertReference(try reference(workspace), before: try optionalBlock("before"))
@@ -71,15 +72,35 @@ struct CoreDocumentCommandInput {
         }
     }
 
-    @MainActor private func tableOrBlock(in document: ContentDocument) throws -> BodyBlockID {
+    @MainActor func tableOrBlock(in document: ContentDocument) throws -> BodyBlockID {
         try require(resolve("block", index: "table-index", in: CoreDocumentOperations.tableBlocks(in: document).map(\.id),
             BodyBlockID.init(rawValue:)))
     }
 
-    @MainActor private func beforeTableOrBlock(in document: ContentDocument) throws -> BodyBlockID? {
+    @MainActor func beforeTableOrBlock(in document: ContentDocument) throws -> BodyBlockID? {
         try resolve("before", index: "before-table-index", in: CoreDocumentOperations.tableBlocks(in: document).map(\.id),
             BodyBlockID.init(rawValue:))
     }
+
+    @MainActor func csvSource(in workspace: CoreWorkspaceSession) throws -> ContentVersionRef {
+        guard case .target(let word) = values["resource"], let resources = workspace.resources else { throw CoreContentFailure.invalidTarget }
+        let lookup: ResourceTargetLookup
+        switch try CommandTargetResolver.classify(word, in: .init(library: workspace.library)) {
+        case .current:
+            guard let object = resources.editing else { throw CoreContentFailure.invalidTarget }
+            lookup = .reference(object)
+        case .lookup(.definition(let object)): lookup = .reference(object)
+        case .lookup(.name(let name)): lookup = .name(name)
+        default: throw CoreContentFailure.invalidTarget
+        }
+        let snapshot = try resources.readTarget(lookup)
+        if let revision = try optionalUUID("version") {
+            return .init(object: snapshot.metadata.reference.object, contentRevision: .init(rawValue: revision))
+        }
+        return snapshot.content.reference
+    }
+
+    func csvName() throws -> String { try required("name") }
 
     private func resolve<ID>(_ idKey: String, index indexKey: String, in ids: @autoclosure () -> [ID],
                              _ makeID: (UUID) -> ID) throws -> ID? {

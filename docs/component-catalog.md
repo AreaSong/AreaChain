@@ -368,6 +368,14 @@
 
 显式HTML/RTF原格式归档继续复用上述观测/Session/动作/原页与资源journal，无新schema；Data不经String往返、不下载或执行HTML外链，不冒称可编辑转换，见[架构](architecture.md#剪贴板html与rtf原格式归档)。
 
+### 基础表格 CSV 交换
+
+| 入口 | 源码 | 当前复用与消费者 |
+|---|---|---|
+| 字面 CSV | [DocumentTableCSV.swift](../Packages/AreaChainCore/Sources/Domain/DocumentTableCSV.swift)、[ResourcePersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ResourcePersistencePort.swift) | 单一矩形文字编码、解码与处理预算。导入只从已发布资源读取固定版本 |
+| 统一动作及原页 | [CoreDocumentAction.swift](../AreaChain/Services/Actions/CoreDocumentAction.swift)、[CoreDocumentTableExportAction.swift](../AreaChain/Services/Actions/CoreDocumentTableExportAction.swift)、[CoreDocumentEditor.swift](../AreaChain/Features/Content/CoreDocumentEditor.swift)、[CoreReferencePickerView.swift](../AreaChain/Features/Content/CoreReferencePickerView.swift) | 事项说明和记录正文共用编辑器、草稿／持久提交及原资源选择器 |
+| 文件交付与恢复 | [CoreResourceDeliverySession.swift](../AreaChain/Services/CoreResourceDeliverySession.swift)、[CoreResourceDeliveryFiles.swift](../AreaChain/Services/CoreResourceDeliveryFiles.swift) | CSV、资源及图片共用交付协调。表格保存真实正文版本与块身份，导出和冲突恢复沿原受控目录 |
+
 ### Core 工作台装配
 
 | 入口 | 源码 | 当前复用与消费者 |

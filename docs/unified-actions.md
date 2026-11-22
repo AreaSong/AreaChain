@@ -104,6 +104,12 @@
 
 `/` 与问号帮助从已注册 CommandDeclaration 派生路径和参数，点候选只填文字，完整命令提交才执行。普通正文参数不能覆盖富结构；同对象脏稿拒正文/争同字段编辑命令，先保存或明确放弃，读取导航和其它对象不挡。恢复定位原本机请求，不要求创建已落库；原输入代次与请求身份保留到确定回执。当前只支持普通合成库，私密明确不支持；未接持久整组、收藏及完整查询语言/FTS或生产权限；资源后续限定接入见下节。入口与证据见[架构](architecture.md#原生事项的显式-qa-装配)与[本单元记录](redesign.md#记录与事项共用正文的原生验收)。
 
+### 基础表格 CSV 动作
+
+`/content table-import <事项或记录> --owner task|record --resource <资源名或 ID>` 直接导入一张表。`--version` 固定已有资源的内容版本，`--before` 和 `--before-table-index` 沿原插入锚点，`--draft` 仅改当前本机草稿。原编辑器的「导入 CSV 表格」经既有资源选择器调用同一动作，提交由原「保存」负责。
+
+`/content table-export <事项或记录> --owner task|record --table-index <序号> --name <文件名.csv>` 选择一张已保存的表，也可用 `--block`。原表格的「导出已保存表格」使用同一动作和安全文件名。发布到已装配的 `Exports` 后才确认成功。原交付的 `/delivery resolve`、`retry`、`cancel` 和 `abandon` 继续适用。中文路径用 `/正文 导入表格` 或 `/正文 导出表格`。见 [CSV 使用说明](usage.md#隔离-qa-中的基础表格-csv-交换)。
+
 ### 普通合成资源动作
 
 [CoreResourceActions.swift](../AreaChain/Services/Actions/CoreResourceActions.swift) 仅在显式资源QA装配向同一StandardActionCatalog/registry登记 `resource.import/update/edit/open/source/refresh/more/resolve/retry/abandon/draft-new/draft-save/draft-discard`，中英文声明共用帮助/补全与完整命令，页面不另写提交逻辑。import需要 `--source`，update接受名称/备注和可选来源；open可指定 `--version` 与PDF `--page`，source仅在显式ResourceSources根逐层核验文件。完整命令可直接执行，候选点击仍只填参数。正文引用目标 `--to-owner resource` 与只读 `content.open --owner resource` 沿既有统一动作扩展，不让资源成为可编辑ContentDocument。

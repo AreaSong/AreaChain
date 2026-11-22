@@ -18,10 +18,9 @@ struct CoreSearchLocationNativeTests {
         let first = try #require(f.workspace.preview)
         let initialAnchor = try anchor(first.document.id, in: host.window)
         let outerBefore = try #require(scrolls(of: initialAnchor).last)
-        let initialCell = try cellFrame(first.document.id, target: target, in: host.window)
-        let initialClip = outerBefore.contentView.convert(outerBefore.contentView.bounds, to: nil)
-        try #require(initialCell.width > 1 && initialCell.height > 1)
-        #expect(!initialCell.intersects(initialClip))
+        let initialID = CoreDocumentLocationReveal.cellIdentifier(first.document.id, block: target.block, row: target.row, column: target.column)
+        #expect(!SystemPageHost.identifiers(in: host.window).contains(initialID))
+        #expect(outerBefore.contentView.bounds.origin.y == 0)
         f.workspace.invokePreviewClose()
         try await SystemPageHost.settle(host.window)
         #expect(f.workspace.preview == nil && initialAnchor.window == nil)
@@ -63,6 +62,13 @@ struct CoreSearchLocationNativeTests {
         #expect(f.command("/content close"))
         #expect(f.search.isPresented && f.task.session.commandDraft == "ExactDeepCellMarker")
         #expect(!f.workspace.hasPreview)
+        #expect(f.workspace.open(.current(target.object), position: target.location.position))
+        try await SystemPageHost.settle(host.window)
+        #expect(f.workspace.open(.current(target.object), position: .object))
+        try await SystemPageHost.settle(host.window)
+        let reset = try #require(f.workspace.preview)
+        let resetID = CoreDocumentLocationReveal.cellIdentifier(reset.document.id, block: target.block, row: target.row, column: target.column)
+        #expect(!SystemPageHost.identifiers(in: host.window).contains(resetID))
     }
 
     private struct DeepTarget {

@@ -124,10 +124,12 @@ final class WorkspaceNavigation {
     var isShowingShellPreview: Bool = false
 
     // MARK: - Tab & Filter Navigation
+    private(set) var tabGeneration = UUID()
     var selectedTab: WorkspaceTab = .dashboard {
         didSet {
             isShowingShellPreview = false
             if oldValue != selectedTab {
+                tabGeneration = UUID()
                 invalidateInspectorContext()
                 if !preservingSearchPage { releasePageMemory(leaving: oldValue); searchPresentation = nil; navigationObject = nil }
             }

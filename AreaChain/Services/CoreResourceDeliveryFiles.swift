@@ -81,7 +81,7 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
 
     func write(_ id: UUID, name: String, payload: CoreResourceDeliveryPayload) throws -> CoreResourceDeliveryReceipt {
         lock.lock(); defer { lock.unlock() }
-        try validate(name); try validateRoot()
+        try Self.validateName(name); try validateRoot()
         guard payload.source.byteCount == payload.byteCount, payload.byteCount >= 0 else { throw CoreResourceDeliveryFailure.integrity }
         if let existing = intents[id] {
             guard existing.name == name, existing.count == payload.byteCount, existing.digest == payload.digest else {
@@ -200,7 +200,7 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
             throw CoreResourceDeliveryFailure.changed
         }
     }
-    private func validate(_ name: String) throws {
+    static func validateName(_ name: String) throws {
         guard !name.isEmpty, name.utf8.count <= 240, !name.hasPrefix("."), !name.contains("/"),
               !name.contains("\\"), !name.contains("\0") else { throw CoreResourceDeliveryFailure.invalidInput }
     }
