@@ -47,9 +47,10 @@ import Foundation
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace else { throw CoreContentFailure.invalidTarget }
         let input = try CoreDocumentCommandInput(step)
-        let submitted = workspace.tasks.commandBuffer.capture(source)
-        if kind == .importCSV, !workspace.tasks.commandBuffer.matches(submitted) {
-            return .init(success: false, messageKey: "content.table.csv.changed")
+        let buffer = workspace.tasks.commandBuffer, submitted = buffer.capture(source)
+        let changesReference = kind == .insertReference || kind == .replaceReference
+        if changesReference || kind == .importCSV, !buffer.matches(submitted) {
+            return .init(success: false, messageKey: kind == .importCSV ? "content.table.csv.changed" : "content.operation.failed")
         }
         let target = try CoreDocumentCommandTarget(input, workspace: workspace)
         if kind == .importCSV {
@@ -57,6 +58,7 @@ import Foundation
             return try beginImport(target, before: before, command: submitted) { try input.csvSource(in: workspace) }
         }
         let operation = try input.operation(kind, document: target.document, workspace: workspace)
+        if changesReference, !buffer.matches(submitted) { return .init(success: false, messageKey: "content.operation.failed") }
         return try apply(operation, target: target, command: submitted, workspace: workspace)
     }
 

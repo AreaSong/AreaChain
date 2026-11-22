@@ -84,6 +84,7 @@ import Observation
                         navigation: navigation, commandBuffer: buffer)
                     let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
                     let workspace = assembly.makeWorkspace(companions: .init(resources: resources, sourceReader: self.resourceSourceReader))
+                    workspace.installCollections(.init(port: opened.store, library: opened.library, commandBuffer: buffer))
                     try workspace.tasks.refresh()
                     guard workspace.records.refresh(), resources.refresh() else { throw CoreContentFailure.invalidTarget }
                     workspace.registry.register(StandardActionCatalog.ordinaryLibraryActions([.close], workspace: self))

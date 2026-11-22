@@ -142,6 +142,7 @@ private struct CoreCollectionIntent: Sendable {
             let old = try await Self.io { try port.readCollectionTarget(lookup) }
             try await self.qualify(old, deleted: false); try self.match(old, lookup: lookup); try self.clean(old.reference.object)
             let value = try self.replacement(old, title: title ?? old.title, members: members(old))
+            if let command, !self.buffer.matches(command) { throw CoreCollectionFailure.invalidInput }
             let intent = self.freeze(.replace(value, expectedRevision: old.reference.revision), expected: value,
                 changed: value != old, creator: nil, editor: self.drafts[old.reference.object].map { ($0.id, $0.title) }, command: command)
             _ = try await self.commit(intent)

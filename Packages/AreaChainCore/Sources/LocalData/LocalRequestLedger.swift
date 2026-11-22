@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -95,6 +95,7 @@ enum LocalRequestLedger {
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests")
         var committedCollectionRevisions = Set<ObjectRevisionRef>()
         var parentRequests: [TaskParentRequestRecord] = []
+        var bookmarkHistory: [ObjectRef: [BookmarkStoredResult]] = [:]
         while let row = try cursor.next() {
             try cancellation?.check()
             switch row["kind"] as String {
@@ -120,6 +121,10 @@ enum LocalRequestLedger {
                 try CollectionStoreValidation.validateHistoryRoot(record.output.reference.object, kind: "collection", in: db)
                 try CollectionStoreValidation.validateTargets(record.output, in: db, scope: scope)
                 if let baseline = record.baseline { try CollectionStoreValidation.validateTargets(baseline, in: db, scope: scope) }
+            case "bookmark":
+                let result = try BookmarkRequestRecord.decode(row, scope: scope), object = result.output.reference.object
+                try CollectionStoreValidation.validateHistoryRoot(object, kind: "bookmark", in: db)
+                bookmarkHistory[object, default: []].append(result)
             case "ocr":
                 let record = try OCRRequestRecord(row: row, scope: scope)
                 try OCRStoreValidation.validateHistory(record, in: db, scope: scope)
@@ -127,5 +132,6 @@ enum LocalRequestLedger {
             }
         }
         try TaskParentHistory.validate(parentRequests, in: db, scope: scope, cancellation: cancellation)
+        try BookmarkStoreRows.validateHeads(bookmarkHistory, in: db, scope: scope, cancellation: cancellation)
     }
 }

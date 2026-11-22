@@ -27,7 +27,7 @@ enum CoreSearchOperation: String, CaseIterable {
         if self == .query { parameters.append(.init(key: "text", type: .text, required: true, positional: true)) }
         if self == .open {
             parameters = [.init(key: "target", type: .target, required: true, positional: true),
-                .init(key: "title", type: .boolean), .init(key: "block", type: .text),
+                .init(key: "title", type: .boolean), .init(key: "url", type: .boolean), .init(key: "notes", type: .boolean), .init(key: "block", type: .text),
                 .init(key: "row", type: .text), .init(key: "column", type: .text)]
         }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(

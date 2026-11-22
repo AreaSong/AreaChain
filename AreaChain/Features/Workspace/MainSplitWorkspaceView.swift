@@ -313,7 +313,7 @@ struct MainSplitWorkspaceView: View {
                 GanttStandaloneView()
             case .diary:
                 DiaryStandaloneView(vault: hostContext?.vault)
-            case .collections: CoreCollectionsPage.unavailable
+            case .collections, .bookmarks: CoreCollectionsPage.unavailable
             case .attachments:
                 AttachmentBrowserPage()
             case .clipboard:

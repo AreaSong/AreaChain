@@ -75,7 +75,7 @@ enum CoreDocumentActionKind: String, CaseIterable {
         if self == .importCSV { parameters += [.init(key: "resource", type: .target, required: true), .init(key: "version", type: .text)] }
         if [.insertReference, .replaceReference].contains(self) {
             parameters += [.init(key: "to", type: .target, required: true),
-                           .init(key: "to-owner", type: .choice(["task", "record", "resource"]), required: true),
+                           .init(key: "to-owner", type: .choice(["task", "record", "resource", "bookmark"]), required: true),
                            .init(key: "version", type: .text)]
         }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(paths: [["content", command], ["正文", chinese]],

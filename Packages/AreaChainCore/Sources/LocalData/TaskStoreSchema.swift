@@ -6,12 +6,12 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 17
+    static let format = 18
     static let statements = [
         "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
         """
         CREATE TABLE objects (
-            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection')),
+            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection', 'bookmark')),
             PRIMARY KEY(library, object), UNIQUE(library, object, kind), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """
@@ -76,7 +76,7 @@ enum TaskStoreSchema {
         """
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection', 'taskParent')),
+            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection', 'taskParent', 'bookmark')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -148,14 +148,19 @@ enum TaskStoreSchema {
         """
         CREATE TABLE collection_members (
             library TEXT NOT NULL, collection TEXT NOT NULL, member TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
-            target_kind TEXT NOT NULL CHECK(target_kind IN ('task','record','resource')), target_object TEXT NOT NULL, target_version TEXT,
+            target_kind TEXT NOT NULL CHECK(target_kind IN ('task','record','resource','bookmark')), target_object TEXT NOT NULL, target_version TEXT,
             PRIMARY KEY(library,collection,member), UNIQUE(library,collection,ordinal),
             CHECK(target_kind = 'resource' OR target_version IS NULL),
             FOREIGN KEY(library,collection) REFERENCES collections(library,object),
             FOREIGN KEY(library,target_object,target_kind) REFERENCES objects(library,object,kind),
             FOREIGN KEY(library,target_object,target_version) REFERENCES resource_versions(library,object,revision))
+        """,
         """
-
+        CREATE TABLE bookmarks (
+            library TEXT NOT NULL, object TEXT NOT NULL, revision TEXT NOT NULL, recycled INTEGER NOT NULL CHECK(recycled IN (0,1)),
+            payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
+            FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
+        """
     ]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
@@ -178,12 +183,14 @@ enum TaskStoreSchema {
         try validateRelations(db, scope: scope, cancellation: cancellation)
     }
 
+    static let tableNames: Set<String> = ["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
+                                         "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
+                                         "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members",
+                                         "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"]
+
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-        guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
-                                 "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
-                                 "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members",
-                                 "occurrence_revisions", "task_parent_state", "task_parent_links"]),
+        guard Set(tables) == tableNames,
               try Int.fetchOne(db, sql: "PRAGMA user_version") == format,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
               try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == format else { throw TaskPersistenceError.unsupportedStore }
@@ -219,7 +226,8 @@ enum TaskStoreSchema {
                     (o.kind = 'record' AND (NOT EXISTS (SELECT 1 FROM records r WHERE r.library=o.library AND r.object=o.object) OR
                         NOT EXISTS (SELECT 1 FROM documents d WHERE d.library=o.library AND d.object=o.object AND d.kind='record'))) OR
                     (o.kind = 'resource' AND NOT EXISTS (SELECT 1 FROM resources r WHERE r.library=o.library AND r.object=o.object)) OR
-                    (o.kind = 'collection' AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.library=o.library AND c.object=o.object))
+                    (o.kind = 'collection' AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.library=o.library AND c.object=o.object)) OR
+                    (o.kind = 'bookmark' AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.library=o.library AND b.object=o.object))
                 LIMIT 1
                 """) == nil else { throw TaskPersistenceError.corruptRecord }
             try validateDocuments(db, cancellation: cancellation)
@@ -245,6 +253,7 @@ enum TaskStoreSchema {
             UNION ALL SELECT library, object FROM documents UNION ALL SELECT library, object FROM records
             UNION ALL SELECT library, object FROM resources UNION ALL SELECT library, object FROM resource_versions
             UNION ALL SELECT library, object FROM collections
+            UNION ALL SELECT library, object FROM bookmarks
             """)
         while let row = try cursor.next() {
             try cancellation?.check()

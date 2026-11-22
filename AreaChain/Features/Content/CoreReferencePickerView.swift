@@ -25,6 +25,7 @@ struct CoreReferencePickerView: View {
                         DaybookDivider()
                         tasks
                         if workspace.resources != nil { DaybookDivider(); resources }
+                        if workspace.bookmarks != nil { DaybookDivider(); bookmarks }
                     }
                 }
             }
@@ -43,6 +44,7 @@ struct CoreReferencePickerView: View {
             if workspace.tasks.planDayQuery != nil {
                 workspace.tasks.invoke(.refresh, input: .init(listScope: .references))
             }
+            if workspace.bookmarks != nil { _ = workspace.invokeBookmark(.refresh, input: .init(references: true)) }
         }
     }
 
@@ -114,7 +116,22 @@ struct CoreReferencePickerView: View {
         return workspace.tasks.items.filter { seen.insert($0.definition.reference.object).inserted }
     }
 
-    private func candidate(_ object: ObjectRef, title: String, subtitle: String?, icon: String) -> some View {
+    @ViewBuilder private var bookmarks: some View {
+        if let bookmarks = workspace.bookmarks {
+            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                DaybookSectionHeader(title: "bookmarks.title", icon: "bookmark", count: bookmarks.referenceItems.count)
+                ForEach(bookmarks.referenceItems, id: \.reference.object) { value in
+                    candidate(value.reference.object, title: value.displayTitle, subtitle: nil, icon: "bookmark", currentOnly: true)
+                }
+                if bookmarks.referenceNext != nil {
+                    Button("core.task.more") { _ = workspace.invokeBookmark(.more, input: .init(references: true)) }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+            }
+        }
+    }
+
+    private func candidate(_ object: ObjectRef, title: String, subtitle: String?, icon: String, currentOnly: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             HStack(alignment: .top, spacing: DaybookSpacing.sm) {
                 Image(systemName: icon).accessibilityHidden(true)
@@ -133,7 +150,7 @@ struct CoreReferencePickerView: View {
                 } else {
                     Button("content.reference.current") { workspace.chooseReference(object, fixed: false) }
                         .accessibilityIdentifier("content.reference.current." + object.object.rawValue.uuidString)
-                    Button("content.reference.fixed") { workspace.chooseReference(object, fixed: true) }
+                    if !currentOnly { Button("content.reference.fixed") { workspace.chooseReference(object, fixed: true) } }
                 }
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))

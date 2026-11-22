@@ -23,7 +23,7 @@ enum CoreObjectOperation: String, CaseIterable {
         .init(contract: .init(id: rawValue, version: 1), syntax: .init(
             paths: [["content", english], ["正文", chinese]],
             parameters: self == .close ? [] : [.init(key: "target", type: .target, required: true, positional: true),
-                .init(key: "owner", type: .choice(["task", "record", "resource"]), required: true),
+                .init(key: "owner", type: .choice(["task", "record", "resource", "bookmark"]), required: true),
                 .init(key: "version", type: .text), .init(key: "block", type: .text),
                 .init(key: "row", type: .text), .init(key: "column", type: .text)], input: .none, output: .none))
     }
@@ -63,6 +63,8 @@ enum CoreObjectOperation: String, CaseIterable {
         }
         guard case .target(let word) = step.parameters["target"]?.first,
               case .choice(let owner) = step.parameters["owner"]?.first else { throw CoreContentFailure.invalidTarget }
+        let buffer = workspace.tasks.commandBuffer, submitted = buffer.capture(source)
+        guard buffer.matches(submitted) else { throw CoreContentFailure.invalidTarget }
         let object = try workspace.objectTarget(word, owner: owner)
         func uuid(_ name: String) throws -> UUID? {
             guard let item = step.parameters[name]?.first else { return nil }
@@ -76,7 +78,7 @@ enum CoreObjectOperation: String, CaseIterable {
         else if block == nil, row == nil, column == nil { position = .object }
         else { throw CoreContentFailure.invalidTarget }
         let reference: ContentReference = version.map { .fixed(.init(object: object, contentRevision: .init(rawValue: $0))) } ?? .current(object)
-        let submitted = workspace.tasks.commandBuffer.capture(source)
+        guard buffer.matches(submitted) else { throw CoreContentFailure.invalidTarget }
         let success = workspace.open(reference, position: position, command: submitted)
         if success { workspace.tasks.commandBuffer.acknowledge(submitted) }
         return .init(success: success, messageKey: workspace.messageKey)

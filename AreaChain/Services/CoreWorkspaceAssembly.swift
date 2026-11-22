@@ -33,6 +33,10 @@ struct CoreWorkspaceAssembly {
             resources: companions.resources, resourceSourceReader: companions.sourceReader, ocr: companions.ocr,
             capture: companions.capture, imageEdits: companions.imageEdits, resourceDelivery: companions.delivery,
             clipboard: companions.clipboard)
+        if let port = objects as? any BookmarkPersistencePort {
+            workspace.bookmarks = .init(port: port, library: tasks.library, buffer: tasks.commandBuffer)
+            workspace.registry.register(CoreBookmarkOperation.allCases.map { CoreBookmarkAction($0, workspace: workspace) })
+        }
         if let preferences {
             tasks.registry.register(StandardActionCatalog.coreAppearanceLanguageActions(preferences: preferences,
                 registry: tasks.registry, commandBuffer: tasks.commandBuffer))

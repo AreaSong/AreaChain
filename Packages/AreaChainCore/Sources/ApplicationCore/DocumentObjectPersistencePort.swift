@@ -24,6 +24,7 @@ public enum DocumentObjectReadError: Error, Equatable, Sendable { case missingOb
 public enum ContentObjectRead: Equatable, Sendable {
     case document(LocatedDocumentSnapshot)
     case resource(ResourceRead)
+    case bookmark(BookmarkSnapshot)
 }
 
 public protocol DocumentObjectPersistencePort: Sendable {

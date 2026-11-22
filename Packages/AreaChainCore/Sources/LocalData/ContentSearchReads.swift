@@ -10,6 +10,7 @@ private struct SearchObjectValue {
     let title: String?
     let document: ContentDocument?
     var resource: ResourceSnapshot?
+    var bookmark: BookmarkSnapshot?
 }
 
 extension TemporaryTaskStore {
@@ -21,7 +22,8 @@ extension TemporaryTaskStore {
         do {
             let cursor = try Row.fetchCursor(db, sql: """
                 SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c ON c.library=o.library AND c.object=o.object
-                WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) ORDER BY o.object
+                LEFT JOIN bookmarks b ON b.library=o.library AND b.object=o.object
+                WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0) ORDER BY o.object
                 """,
                                             arguments: [scope.library.rawValue.uuidString])
             while let row = try cursor.next() {
@@ -31,6 +33,7 @@ extension TemporaryTaskStore {
                 guard let value = try searchObject(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
                 let hit: ContentSearchHit?
                 if let resource = value.resource { hit = resourceHit(resource, query: request.query) }
+                else if let bookmark = value.bookmark { hit = bookmarkHit(bookmark, query: request.query) }
                 else { hit = try ContentSearchMatching.hit(object: value.revision, kind: value.kind, title: value.title,
                     document: value.document, query: request.query, cancellation: cancellation) }
                 scanned += 1
@@ -58,6 +61,10 @@ extension TemporaryTaskStore {
             return try .init(hit: hit, location: nil,
                 resource: .init(snapshot: resource, content: resource.content, bytes: bytes.read(resource.content)))
         }
+        if let bookmark = value.bookmark {
+            guard bookmarkHit(bookmark, query: snapshot.query) == hit else { throw ContentSearchError.staleHit }
+            return .init(hit: hit, location: nil, bookmark: bookmark)
+        }
         guard let document = value.document else {
             guard location == .title, value.kind == .task || value.kind == .collection else { throw ContentSearchError.staleHit }
             return .init(hit: hit, location: nil)
@@ -65,7 +72,7 @@ extension TemporaryTaskStore {
         let position: BodyLocation.Position
         switch location {
         case .title: position = .object
-        case .notes: throw ContentSearchError.invalidLocation
+        case .notes, .url: throw ContentSearchError.invalidLocation
         case .body(let body):
             guard body.owner == object, document.contains(body) else { throw ContentSearchError.staleHit }
             position = body.position
@@ -91,6 +98,11 @@ extension TemporaryTaskStore {
                 throw ContentSearchError.staleHit
             }
             return .init(revision: value.reference, kind: .collection, title: value.title, document: nil)
+        case "bookmark":
+            guard let value = try BookmarkStoreRows.read(reference, in: db, scope: scope), !value.isRecycled else {
+                throw ContentSearchError.staleHit
+            }
+            return .init(revision: value.reference, kind: .bookmark, title: value.title, document: nil, bookmark: value)
         case nil: return nil
         default: throw TaskPersistenceError.corruptRecord
         }
@@ -104,6 +116,16 @@ extension TemporaryTaskStore {
         let preview = locations.first == .title ? value.metadata.name : value.metadata.notes
         return .init(object: value.metadata.reference, kind: .resource, title: value.metadata.name, documentVersion: nil,
             locations: locations, preview: String(preview.prefix(160)), resourceVersion: value.content.reference)
+    }
+
+    private func bookmarkHit(_ value: BookmarkSnapshot, query: ContentSearchQuery) -> ContentSearchHit? {
+        var locations: [ContentSearchLocation] = []
+        if let title = value.title, ContentSearchMatching.contains(title, query: query) { locations.append(.title) }
+        if ContentSearchMatching.contains(value.url, query: query) { locations.append(.url) }
+        if ContentSearchMatching.contains(value.notes, query: query) { locations.append(.notes) }
+        guard !locations.isEmpty else { return nil }
+        return .init(object: value.reference, kind: .bookmark, title: value.title, documentVersion: nil,
+            locations: locations, preview: String(value.displayTitle.prefix(160)))
     }
 
     private func searchReference(_ row: Row) throws -> ObjectRef {

@@ -11,6 +11,7 @@ enum WorkspaceTab: String, CaseIterable, Identifiable {
     case diary
     case attachments
     case collections
+    case bookmarks
     case clipboard
     case tags
     case privacy
@@ -36,6 +37,7 @@ enum WorkspaceTab: String, CaseIterable, Identifiable {
         case .gantt: "window.gantt"
         case .diary: "window.diary"
         case .collections: "collections.title"
+        case .bookmarks: "bookmarks.title"
         case .attachments: "window.attachments"
         case .clipboard: "window.clipboard"
         case .tags: "tab.tags"
@@ -59,6 +61,7 @@ enum WorkspaceTab: String, CaseIterable, Identifiable {
         case .gantt: return "chart.bar.xaxis"
         case .diary: return "note.text"
         case .collections: return "folder"
+        case .bookmarks: return "bookmark"
         case .attachments: return "paperclip"
         case .clipboard: return "doc.on.clipboard"
         case .tags: return "tag"

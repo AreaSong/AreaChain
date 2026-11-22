@@ -25,6 +25,15 @@ extension TemporaryTaskStore {
                 reference.contentRevision.rawValue.uuidString]) else { return nil }
         return try ResourceStoreValidation.version(row, scope: scope)
     }
+    func resourceRead(_ reference: ContentReference, bytes: ResourceByteStore, in db: Database) throws -> ResourceRead {
+        guard let snapshot = try resource(reference.object, in: db) else { throw DocumentObjectReadError.missingObject }
+        let content: ResourceContentVersion
+        if case .fixed(let version) = reference {
+            guard let value = try resourceVersion(version, in: db) else { throw ResourceValidation.versionUnavailable }
+            content = value
+        } else { content = snapshot.content }
+        return try .init(snapshot: snapshot, content: content, bytes: bytes.read(content))
+    }
     func resourceTarget(_ lookup: ResourceTargetLookup, in db: Database) throws -> ResourceSnapshot {
         switch lookup {
         case .reference(let reference):

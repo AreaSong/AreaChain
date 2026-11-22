@@ -21,7 +21,7 @@ extension WorkspaceNavigation {
                 page = .schedule(.init(lowerBound: days.first ?? today, upperBound: days.last ?? today))
             case .quadrant: page = .quadrants(dayKey: inspectingDayKey, selection: nil)
             case .diary: page = .diaries(tagID: filters.diary.tagID)
-            case .collections: throw WorkspaceQueryContextFailure.unavailablePage
+            case .collections, .bookmarks: throw WorkspaceQueryContextFailure.unavailablePage
             case .attachments: page = .images
             case .clipboard: page = .clipboard
             case .tags: page = .tags

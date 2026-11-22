@@ -141,6 +141,14 @@ final class CollectionRestorationTests: XCTestCase {
     }
 
     func testSchemaSixteenWithExistingCollectionAndJournalRejectsWithoutWriting() throws {
+        try assertLegacyCollectionsRejectedWithoutWriting(format: 16)
+    }
+
+    func testSchemaSeventeenWithExistingCollectionAndJournalRejectsWithoutWriting() throws {
+        try assertLegacyCollectionsRejectedWithoutWriting(format: 17)
+    }
+
+    private func assertLegacyCollectionsRejectedWithoutWriting(format: Int) throws {
         let fixture = try TaskStoreExamples()
         var configuration = Configuration(); configuration.journalMode = .wal
         let legacy = try DatabaseQueue(path: fixture.url.path, configuration: configuration)
@@ -150,10 +158,13 @@ final class CollectionRestorationTests: XCTestCase {
         let entry = try stored(.create(original), from: nil)
         try legacy.write { db in
             // 17 只增加请求变体，DDL 除原格式标记外仍是 16。
-            let oldScope = "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 16))"
-            for sql in [oldScope] + TaskStoreSchema.statements.dropFirst() { try db.execute(sql: sql) }
-            try db.execute(sql: "PRAGMA user_version=16")
-            try db.execute(sql: "INSERT INTO store_scope(library,format) VALUES (?,16)", arguments: [library])
+            let oldScope = "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))"
+            let oldTables = TaskStoreSchema.statements.dropFirst().filter { !$0.contains("CREATE TABLE bookmarks") }.map {
+                $0.replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
+            }
+            for sql in [oldScope] + oldTables { try db.execute(sql: sql) }
+            try db.execute(sql: "PRAGMA user_version=\(format)")
+            try db.execute(sql: "INSERT INTO store_scope(library,format) VALUES (?,?)", arguments: [library, format])
             let revision = ObjectRevision.fresh().rawValue.uuidString
             try db.execute(sql: "INSERT INTO task_parent_state(library,initial_revision,revision) VALUES (?,?,?)",
                 arguments: [library, revision, revision])
@@ -168,7 +179,7 @@ final class CollectionRestorationTests: XCTestCase {
         let before = try CandidateFileBytes(fixture.url)
         XCTAssertThrowsError(try fixture.open()) { XCTAssertEqual($0 as? TaskPersistenceError, .unsupportedStore) }
         XCTAssertEqual(try CandidateFileBytes(fixture.url), before)
-        XCTAssertEqual(try legacy.read { try Int.fetchOne($0, sql: "PRAGMA user_version") }, 16)
+        XCTAssertEqual(try legacy.read { try Int.fetchOne($0, sql: "PRAGMA user_version") }, format)
         XCTAssertEqual(try legacy.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM collections") }, 1)
     }
 

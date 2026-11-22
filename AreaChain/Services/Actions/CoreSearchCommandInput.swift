@@ -6,13 +6,16 @@ import Foundation
 @MainActor struct CoreSearchCommandInput {
     let value: CoreSearchActionInput
     init(_ step: BoundCommandStep, workspace: CoreWorkspaceSession) throws {
-        var input = CoreSearchActionInput(), block: UUID?, row: UUID?, column: UUID?, title = false
+        var input = CoreSearchActionInput(), block: UUID?, row: UUID?, column: UUID?
+        var metadata: [ContentSearchLocation] = []
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreContentFailure.invalidTarget }
             switch (key, values[0]) {
             case ("text", .text(let text)): input.text = text
             case ("target", .target(let word)): input.object = try Self.target(word, workspace: workspace)
-            case ("title", .boolean(let checked)): title = checked
+            case ("title", .boolean(let checked)): if checked { metadata.append(.title) }
+            case ("url", .boolean(let checked)): if checked { metadata.append(.url) }
+            case ("notes", .boolean(let checked)): if checked { metadata.append(.notes) }
             case ("block", .text(let text)): block = try Self.uuid(text)
             case ("row", .text(let text)): row = try Self.uuid(text)
             case ("column", .text(let text)): column = try Self.uuid(text)
@@ -20,9 +23,9 @@ import Foundation
             }
         }
         if let object = input.object {
-            if title {
-                guard block == nil, row == nil, column == nil else { throw CoreContentFailure.invalidTarget }
-                input.location = .title
+            if let location = metadata.first {
+                guard metadata.count == 1, block == nil, row == nil, column == nil else { throw CoreContentFailure.invalidTarget }
+                input.location = location
             } else if let block, let row, let column {
                 input.location = .body(.init(owner: object, position: .tableCell(block: .init(rawValue: block),
                     row: .init(rawValue: row), column: .init(rawValue: column))))

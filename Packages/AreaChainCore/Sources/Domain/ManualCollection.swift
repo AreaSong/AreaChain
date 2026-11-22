@@ -9,10 +9,10 @@ public enum CollectionValidation: Error, Equatable, Sendable {
 }
 /// 首个手动集合只引用已有对象；类型不是访问资格，不复制源正文或资源。
 public enum CollectionMemberTarget: Hashable, Sendable {
-    case task(ObjectRef), record(ObjectRef), resource(ContentReference)
+    case task(ObjectRef), record(ObjectRef), resource(ContentReference), bookmark(ObjectRef)
     public var reference: ContentReference {
         switch self {
-        case .task(let object), .record(let object): .current(object)
+        case .task(let object), .record(let object), .bookmark(let object): .current(object)
         case .resource(let value): value
         }
     }

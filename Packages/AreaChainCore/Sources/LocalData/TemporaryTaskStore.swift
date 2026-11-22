@@ -16,11 +16,10 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     let ocrStore: OCRLocalStore
     private let resourceOutputs: ResourceOutputJournalStore
     private let releaseAfterClose: (@Sendable () -> Void)?
-    var fileBatchStore: FileImportBatchStore {
-        .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs)
-    }
+    var fileBatchStore: FileImportBatchStore { .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs) }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
     var collectionStore: CollectionLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
+    var bookmarkStore: BookmarkLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
@@ -400,10 +399,10 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         }
     }
     public func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead {
-        do { if try readResource(reference.object) != nil {
-            guard position == .object else { throw DocumentObjectReadError.missingLocation }; return .resource(try openResource(reference))
-        } } catch DocumentPersistenceError.wrongOwnerKind { /* 正文对象交原定位端口，不伪造成资源。 */ }
-        return .document(try readLocation(reference, position: position))
+        try validate(reference.object)
+        return try ownedQueue.read { db in
+            try validateAggregateRead(db); return try contentObject(reference, position: position, bytes: resourceBytes, in: db)
+        }
     }
     public func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion {
         let expected = try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input, expected: expected)
@@ -437,12 +436,7 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         try validate(reference.object)
         return try ownedQueue.read { db in
             try validateAggregateRead(db)
-            guard let snapshot = try resource(reference.object, in: db) else { throw DocumentObjectReadError.missingObject }
-            let content: ResourceContentVersion
-            if case .fixed(let version) = reference {
-                guard let value = try resourceVersion(version, in: db) else { throw ResourceValidation.versionUnavailable }; content = value
-            } else { content = snapshot.content }
-            return try .init(snapshot: snapshot, content: content, bytes: resourceBytes.read(content))
+            return try resourceRead(reference, bytes: resourceBytes, in: db)
         }
     }
     public func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {

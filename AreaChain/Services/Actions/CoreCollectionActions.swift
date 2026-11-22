@@ -33,7 +33,7 @@ enum CoreCollectionOperation: String, CaseIterable {
         }
         if self == .create || self == .rename { parameters.append(.init(key: "title", type: .text, required: true)) }
         if self == .add {
-            parameters += [.init(key: "kind", type: .choice(["task", "record", "resource"]), required: true),
+            parameters += [.init(key: "kind", type: .choice(["task", "record", "resource", "bookmark"]), required: true),
                 .init(key: "member", type: .target, required: true), .init(key: "version", type: .text)]
         }
         if [.remove, .move, .openMember].contains(self) { parameters.append(.init(key: "member", type: .text, required: true)) }
@@ -143,6 +143,8 @@ struct CoreCollectionActionInput {
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace, let collections = workspace.collections else { throw CoreCollectionFailure.invalidInput }
+        let buffer = workspace.tasks.commandBuffer, submitted = buffer.capture(source)
+        guard buffer.matches(submitted) else { throw CoreCollectionFailure.invalidInput }
         var fields: [String: String] = [:], targets: [String: CommandWord] = [:]
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreCollectionFailure.invalidInput }
@@ -170,7 +172,8 @@ struct CoreCollectionActionInput {
             guard let id = UUID(uuidString: raw), let invocation = UUID(uuidString: invocation) else { throw CoreCollectionFailure.invalidInput }
             input.request = .init(library: workspace.library, invocation: .init(rawValue: invocation), request: .init(rawValue: id))
         }
-        return invoke(input, command: workspace.tasks.commandBuffer.capture(source))
+        guard buffer.matches(submitted) else { throw CoreCollectionFailure.invalidInput }
+        return invoke(input, command: submitted)
     }
     static func lookup(_ word: CommandWord, collections: CoreCollectionsSession) throws -> CollectionTargetLookup {
         switch try CommandTargetResolver.classify(word, in: .init(library: collections.library)) {
@@ -222,6 +225,8 @@ extension CoreWorkspaceSession {
             guard tasks.invoke(.open, input: .init(snapshot: value)) else { throw CoreCollectionFailure.invalidInput }
         case .record(let object):
             guard invokeRecord(.open, input: .init(target: object)) else { throw CoreCollectionFailure.invalidInput }
+        case .bookmark(let object):
+            guard open(.current(object), position: .object, command: command) else { throw CoreCollectionFailure.invalidInput }
         case .resource(let ref):
             guard resources != nil else { throw CoreCollectionFailure.invalidInput }
             startResourcePreview(ref, command: command); return false
@@ -242,9 +247,11 @@ extension CoreWorkspaceSession {
         case .definition(let object):
             if kind == "record", version == nil { return try .record(records.readTarget(.reference(object)).metadata.reference.object) }
             if kind == "resource" { return try resourceMember(.reference(object), version: version) }
+            if kind == "bookmark", version == nil { return try .bookmark(currentBookmark(object).reference.object) }
         case .name(let name):
             if kind == "record", version == nil { return try .record(records.readTarget(.name(name)).metadata.reference.object) }
             if kind == "resource" { return try resourceMember(.name(name), version: version) }
+            if kind == "bookmark", version == nil, let bookmarks { return try .bookmark(bookmarks.activeTarget(.name(name)).reference.object) }
         case .occurrence: break
         }
         throw CoreCollectionFailure.invalidInput

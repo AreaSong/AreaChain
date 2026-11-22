@@ -72,6 +72,7 @@ extension WorkspaceTab {
     var helpKeyName: String? {
         switch self {
         case .collections: "collections.scope"
+        case .bookmarks: "bookmarks.scope"
         case .tags: "tags.page.subtitle"
         case .diary: "diary.page.subtitle"
         case .clipboard: "clipboard.subtitle"

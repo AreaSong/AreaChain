@@ -47,6 +47,7 @@ private struct Member: Codable {
         switch value.target {
         case .task: kind = "task"; version = nil
         case .record: kind = "record"; version = nil
+        case .bookmark: kind = "bookmark"; version = nil
         case .resource(let reference):
             kind = "resource"; if case .fixed(let value) = reference { version = value.contentRevision.rawValue.uuidString } else { version = nil }
         }
@@ -56,6 +57,7 @@ private struct Member: Codable {
         switch kind {
         case "task": guard version == nil else { throw TaskPersistenceError.corruptRecord }; target = .task(object)
         case "record": guard version == nil else { throw TaskPersistenceError.corruptRecord }; target = .record(object)
+        case "bookmark": guard version == nil else { throw TaskPersistenceError.corruptRecord }; target = .bookmark(object)
         case "resource":
             if let version { target = try .resource(.fixed(.init(object: object, contentRevision: .init(rawValue: StoreCoding.uuid(version))))) }
             else { target = .resource(.current(object)) }

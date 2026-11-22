@@ -102,13 +102,19 @@
 - `search query/next/open/cancel/clear` 与 `搜索 查询/下一页/打开/取消/清空` 共用CoreSearchAction。普通文字查询当前库Task+Record自身标题/结构正文，结果按对象合并位置；分页只切该次冻结结果。open可用明确id或完整当前结果中唯一标题，partial不按名称猜唯一；可明确title/block/row/column位置。旧UI来源不影响新查询，控制动作只消费自己的输入；content.close从搜索预览回原query/结果。
 
 
-`/` 与问号帮助从已注册 CommandDeclaration 派生路径和参数，点候选只填文字，完整命令提交才执行。普通正文参数不能覆盖富结构；同对象脏稿拒正文/争同字段编辑命令，先保存或明确放弃，读取导航和其它对象不挡。恢复定位原本机请求，不要求创建已落库；原输入代次与请求身份保留到确定回执。当前只支持普通合成库，私密明确不支持；未接持久整组、收藏及完整查询语言/FTS或生产权限；资源后续限定接入见下节。入口与证据见[架构](architecture.md#原生事项的显式-qa-装配)与[本单元记录](redesign.md#记录与事项共用正文的原生验收)。
+`/` 与问号帮助从已注册 CommandDeclaration 派生路径和参数，点候选只填文字，完整命令提交才执行。普通正文参数不能覆盖富结构；同对象脏稿拒正文/争同字段编辑命令，先保存或明确放弃，读取导航和其它对象不挡。恢复定位原本机请求，不要求创建已落库；原输入代次与请求身份保留到确定回执。当前只支持普通合成库，私密明确不支持；本节历史验收未接持久整组、完整查询语言/FTS或生产权限，收藏见下节；资源后续限定接入见下节。入口与证据见[架构](architecture.md#原生事项的显式-qa-装配)与[本单元记录](redesign.md#记录与事项共用正文的原生验收)。
 
 ### 基础表格 CSV 动作
 
 `/content table-import <事项或记录> --owner task|record --resource <资源名或 ID>` 直接导入一张表。`--version` 固定已有资源的内容版本，`--before` 和 `--before-table-index` 沿原插入锚点，`--draft` 仅改当前本机草稿。原编辑器的「导入 CSV 表格」经既有资源选择器调用同一动作，提交由原「保存」负责。
 
 `/content table-export <事项或记录> --owner task|record --table-index <序号> --name <文件名.csv>` 选择一张已保存的表，也可用 `--block`。原表格的「导出已保存表格」使用同一动作和安全文件名。发布到已装配的 `Exports` 后才确认成功。原交付的 `/delivery resolve`、`retry`、`cancel` 和 `abandon` 继续适用。中文路径用 `/正文 导入表格` 或 `/正文 导出表格`。见 [CSV 使用说明](usage.md#隔离-qa-中的基础表格-csv-交换)。
+
+### 普通收藏动作
+
+[CoreBookmarkActions](../AreaChain/Services/Actions/CoreBookmarkActions.swift) 在装配收藏端口时登记 `bookmark create/edit/open/save/discard/recycle/restore/list/refresh/more/resolve/retry` 及对应的 `收藏` 中文路径。完整创建及编辑直接提交。原收藏页的输入沿 `save`，`--draft new` 选择新建草稿，省略时使用当前详情草稿。列表 `--scope active|recycled` 切换同一页面，`refresh` 和 `more` 可用 `--scope references` 读取引用候选。行操作以所见修订提交。核对与重试使用原 `--request` 和 `--invocation`。
+
+`content open --owner bookmark`、正文引用 `--to-owner bookmark` 和 `collection add --kind bookmark` 接活跃收藏。收藏只支持当前对象位置。`search open` 可用 `--title`、`--url` 或 `--notes` 选择真实命中字段。见[操作示例](usage.md#普通链接收藏)与[持久边界](architecture.md#普通链接收藏)。
 
 ### 普通合成资源动作
 

@@ -28,8 +28,8 @@ public struct ContentSearchRequest: Equatable, Sendable {
     public init(query: ContentSearchQuery, budget: ContentSearchBudget = .init()) { self.query = query; self.budget = budget }
 }
 
-public enum ContentSearchObjectKind: Equatable, Sendable { case task, record, resource, collection }
-public enum ContentSearchLocation: Equatable, Sendable { case title, notes, body(BodyLocation) }
+public enum ContentSearchObjectKind: Equatable, Sendable { case task, record, resource, collection, bookmark }
+public enum ContentSearchLocation: Equatable, Sendable { case title, notes, url, body(BodyLocation) }
 public enum ContentSearchLimit: Equatable, Sendable { case objectBudget, matchBudget }
 public enum ContentSearchStatus: Equatable, Sendable { case complete, partial(ContentSearchLimit), cancelled }
 public enum ContentSearchError: Error, Equatable, Sendable {
@@ -110,8 +110,9 @@ public struct ContentSearchOpened: Equatable, Sendable {
     /// nil表示没有正文投影：合法无说明任务或独立resource投影，不能补造正文/ContentRevision。
     public let location: LocatedDocumentSnapshot?
     public let resource: ResourceRead?
-    package init(hit: ContentSearchHit, location: LocatedDocumentSnapshot?, resource: ResourceRead? = nil) {
-        self.hit = hit; self.location = location; self.resource = resource
+    public let bookmark: BookmarkSnapshot?
+    package init(hit: ContentSearchHit, location: LocatedDocumentSnapshot?, resource: ResourceRead? = nil, bookmark: BookmarkSnapshot? = nil) {
+        self.hit = hit; self.location = location; self.resource = resource; self.bookmark = bookmark
     }
 }
 

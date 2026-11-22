@@ -59,7 +59,7 @@ enum CollectionStoreValidation {
     static func validateHistoryRoot(_ object: ObjectRef, kind expected: String, in db: Database) throws {
         let kind = try String.fetchOne(db, sql: "SELECT kind FROM objects WHERE library=? AND object=?",
             arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString])
-        if expected == "collection" || kind == "collection" {
+        if expected == "collection" || kind == "collection" || expected == "bookmark" || kind == "bookmark" {
             guard kind == expected else { throw TaskPersistenceError.corruptRecord }
         }
     }
@@ -68,6 +68,7 @@ enum CollectionStoreValidation {
         case .task: "task"
         case .record: "record"
         case .resource: "resource"
+        case .bookmark: "bookmark"
         }
     }
     static func version(_ target: CollectionMemberTarget) -> String? {

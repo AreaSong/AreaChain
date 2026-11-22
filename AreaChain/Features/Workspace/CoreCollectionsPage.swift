@@ -122,6 +122,7 @@ private struct CoreCollectionEditor: View {
             Picker("collections.member.kind", selection: $collections.memberKind) {
                 Text("collections.kind.task").tag("task"); Text("collections.kind.record").tag("record")
                 Text("collections.kind.resource").tag("resource")
+                if workspace.bookmarks != nil { Text("bookmarks.title").tag("bookmark") }
             }.pickerStyle(.segmented).disabled(busy).accessibilityIdentifier("collections.member.kind")
             field($collections.memberName, key: "collections.member.name", id: "collections.member.name", focus: $memberFocused)
             if collections.memberKind == "resource" {
@@ -166,6 +167,7 @@ private struct CoreCollectionEditor: View {
         case .task: "list.bullet"
         case .record: "note.text"
         case .resource: "doc"
+        case .bookmark: "bookmark"
         }
     }
     @ViewBuilder private func actions(_ member: CollectionMember, index: Int) -> some View {

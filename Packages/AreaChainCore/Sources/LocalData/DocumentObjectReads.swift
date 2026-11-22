@@ -16,8 +16,25 @@ extension TemporaryTaskStore {
         case "record":
             guard let record = try recordAggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
             return .init(owner: record.document.owner, title: record.metadata.title, document: record.document)
-        case nil, "resource", "collection": return nil
+        case nil, "resource", "collection", "bookmark": return nil
         default: throw TaskPersistenceError.corruptRecord
+        }
+    }
+
+    func contentObject(_ reference: ContentReference, position: BodyLocation.Position, bytes: ResourceByteStore,
+                       in db: Database) throws -> ContentObjectRead {
+        switch try objectKind(reference.object, in: db) {
+        case "resource":
+            guard position == .object else { throw DocumentObjectReadError.missingLocation }
+            return .resource(try resourceRead(reference, bytes: bytes, in: db))
+        case "bookmark":
+            guard case .current = reference else { throw DocumentObjectReadError.versionUnavailable }
+            guard position == .object else { throw DocumentObjectReadError.missingLocation }
+            guard let value = try BookmarkStoreRows.read(reference.object, in: db, scope: scope), !value.isRecycled else {
+                throw DocumentObjectReadError.missingObject
+            }
+            return .bookmark(value)
+        default: return .document(try locatedDocument(reference, position: position, in: db))
         }
     }
 

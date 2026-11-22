@@ -70,7 +70,8 @@ import SwiftUI
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
             guard self.workspace.resourceWork == nil, !self.ocr.isBusy, !self.capture.isBusy, !self.imageEdits.isBusy,
                   !self.imageEdits.hasDraftPersistenceWork, self.workspace.resourceDelivery?.canClose != false,
-                  self.workspace.clipboard?.canClose != false, self.workspace.collections?.canClose != false else {
+                  self.workspace.clipboard?.canClose != false, self.workspace.collections?.canClose != false,
+                  self.workspace.bookmarks?.canClose != false else {
                 throw CoreResourceFailure.unresolvedRequest
             }
             self.workspace.cancelSearchBeforeStoreClose()

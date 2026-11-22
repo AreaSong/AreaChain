@@ -19,6 +19,7 @@ final class CoreObjectPreview {
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession
     var collections: CoreCollectionsSession?
+    var bookmarks: CoreBookmarkSession?
     let records: CoreRecordSession
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
@@ -116,7 +117,6 @@ final class CoreWorkspaceSession {
             }
             ocr.outputs?.onTaskSaved = { [weak tasks] in tasks?.synchronizeCleanDraft($0) }
             ocr.outputs?.onRecordSaved = { [weak records] in try records?.synchronizeCleanDraft($0) }
-
         }
         if let searchPort { installSearch(searchPort) }
         tasks.revealTasks = { [weak self] in
@@ -131,7 +131,6 @@ final class CoreWorkspaceSession {
         tasks.reportFeedback(result.messageKey)
         return result.success
     }
-
     @discardableResult func submit(_ source: String) -> Bool {
         do {
             switch try CommandParser.parse(source) {
@@ -180,7 +179,8 @@ final class CoreWorkspaceSession {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             search.clear()
             if previewFromSearch { dismissPreview() }
-            let pending = tasks.hasPendingWrite || records.hasPendingRequests || resources?.hasPendingRequests == true
+            let pending = tasks.hasPendingWrite || records.hasPendingRequests || resources?.hasPendingRequests == true ||
+                bookmarks?.pendingRequests.isEmpty == false
             tasks.reportFeedback(pending ? "core.tasks.uncertain" : "core.tasks.ready")
         } else if case .search = try? CommandParser.parse(text) {
             invokeSearch(.query, input: .init(text: text, immediately: false))
@@ -195,6 +195,7 @@ final class CoreWorkspaceSession {
     private func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef]) throws {
         try LibraryScope(library: library).validate(opened.hit.object.object)
         if try presentCollectionSearch(opened) { return }
+        if try presentBookmarkSearch(opened) { return }
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         if opened.hit.kind == .resource {
             guard opened.location == nil, opened.hit.documentVersion == nil,
@@ -215,8 +216,10 @@ final class CoreWorkspaceSession {
         tasks.reportFeedback(opened.location == nil ? "content.search.noBody" : "content.location.opened")
     }
 
-    func replaceObjectPort(_ port: any DocumentObjectPersistencePort) { tableImport.cancel(); objects = port }
-
+    func replaceObjectPort(_ port: any DocumentObjectPersistencePort) {
+        tableImport.cancel(); objects = port
+        if let port = port as? any BookmarkPersistencePort { bookmarks?.replacePort(port) }
+    }
     func draftEditor(_ word: CommandWord, owner: String) throws -> CoreDocumentEditorSession {
         if owner == "task" { return try tasks.documentDraftTarget(word).document }
         guard owner == "record" else { throw CoreContentFailure.invalidTarget }
@@ -231,6 +234,7 @@ final class CoreWorkspaceSession {
         if owner == "resource" {
             guard let object = try resourceTarget(word) else { throw CoreContentFailure.invalidTarget }; return object
         }
+        if owner == "bookmark", let bookmarks { return try bookmarks.readTarget(word).reference.object }
         if owner == "record" { object = try records.commandTarget(word).metadata.reference.object }
         else if owner == "task" {
             // 明确对象引用不需要把多执行定义降为某个执行；对象只读端口负责对象类型和可用性。
@@ -271,6 +275,7 @@ final class CoreWorkspaceSession {
             if let resource = try? resources?.readTarget(.reference(object)) {
                 referenceTitles[object] = resource.metadata.name; return resource.metadata.name
             }
+            if let value = try? currentBookmark(object) { referenceTitles[object] = value.displayTitle; return value.displayTitle }
             guard let value = try objects.readObjectDocument(object) else { return nil }
             if let title = value.title { referenceTitles[object] = title; return title }
             for block in value.document.blocks {
@@ -291,6 +296,10 @@ final class CoreWorkspaceSession {
             if let resource = try? resources?.readTarget(.reference(object)) {
                 target = fixed ? .fixed(resource.content.reference) : .current(object)
                 referenceTitles[object] = resource.metadata.name
+            } else if let value = try? currentBookmark(object) {
+                guard !fixed else { throw DocumentObjectReadError.versionUnavailable }
+                target = .current(object)
+                referenceTitles[object] = value.displayTitle
             } else {
                 guard let value = try objects.readObjectDocument(object) else { throw DocumentObjectReadError.missingObject }
                 target = fixed ? .fixed(value.document.version) : .current(object)
@@ -312,9 +321,12 @@ final class CoreWorkspaceSession {
                 let source = resourcePreview?.reference.object == target.object ? resourcePreviewSearchSource : nil
                 startResourcePreview(target, command: command, searchSource: source); return false
             }
+            if let value = try bookmarks?.bookmarkIfPresent(target.object) {
+                try presentBookmark(value, for: target, position: position, command: command); return true
+            }
+            let value = try objects.readLocation(target, position: position)
             cancelImageViewing()
             resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
-            let value = try objects.readLocation(target, position: position)
             let incoming = try objects.readBacklinks(to: target.object)
             if !hasPreview { previewReturnTab = navigation.selectedTab }
             metadataPreview = nil; previewFromSearch = false
@@ -347,6 +359,7 @@ final class CoreWorkspaceSession {
         return true
     }
     func checkCanClose(libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
+        if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
         if let collections, !collections.canClose { tasks.reportFeedback("collections.unsaved"); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
         guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof,
