@@ -33,10 +33,15 @@ struct CoreTaskItemsView: View {
                 CoreTaskEditor(session: session, draft: draft, workspace: workspace)
             }
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                    CoreTaskPlanDayFilter(session: session)
+                    if session.planDayQuery != nil, session.visibleItems.isEmpty {
+                        DaybookEmptyState(title: session.listItems.isEmpty ? "core.task.list.empty" : "core.task.list.searchEmpty",
+                            compact: true, alignment: .leading)
+                    }
                     ForEach(session.visibleItems, id: \.occurrence.reference) { item in
                         CoreTaskItemRow(session: session, item: item)
                     }
-                    if session.next != nil {
+                    if session.listHasMore {
                         Button("core.task.more") { session.invoke(.more) }
                     }
                 }
@@ -51,6 +56,61 @@ struct CoreTaskItemsView: View {
 
     private func create() {
         session.createFromDraft()
+    }
+}
+
+private struct CoreTaskPlanDayFilter: View {
+    let session: CoreTaskSession
+    @Environment(\.locale) private var locale
+    @State private var day = ""
+    @State private var zone = ""
+    @State private var dayFocused = false
+    @State private var zoneFocused = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            HStack(spacing: DaybookSpacing.sm) {
+                field("core.task.list.dateField", text: $day, focused: $dayFocused)
+                field("core.task.list.zoneField", text: $zone, focused: $zoneFocused)
+            }
+            HStack(spacing: DaybookSpacing.sm) {
+                Button("core.task.list.filter", action: apply)
+                    .disabled(day.isEmpty || zone.isEmpty)
+                    .accessibilityIdentifier("core.task.list.filter")
+                if session.planDayQuery != nil {
+                    Button("core.task.list.all") { session.invoke(.list) }
+                        .accessibilityIdentifier("core.task.list.all")
+                }
+            }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            if let query = session.planDayQuery {
+                VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                    Text(L10n.format("core.task.list.dayScope", locale: locale, CoreRecordDates.key(query.day), query.zone.identifier))
+                    Text(L10n.format("core.task.list.loaded", locale: locale, session.listItems.count))
+                }
+                .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("core.task.list.scope")
+            }
+        }
+        .onChange(of: session.planDayQuery, initial: true) { _, query in
+            day = query.map { CoreRecordDates.key($0.day) } ?? ""
+            zone = query?.zone.identifier ?? ""
+        }
+    }
+
+    private func field(_ key: String, text: Binding<String>, focused: Binding<Bool>) -> some View {
+        DaybookInputShell(kind: .search, focused: focused.wrappedValue, leading: { EmptyView() }, field: {
+            DaybookTextField(text: text, placeholder: L10n.string(String.LocalizationValue(key), locale: locale),
+                focus: focused, onSubmit: apply, allowsShiftNewline: false)
+                .accessibilityLabel(Text(LocalizedStringKey(key)))
+                .accessibilityIdentifier(key)
+        }, trailing: { EmptyView() })
+    }
+
+    private func apply() {
+        session.invoke(.list, input: .init(fields: ["plan-day": day, "zone": zone]))
     }
 }
 

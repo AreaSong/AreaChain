@@ -4,6 +4,8 @@ import Domain
 import Foundation
 import Observation
 
+enum CoreTaskListScope: String, CaseIterable { case tasks, references }
+
 /// 原生入口的唯一事项会话；仅在确定提交结果后刷新投影，不把异常当空列表。
 @MainActor @Observable
 final class CoreTaskSession {
@@ -12,6 +14,10 @@ final class CoreTaskSession {
     let library: LibraryID
     private(set) var items: [TaskAggregateSnapshot] = []
     private(set) var next: OccurrenceRef?
+    private var planDayList: (query: OccurrencePlanDay, items: [TaskAggregateSnapshot], next: TaskPlanDayListCursor?)?
+    var planDayQuery: OccurrencePlanDay? { planDayList?.query }
+    var listItems: [TaskAggregateSnapshot] { planDayList?.items ?? items }
+    var listHasMore: Bool { planDayList.map { $0.next != nil } ?? (next != nil) }
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil }
@@ -31,7 +37,7 @@ final class CoreTaskSession {
     var query = ""
     let commandBuffer: CoreCommandBuffer
     var commandDraft: String { get { commandBuffer.text } set { commandBuffer.text = newValue } }
-    @ObservationIgnored var revealEditor: (() -> Void)?
+    @ObservationIgnored var revealTasks: (() -> Void)?
     @ObservationIgnored var commandRouter: ((String) -> Bool)?
     let registry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
 
@@ -45,8 +51,8 @@ final class CoreTaskSession {
     }
 
     var visibleItems: [TaskAggregateSnapshot] {
-        guard !query.isEmpty else { return items }
-        return items.filter { $0.definition.title.localizedStandardContains(query) }
+        guard !query.isEmpty else { return listItems }
+        return listItems.filter { $0.definition.title.localizedStandardContains(query) }
     }
 
     var activeEditDraft: CoreTaskEditDraft? { editing.flatMap { editDrafts[$0] } }
@@ -129,6 +135,8 @@ final class CoreTaskSession {
             case CoreTaskFailure.rejected, CoreTaskFailure.reportedFailure: break
             case CoreTaskFailure.unresolvedRequest: messageKey = "core.tasks.uncertain"
             case CoreTaskFailure.invalidTiming: messageKey = "core.task.timing.invalid"
+            case CoreTaskFailure.invalidPlanDay: messageKey = "core.task.list.invalid"
+            case TaskPlanDayQueryError.staleCursor, TaskPlanDayQueryError.cursorMismatch: messageKey = "core.task.list.refreshNeeded"
             case CoreContentFailure.dirtyDraft: messageKey = "content.draft.commandBlocked"
             case CoreContentFailure.richBody, CoreRecordFailure.richBody: messageKey = "content.rich.required"
             case is CoreTaskFailure: messageKey = "core.tasks.invalid"
@@ -167,7 +175,7 @@ final class CoreTaskSession {
             let current: TaskAggregateSnapshot
             if case .command = input.origin { current = item }
             else { current = try readTarget(.occurrence(item.occurrence.reference)) }
-            beginEditing(current); revealEditor?()
+            beginEditing(current); revealTasks?()
         case .draftSave:
             guard let ref = input.target, let draft = editDrafts[ref] else { throw CoreTaskFailure.invalidInput }
             let command: CoreCommandSubmission?
@@ -181,8 +189,11 @@ final class CoreTaskSession {
                 editing = nil
                 taskParents.clear()
             }
-        case .refresh: try refresh()
-        case .more: try loadMore()
+        case .list:
+            try list(planDay: input.fields["plan-day"], zone: input.fields["zone"])
+            revealTasks?()
+        case .refresh: try refresh(scope: input.listScope)
+        case .more: try loadMore(scope: input.listScope)
         case .reconnect:
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
             let replacement = try reconnect()
@@ -240,11 +251,61 @@ final class CoreTaskSession {
         return false
     }
 
-    func refresh() throws {
+    private func list(planDay: String?, zone: String?) throws {
+        if let planDay, let zone {
+            let query: OccurrencePlanDay
+            do {
+                query = try .init(day: CoreRecordDates.explicitDay(planDay, validation: .storedCivilDate), zone: PlanningTimeZone(zone))
+            } catch { throw CoreTaskFailure.invalidPlanDay }
+            try setPlanDayList(query)
+        } else {
+            guard planDay == nil, zone == nil else { throw CoreTaskFailure.invalidPlanDay }
+            try refreshAll()
+            planDayList = nil
+        }
+        reportListRefresh()
+    }
+
+    func refresh(scope: CoreTaskListScope = .tasks) throws {
+        if scope == .tasks, let query = planDayQuery { try setPlanDayList(query) }
+        else { try refreshAll() }
+        reportListRefresh()
+    }
+
+    private func refreshAll() throws {
         let page = try port.listTasks(limit: 100, after: nil)
         items = page.items; next = page.next
+    }
+
+    private func reportListRefresh() {
         messageKey = hasPendingWrite ? "core.tasks.uncertain" : "core.tasks.ready"
         taskParents.refresh(editing?.task, session: self)
+    }
+
+    private func setPlanDayList(_ query: OccurrencePlanDay) throws {
+        let page = try readPlanDayPage(query, after: nil)
+        planDayList = (query, page.items, page.next)
+    }
+
+    private func readPlanDayPage(_ query: OccurrencePlanDay, after: TaskPlanDayListCursor?) throws -> TaskPlanDayPage {
+        let page = try port.listTasks(plannedOn: query, limit: 100, after: after)
+        guard page.items.count <= 100 else { throw TaskPlanDayQueryError.cursorMismatch }
+        var previous = after.map { Self.listPosition($0.position) }
+        for item in page.items {
+            let reference = item.occurrence.reference, position = Self.listPosition(reference)
+            guard reference.task.library == library, query.contains(item.occurrence.timing.plan),
+                  previous.map({ $0 < position }) ?? true else { throw TaskPlanDayQueryError.cursorMismatch }
+            previous = position
+        }
+        if let next = page.next {
+            guard next.query == query, page.items.count == 100,
+                  next.position == page.items.last?.occurrence.reference else { throw TaskPlanDayQueryError.cursorMismatch }
+        }
+        return page
+    }
+
+    private static func listPosition(_ reference: OccurrenceRef) -> (String, String) {
+        (reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString)
     }
 
     func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
@@ -259,7 +320,14 @@ final class CoreTaskSession {
         return true
     }
 
-    private func loadMore() throws {
+    private func loadMore(scope: CoreTaskListScope) throws {
+        if scope == .tasks, let current = planDayList {
+            guard let after = current.next else { return }
+            let page = try readPlanDayPage(current.query, after: after)
+            planDayList = (current.query, current.items + page.items, page.next)
+            messageKey = hasPendingWrite ? "core.tasks.uncertain" : "core.tasks.ready"
+            return
+        }
         guard let next else { return }
         let page = try port.listTasks(limit: 100, after: next)
         let existing = Set(items.map { $0.occurrence.reference })
@@ -356,4 +424,4 @@ final class CoreTaskSession {
     }
 }
 
-enum CoreTaskFailure: Error { case invalidInput, invalidTiming, unresolvedRequest, rejected, reportedFailure }
+enum CoreTaskFailure: Error { case invalidInput, invalidTiming, invalidPlanDay, unresolvedRequest, rejected, reportedFailure }

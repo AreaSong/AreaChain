@@ -53,24 +53,13 @@ public enum RecordDayQueryError: Error, Equatable, Sendable {
     case cursorMismatch, staleCursor
 }
 
-package struct RecordDayReadStamp: Equatable, Sendable {
-    package let connection: UUID
-    package let externalVersion: Int64
-    package let localChanges: Int64
-    package init(connection: UUID, externalVersion: Int64, localChanges: Int64) {
-        self.connection = connection
-        self.externalVersion = externalVersion
-        self.localChanges = localChanges
-    }
-}
-
 /// 同日分页只能沿发出此游标的存储连接继续。
 public struct RecordDayListCursor: Equatable, Sendable {
     public let day: CivilDate
     public let position: RecordListCursor
-    package let stamp: RecordDayReadStamp
+    package let stamp: ListReadStamp
 
-    package init(day: CivilDate, position: RecordListCursor, stamp: RecordDayReadStamp) {
+    package init(day: CivilDate, position: RecordListCursor, stamp: ListReadStamp) {
         self.day = day
         self.position = position
         self.stamp = stamp

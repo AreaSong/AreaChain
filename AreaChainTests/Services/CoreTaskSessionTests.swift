@@ -210,6 +210,11 @@ final class CoreTaskFaultPort: TaskAggregatePersistencePort, @unchecked Sendable
     private var recorded: [LocalTaskRequest] = []
     private var reads: [TaskTargetLookup] = []
     private var nextTargetRead: (() throws -> Void)?
+    private var plannedOverride: TaskPlanDayPage?
+    var plannedPageOverride: TaskPlanDayPage? {
+        get { lock.withLock { plannedOverride } }
+        set { lock.withLock { plannedOverride = newValue } }
+    }
     var behavior: Behavior {
         get { lock.lock(); defer { lock.unlock() }; return configured }
         set { lock.lock(); defer { lock.unlock() }; configured = newValue }
@@ -229,6 +234,9 @@ final class CoreTaskFaultPort: TaskAggregatePersistencePort, @unchecked Sendable
         return snapshot
     }
     func listTasks(limit: Int, after: OccurrenceRef?) throws -> TaskAggregatePage { try store.listTasks(limit: limit, after: after) }
+    func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor?) throws -> TaskPlanDayPage {
+        try plannedPageOverride ?? store.listTasks(plannedOn: query, limit: limit, after: after)
+    }
     func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? { try store.resolve(request) }
     func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
         lock.lock(); defer { lock.unlock() }

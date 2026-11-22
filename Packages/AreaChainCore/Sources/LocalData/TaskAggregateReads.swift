@@ -19,6 +19,11 @@ extension TemporaryTaskStore {
         try TaskStoreSchema.validateExisting(db, scope: scope)
     }
 
+    func listReadStamp(in db: Database) throws -> ListReadStamp {
+        let changes = try WriteAuditStamp.changeCounters(db)
+        return .init(connection: listReadConnection, externalVersion: changes.external, localChanges: changes.local)
+    }
+
     func occurrenceReference(_ row: Row) throws -> OccurrenceRef {
         guard let task = UUID(uuidString: row["task"]), let occurrence = UUID(uuidString: row["occurrence"]) else {
             throw TaskPersistenceError.corruptRecord
@@ -26,16 +31,63 @@ extension TemporaryTaskStore {
         return .init(task: .init(library: scope.library, object: .init(rawValue: task)), occurrence: .init(rawValue: occurrence))
     }
     func taskPage(limit: Int, after: OccurrenceRef?, in db: Database) throws -> TaskAggregatePage {
-        let task = after?.task.object.rawValue.uuidString ?? "", occurrence = after?.occurrence.rawValue.uuidString ?? ""
-        let rows = try Row.fetchAll(db, sql: """
-            SELECT task, occurrence FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
-            ORDER BY task, occurrence LIMIT ?
-            """, arguments: [scope.library.rawValue.uuidString, task, task, occurrence, limit + 1])
+        var (order, arguments) = taskOrdering(after: after)
+        order += " LIMIT ?"; arguments += [limit + 1]
+        let rows = try Row.fetchAll(db, sql: "SELECT task, occurrence " + order, arguments: arguments)
         let items = try rows.prefix(limit).map { row -> TaskAggregateSnapshot in
             let reference = try occurrenceReference(row)
             guard let value = try aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }; return value
         }
         return .init(items: items, next: rows.count > limit ? items.last?.occurrence.reference : nil)
+    }
+
+    func taskPlanDayPage(_ query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor?, in db: Database) throws -> TaskPlanDayPage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        if let after {
+            try validate(after.position.task)
+            guard after.query == query else { throw TaskPlanDayQueryError.cursorMismatch }
+        }
+        let stamp = try listReadStamp(in: db)
+        if let after, after.stamp != stamp { throw TaskPlanDayQueryError.staleCursor }
+        try validateAggregateRead(db)
+        let matches = try plannedOccurrences(query, limit: limit + 1, after: after?.position, in: db)
+        let items = try matches.prefix(limit).map { definition, occurrence in
+            guard let document = try document(.init(object: definition.reference.object, kind: .taskDescription), in: db) else {
+                throw TaskAggregateError.incompleteAggregate
+            }
+            return try TaskAggregateSnapshot(definition: definition, occurrence: occurrence, document: document)
+        }
+        guard try listReadStamp(in: db) == stamp else { throw TaskPlanDayQueryError.staleCursor }
+        let next = matches.count > limit ? items.last.map {
+            TaskPlanDayListCursor(query: query, position: $0.occurrence.reference, stamp: stamp)
+        } : nil
+        return .init(items: items, next: next)
+    }
+
+    private func plannedOccurrences(_ query: OccurrencePlanDay, limit: Int, after: OccurrenceRef?, in db: Database)
+        throws -> [(TaskDefinition, TaskOccurrence)] {
+        let (order, arguments) = taskOrdering(after: after)
+        let rows = try Row.fetchCursor(db, sql: "SELECT task, occurrence, revision, payload " + order, arguments: arguments)
+        var matches: [(TaskDefinition, TaskOccurrence)] = []
+        var currentDefinition: TaskDefinition?
+        while matches.count < limit, let row = try rows.next() {
+            let ref = try occurrenceReference(row)
+            let occurrence = try TaskStoreRowValidation.occurrence(row, reference: ref)
+            guard query.contains(occurrence.timing.plan) else { continue }
+            if currentDefinition?.reference.object != ref.task { currentDefinition = try definition(ref.task, in: db) }
+            guard let currentDefinition else { throw TaskPersistenceError.corruptRecord }
+            if currentDefinition.kind == .oneTime { matches.append((currentDefinition, occurrence)) }
+        }
+        return matches
+    }
+
+    private func taskOrdering(after: OccurrenceRef?) -> (String, StatementArguments) {
+        let task = after?.task.object.rawValue.uuidString ?? "", occurrence = after?.occurrence.rawValue.uuidString ?? ""
+        let sql = """
+            FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
+            ORDER BY task, occurrence
+            """
+        return (sql, [scope.library.rawValue.uuidString, task, task, occurrence])
     }
 
 }

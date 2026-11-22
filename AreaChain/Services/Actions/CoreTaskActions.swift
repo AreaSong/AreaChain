@@ -3,6 +3,7 @@ import Foundation
 
 enum CoreTaskOperation: String, CaseIterable {
     case create = "task.create", edit = "task.edit", complete = "task.complete", reopen = "task.reopen"
+    case list = "task.list"
     case refresh = "task.refresh", more = "task.more", reconnect = "task.reconnect", resolve = "task.resolve", retry = "task.retry"
 
     case open = "task.open", draftSave = "task.draft-save", draftDiscard = "task.draft-discard"
@@ -21,6 +22,7 @@ enum CoreTaskOperation: String, CaseIterable {
         case .childrenMore: ["children-more", "更多子项"]
         case .complete: ["complete", "完成"]
         case .reopen: ["reopen", "重开"]
+        case .list: ["list", "列表"]
         case .refresh: ["refresh", "刷新"]
         case .more: ["more", "更多"]
         case .reconnect: ["reconnect", "重新连接"]
@@ -42,6 +44,10 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .edit { parameters.append(.init(key: "title", type: .text, required: true)) }
         if self == .create || self == .edit { parameters.append(.init(key: "body", type: .text, required: false)) }
         if self == .create || self == .schedule { parameters += CoreTaskTimingInput.parameters(allowsClear: self == .schedule) }
+        if self == .list { parameters += [.init(key: "plan-day", type: .text), .init(key: "zone", type: .text)] }
+        if self == .refresh || self == .more {
+            parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
+        }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
             paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }

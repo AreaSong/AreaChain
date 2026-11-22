@@ -50,11 +50,38 @@ enum CoreTaskTimingDisplay {
         }
     }
 
+    private static func historicalClock(_ date: Date, zone: TimeZone, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = zone
+        formatter.gregorianStartDate = .distantPast
+        let seconds = date.timeIntervalSinceReferenceDate
+        formatter.setLocalizedDateFormatFromTemplate(seconds.rounded(.towardZero) == seconds ? "yMdjms" : "yMdjmsSSS")
+        let local = formatter.string(from: date)
+        formatter.dateFormat = "XXXXX"
+        return local + " " + formatter.string(from: date)
+    }
+
+    // 包含最后一个可查询日的次日零时，以便显示止于该边界的半开区间。
+    private static let civilSeconds: ClosedRange<Double> = -62_135_596_800...253_402_300_800
+
     private static func clock(_ instant: Instant, zone: TimeZone, locale: Locale) -> String {
+        let date = instant.value, utc = date.timeIntervalSince1970
+        let offsetLimit = Double(Int32.max)
+        guard civilSeconds.lowerBound - offsetLimit <= utc, utc <= civilSeconds.upperBound + offsetLimit else {
+            return L10n.string("core.task.timing.unavailable", locale: locale)
+        }
+        let offset = Double(zone.secondsFromGMT(for: date)), local = utc + offset
+        guard abs(offset) <= offsetLimit, civilSeconds.contains(local) else {
+            return L10n.string("core.task.timing.unavailable", locale: locale)
+        }
+        // 本地 1582-10-15 零时之前，默认 Calendar 的儒略历日期与前推公历不一致。
+        if local < -12_219_292_800 { return historicalClock(date, zone: zone, locale: locale) }
         var format = Date.FormatStyle(date: .numeric, time: .standard, locale: locale,
             calendar: Calendar(identifier: .gregorian), timeZone: zone).timeZone(.iso8601(.long))
         let seconds = instant.value.timeIntervalSinceReferenceDate
         if seconds.rounded(.towardZero) != seconds { format = format.secondFraction(.fractional(3)) }
-        return instant.value.formatted(format)
+        return date.formatted(format)
     }
 }

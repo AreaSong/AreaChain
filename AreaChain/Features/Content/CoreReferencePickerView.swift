@@ -35,6 +35,9 @@ struct CoreReferencePickerView: View {
             if workspace.records.listDay != nil {
                 workspace.invokeRecord(.refresh, input: .init(listScope: .references))
             }
+            if workspace.tasks.planDayQuery != nil {
+                workspace.tasks.invoke(.refresh, input: .init(listScope: .references))
+            }
         }
     }
 
@@ -65,7 +68,7 @@ struct CoreReferencePickerView: View {
             HStack {
                 DaybookSectionHeader(title: "tab.allItems", icon: "list.bullet", count: taskCandidates.count)
                 Spacer()
-                Button("core.task.refresh") { workspace.tasks.invoke(.refresh) }
+                Button("core.task.refresh") { workspace.tasks.invoke(.refresh, input: .init(listScope: .references)) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             }
             if taskCandidates.isEmpty {
@@ -75,7 +78,7 @@ struct CoreReferencePickerView: View {
                 candidate(item.definition.reference.object, title: item.definition.title, subtitle: nil, icon: "list.bullet")
             }
             if workspace.tasks.next != nil {
-                Button("core.task.more") { workspace.tasks.invoke(.more) }
+                Button("core.task.more") { workspace.tasks.invoke(.more, input: .init(listScope: .references)) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             }
         }

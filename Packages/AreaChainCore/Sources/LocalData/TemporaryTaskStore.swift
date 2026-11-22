@@ -29,12 +29,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
     var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
     let scope: LibraryScope
-    let recordListConnection = UUID()
-    public convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
-                            busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal) throws {
-        try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope,
-                      busyTimeout: busyTimeout, journal: journal, auditTrace: nil)
-    }
+    let listReadConnection = UUID()
     convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                      busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
         let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename, scope: scope)
@@ -239,6 +234,11 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             try validateAggregateRead(db)
             return try taskPage(limit: limit, after: after, in: db)
         } } catch { throw Self.mapped(error) }
+    }
+
+    public func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor? = nil) throws -> TaskPlanDayPage {
+        do { return try ownedQueue.read { try taskPlanDayPage(query, limit: limit, after: after, in: $0) } }
+        catch { throw Self.mapped(error) }
     }
 
     public func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? {

@@ -123,7 +123,7 @@ final class CoreWorkspaceSession {
 
         }
         if let searchPort { installSearch(searchPort) }
-        tasks.revealEditor = { [weak self] in
+        tasks.revealTasks = { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .allItems
         }
         tasks.commandRouter = { [weak self] source in self?.submit(source) ?? false }

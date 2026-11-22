@@ -73,21 +73,16 @@ extension TemporaryTaskStore {
             guard after.day == day else { throw RecordDayQueryError.cursorMismatch }
         }
         // 在首次读取页内容之前取连接观察值，避免给旧快照打上后来提交的版本。
-        let stamp = try recordDayReadStamp(in: db)
+        let stamp = try listReadStamp(in: db)
         if let after, after.stamp != stamp { throw RecordDayQueryError.staleCursor }
         try validateAggregateRead(db)
         let matches = try recordMetadata(on: day, maximum: limit + 1, after: after?.position, in: db)
         let items = try matches.prefix(limit).map { try recordAggregate($0, in: db) }
-        guard try recordDayReadStamp(in: db) == stamp else { throw RecordDayQueryError.staleCursor }
+        guard try listReadStamp(in: db) == stamp else { throw RecordDayQueryError.staleCursor }
         let next = matches.count > limit ? items.last.map {
             RecordDayListCursor(day: day, position: recordCursor($0.metadata), stamp: stamp)
         } : nil
         return .init(items: items, next: next)
-    }
-
-    private func recordDayReadStamp(in db: Database) throws -> RecordDayReadStamp {
-        let changes = try WriteAuditStamp.changeCounters(db)
-        return .init(connection: recordListConnection, externalVersion: changes.external, localChanges: changes.local)
     }
 
     private func recordMetadata(on day: CivilDate, maximum: Int, after: RecordListCursor?, in db: Database) throws -> [RecordMetadata] {

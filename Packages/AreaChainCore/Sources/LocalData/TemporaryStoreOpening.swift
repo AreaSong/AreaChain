@@ -77,3 +77,11 @@ enum TemporaryStoreOpening {
     }
 
 }
+
+extension TemporaryTaskStore {
+    public convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
+                            busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal) throws {
+        try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope,
+                      busyTimeout: busyTimeout, journal: journal, auditTrace: nil)
+    }
+}

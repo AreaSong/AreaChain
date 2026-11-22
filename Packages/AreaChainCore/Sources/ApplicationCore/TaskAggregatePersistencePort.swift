@@ -97,7 +97,15 @@ public protocol TaskAggregatePersistencePort: Sendable {
     func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot
     /// 每页是独立一致读取；期间发生增删时须重新读取，不承诺跨页冻结。
     func listTasks(limit: Int, after: OccurrenceRef?) throws -> TaskAggregatePage
+    /// 按指定民事日与时区匹配已有一次性执行的计划，返回全域筛选后的页。
+    func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor?) throws -> TaskPlanDayPage
     func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot>
     /// nil 明确表示本次读取未找到结果；读取失败必须抛错，不能伪装成未提交。
     func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>?
+}
+
+extension TaskAggregatePersistencePort {
+    public func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor?) throws -> TaskPlanDayPage {
+        throw TaskPlanDayQueryError.unavailable
+    }
 }

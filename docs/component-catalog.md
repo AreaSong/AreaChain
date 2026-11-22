@@ -374,6 +374,7 @@
 | 已打开的内容端口 | [CoreWorkspaceAssembly.swift](../AreaChain/Services/CoreWorkspaceAssembly.swift) | 显式交互 QA 与搜索测试夹具共用事项、记录、对象定位和搜索会话装配。键盘与页面动作仍沿原调用链 |
 | 隔离页面能力 | [IsolatedCoreWorkspace.swift](../AreaChain/Features/Workspace/IsolatedCoreWorkspace.swift) | 工作台侧栏、页头和正文使用同一已装配页面清单；缺能力时复用已有中英不可用文案 |
 | 一次性事项计划与截止 | [TaskPlanning.swift](../Packages/AreaChainCore/Sources/Domain/TaskPlanning.swift)、[OccurrenceRevisionHistory.swift](../Packages/AreaChainCore/Sources/LocalData/OccurrenceRevisionHistory.swift)、[CoreTaskTimingInput.swift](../AreaChain/Services/CoreTaskTimingInput.swift)、[CoreTaskTimingDisplay.swift](../AreaChain/Features/Workspace/CoreTaskTimingDisplay.swift) | 计划和截止单独补丁，SQLite 执行修订不可复用；原列表分别显示两类时间，复用统一命令及原请求回执 |
+| 一次性事项计划日 | [OccurrencePlanDay.swift](../Packages/AreaChainCore/Sources/Domain/OccurrencePlanDay.swift)、[TaskPlanDayPage.swift](../Packages/AreaChainCore/Sources/ApplicationCore/TaskPlanDayPage.swift)、[ListReadStamp.swift](../Packages/AreaChainCore/Sources/ApplicationCore/ListReadStamp.swift) | 原事项列表和统一命令共用显式计划日查询。冻结日期及查询时区，匹配后分页。与记录日查询共用连接读观察，引用选择器继续使用原全部列表 |
 | 一次性事项父子归属 | [TaskParentPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/TaskParentPersistencePort.swift)、[TaskParentStore.swift](../Packages/AreaChainCore/Sources/LocalData/TaskParentStore.swift)、[CoreTaskParentSession.swift](../AreaChain/Services/CoreTaskParentSession.swift)、[CoreTaskParentDetails.swift](../AreaChain/Features/Workspace/CoreTaskParentDetails.swift) | 同库单父无环，图修订与原回执耐久，原详情分展示直接父子并打开原对象，完成只写对应执行 |
 
 ### 普通本地新库候选

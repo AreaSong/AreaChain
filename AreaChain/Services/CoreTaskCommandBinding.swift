@@ -12,6 +12,9 @@ extension CoreTaskSession {
             guard values.count == 1 else { throw CoreTaskFailure.invalidInput }
             switch values[0] {
             case .text(let value): input.fields[key] = value
+            case .choice(let value) where key == "scope":
+                guard let scope = CoreTaskListScope(rawValue: value) else { throw CoreTaskFailure.invalidInput }
+                input.listScope = scope
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
             case .target(let word):

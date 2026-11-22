@@ -132,6 +132,22 @@ struct CoreTaskTimingTests {
         #expect(CoreTaskTimingDisplay.plan(.unscheduled, locale: locale) == nil)
     }
 
+    @Test(arguments: ["en", "zh-Hans"])
+    func displayRejectsExtremeFiniteInstantsAndKeepsTheLastCivilDayBoundary(language: String) throws {
+        let locale = Locale(identifier: language), zone = try PlanningTimeZone("UTC")
+        let unavailable = L10n.string("core.task.timing.unavailable", locale: locale)
+        for extreme in [-Double.greatestFiniteMagnitude, Double.greatestFiniteMagnitude] {
+            let instant = try Instant(Date(timeIntervalSinceReferenceDate: extreme))
+            let plan = OccurrencePlan.point(.init(instant: instant, timeZone: zone))
+            #expect(CoreTaskTimingDisplay.plan(plan, locale: locale)?.contains(unavailable) == true)
+            #expect(CoreTaskTimingDisplay.deadline(.instant(instant), locale: locale).contains(unavailable))
+        }
+        let start = try Instant(Date(timeIntervalSince1970: 253_402_214_400)), end = try Instant(Date(timeIntervalSince1970: 253_402_300_800))
+        let lastDay = try PlannedInterval(start: start, endExclusive: end, timeZone: zone)
+        let label = try #require(CoreTaskTimingDisplay.plan(.interval(lastDay), locale: locale))
+        #expect(label.contains("9999") && label.contains("10000") && !label.contains(unavailable))
+    }
+
     static func open(_ host: OrdinaryLibraryWorkspaceSession, create: Bool) async throws -> CoreWorkspaceSession {
         #expect(!OrdinaryLibraryWorkspaceFixture.submit(create ? "/library create" : "/library open", in: host))
         await host.work?.value

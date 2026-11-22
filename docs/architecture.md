@@ -75,7 +75,15 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 schema14 新增 [OccurrenceRevisionHistory](../Packages/AreaChainCore/Sources/LocalData/OccurrenceRevisionHistory.swift)。两个 SQLite 事项写入口在同一事务登记已发布执行修订，变化与新修订必须同时成功，重复使用同一执行的历史修订拒绝。无变化和请求重放不登记新修订。准入同时核对当前修订、关系和历史回执中的基线及输出。请求格式与整库版本独立。创建、标题正文修改和状态请求维持 format 1 的原编码，时间补丁仅用 format 2。新程序对旧 schema13 执行只读预审后拒开，旧程序也拒 schema14。无真实迁移，CoreData 对照仍是旧端口。
 
-[CoreTaskTimingInput](../AreaChain/Services/CoreTaskTimingInput.swift) 复用绝对时刻与民事日期解析。区间端点显式带偏移，归属时区用于展示；日期截止单独带归属时区，时刻截止作为绝对时刻显示。界面分别显示计划及截止，也保留已有全天计划和时间点的可读性。该入口仍限 Core 普通一次性事项。系统提醒保持原值，日视图与逾期筛选后续接同一时间模型。
+[CoreTaskTimingInput](../AreaChain/Services/CoreTaskTimingInput.swift) 复用绝对时刻与民事日期解析。区间端点显式带偏移，归属时区用于展示。日期截止单独带归属时区，时刻截止作为绝对时刻显示。界面分别显示计划及截止，也保留已有全天计划和时间点的可读性。该入口仍限 Core 普通一次性事项。系统提醒保持原值，「今天」与逾期筛选后续接同一时间模型。
+
+### 一次性事项的显式计划日查询
+
+[OccurrencePlanDay](../Packages/AreaChainCore/Sources/Domain/OccurrencePlanDay.swift) 使用必填 CivilDate 和查询时区冻结匹配解释。全天计划按存储日期的半开区间匹配。绝对时间点须落入查询时区的当地日，区间须至少与当天一个有效时刻相交。查询精确保留跨午夜与历史回拨的多个时刻段。时区跳过整天时只有字面的全天计划可命中。范围为存储中的一次性执行，所有状态沿原执行事实。只有截止或未安排计划的事项留在全部列表。
+
+UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时刻原像由时区偏移平移得到，偏移搜索范围从 TZif 的有符号 32 位秒数上界推导。每段采用系统报告的偏移转移点并核对边界与推进。Swift Foundation 的开源实现沿 ICU 一般时区转移，本机验证包含非夏令时跳日及回拨。Apple 公开接口说明较窄，跨系统版本及非 Mac 运行另需证据。游标保存同一冻结日期解释及系统时区数据版本。参见 [TZif 格式](https://www.rfc-editor.org/rfc/rfc9636.html#section-3.2)、[Foundation 时区接口](https://developer.apple.com/documentation/foundation/timezone/nextdaylightsavingtimetransition%28after%3A%29)、[Swift Foundation 实现](https://github.com/swiftlang/swift-foundation/blob/main/Sources/FoundationInternationalization/TimeZone/TimeZone_ICU.swift#L128)及 [ICU 时区转换接口](https://github.com/unicode-org/icu/blob/main/icu4c/source/i18n/unicode/ucal.h#L1512)。
+
+[事项计划日端口](../Packages/AreaChainCore/Sources/ApplicationCore/TaskPlanDayPage.swift) 与旧全部事项各沿原 `(task, occurrence)` 顺序分页。LocalData 在同一读事务完整准入，在页大小限制前匹配计划，只组装需要发布的聚合。游标绑定库、连接、冻结查询及同连接与外部写观察，失效后可刷新。[CoreTaskSession](../AreaChain/Services/CoreTaskSession.swift) 整页通过后才发布计划日投影。通用引用选择器沿原全部列表分页，选择引用后返回原计划日页。改期及已保存请求核对沿当前投影刷新，草稿和编辑器由原会话继续持有。[时间行](../AreaChain/Features/Workspace/CoreTaskTimingDisplay.swift) 继续使用原安排时区及截止时区规则。历史计划端点、时间点和绝对截止共用前推公历显示，保留毫秒和历史偏移的秒数。超出可显示民事日域的值明确提示，最后一天的区间端点可显示次日零时。
 
 ### 一次性事项父子归属
 

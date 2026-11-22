@@ -35,6 +35,16 @@ public struct CivilDate: Hashable, Comparable, Sendable {
         return try Self(year: previousYear, month: previousMonth, day: Self.days(in: previousMonth, year: previousYear))
     }
 
+    /// 使用同一前推公历，把已校验民事日转换为相对 UTC 纪元的整数日序。
+    var daysSinceUnixEpoch: Int {
+        func beforeYear(_ year: Int) -> Int {
+            let completed = year - 1
+            return 365 * completed + completed / 4 - completed / 100 + completed / 400
+        }
+        let precedingMonths = (1..<month).reduce(0) { $0 + Self.days(in: $1, year: year) }
+        return beforeYear(year) - beforeYear(1970) + precedingMonths + day - 1
+    }
+
     private static func days(in month: Int, year: Int) -> Int {
         if month == 2 {
             let leap = year.isMultiple(of: 400) || (year.isMultiple(of: 4) && !year.isMultiple(of: 100))
