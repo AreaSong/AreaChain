@@ -3,6 +3,7 @@ import Foundation
 
 public enum OrdinaryLocalLibraryError: Error, Equatable {
     case invalidLocation, missingLibrary, incompleteCreation, changedLocation, busy, unsupportedConnection
+    case alreadyExists, ambiguousSelection
 }
 
 #if os(macOS)
@@ -47,6 +48,10 @@ public struct OrdinaryLocalLibrary: Sendable {
     public func create() throws {
         let base = try managedBase(create: true)
         try base.lock(); defer { base.unlock() }
+        try create(in: base)
+    }
+
+    private func create(in base: ManagedStoreFile) throws {
         if let published = try ManagedStoreFiles.childDirectory(libraryName, in: base, create: false) {
             try published.lock(); defer { published.unlock() }
             let files = try readyFiles(published)
@@ -69,6 +74,10 @@ public struct OrdinaryLocalLibrary: Sendable {
     public func openExisting() throws -> TemporaryTaskStore {
         let base = try managedBase(create: false)
         try base.lock(); defer { base.unlock() }
+        return try openExisting(in: base)
+    }
+
+    private func openExisting(in base: ManagedStoreFile) throws -> TemporaryTaskStore {
         guard let directory = try ManagedStoreFiles.childDirectory(libraryName, in: base, create: false) else {
             throw OrdinaryLocalLibraryError.missingLibrary
         }
@@ -146,6 +155,55 @@ public struct OrdinaryLocalLibrary: Sendable {
             base = next
         }
         return base
+    }
+
+    public var singleSlot: Slot { .init(origin: self) }
+
+    /// 复用同一父目录的持久就绪/准备身份；选择与创建并用同一把锁。
+    public struct Slot: Sendable {
+        fileprivate let origin: OrdinaryLocalLibrary
+
+        public func createAndOpen() throws -> (library: LibraryID, store: TemporaryTaskStore) {
+            let base = try origin.managedBase(create: true)
+            try base.lock(); defer { base.unlock() }
+            let entry = try selection(in: base)
+            guard entry?.published != true else { throw OrdinaryLocalLibraryError.alreadyExists }
+            let library = location(entry?.library ?? .fresh())
+            try library.create(in: base)
+            return (library.library, try library.openExisting(in: base))
+        }
+
+        public func openExisting() throws -> (library: LibraryID, store: TemporaryTaskStore) {
+            let base = try origin.managedBase(create: false)
+            try base.lock(); defer { base.unlock() }
+            guard let entry = try selection(in: base) else { throw OrdinaryLocalLibraryError.missingLibrary }
+            guard entry.published else { throw OrdinaryLocalLibraryError.incompleteCreation }
+            let library = location(entry.library)
+            return (library.library, try library.openExisting(in: base))
+        }
+
+        private func location(_ id: LibraryID) -> OrdinaryLocalLibrary {
+            .init(library: id, anchor: origin.anchor, isApplicationSupport: origin.isApplicationSupport)
+        }
+
+        private func selection(in base: ManagedStoreFile) throws -> (library: LibraryID, published: Bool)? {
+            try base.verify()
+            let names = try FileManager.default.contentsOfDirectory(atPath: base.url.path)
+            var selected: (LibraryID, Bool)?
+            for name in names {
+                let prefix: String
+                if name.hasPrefix("Library-") { prefix = "Library-" }
+                else if name.hasPrefix("Creating-") { prefix = "Creating-" }
+                else { continue }
+                let value = String(name.dropFirst(prefix.count))
+                guard selected == nil, let id = UUID(uuidString: value), id.uuidString == value else {
+                    throw OrdinaryLocalLibraryError.ambiguousSelection
+                }
+                selected = (.init(rawValue: id), prefix == "Library-")
+            }
+            try base.verify()
+            return selected
+        }
     }
 }
 

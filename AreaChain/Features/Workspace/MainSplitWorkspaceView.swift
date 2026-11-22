@@ -47,6 +47,8 @@ struct MainSplitWorkspaceView: View {
     @Query private var checks: [RoutineCheck]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ordinaryLibraryWorkspace) private var installedLibrary
+    private var library: OrdinaryLibraryWorkspaceSession? { isolatedCore != nil ? installedLibrary : nil }
 
     private var isInspectorVisible: Bool {
         isolatedCore == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
@@ -180,15 +182,14 @@ struct MainSplitWorkspaceView: View {
         .ignoresSafeArea(.all, edges: .top)
     }
 
-    /// 第 2 块公用空间：右上固定顶栏（左边标题、中间搜索、右边功能，固定在顶部不滚动）
     private func topHeaderSlot(content: WorkspaceHeaderContent, height: CGFloat) -> some View {
         WorkspaceHeaderBar(
             navigation: navigation,
             tags: tags,
             searchController: search,
-            content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : content,
+            content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : library?.headerContent(merging: content) ?? content,
             vault: isolatedCore == nil ? (hostContext?.vault ?? .shared) : nil,
-            coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: isolatedCore?.tabs
+            coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: isolatedCore?.tabs, library: library
         )
         .frame(height: height)
     }
@@ -277,7 +278,9 @@ struct MainSplitWorkspaceView: View {
     // MARK: - Detail Router
     @ViewBuilder
     private var detailView: some View {
-        if let isolatedCore {
+        if let library, library.workspace == nil {
+            OrdinaryLibraryClosedPage(session: library)
+        } else if let isolatedCore {
             isolatedCore.page(for: navigation.selectedTab)
         } else if let search, let router = searchRouter, let contents = router.contents,
            case .content(let object) = router.destination {

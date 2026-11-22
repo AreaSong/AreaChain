@@ -11,8 +11,8 @@ struct CoreWorkspaceAssembly {
     private let navigation: WorkspaceNavigation
 
     init(port: any TaskAggregatePersistencePort & RecordPersistencePort & DocumentObjectPersistencePort & ContentSearchPort,
-         library: LibraryID, navigation: WorkspaceNavigation) throws {
-        try self.init(tasks: CoreTaskSession(port: port, library: library), recordPort: port,
+         library: LibraryID, navigation: WorkspaceNavigation, commandBuffer: CoreCommandBuffer? = nil) throws {
+        try self.init(tasks: CoreTaskSession(port: port, library: library, commandBuffer: commandBuffer), recordPort: port,
             objects: port, search: port, navigation: navigation)
     }
 

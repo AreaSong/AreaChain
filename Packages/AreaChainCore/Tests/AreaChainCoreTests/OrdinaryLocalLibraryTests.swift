@@ -10,6 +10,37 @@ import SQLite3
 import XCTest
 
 final class OrdinaryLocalLibraryTests: XCTestCase {
+    func testSingleSlotFiniteSelectionNeverCreatesOnOpenOrGuessesBetweenPublishedLibraries() throws {
+        let f = try OrdinaryLibraryFixture()
+        let single = f.library.singleSlot
+        XCTAssertThrowsError(try single.openExisting()) { XCTAssertEqual($0 as? OrdinaryLocalLibraryError, .missingLibrary) }
+        XCTAssertEqual(try f.names(f.root), [])
+        let opened = try single.createAndOpen()
+        try opened.store.close()
+        XCTAssertThrowsError(try single.createAndOpen()) { XCTAssertEqual($0 as? OrdinaryLocalLibraryError, .alreadyExists) }
+        let reopened = try single.openExisting()
+        XCTAssertEqual(reopened.library, opened.library)
+        try reopened.store.close()
+        try OrdinaryLocalLibrary.synthetic(root: f.root, library: .fresh()).create()
+        let before = try f.names(f.base)
+        XCTAssertEqual(before.count, 2)
+        XCTAssertThrowsError(try single.openExisting()) { XCTAssertEqual($0 as? OrdinaryLocalLibraryError, .ambiguousSelection) }
+        XCTAssertThrowsError(try single.createAndOpen()) { XCTAssertEqual($0 as? OrdinaryLocalLibraryError, .ambiguousSelection) }
+        XCTAssertEqual(try f.names(f.base), before)
+    }
+
+    func testSingleSlotCreateResumesTheOnlyStagedIdentityAndOpenLeavesItUntouched() throws {
+        let f = try OrdinaryLibraryFixture()
+        try f.directory(f.stage)
+        let slot = f.library.singleSlot
+        XCTAssertThrowsError(try slot.openExisting()) { XCTAssertEqual($0 as? OrdinaryLocalLibraryError, .incompleteCreation) }
+        XCTAssertEqual(try f.names(f.stage), [])
+        let opened = try slot.createAndOpen()
+        defer { try? opened.store.close() }
+        XCTAssertEqual(opened.library, f.library.library)
+        XCTAssertEqual(try f.names(f.base), [f.ready.lastPathComponent])
+    }
+
     func testOnlyCreatePublishesAndBothTaskAndResourceSurviveReopen() throws {
         let f = try OrdinaryLibraryFixture()
         XCTAssertThrowsError(try f.library.openExisting())

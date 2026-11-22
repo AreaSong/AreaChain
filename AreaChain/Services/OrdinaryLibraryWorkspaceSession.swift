@@ -1,0 +1,120 @@
+import ApplicationCore
+import LocalData
+import Observation
+
+/// 一个工作台根保留当前会话；生命周期动作从不走全局注册表或旧库。
+@MainActor @Observable final class OrdinaryLibraryWorkspaceSession {
+    private struct OpenWorkspace {
+        let store: TemporaryTaskStore
+        let workspace: CoreWorkspaceSession
+    }
+    private let slot: OrdinaryLocalLibrary.Slot
+    private let resourceSourceReader: CoreResourceSourceReader?
+    private let closeStore: (TemporaryTaskStore) throws -> Void
+    private var closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
+    private let closedNavigation = WorkspaceNavigation(boardSelection: BoardSelection())
+    private var closedBuffer = CoreCommandBuffer()
+    private var active: OpenWorkspace?
+    private(set) var work: Task<Void, Never>?
+    private(set) var messageKey = "library.choose"
+    var workspace: CoreWorkspaceSession? { active?.workspace }
+    var commandBuffer: CoreCommandBuffer { workspace?.tasks.commandBuffer ?? closedBuffer }
+    var navigation: WorkspaceNavigation { workspace?.navigation ?? closedNavigation }
+    var registry: ActionRegistry { workspace?.registry ?? closedRegistry }
+
+    init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
+         closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
+        self.slot = slot; self.resourceSourceReader = resourceSourceReader
+        self.closeStore = closeStore
+        closedNavigation.selectedTab = .allItems
+        registerClosedActions()
+    }
+
+    @discardableResult func submit() -> Bool {
+        if let workspace { return workspace.submit(commandBuffer.text) }
+        do {
+            switch try CommandParser.parse(commandBuffer.text) {
+            case .command(let pipeline):
+                return try registry.performCoreCommand(pipeline, source: commandBuffer.text).success
+            case .help, .search: return feedback(false, "library.choose").success
+            }
+        } catch { return feedback(false, "core.tasks.invalid").success }
+    }
+
+    func execute(_ operation: OrdinaryLibraryOperation, command: CoreCommandSubmission?) -> CoreCommandResult {
+        guard work == nil else { return feedback(false, "library.processing") }
+        if let command, !commandBuffer.matches(command) { return feedback(false, "library.sessionChanged") }
+        switch operation {
+        case .create, .open:
+            guard active == nil else { return feedback(false, "library.sessionChanged") }
+            startOpen(create: operation == .create, command: command)
+            return feedback(false, "library.processing")
+        case .close:
+            guard let active else { return feedback(false, "library.sessionChanged") }
+            guard active.workspace.checkCanClose(libraryCloseCommand: command) else {
+                return feedback(false, active.workspace.messageKey)
+            }
+            do { try closeStore(active.store) }
+            catch { return feedback(false, "library.closeFailed") }
+            let buffer = active.workspace.tasks.commandBuffer
+            buffer.onChange = nil
+            active.workspace.finishClosing()
+            if let command { buffer.acknowledge(command) }
+            closedBuffer = CoreCommandBuffer()
+            closedBuffer.text = buffer.text
+            closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
+            registerClosedActions()
+            self.active = nil
+            return feedback(true, "library.closed")
+        }
+    }
+
+    private func startOpen(create: Bool, command: CoreCommandSubmission?) {
+        let slot = slot, input = closedBuffer
+        work = Task {
+            defer { self.work = nil }
+            do {
+                let opened = try await Task.detached { try create ? slot.createAndOpen() : slot.openExisting() }.value
+                do {
+                    let buffer = CoreCommandBuffer()
+                    if command.map(input.matches) != true { buffer.text = input.text }
+                    let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
+                    navigation.selectedTab = .allItems
+                    let assembly = try CoreWorkspaceAssembly(port: opened.store, library: opened.library,
+                        navigation: navigation, commandBuffer: buffer)
+                    let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
+                    let workspace = assembly.makeWorkspace(companions: .init(resources: resources, sourceReader: self.resourceSourceReader))
+                    try workspace.tasks.refresh()
+                    guard workspace.records.refresh(), resources.refresh() else { throw CoreContentFailure.invalidTarget }
+                    workspace.registry.register(StandardActionCatalog.ordinaryLibraryActions([.close], workspace: self))
+                    self.active = .init(store: opened.store, workspace: workspace)
+                } catch {
+                    try? opened.store.close()
+                    throw error
+                }
+                if let command { input.acknowledge(command) }
+                _ = self.feedback(true, create ? "library.created" : "library.opened")
+            } catch { _ = self.feedback(false, self.message(for: error)) }
+        }
+    }
+
+    private func registerClosedActions() {
+        closedRegistry.register(StandardActionCatalog.ordinaryLibraryActions([.create, .open], workspace: self))
+    }
+
+    private func message(for error: Error) -> String {
+        switch error as? OrdinaryLocalLibraryError {
+        case .missingLibrary: "library.missing"
+        case .incompleteCreation: "library.incomplete"
+        case .alreadyExists: "library.exists"
+        case .ambiguousSelection: "library.ambiguous"
+        case .busy: "library.busy"
+        default: "library.failed"
+        }
+    }
+
+    private func feedback(_ success: Bool, _ key: String) -> CoreCommandResult {
+        messageKey = key
+        return .init(success: success, messageKey: key)
+    }
+}

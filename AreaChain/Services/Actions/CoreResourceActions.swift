@@ -207,7 +207,9 @@ enum CoreResourceOperation: String, CaseIterable {
 
 extension StandardActionCatalog {
     static func coreResourceActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreResourceOperation.allCases.map { CoreResourceAction($0, workspace: workspace) }
+        CoreResourceOperation.allCases.filter {
+            workspace.resourceSourceReader != nil || ![.source, .importFile, .draftNew].contains($0)
+        }.map { CoreResourceAction($0, workspace: workspace) }
     }
 }
 

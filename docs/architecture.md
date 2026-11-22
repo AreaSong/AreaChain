@@ -51,6 +51,10 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [ManagedStoreFiles](../Packages/AreaChainCore/Sources/LocalData/ManagedStoreFiles.swift) 承担目录描述符、路径身份、锁、同步及独占发布的 Darwin 调用。普通库要求自己的受管资源目录已存在，缺失或替换不补建；临时库仍在资源首次写入时按原规则建立目录。普通库的写入与重开只在合成根验收，实际日用创建、切换与旧库迁移另有边界。
 
+普通库单槽在同一个父目录锁内发现现有准备与就绪身份。创建可续唯一未发布准备；已发布后若工作台装配失败，下次可用「打开资料库」核对已发布的原库。仅重开从就绪目录取身份；只有准备目录时会显示未就绪，有多个候选或非法名称时拒绝选择。用户无需输入库的 UUID，也没有另一个持久选择标记。
+
+[OrdinaryLibraryWorkspaceRoot](../AreaChain/Features/Workspace/OrdinaryLibraryWorkspaceRoot.swift) 与 [OrdinaryLibraryWorkspaceSession](../AreaChain/Services/OrdinaryLibraryWorkspaceSession.swift) 在合成 App 宿主共用原工作台、顶栏、命令输入和内容页。成功打开后才装配同一个已打开库的事项、记录、资源与搜索；无资源来源只开放现有资源的读取和元数据编辑。每代会话持有自己的注册表与输入缓冲，转场只转移当前尚未消费的文本。关闭先核草稿、未确认请求及原关闭命令，再关闭 SQLite；完成后才清显示并退役会话。失败保留当前页、输入和预览。
+
 ### 事项聚合与本地请求结果
 
 [TaskAggregatePersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePersistencePort.swift) 是一次性事项的窄应用端口，投影直接组合 TaskDefinition、显式 TaskOccurrence 与 taskDescription ContentDocument。`readTask` 在一个读取事务内返回完整聚合，缺说明明确报 incompleteAggregate；`listTasks` 按稳定事项/执行引用做有界 keyset 读取（1…200），每页独立一致，不把 UI 已见 ID 当权威列表，也不承诺跨页冻结。

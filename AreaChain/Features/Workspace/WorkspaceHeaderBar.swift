@@ -10,6 +10,7 @@ struct WorkspaceHeaderBar: View {
     var coreTasks: CoreTaskSession?
     var coreWorkspace: CoreWorkspaceSession?
     var coreTabs: [WorkspaceTab]?
+    var library: OrdinaryLibraryWorkspaceSession?
     @State private var showsHelp = false
 
     var body: some View {
@@ -44,6 +45,8 @@ struct WorkspaceHeaderBar: View {
         Group {
             if let coreTasks {
                 CoreTaskCommandInput(session: coreTasks, minimumWidth: WorkspaceLayout.searchMinWidth, workspace: coreWorkspace)
+            } else if let library {
+                CoreTaskCommandInput(library: library, minimumWidth: WorkspaceLayout.searchMinWidth)
             } else if let searchController {
                 UnifiedSearchWorkspaceInput(controller: searchController, minimumWidth: WorkspaceLayout.searchMinWidth)
                     .environment(\.daybookChromelessWhenIdle, searchController.buffer.text.isEmpty)
@@ -95,7 +98,9 @@ struct WorkspaceHeaderBar: View {
     }
 
     private var titleLabel: Text {
-        if corePageUnavailable {
+        if let library, library.workspace == nil {
+            return Text("library.title")
+        } else if corePageUnavailable {
             return Text(navigation.selectedTab.titleKey)
         } else if coreWorkspace?.search?.isPresented == true && coreWorkspace?.hasPreview == false {
             return Text("workspace.search.title")

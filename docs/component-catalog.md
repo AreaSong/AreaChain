@@ -377,6 +377,7 @@
 |---|---|---|
 | 固定位置与生命周期 | [OrdinaryLocalLibrary.swift](../Packages/AreaChainCore/Sources/LocalData/OrdinaryLocalLibrary.swift)、[OrdinaryLocalWorkspaceLocation.swift](../AreaChain/Services/OrdinaryLocalWorkspaceLocation.swift) | App 只推导自身沙盒候选，合成夹具用同一创建与仅重开入口。复用现有 Task、Record、Resource 等存储端口 |
 | SQLite 和文件准入 | [OrdinaryStoreOpening.swift](../Packages/AreaChainCore/Sources/LocalData/OrdinaryStoreOpening.swift)、[ManagedStoreFiles.swift](../Packages/AreaChainCore/Sources/LocalData/ManagedStoreFiles.swift) | 主库预审与实际 WAL 全审分步，已发布目录在显式创建后可重开；原 QA 临时库准入保持独立 |
+| 同一工作台与会话动作 | [OrdinaryLibraryWorkspaceRoot.swift](../AreaChain/Features/Workspace/OrdinaryLibraryWorkspaceRoot.swift)、[OrdinaryLibraryWorkspaceSession.swift](../AreaChain/Services/OrdinaryLibraryWorkspaceSession.swift)、[OrdinaryLibraryActions.swift](../AreaChain/Services/Actions/OrdinaryLibraryActions.swift) | 合成 App 复用原 MainSplitWorkspaceView、CoreTaskCommandInput、动作注册与 CoreWorkspaceAssembly。创建、打开、关闭共用窗口，失败保留现会话 |
 
 ### 手动集合
 

@@ -54,49 +54,6 @@ struct CoreTaskItemsView: View {
     }
 }
 
-struct CoreTaskCommandInput: View {
-    @Environment(\.locale) private var locale
-    @Bindable var session: CoreTaskSession
-    var minimumWidth: CGFloat
-    var workspace: CoreWorkspaceSession?
-    @State private var focused = false
-
-    var body: some View {
-        DaybookInputShell(kind: .search, focused: focused, leading: {
-            Image(systemName: "magnifyingglass").foregroundStyle(DaybookPalette.text.secondary)
-        }, field: {
-            DaybookTextField(text: $session.commandDraft,
-                placeholder: L10n.string(workspace == nil ? "core.tasks.search" : "content.search.currentList", locale: locale), focus: $focused,
-                onSubmit: { session.submitCommand() }, allowsShiftNewline: false)
-        }, trailing: {
-            if let workspace {
-                DaybookIconButton(systemName: "questionmark.circle", label: "content.command.help", size: .inline) {
-                    workspace.showsCommandHelp = true
-                }
-            }
-        })
-        .frame(minWidth: minimumWidth)
-        .onAppear { workspace?.updateSearchLocale(locale.identifier) }
-        .onChange(of: locale.identifier) { workspace?.updateSearchLocale(locale.identifier) }
-        .popover(isPresented: Binding(get: { workspace?.showsCommandHelp == true },
-            set: { workspace?.showsCommandHelp = $0 }), arrowEdge: .bottom) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                    Text("content.command.help").font(DaybookType.caption)
-                    ForEach(CoreCommandCatalog.entries(registry: session.registry, locale: locale, input: session.commandDraft)) { entry in
-                        Button {
-                            session.commandDraft = entry.prefix + " "
-                            workspace?.showsCommandHelp = false
-                        } label: {
-                            Text(entry.synopsis).font(DaybookType.caption).multilineTextAlignment(.leading)
-                        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-                    }
-                }.padding(DaybookSpacing.md)
-            }.frame(width: minimumWidth * 2, height: DaybookMetrics.inputHeight * 8)
-        }
-    }
-}
-
 private struct CoreTaskItemRow: View {
     @Bindable var session: CoreTaskSession
     let item: TaskAggregateSnapshot

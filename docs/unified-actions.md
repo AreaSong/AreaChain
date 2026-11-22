@@ -103,6 +103,10 @@
 提交开始返回processing而非success；确认回执才消费原命令/草稿代次，后续输入保留。resolve/retry沿原请求；只有未形成提交请求的非在途prepare可abandon并保留草稿，unknown/indeterminate不可弃。PDF页按钮绑定当前presentation，旧source/id不取消新操作，按钮与完整content.close恢复原query/结果。资源动作未宣称持久业务撤销；AppKit输入撤销、内容版本和业务历史分别验收。限定证据与未覆盖项见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 
+### 合成工作台的本地资料库动作
+
+[OrdinaryLibraryActions](../AreaChain/Services/Actions/OrdinaryLibraryActions.swift) 由 StandardActionCatalog 的宿主方法局部登记。闭合会话支持 `/library create`、`/library open`，已打开会话支持 `/library close`，均有「资料库」中文路径。顶栏按钮与同一会话的指令执行同一动作实例。旧注册实例及旧缓冲不能消费新会话的输入。日用菜单栏、全局注册表和外部命令网关未登记三项生命周期动作。见[普通本地新库候选](architecture.md#普通本地新库候选)。
+
 ### 手动集合动作
 
 [CoreCollectionActions](../AreaChain/Services/Actions/CoreCollectionActions.swift) 通过 StandardActionCatalog 装配到显式 QA 的同一注册表。集合页按钮和统一搜索命令共享动作与 CoreCollectionsSession。完整命令使用 `/collection create`、`open`、`rename`、`add`、`remove`、`move`、`delete`、`save`、`discard`、`list`、`more`、`resolve`、`retry`、`open-member`，并提供中文「集合」路径。

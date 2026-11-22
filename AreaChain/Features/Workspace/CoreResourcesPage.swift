@@ -27,18 +27,7 @@ struct CoreResourcesPage: View {
         DaybookPage(title: "resources.title", systemImage: "doc", minWidth: 480, minHeight: 480) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                    Text(object == nil ? "resources.new" : "resources.editing").font(DaybookType.title)
-                    nameInput
-                    notesInput
-                    HStack(spacing: DaybookSpacing.sm) {
-                        Button("resources.action.source") { workspace.invokeResource(.source, input: .init(target: object)) }
-                        if let sourceName { Text(sourceName).font(DaybookType.caption).textSelection(.enabled) }
-                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-                    if let saved = resources.activeDraft?.baseline { metadata(saved) }
-                    HStack(spacing: DaybookSpacing.sm) {
-                        Button("core.tasks.save", action: save).accessibilityIdentifier("resources.save")
-                        Button("content.draft.discard") { workspace.invokeResource(.draftDiscard, input: .init(target: object)) }
-                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
+                    if resources.activeDraft != nil || workspace.resourceSourceReader != nil { editor }
                     Text(LocalizedStringKey(workspace.messageKey)).font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("resources.feedback")
@@ -49,11 +38,36 @@ struct CoreResourcesPage: View {
                 }
             }
         }
-        .workspaceHeader(actions: [
-            .init(id: "resource.refresh", title: "core.task.refresh", systemImage: "arrow.clockwise", perform: { workspace.invokeResource(.refresh) }),
-            .init(id: "resource.draft-new", title: "resources.new", systemImage: "plus", perform: { workspace.invokeResource(.draftNew) })
-        ])
+        .workspaceHeader(actions: headerActions)
         .accessibilityIdentifier("resources.page")
+    }
+
+    private var headerActions: [WorkspaceHeaderAction] {
+        var actions: [WorkspaceHeaderAction] = [
+            .init(id: "resource.refresh", title: "core.task.refresh", systemImage: "arrow.clockwise", perform: { workspace.invokeResource(.refresh) })
+        ]
+        if workspace.resourceSourceReader != nil {
+            actions.append(.init(id: "resource.draft-new", title: "resources.new", systemImage: "plus",
+                perform: { workspace.invokeResource(.draftNew) }))
+        }
+        return actions
+    }
+
+    @ViewBuilder private var editor: some View {
+        Text(object == nil ? "resources.new" : "resources.editing").font(DaybookType.title)
+        nameInput
+        notesInput
+        if workspace.resourceSourceReader != nil {
+            HStack(spacing: DaybookSpacing.sm) {
+                Button("resources.action.source") { workspace.invokeResource(.source, input: .init(target: object)) }
+                if let sourceName { Text(sourceName).font(DaybookType.caption).textSelection(.enabled) }
+            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+        }
+        if let saved = resources.activeDraft?.baseline { metadata(saved) }
+        HStack(spacing: DaybookSpacing.sm) {
+            Button("core.tasks.save", action: save).accessibilityIdentifier("resources.save")
+            Button("content.draft.discard") { workspace.invokeResource(.draftDiscard, input: .init(target: object)) }
+        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
     }
 
     private var nameInput: some View {

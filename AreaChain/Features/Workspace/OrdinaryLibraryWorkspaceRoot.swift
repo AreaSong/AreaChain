@@ -1,0 +1,44 @@
+import SwiftUI
+
+/// 同一个工作台根随会话变化；当前只由隔离合成宿主装配。
+struct OrdinaryLibraryWorkspaceRoot: View {
+    @Bindable var session: OrdinaryLibraryWorkspaceSession
+
+    var body: some View {
+        MainSplitWorkspaceView(isolatedCore: session.navigation, workspace: session.workspace)
+            .environment(\.ordinaryLibraryWorkspace, session)
+    }
+}
+
+struct OrdinaryLibraryClosedPage: View {
+    @Bindable var session: OrdinaryLibraryWorkspaceSession
+
+    var body: some View {
+        Text(LocalizedStringKey(session.messageKey))
+            .font(DaybookType.body)
+            .foregroundStyle(DaybookPalette.text.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("library.feedback")
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var ordinaryLibraryWorkspace: OrdinaryLibraryWorkspaceSession? = nil
+}
+
+extension OrdinaryLibraryWorkspaceSession {
+    func headerContent(merging content: WorkspaceHeaderContent) -> WorkspaceHeaderContent {
+        let operations: [OrdinaryLibraryOperation] = workspace == nil ? [.create, .open] : [.close]
+        let buttons = operations.compactMap { operation -> WorkspaceHeaderAction? in
+            guard let action = registry.action(for: .init(operation.rawValue)) as? OrdinaryLibraryAction else { return nil }
+            return .init(id: operation.rawValue, title: LocalizedStringKey(operation.title), systemImage: operation.icon, isEnabled: work == nil) {
+                _ = action.invoke()
+            }
+        }
+        let showFeedback = workspace != nil && !["library.created", "library.opened"].contains(messageKey)
+        let status = !showFeedback ? content.status : AnyView(
+            Text(LocalizedStringKey(messageKey)).font(DaybookType.caption)
+                .foregroundStyle(DaybookPalette.text.secondary).lineLimit(1).accessibilityIdentifier("library.feedback"))
+        return .init(actions: buttons + content.actions, status: status)
+    }
+}

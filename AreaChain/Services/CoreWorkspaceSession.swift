@@ -144,13 +144,7 @@ final class CoreWorkspaceSession {
             case .help:
                 showsCommandHelp = true; tasks.reportFeedback("content.command.help"); return true
             case .command(let syntax):
-                let registered = registry.allActions.compactMap { $0 as? any CoreCommandAction }
-                let bound = try CommandBinder.bind(syntax, registrations: registered.map(\.registration))
-                guard bound.steps.count == 1, let step = bound.steps.first,
-                      let action = registry.action(for: .init(step.registration.contract.id)) as? any CoreCommandAction else {
-                    throw CoreContentFailure.invalidTarget
-                }
-                let result = try action.performCommand(step, source: source)
+                let result = try registry.performCoreCommand(syntax, source: source)
                 tasks.reportFeedback(result.messageKey)
                 return result.success
             }
@@ -361,9 +355,15 @@ final class CoreWorkspaceSession {
     }
 
     func prepareToClose() -> Bool {
+        guard checkCanClose() else { return false }
+        finishClosing()
+        return true
+    }
+    func checkCanClose(libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
         if let collections, !collections.canClose { tasks.reportFeedback("collections.unsaved"); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
-        guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof) else { return false }
+        guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof,
+                                  libraryCloseCommand: libraryCloseCommand) else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
         guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }
         if let resourceDelivery, !resourceDelivery.canClose { tasks.reportFeedback("image.delivery.uncertain"); return false }
@@ -371,9 +371,9 @@ final class CoreWorkspaceSession {
         if let imageEdits, !imageEdits.prepareToClose() { tasks.reportFeedback(imageEdits.messageKey); return false }
         if let ocr, !ocr.prepareToClose() { tasks.reportFeedback(ocr.messageKey); return false }
         if let capture, !capture.prepareToClose() { tasks.reportFeedback(capture.messageKey); return false }
-        search?.cancel(); dismissPreview()
         return true
     }
+    func finishClosing() { search?.cancel(); dismissPreview() }
 
     private func invalidateResourcePreview() {
         cancelImageViewing()
