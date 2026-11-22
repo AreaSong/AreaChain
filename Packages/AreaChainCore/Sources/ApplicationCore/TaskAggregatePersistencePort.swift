@@ -57,10 +57,21 @@ public struct TaskAggregateStateEdit: Equatable, Sendable {
     }
 }
 
+public struct TaskAggregateTimingEdit: Equatable, Sendable {
+    public let reference: OccurrenceRef
+    public let patch: OccurrenceTimingPatch
+    public let context: OccurrenceEditContext
+
+    public init(reference: OccurrenceRef, patch: OccurrenceTimingPatch, context: OccurrenceEditContext) {
+        self.reference = reference; self.patch = patch; self.context = context
+    }
+}
+
 public enum LocalTaskMutation: Equatable, Sendable {
     case create(TaskAggregateSnapshot)
     case edit(TaskAggregateEdit)
     case state(TaskAggregateStateEdit)
+    case timing(TaskAggregateTimingEdit)
 }
 
 public struct LocalTaskRequest: Equatable, Sendable {

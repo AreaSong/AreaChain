@@ -6,11 +6,13 @@ enum CoreTaskOperation: String, CaseIterable {
     case refresh = "task.refresh", more = "task.more", reconnect = "task.reconnect", resolve = "task.resolve", retry = "task.retry"
 
     case open = "task.open", draftSave = "task.draft-save", draftDiscard = "task.draft-discard"
+    case schedule = "task.schedule"
 
     var names: [String] {
         switch self {
         case .create: ["create", "新建"]
         case .edit: ["edit", "编辑"]
+        case .schedule: ["schedule", "改期"]
         case .complete: ["complete", "完成"]
         case .reopen: ["reopen", "重开"]
         case .refresh: ["refresh", "刷新"]
@@ -27,11 +29,12 @@ enum CoreTaskOperation: String, CaseIterable {
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        if [.edit, .complete, .reopen, .open, .draftSave, .draftDiscard].contains(self) {
+        if [.edit, .schedule, .complete, .reopen, .open, .draftSave, .draftDiscard].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .edit { parameters.append(.init(key: "title", type: .text, required: true)) }
         if self == .create || self == .edit { parameters.append(.init(key: "body", type: .text, required: false)) }
+        if self == .create || self == .schedule { parameters += CoreTaskTimingInput.parameters(allowsClear: self == .schedule) }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
             paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }

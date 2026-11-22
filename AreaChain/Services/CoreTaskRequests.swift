@@ -11,6 +11,12 @@ enum CoreTaskRequests {
         if operation == .create { return .create(try create(fields, library: library)) }
         guard let item else { throw CoreTaskFailure.invalidInput }
         if operation == .edit { return .edit(try edit(fields, item: item, document: document)) }
+        if operation == .schedule {
+            let patch = try CoreTaskTimingInput.patch(fields)
+            guard patch != OccurrenceTimingPatch() else { throw CoreTaskFailure.invalidTiming }
+            return .timing(.init(reference: item.occurrence.reference, patch: patch,
+                context: .init(expectedRevision: item.occurrence.revision, newRevision: .fresh())))
+        }
         guard operation == .complete || operation == .reopen else { throw CoreTaskFailure.invalidInput }
         let now = try Instant(Date())
         return .state(.init(reference: item.occurrence.reference, command: operation == .complete ? .complete : .reopen,
@@ -22,7 +28,8 @@ enum CoreTaskRequests {
         guard let title = fields["title"] else { throw CoreTaskFailure.invalidInput }
         let object = ObjectRef(library: library, object: .fresh())
         let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: .oneTime)
-        let occurrence = try TaskOccurrence(definition: definition, id: .fresh(), revision: .fresh())
+        let timing = try CoreTaskTimingInput.patch(fields).applying(to: OccurrenceTiming())
+        let occurrence = try TaskOccurrence(definition: definition, id: .fresh(), revision: .fresh(), timing: timing)
         let document = try ContentDocument(owner: .init(object: object, kind: .taskDescription), revision: .fresh(),
             blocks: [try ContentBlock(id: .fresh(), content: .paragraph(fields["body"] ?? ""))])
         return try .init(definition: definition, occurrence: occurrence, document: document)

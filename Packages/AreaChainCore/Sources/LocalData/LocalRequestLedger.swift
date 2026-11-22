@@ -98,6 +98,8 @@ enum LocalRequestLedger {
             switch row["kind"] as String {
             case "task":
                 let record = try TaskRequestRecord(row: row, scope: scope)
+                try OccurrenceRevisionHistory.requireRecorded(record.output.occurrence, in: db)
+                if let baseline = record.baseline { try OccurrenceRevisionHistory.requireRecorded(baseline.occurrence, in: db) }
                 try CollectionStoreValidation.validateHistoryRoot(record.output.definition.reference.object, kind: "task", in: db)
             case "record":
                 let record = try RecordRequestRecord(row: row, scope: scope)

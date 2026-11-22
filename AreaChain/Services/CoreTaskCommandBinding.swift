@@ -11,6 +11,8 @@ extension CoreTaskSession {
             guard values.count == 1 else { throw CoreTaskFailure.invalidInput }
             switch values[0] {
             case .text(let value): input.fields[key] = value
+            case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
+                if value { input.fields[key] = "true" }
             case .target(let word):
                 if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
                     input.target = try documentDraftTarget(word).baseline.occurrence.reference

@@ -54,4 +54,22 @@ final class OCRPersistenceTests: XCTestCase {
         XCTAssertNil(try store.resolveRecord(firstTarget.reference)); XCTAssertNil(try store.readRecord(firstTarget.mutation.target))
         XCTAssertEqual(try store.readOCRJob(initial.definition.reference)?.bindings.count, 2)
     }
+
+    func testBindingCannotPublishTimingOrChangeTheTask() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let job = try OCRStoreExamples.seed(store, pages: 1)
+        let completed = try OCRStoreExamples.output(store.commitOCR(OCRStoreExamples.change(job,
+            edit: .recordPage(ordinal: 0, result: OCRExamples.result(job.definition, ordinal: 0)))))
+        let snapshot = try TaskAggregateExamples.snapshot(2_000)
+        _ = try store.commit(TaskAggregateExamples.request(.create(snapshot)))
+        let patch = OccurrenceTimingPatch(deadline: .set(.instant(try DomainExamples.instant(200))))
+        let target = TaskAggregateExamples.request(.timing(.init(reference: snapshot.occurrence.reference, patch: patch,
+            context: .init(expectedRevision: snapshot.occurrence.revision, newRevision: .fresh()))))
+        let binding = OCRStoreExamples.change(completed, edit: .bindTarget(.task(target)))
+        XCTAssertEqual(try store.commitOCR(binding), .rejected(.invalidInput))
+        XCTAssertNil(try store.resolveOCR(binding.reference))
+        XCTAssertNil(try store.resolve(target.reference))
+        XCTAssertEqual(try store.readOCRJob(job.definition.reference), completed)
+        XCTAssertEqual(try store.readTask(snapshot.occurrence.reference), snapshot)
+    }
 }

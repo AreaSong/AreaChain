@@ -11,6 +11,10 @@ enum CoreRecordDates {
         let value: String
         if text.isEmpty, let date { value = DayKey.from(date, calendar: gregorian) }
         else { value = text }
+        return try explicitDay(value)
+    }
+
+    static func explicitDay(_ value: String) throws -> CivilDate {
         guard DayKey.isCanonicalDay(value) else { throw DomainValidation.invalidDate }
         let fields = value.split(separator: "-").compactMap { Int($0) }
         return try CivilDate(year: fields[0], month: fields[1], day: fields[2])

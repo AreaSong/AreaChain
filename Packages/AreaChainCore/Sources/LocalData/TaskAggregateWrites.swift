@@ -19,6 +19,7 @@ extension TemporaryTaskStore {
             try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
                 arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, occurrence.reference.occurrence.rawValue.uuidString,
                             occurrence.revision.rawValue.uuidString, TaskSnapshotCoding.encode(occurrence)])
+            try OccurrenceRevisionHistory.reserve(occurrence, in: db)
             try db.execute(sql: """
                 INSERT INTO documents(library, object, kind, object_kind, task, revision, payload)
                 VALUES (?, ?, 'taskDescription', 'task', ?, ?, ?)
@@ -42,12 +43,7 @@ extension TemporaryTaskStore {
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
         }
         if snapshot.occurrence.revision != baseline.occurrence.revision {
-            try db.execute(sql: """
-                UPDATE occurrences SET revision = ?, payload = ? WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
-                """, arguments: [snapshot.occurrence.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.occurrence),
-                                  task.library.rawValue.uuidString, task.object.rawValue.uuidString,
-                                  snapshot.occurrence.reference.occurrence.rawValue.uuidString, baseline.occurrence.revision.rawValue.uuidString])
-            guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+            try writePrimitiveOccurrence(snapshot.occurrence, expected: baseline.occurrence.revision, in: db)
         }
     }
 

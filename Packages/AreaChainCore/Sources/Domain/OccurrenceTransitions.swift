@@ -16,11 +16,19 @@ extension TaskOccurrence {
     }
 
     public func rescheduling(to plan: OccurrencePlan, context: OccurrenceEditContext) throws -> OccurrenceMutation {
+        try replacingTiming(timing.replacingPlan(plan), context: context)
+    }
+
+    public func updatingTiming(_ patch: OccurrenceTimingPatch, context: OccurrenceEditContext) throws -> OccurrenceMutation {
+        try replacingTiming(patch.applying(to: timing), context: context)
+    }
+
+    private func replacingTiming(_ replacement: OccurrenceTiming, context: OccurrenceEditContext) throws -> OccurrenceMutation {
         try validate(context, changing: false)
-        guard plan != timing.plan else { return .noChange(self) }
+        guard replacement != timing else { return .noChange(self) }
         try validate(context, changing: true)
         var result = self
-        result.timing = timing.replacingPlan(plan)
+        result.timing = replacement
         result.revision = context.newRevision
         return .changed(result)
     }

@@ -6,8 +6,9 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
+    static let format = 14
     static let statements = [
-        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = 13))",
+        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
         """
         CREATE TABLE objects (
             library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection')),
@@ -24,6 +25,12 @@ enum TaskStoreSchema {
             library TEXT NOT NULL, task TEXT NOT NULL, occurrence TEXT NOT NULL,
             revision TEXT NOT NULL, payload BLOB NOT NULL,
             PRIMARY KEY(library, task, occurrence), FOREIGN KEY(library, task) REFERENCES tasks(library, object))
+        """,
+        """
+        CREATE TABLE occurrence_revisions (
+            library TEXT NOT NULL, task TEXT NOT NULL, occurrence TEXT NOT NULL, revision TEXT NOT NULL,
+            PRIMARY KEY(library, task, occurrence, revision),
+            FOREIGN KEY(library, task, occurrence) REFERENCES occurrences(library, task, occurrence))
         """,
         """
         CREATE TABLE records (
@@ -140,8 +147,8 @@ enum TaskStoreSchema {
         if tables.isEmpty {
             guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { throw TaskPersistenceError.unsupportedStore }
             for statement in statements { try db.execute(sql: statement) }
-            try db.execute(sql: "PRAGMA user_version = 13")
-            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, 13)", arguments: [scope.library.rawValue.uuidString])
+            try db.execute(sql: "PRAGMA user_version = \(format)")
+            try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, ?)", arguments: [scope.library.rawValue.uuidString, format])
         }
         try validateExisting(db, scope: scope)
     }
@@ -156,10 +163,11 @@ enum TaskStoreSchema {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         guard Set(tables) == Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
                                  "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
-                                 "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members"]),
-              try Int.fetchOne(db, sql: "PRAGMA user_version") == 13,
+                                 "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members",
+                                 "occurrence_revisions"]),
+              try Int.fetchOne(db, sql: "PRAGMA user_version") == format,
               try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
-              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 13 else { throw TaskPersistenceError.unsupportedStore }
+              try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == format else { throw TaskPersistenceError.unsupportedStore }
         guard try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString else {
             throw TaskPersistenceError.wrongLibrary
         }
@@ -174,7 +182,7 @@ enum TaskStoreSchema {
         do {
             guard try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM store_scope") == 1,
                   try String.fetchOne(db, sql: "SELECT library FROM store_scope") == scope.library.rawValue.uuidString,
-                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == 13 else { throw TaskPersistenceError.corruptRecord }
+                  try Int.fetchOne(db, sql: "SELECT format FROM store_scope") == format else { throw TaskPersistenceError.corruptRecord }
         } catch { throw TaskPersistenceError.corruptRecord }
     }
 
@@ -185,6 +193,7 @@ enum TaskStoreSchema {
             try cancellation?.check()
             try validateRootKeys(db, scope: scope, cancellation: cancellation)
             guard try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else { throw TaskPersistenceError.corruptRecord }
+            try OccurrenceRevisionHistory.validate(db, scope: scope, cancellation: cancellation)
             guard try Row.fetchOne(db, sql: """
                 SELECT 1 FROM objects o WHERE
                     (o.kind = 'task' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.library=o.library AND t.object=o.object)) OR

@@ -28,6 +28,13 @@ public struct CivilDate: Hashable, Comparable, Sendable {
         return try Self(year: year + 1, month: 1, day: 1)
     }
 
+    public func previousDay() throws -> Self {
+        if day > 1 { return try Self(year: year, month: month, day: day - 1) }
+        let previousYear = month == 1 ? year - 1 : year
+        let previousMonth = month == 1 ? 12 : month - 1
+        return try Self(year: previousYear, month: previousMonth, day: Self.days(in: previousMonth, year: previousYear))
+    }
+
     private static func days(in month: Int, year: Int) -> Int {
         if month == 2 {
             let leap = year.isMultiple(of: 400) || (year.isMultiple(of: 4) && !year.isMultiple(of: 100))
@@ -128,5 +135,32 @@ public struct OccurrenceTiming: Hashable, Sendable {
 
     public func replacingPlan(_ plan: OccurrencePlan) -> Self {
         Self(plan: plan, deadline: deadline, reminders: reminders)
+    }
+}
+
+/// 当前区间与截止分别补丁式更新；不触碰独立提醒，也不会把已有时间点或全天计划改成空值。
+public struct OccurrenceTimingPatch: Equatable, Sendable {
+    public enum Plan: Equatable, Sendable { case keep, set(PlannedInterval), clear }
+    public enum Deadline: Equatable, Sendable { case keep, set(OccurrenceDeadline), clear }
+
+    public let plan: Plan
+    public let deadline: Deadline
+
+    public init(plan: Plan = .keep, deadline: Deadline = .keep) {
+        self.plan = plan; self.deadline = deadline
+    }
+
+    public func applying(to current: OccurrenceTiming) -> OccurrenceTiming {
+        let updatedPlan: OccurrencePlan = switch plan {
+        case .keep: current.plan
+        case .set(let interval): .interval(interval)
+        case .clear: .unscheduled
+        }
+        let updatedDeadline: OccurrenceDeadline? = switch deadline {
+        case .keep: current.deadline
+        case .set(let value): value
+        case .clear: nil
+        }
+        return .init(plan: updatedPlan, deadline: updatedDeadline, reminders: current.reminders)
     }
 }

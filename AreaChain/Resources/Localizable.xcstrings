@@ -69563,6 +69563,134 @@
           }
         }
       }
+    },
+    "core.task.schedule": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change Plan or Deadline"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改计划或截止"
+          }
+        }
+      }
+    },
+    "core.task.timing.invalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the interval, time zone, and deadline formats."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查计划区间、时区与截止格式。"
+          }
+        }
+      }
+    },
+    "core.task.plan.day": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan: %1$@ (all day)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计划：%1$@（全天）"
+          }
+        }
+      }
+    },
+    "core.task.plan.days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan: %1$@ through %2$@ (all day)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计划：%1$@ 至 %2$@（全天）"
+          }
+        }
+      }
+    },
+    "core.task.plan.point": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan: %1$@ (%2$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计划：%1$@（%2$@）"
+          }
+        }
+      }
+    },
+    "core.task.plan.interval": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan: %1$@ – %2$@ (%3$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计划：%1$@ 至 %2$@（%3$@）"
+          }
+        }
+      }
+    },
+    "core.task.deadline.date": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deadline: %1$@ (%2$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截止：%1$@（%2$@）"
+          }
+        }
+      }
+    },
+    "core.task.deadline.instant": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deadline: %1$@ (UTC)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截止：%1$@（UTC）"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

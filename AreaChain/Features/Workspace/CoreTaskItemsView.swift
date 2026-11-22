@@ -68,7 +68,10 @@ private struct CoreTaskItemRow: View {
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             .accessibilityLabel(Text(item.occurrence.state == .completed ? "core.task.reopen" : "core.task.complete"))
-            Text(item.definition.title).font(DaybookType.body).foregroundStyle(DaybookPalette.text.primary)
+            VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                Text(item.definition.title).font(DaybookType.body).foregroundStyle(DaybookPalette.text.primary)
+                CoreTaskTimingRows(timing: item.occurrence.timing)
+            }
             Spacer()
             Button("core.task.edit") { session.invoke(.open, input: .init(target: item.occurrence.reference, snapshot: item)) }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))

@@ -27,6 +27,7 @@ extension TemporaryTaskStore {
                     arguments: [scope.library.rawValue.uuidString, occurrence.reference.task.object.rawValue.uuidString,
                                 occurrence.reference.occurrence.rawValue.uuidString, occurrence.revision.rawValue.uuidString,
                                 TaskSnapshotCoding.encode(occurrence)])
+                try OccurrenceRevisionHistory.reserve(occurrence, in: db)
     }
     func insertPrimitiveDocument(_ document: ContentDocument, in db: Database) throws {
                 let owner = document.owner
@@ -46,13 +47,14 @@ extension TemporaryTaskStore {
     }
     func writePrimitiveOccurrence(_ changed: TaskOccurrence, expected: ObjectRevision, in db: Database) throws {
         let reference = changed.reference
-                try db.execute(sql: """
-                    UPDATE occurrences SET revision = ?, payload = ?
-                    WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
-                    """, arguments: [changed.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed),
-                        reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
-                        reference.occurrence.rawValue.uuidString, expected.rawValue.uuidString])
-                guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        try OccurrenceRevisionHistory.reserve(changed, in: db)
+        try db.execute(sql: """
+            UPDATE occurrences SET revision = ?, payload = ?
+            WHERE library = ? AND task = ? AND occurrence = ? AND revision = ?
+            """, arguments: [changed.revision.rawValue.uuidString, TaskSnapshotCoding.encode(changed),
+                reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
+                reference.occurrence.rawValue.uuidString, expected.rawValue.uuidString])
+        guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
     }
     func writePrimitiveDocument(_ document: ContentDocument, expected: ContentRevision, in db: Database) throws {
                 try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",

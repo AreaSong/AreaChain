@@ -61,9 +61,10 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         try validatePrimitiveTask(definition, occurrence: occurrence)
         do {
-            try controlledWrite(changes: 3...3, verify: { db, _ in
+            try controlledWrite(changes: 4...4, verify: { db, _ in
                 guard try self.definition(definition.reference.object, in: db) == definition,
                       try self.occurrence(occurrence.reference, in: db) == occurrence else { throw TaskPersistenceError.corruptRecord }
+                try OccurrenceRevisionHistory.requireRecorded(occurrence, in: db)
             }) { db in
                 try insertPrimitiveTask(definition, occurrence: occurrence, in: db)
             }
@@ -88,8 +89,9 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                                 context: OccurrenceEditContext, fact: OccurrenceFactInput) throws -> OccurrenceMutation {
         try validate(reference.task)
         do {
-            return try controlledWrite(changes: 0...1, verify: { db, result in
+            return try controlledWrite(changes: 0...2, verify: { db, result in
                 guard try self.occurrence(reference, in: db) == result.occurrence else { throw TaskPersistenceError.corruptRecord }
+                try OccurrenceRevisionHistory.requireRecorded(result.occurrence, in: db)
             }) { db in
                 guard let current = try occurrence(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
@@ -279,7 +281,6 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             }
         }
     }
-
 }
 
 extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePort {
@@ -471,7 +472,6 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         }
     }
 }
-
 extension TemporaryTaskStore: OCRPersistencePort {
     public func readOCRJob(_ reference: OCRJobRef) throws -> OCRJobSnapshot? { try ocrStore.readOCRJob(reference) }
     public func listOCRJobs(source: ContentVersionRef, limit: Int, after: InvocationID?) throws -> OCRJobPage {

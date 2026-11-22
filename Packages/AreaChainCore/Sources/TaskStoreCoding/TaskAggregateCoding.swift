@@ -43,12 +43,13 @@ private struct StoredLocalTaskRequest: Codable {
     let request: String
     let mutation: StoredTaskMutation
     init(_ value: LocalTaskRequest) {
-        format = 1; library = value.reference.library.rawValue.uuidString
+        let encoded = StoredTaskMutation(value.mutation)
+        format = encoded.requestFormat; library = value.reference.library.rawValue.uuidString
         invocation = value.reference.invocation.rawValue.uuidString; request = value.reference.request.rawValue.uuidString
-        mutation = StoredTaskMutation(value.mutation)
+        mutation = encoded
     }
     func value() throws -> LocalTaskRequest {
-        guard format == 1 else { throw TaskPersistenceError.corruptRecord }
+        guard format == mutation.requestFormat else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)),
             invocation: .init(rawValue: StoreCoding.uuid(invocation)), request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
     }
@@ -68,12 +69,17 @@ private struct StoredOccurrenceReference: Codable {
 }
 
 private enum StoredTaskMutation: Codable {
-    case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState)
+    case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState), timing(StoredAggregateTiming)
+    var requestFormat: Int {
+        if case .timing = self { return 2 }
+        return 1
+    }
     init(_ value: LocalTaskMutation) {
         switch value {
         case .create(let item): self = .create(StoredTaskAggregate(item))
         case .edit(let item): self = .edit(StoredAggregateEdit(item))
         case .state(let item): self = .state(StoredAggregateState(item))
+        case .timing(let edit): self = .timing(StoredAggregateTiming(edit))
         }
     }
     func value() throws -> LocalTaskMutation {
@@ -81,7 +87,52 @@ private enum StoredTaskMutation: Codable {
         case .create(let item): return try .create(item.value())
         case .edit(let item): return try .edit(item.value())
         case .state(let item): return try .state(item.value())
+        case .timing(let edit): return try .timing(edit.value())
         }
+    }
+}
+
+/// 时间补丁有独立判别；旧版创建、编辑和状态载荷沿用 format 1。
+private struct StoredAggregateTiming: Codable {
+    private enum Field<Value: Codable>: Codable { case keep, set(Value), clear }
+    private let target: StoredOccurrenceReference
+    private let expected: String
+    private let new: String
+    private let plan: Field<StoredPlan>
+    private let deadline: Field<StoredDeadline>
+
+    init(_ edit: TaskAggregateTimingEdit) {
+        target = .init(edit.reference)
+        expected = edit.context.expectedRevision.rawValue.uuidString
+        new = edit.context.newRevision.rawValue.uuidString
+        plan = switch edit.patch.plan {
+        case .keep: .keep
+        case .set(let interval): .set(StoredPlan(.interval(interval)))
+        case .clear: .clear
+        }
+        deadline = switch edit.patch.deadline {
+        case .keep: .keep
+        case .set(let value): .set(StoredDeadline(value))
+        case .clear: .clear
+        }
+    }
+
+    func value() throws -> TaskAggregateTimingEdit {
+        let newPlan: OccurrenceTimingPatch.Plan
+        switch plan {
+        case .keep: newPlan = .keep
+        case .set(let value):
+            guard case .interval(let interval) = try value.value() else { throw TaskPersistenceError.corruptRecord }
+            newPlan = .set(interval)
+        case .clear: newPlan = .clear
+        }
+        let newDeadline: OccurrenceTimingPatch.Deadline = switch deadline {
+        case .keep: .keep
+        case .set(let value): .set(try value.value())
+        case .clear: .clear
+        }
+        return try .init(reference: target.value(), patch: .init(plan: newPlan, deadline: newDeadline),
+            context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(new))))
     }
 }
 

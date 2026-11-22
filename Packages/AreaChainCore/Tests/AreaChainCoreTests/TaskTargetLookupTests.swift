@@ -56,6 +56,7 @@ final class TaskTargetLookupTests: XCTestCase {
             try db.execute(sql: "INSERT INTO occurrences(library,task,occurrence,revision,payload) VALUES (?,?,?,?,?)",
                 arguments: [reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
                             reference.occurrence.rawValue.uuidString, other.revision.rawValue.uuidString, TaskSnapshotCoding.encode(other)])
+            try OccurrenceRevisionHistory.reserve(other, in: db)
         }
         for query in [TaskTargetLookup.definition(original.definition.reference.object), .name(original.definition.title)] {
             XCTAssertThrowsError(try store.readTarget(query)) { XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousDefinition) }
@@ -69,7 +70,7 @@ final class TaskTargetLookupTests: XCTestCase {
         let store = try fixture.open()
         defer { try? store.close() }
         let original = try XCTUnwrap(TaskTargetLookupExamples.seed(store, count: 1).first)
-        try fixture.sql("DELETE FROM occurrences")
+        try fixture.sql("DELETE FROM occurrence_revisions; DELETE FROM occurrences")
         for query in [TaskTargetLookup.definition(original.definition.reference.object), .name(original.definition.title)] {
             XCTAssertThrowsError(try store.readTarget(query)) { XCTAssertEqual($0 as? TaskTargetLookupError, .missingTarget) }
         }

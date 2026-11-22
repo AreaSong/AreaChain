@@ -77,6 +77,7 @@ final class ContentSearchTests: XCTestCase {
             try db.execute(sql: "INSERT INTO occurrences(library,task,occurrence,revision,payload) VALUES (?,?,?,?,?)",
                 arguments: [second.reference.task.library.rawValue.uuidString, second.reference.task.object.rawValue.uuidString,
                     second.reference.occurrence.rawValue.uuidString, second.revision.rawValue.uuidString, TaskSnapshotCoding.encode(second)])
+            try OccurrenceRevisionHistory.reserve(second, in: db)
         }
         let result = try ContentSearchExamples.search(store)
         XCTAssertEqual(result.knownCount, 1)

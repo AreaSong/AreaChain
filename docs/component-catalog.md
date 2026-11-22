@@ -370,6 +370,7 @@
 |---|---|---|
 | 已打开的内容端口 | [CoreWorkspaceAssembly.swift](../AreaChain/Services/CoreWorkspaceAssembly.swift) | 显式交互 QA 与搜索测试夹具共用事项、记录、对象定位和搜索会话装配。键盘与页面动作仍沿原调用链 |
 | 隔离页面能力 | [IsolatedCoreWorkspace.swift](../AreaChain/Features/Workspace/IsolatedCoreWorkspace.swift) | 工作台侧栏、页头和正文使用同一已装配页面清单；缺能力时复用已有中英不可用文案 |
+| 一次性事项计划与截止 | [TaskPlanning.swift](../Packages/AreaChainCore/Sources/Domain/TaskPlanning.swift)、[OccurrenceRevisionHistory.swift](../Packages/AreaChainCore/Sources/LocalData/OccurrenceRevisionHistory.swift)、[CoreTaskTimingInput.swift](../AreaChain/Services/CoreTaskTimingInput.swift)、[CoreTaskTimingDisplay.swift](../AreaChain/Features/Workspace/CoreTaskTimingDisplay.swift) | 计划和截止单独补丁，SQLite 执行修订不可复用；原列表分别显示两类时间，复用统一命令及原请求回执 |
 
 ### 普通本地新库候选
 

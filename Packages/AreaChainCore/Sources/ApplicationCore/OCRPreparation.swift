@@ -23,6 +23,7 @@ package enum OCRPreparation {
             guard !sawIncomplete, target.reference.library == definition.reference.library else { throw OCRValidation.invalidTarget }
             switch target {
             case .task(let request):
+                if case .timing = request.mutation { throw OCRValidation.invalidTarget }
                 guard request.mutation.target.task.library == definition.reference.library else { throw OCRValidation.invalidTarget }
             case .record(let request):
                 guard request.mutation.target.library == definition.reference.library else { throw OCRValidation.invalidTarget }

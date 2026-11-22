@@ -69,6 +69,7 @@ enum CoreOCROutputState: Equatable {
         do {
             switch target {
             case .task(let request):
+                if case .timing = request.mutation { throw CoreOCRSessionError.invalidInput }
                 let port = tasks
                 let found = try await Self.io { try port.resolve(request.reference) }
                 let result: CommitOutcome<TaskAggregateSnapshot>?
@@ -126,11 +127,7 @@ enum CoreOCROutputState: Equatable {
 extension OCRTargetRequest {
     var coreTaskReference: OccurrenceRef? {
         guard case .task(let request) = self else { return nil }
-        switch request.mutation {
-        case .create(let value): return value.occurrence.reference
-        case .edit(let value): return value.reference
-        case .state(let value): return value.reference
-        }
+        return request.mutation.target
     }
     var coreTargetObject: ObjectRef {
         switch self {

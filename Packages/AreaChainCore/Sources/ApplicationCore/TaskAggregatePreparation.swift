@@ -22,10 +22,17 @@ package enum TaskAggregatePreparation {
             let current = try required(current, reference: edit.reference)
             guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
             let result = try current.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
-            let snapshot = try TaskAggregateSnapshot(definition: current.definition, occurrence: result.occurrence, document: current.document)
-            if case .changed = result { return .init(snapshot: snapshot, changed: true) }
-            return .init(snapshot: snapshot, changed: false)
+            return try changingOccurrence(result, current: current)
+        case .timing(let edit):
+            let current = try required(current, reference: edit.reference)
+            return try changingOccurrence(current.occurrence.updatingTiming(edit.patch, context: edit.context), current: current)
         }
+    }
+
+    private static func changingOccurrence(_ result: OccurrenceMutation, current: TaskAggregateSnapshot) throws -> PreparedLocalTaskChange {
+        let snapshot = try TaskAggregateSnapshot(definition: current.definition, occurrence: result.occurrence, document: current.document)
+        if case .changed = result { return .init(snapshot: snapshot, changed: true) }
+        return .init(snapshot: snapshot, changed: false)
     }
 
     private static func required(_ current: TaskAggregateSnapshot?, reference: OccurrenceRef) throws -> TaskAggregateSnapshot {
@@ -50,11 +57,12 @@ package enum TaskAggregatePreparation {
 }
 
 extension LocalTaskMutation {
-    package var target: OccurrenceRef {
+    public var target: OccurrenceRef {
         switch self {
         case .create(let value): value.occurrence.reference
         case .edit(let value): value.reference
         case .state(let value): value.reference
+        case .timing(let value): value.reference
         }
     }
 }
