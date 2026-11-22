@@ -86,6 +86,19 @@ class KnownFailuresTests(unittest.TestCase):
         check, _ = self.run_tests([(65, "crashed", "", 1.0)])
         self.assertEqual(check["status"], "failed")
 
+    def test_known_failure_in_other_round_cannot_rescue_rejected_xcode_result(self):
+        self.register(ENTRY)
+        background = self.root / "AreaChainTests/QuietTests.swift"
+        background.parent.mkdir()
+        background.write_text("@Suite(.tags(.backgroundWindow))\nstruct QuietTests {}\n", encoding="utf-8")
+        failed, rejected = (65, FAILING, "", 1.0), (4, "", "没有实际执行的测试", 1.0)
+        for rounds in ((failed, rejected), (rejected, failed)):
+            check, run = self.run_tests(rounds, filters=("AreaChainTests/OldTests", "AreaChainTests/QuietTests"))
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(check["status"], "failed")
+            self.assertIn("没有实际执行的测试", check["detail"])
+            self.assertEqual(check["issues"], [])
+
     def test_invalid_registry_is_reported_and_not_used(self):
         self.register({"test": "not-an-id", "firstSeen": "x", "reason": "y"})
         check, _ = self.run_tests([(65, FAILING, "", 1.0)])

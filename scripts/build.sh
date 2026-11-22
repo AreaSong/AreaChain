@@ -225,6 +225,19 @@ if [[ "$allow_provisioning" == "YES" ]]; then
     build_arguments+=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration)
 fi
 
+run_xcode_test() {
+    local derived_data="$1" action="$2"
+    shift 2
+    local results="$derived_data/Logs/Test" run bundle
+    mkdir -p "$results" || return 4
+    run="$(mktemp -d "$results/AreaChain-XXXXXXXX")" || return 4
+    bundle="$run/AreaChain.xcresult"
+    printf 'Xcode 测试结果包：%s\n' "$bundle"
+    xcodebuild "$@" -parallel-testing-enabled NO -resultBundlePath "$bundle" "$action" || return "$?"
+    python3 -B scripts/xcode_test_result.py "$bundle"
+}
+export -f run_xcode_test
+
 if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
     build_arguments+=(-xcconfig Config/QA.xcconfig "AREACHAIN_QA_IDENTIFIER=$qa_identifier"
                       "AREACHAIN_QA_ENTITLEMENTS=$project_root/Config/QA.entitlements"
@@ -236,7 +249,7 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
         -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_PHASE \
         bash -c '
             set -euo pipefail
-            action="$1"; app="$2"; identifier="$3"; keep="$4"; mode="$5"; shift 5
+            action="$1"; app="$2"; identifier="$3"; keep="$4"; mode="$5"; derived="$6"; shift 6
             build_action="build-for-testing"
             if [[ "$mode" == "interactive" ]]; then build_action="build"; fi
             xcodebuild "$@" -parallel-testing-enabled NO "$build_action"
@@ -249,12 +262,12 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
                     trap '\''[[ -z "$keeper" ]] || kill "$keeper" 2>/dev/null || true'\'' EXIT INT TERM
                 fi
                 status=0
-                xcodebuild "$@" -parallel-testing-enabled NO test-without-building || status=$?
+                run_xcode_test "$derived" test-without-building "$@" || status=$?
                 if [[ -n "$keeper" ]]; then kill "$keeper" 2>/dev/null || true; wait "$keeper" 2>/dev/null || true; fi
                 [[ "$status" -eq 0 ]] || exit "$status"
                 python3 -B scripts/qa_identity.py "$app" --mode "$mode" --expected-identifier "$identifier"
             fi
-        ' qa "$command_name" "$candidate_app" "$qa_identifier" "$keep_front" "$qa_mode" "${build_arguments[@]}"
+        ' qa "$command_name" "$candidate_app" "$qa_identifier" "$keep_front" "$qa_mode" "$derived_data" "${build_arguments[@]}"
 elif [[ "$command_name" == "test" ]]; then
     if [[ ${#test_filters[@]} -gt 0 ]]; then build_arguments+=("${test_filters[@]}"); fi
     mkdir -p "$derived_data/phase1-logs"
@@ -266,7 +279,7 @@ elif [[ "$command_name" == "test" ]]; then
     run_with_lock "$wait_for_lock" env -u AREACHAIN_SYSTEM_KEYCHAIN_QA -u AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID \
         -u AREACHAIN_SYSTEM_KEYCHAIN_PHASE -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_QA \
         -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_PHASE \
-        xcodebuild "${build_arguments[@]}" -parallel-testing-enabled NO test
+        bash -c 'run_xcode_test "$@"' test "$derived_data" test "${build_arguments[@]}"
 else
     run_with_lock "$wait_for_lock" xcodebuild "${build_arguments[@]}" build
     verify_candidate

@@ -77,9 +77,13 @@ def split_rounds(root, filters):
     macOS 14 起应用让出前台后不能强行抢回，所以两类不能混在同一个测试进程里。
     """
     background = background_suites(root)
-    # 只写测试目标名（如 AreaChainTests）等于全量，不能让后台套件混进前台进程。
-    if filters is not None and any("/" not in item for item in filters):
-        filters = None
+    if filters is not None:
+        unknown = [item for item in filters if "/" not in item and item != TEST_TARGET]
+        if unknown:
+            raise ValueError("未识别的测试目标：" + ", ".join(repr(item) for item in unknown))
+        # 仅明确指定工程的测试目标才等于全量，仍需分开两个进程。
+        if TEST_TARGET in filters:
+            filters = None
     if filters is None:
         rounds = [("前台轮", [arg for name in sorted(background)
                              for arg in ("--skip-testing", f"{TEST_TARGET}/{name}")])]

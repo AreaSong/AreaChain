@@ -25,7 +25,7 @@ SOURCE_DIRECTORIES = ("AreaChain", "AreaChainTests", "Packages/AreaChainCore", "
 PROFILES = ("auto", "docs", "static", "swift", "ui", "performance", "full", "release")
 # 工程同步组的全部源码/资源、嵌入扩展及构建配置都影响 App 产物，不能按 Swift 后缀缩小范围。
 APP_BUILD_PREFIXES = ("AreaChain/", "AreaChainTests/", "AreaChainWidget/", "AreaChain.xcodeproj/", "Config/", "ThirdParty/SwiftSoup/")
-APP_BUILD_SCRIPTS = {"scripts/build.sh", "scripts/signing.py"}
+APP_BUILD_SCRIPTS = {"scripts/build.sh", "scripts/signing.py", "scripts/xcode_test_result.py"}
 
 
 def gate(name, status, detail="", command=None, issues=None, duration=0.0):
@@ -485,7 +485,10 @@ def run_swift_tests(filters=None, notes=(), root=ROOT, timeout=SWIFT_ROUND_TIMEO
     失败全部命中已知既有失败登记表时归为通过并单列“已知”；登记表外失败照常失败。
     """
     commands, details, codes, outputs, worst, total = [], [], [], [], 0, 0.0
-    rounds = swift_test_scope.split_rounds(root, filters)
+    try:
+        rounds = swift_test_scope.split_rounds(root, filters)
+    except ValueError as error:
+        return gate("swift-tests", "failed", str(error))
     if not rounds:
         return gate("swift-tests", "passed", "没有需要运行的 Swift 测试。")
     for label, arguments in rounds:
@@ -503,7 +506,7 @@ def run_swift_tests(filters=None, notes=(), root=ROOT, timeout=SWIFT_ROUND_TIMEO
     status = "passed" if worst == 0 else ("blocked" if worst in (126, 127) else "failed")
     override, lines, issues = classify_test_failures(root, filters, codes, "\n".join(outputs))
     status = override or status
-    if filters:
+    if filters and swift_test_scope.TEST_TARGET not in filters:
         shown = ", ".join(filters[:12]) + (f" 等 {len(filters)} 项" if len(filters) > 12 else "")
         head = [f"运行定向 Swift 测试 ({len(filters)} 项: {shown})", *notes]
     else:
@@ -607,8 +610,12 @@ def plan_report(root, paths, selected, only_testing):
         plan = swift_test_scope.plan_swift_tests(root, paths, ui_mode=selected == "ui")
     else:
         plan = {"filters": [], "notes": [f"profile={selected} 不运行 Swift 测试"], "unresolved": []}
-    count = "全量" if plan["filters"] is None else f"{len(plan['filters'])} 个测试类"
-    rounds = [label for label, _ in swift_test_scope.split_rounds(root, plan["filters"])] if plan["filters"] != [] else []
+    try:
+        rounds = [label for label, _ in swift_test_scope.split_rounds(root, plan["filters"])] if plan["filters"] != [] else []
+    except ValueError as error:
+        return gate("swift-test-plan", "failed", str(error))
+    filters = plan["filters"]
+    count = "全量" if filters is None or swift_test_scope.TEST_TARGET in filters else f"{len(filters)} 项"
     return gate("swift-test-plan", "passed", f"推导预览（未运行）：{count}；轮次：{'、'.join(rounds) or '无'}",
                 issues=[*(plan["filters"] or []), *plan["notes"], *(f"无法推导：{p}" for p in plan["unresolved"])])
 

@@ -251,6 +251,24 @@ class BackgroundRoundTests(unittest.TestCase):
     def test_target_only_filter_is_treated_as_full_run(self):
         self.assertEqual(scope.split_rounds(self.root, ["AreaChainTests"]), scope.split_rounds(self.root, None))
 
+    def test_unknown_bare_selector_cannot_promote_any_filter_list_to_a_full_run(self):
+        for selections in (["UnknownSuite"], [""], ["AreaChainTests", "UnknownSuite"]):
+            with self.subTest(selections=selections):
+                with patch.object(quality, "run_command") as run:
+                    result = quality.run_swift_tests(selections, root=self.root)
+                    plan = quality.plan_report(self.root, [], "swift", selections)
+                run.assert_not_called()
+                self.assertEqual((result["status"], plan["status"]), ("failed", "failed"))
+                self.assertIn("未识别的测试目标", plan["detail"])
+
+    def test_explicit_test_target_reports_full_scope_in_plan_and_run(self):
+        selection = ["AreaChainTests"]
+        with patch.object(quality, "run_command", return_value=(0, "", "", 0.1)):
+            actual = quality.run_swift_tests(selection, root=self.root)
+        plan = quality.plan_report(self.root, [], "swift", selection)
+        self.assertIn("运行全量 Swift 测试", actual["detail"])
+        self.assertIn("推导预览（未运行）：全量", plan["detail"])
+
     def test_empty_filters_run_nothing_and_say_so(self):
         with patch.object(quality, "run_command") as run:
             check = quality.run_swift_tests([], root=self.root)

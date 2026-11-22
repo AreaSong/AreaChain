@@ -39,7 +39,7 @@ python3 -B scripts/quality_gate.py --profile release
 
 `auto`（默认）根据当前差异选择最小适用范围。需要机器读取时加 `--format json`。定向测试由 [swift_test_scope.py](../scripts/swift_test_scope.py) 按变更文件逐个推导，不限文件数，改什么测什么，两类取并集：① 同名测试（`Foo.swift` → `FooTests.swift` 里声明或扩展的套件）；② 引用测试——变更文件声明的类型被哪些测试套件直接引用，夹具文件再展开一跳；只含扩展的文件（如 `extension UnifiedSearchController`）按扩展块里非私有、非通用的成员名直接匹配（不经夹具再展开），不把被扩展类型的全部使用者带上；出现在 30 个以上测试文件里的常见成员名（如 `accept`）没有区分度，跳过并在说明里列出。两类都找不到时不按层目录兜底，列为无法推导：只编译并给出 `swift-test-scope` 提示。被大量测试引用的核心文件（超过 60 个测试类）不跑全部直接引用，只跑同名测试加一组固定冒烟集（`SMOKE_SUITES`，覆盖统一搜索、任务、手记、隐私、菜单栏），说明里列出省略的引用数；整次推导超过 120 个测试类时同样收敛到同名测试（含被改测试文件自己的套件）加冒烟集。经协议、夹具链、运行时或被省略的引用间接受影响的测试，留给用 `--single` 替换日常应用之前的那次 `--profile full`。只看推导不运行时加 `--plan-only`（可配 `--format json`）。夹具无论单独成文件还是写在套件文件里（非 private 顶层类型）都会展开。改动测试文件时跑它声明或扩展的套件，加上经其共享夹具受影响的套件；删除的测试文件不需要运行。`AreaChain/` 下的非 Swift 资源按文件名找读取它的测试（如 `Localizable.xcstrings`），找不到算无法推导。兜底原因写进 `swift-tests` 的说明。
 
-全量只由 `--profile full` 或 `release` 触发，平时各批只跑定向测试；全量只在用 `--single` 替换日常应用之前或用户明确要求时跑一次。
+全量由 `--profile full`、`release` 或明确指定整个 `--only-testing AreaChainTests` 触发。平时各批只跑定向测试。全量只在用 `--single` 替换日常应用之前或用户明确要求时跑一次。
 
 编写 Swift Testing 断言时，先用显式 `try` 将可能抛错的调用求值到局部常量，再用 `#expect` / `#require` 比较；不要把 throwing 调用混进 `&&` 或宏生成的自闭包。宏展开可能改变 `try` 的传播位置，导致测试目标编译失败、用例零执行，这属于编译证据，不能算运行断言通过。
 
@@ -50,6 +50,14 @@ python3 -B scripts/quality_gate.py --profile release
 Swift 测试分两轮执行，各起一次标准隔离 QA 测试（`build.sh qa`：标识 `com.areachain.privacy-qa`、目录 `build/PrivacyQA`，首次全编译后增量复用，不碰日用应用的偏好；不带批次是因为隐私／钥匙串测试的宿主守卫要求标识精确等于它）。QA 宿主保持沙盒开启、不转发 Phase1 日志目录，所以登记的性能测试仍走 `build.sh test`（关闭沙盒、写 `phase1-logs`）以保持基线环境。测试只证明 QA 配置（`AREACHAIN_QA`）；门禁另跑一次 `build.sh build` 给日用配置的编译与验签证据：**前台轮**先跑需要前台 key window 的测试（模拟键鼠、输入法、焦点），期间不要操作电脑；**后台轮**只跑标了 `.tags(.backgroundWindow)` 的套件，窗口开在其他应用之后、不激活应用，可以照常用电脑。macOS 14 起应用让出前台后无法再强行抢回（`activate(ignoringOtherApps:)` 不生效），所以两类不能混在一个测试进程里，也不能“先后台、要发事件再切前台”。套件里只要有一个用例发键鼠事件就不能打这个标签；标签是唯一开关：`SystemPageHost` 开窗、`UnifiedSearchNavigationFixture.start` 和 `UnifiedSearchTestHost.start` 读当前用例的套件标签，标了就只排窗不激活；导航夹具误发键鼠会直接报错，`SettingsButtonTestSupport.click` 等要求 key window 的动作也会失败。打标签前还要查 `extension 套件名` 所在的其他文件，扩展里有键鼠用例的套件不能进后台轮。混合套件（大部分程序化、少数发键鼠）的做法：原套件打标签留在后台轮，把发键鼠的用例移到同文件新建的前台套件（命名如 `UnifiedSearchNavigationClickTests`），用例内容不改。测试进程启动时系统仍可能把它拉到前台一次，点回自己的窗口即可。`build.sh qa` 默认开启前台守护（只选中 `.backgroundWindow` 套件时自动关闭，`--no-keep-front` 手动关闭；门禁前台轮显式 `--keep-front`、后台轮显式 `--no-keep-front`）：测试期间挂起 [keep_front.py](../scripts/keep_front.py)，只在用户空闲 5 秒以上、QA 应用正在运行却不在前台时，从测试进程外用 `open -b` 把它切回前台（macOS 14 起应用自己申请会被拒，Claude 等前台应用不让出时测试会一直等人点）；只接受 `com.areachain.privacy-qa…` 标识，开发宿主与日用应用同一标识，绝不激活；前 5 次切回在输出里记时间和原前台应用，结束时汇总总次数。测试结束、被中断（trap）、父进程被强制结束（守护每秒自查）或运行满 4 小时，守护都会退出。每轮测试超时：定向 30 分钟，`full`／`release` 3 小时。`build.sh test`／`qa` 用 `--skip-testing` 排除后台套件；直接调用 `build.sh` 时不会自动分轮。
 
 推导只看源码文本：经协议、泛型或运行时间接使用的测试可能漏选，由替换日常应用之前的那次 `--profile full` 兜住。也可以通过 `--only-testing` 显式限定测试目标，或通过 `--build-only` 仅编译而不跑任何测试。脚本中的 `security-static` 和 `comment-contract` 分别守住可机械判断的安全与注释契约。SwiftLint、Xcode 编译和测试只属于 `swift`/`ui`/`performance`/`full`/`release` profile，静态 profile 不依赖 macOS 工具链，便于 Ubuntu CI 执行。非严格模式扫描适用的 App 与共享包源码；仅包改动只扫描包，混合改动扫描两者，不把 `build`、`.build`、`.swiftpm` 生成文件混入历史债务；严格模式只阻断本次变更涉及的 SwiftLint 文件。警告默认不会伪装成失败，也不会阻断低风险文档任务；合并或发布前可使用 `--strict` 将警告升级为失败。
+
+## App 测试结果
+
+[`build.sh`](../scripts/build.sh) 的 `qa` 和 `test` 共用锁内测试入口。每轮为 `xcodebuild` 指定新的 `-resultBundlePath`，输出并保留位于对应 DerivedData `Logs/Test/AreaChain-*/AreaChain.xcresult` 的结果包。Xcode 失败时传回原退出码。Xcode 退出 0 后，[结果核对](../scripts/xcode_test_result.py) 用 `xcresulttool` 读取该轮包。缺包、不可读、失败终态、实际零例和全部跳过均返回 4，已有失败登记表仅处理适用的 Xcode 失败，结果核对失败仍阻断。`qa-compile` 继续只提供编译与验签。
+
+工具分别报告顶层方法数与配置下的实际实例。参数化的一个方法可执行多个实例，混合运行的跳过项单列。Xcode 标为预期失败的执行单列，仍要求存在对应实际计数。每轮非空仅证明该轮有测试运行。要核对多个选择器各自命中的具体方法或参数实例，可从输出的同轮结果包查看明细。
+
+合法 `--only-testing` 选择器按原值交给 Xcode。XCTest 可用 `AreaChainTests/套件/方法`，Swift Testing 参数化方法应使用 Xcode 报告的完整方法标识，含参数标签的选择器用引号包住。门禁前台、后台的推导保持原范围，只有 `AreaChainTests` 作为无斜杠选择器可表示整个测试目标，其他裸名称报错。见 [Xcode 测试选择格式](https://developer.apple.com/documentation/xcode/running-tests-and-interpreting-results)。
 
 ## 共享包检查
 
