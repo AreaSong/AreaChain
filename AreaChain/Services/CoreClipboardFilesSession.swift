@@ -111,14 +111,16 @@ import Observation
                 guard page.items.count == 50, next == page.items.last?.input.reference.batch, next != cursor else { throw CoreClipboardFailure.invalidTarget }
             }
             var previous = cursor?.uuidString ?? ""
+            var restorationChecks: [CollectionRestorationCheck] = []
             for row in page.items {
                 let key = row.input.reference.batch.uuidString
                 guard key > previous else { throw CoreClipboardFailure.invalidTarget }; previous = key
-                try await self.validate(row, reference: row.input.reference)
+                if let check = try self.checkForBatch(row, reference: row.input.reference) { restorationChecks.append(check) }
             }
             if more, page.items.contains(where: { incoming in self.rows.contains { $0.input.reference == incoming.input.reference } }) {
                 throw CoreClipboardFailure.invalidTarget
             }
+            try await self.confirmRestorations(restorationChecks)
             self.verified.subtract(page.items.flatMap { $0.input.members.map(\.request.reference) })
             for row in page.items { self.rememberCollection(row) }
             self.rows = more ? self.rows + page.items : page.items; self.next = page.next
@@ -242,6 +244,9 @@ import Observation
         confirmed[batch] = row.input; verified.insert(member.request.reference); onPublished?(member.resource); return true
     }
     private func validate(_ row: FileImportBatchSnapshot, reference: FileImportBatchRef) async throws {
+        if let check = try checkForBatch(row, reference: reference) { try await confirmRestorations([check]) }
+    }
+    private func checkForBatch(_ row: FileImportBatchSnapshot, reference: FileImportBatchRef) throws -> CollectionRestorationCheck? {
         guard reference.library == library, row.input.reference == reference, row.items.map(\.member) == row.input.members else {
             throw CoreClipboardFailure.invalidTarget
         }
@@ -249,15 +254,13 @@ import Observation
         if let old = pending[reference], old != row.input { throw CoreClipboardFailure.invalidTarget }
         if let old = rows.first(where: { $0.input.reference == reference }), old.input != row.input { throw CoreClipboardFailure.invalidTarget }
         if let old = confirmedCollections[reference], old != row.collection?.result { throw CoreClipboardFailure.invalidTarget }
+        var restorationCheck: CollectionRestorationCheck?
         if let prior = confirmedCurrents[reference] {
             guard let current = row.collection?.current, current.modifiedAt.value >= prior.modifiedAt.value,
                   !retiredCollections.contains(current.reference),
                   current.reference != prior.reference || current == prior else { throw CoreClipboardFailure.invalidTarget }
             if let tombstone = collectionTombstones[reference], !current.isDeleted {
-                let port = port
-                guard try await Self.io({ try port.verifiesCollectionRestoration(from: tombstone, to: current) }) else {
-                    throw CoreClipboardFailure.invalidTarget
-                }
+                restorationCheck = .init(from: tombstone, to: current)
             }
         }
         var unfinished = false
@@ -267,6 +270,14 @@ import Observation
                 guard !unfinished, Self.saved(result) else { throw CoreClipboardFailure.invalidTarget }
             } else { unfinished = true }
             if knownPublished(reference, member: item.member.id), item.outcome == nil { throw CoreClipboardFailure.invalidTarget }
+        }
+        return restorationCheck
+    }
+    private func confirmRestorations(_ checks: [CollectionRestorationCheck]) async throws {
+        guard !checks.isEmpty else { return }
+        let port = port
+        guard try await Self.io({ try port.confirmsCollectionRestorations(checks) }) else {
+            throw CoreClipboardFailure.invalidTarget
         }
     }
     private func validateOutcome(_ result: CommitOutcome<ResourceSnapshot>, member: FileImportMember) throws {

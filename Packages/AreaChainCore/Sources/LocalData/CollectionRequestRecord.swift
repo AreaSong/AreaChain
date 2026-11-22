@@ -16,11 +16,11 @@ struct CollectionRequestRecord {
         result = try .init(request: request, baseline: baseline, output: change.snapshot,
                            commitID: change.changed ? .init(rawValue: UUID()) : nil)
     }
-    init(row: Row, scope: LibraryScope) throws {
+    init(row: Row, scope: LibraryScope, knownOutput: ManualCollectionSnapshot? = nil) throws {
         do {
             let request = try CollectionSnapshotCoding.request(from: row["input"])
             let baseline = try (row["baseline"] as Data?).map { try CollectionSnapshotCoding.snapshot(from: $0) }
-            let output = try CollectionSnapshotCoding.snapshot(from: row["output"])
+            let output = try knownOutput ?? CollectionSnapshotCoding.snapshot(from: row["output"])
             let commit: CommitID?
             if let text = row["commit_id"] as String? {
                 guard let uuid = UUID(uuidString: text), uuid.uuidString == text else { throw TaskPersistenceError.corruptRecord }
@@ -46,13 +46,15 @@ struct CollectionRequestRecord {
         }
         return false
     }
-    static func committed(for object: ObjectRef, in db: Database, scope: LibraryScope) throws -> [CollectionStoredResult] {
+    static func committed(for objects: Set<ObjectRef>, in db: Database, scope: LibraryScope) throws -> [ObjectRef: [CollectionStoredResult]] {
+        guard !objects.isEmpty else { return [:] }
         let rows = try Row.fetchCursor(db, sql: "SELECT * FROM requests WHERE library=? AND kind='collection' AND commit_id IS NOT NULL",
-            arguments: [object.library.rawValue.uuidString])
-        var history: [CollectionStoredResult] = []
+            arguments: [scope.library.rawValue.uuidString])
+        var history: [ObjectRef: [CollectionStoredResult]] = [:]
         while let row = try rows.next() {
             let output = try CollectionSnapshotCoding.snapshot(from: row["output"])
-            if output.reference.object == object { history.append(try Self(row: row, scope: scope).result) }
+            let object = output.reference.object
+            if objects.contains(object) { history[object, default: []].append(try Self(row: row, scope: scope, knownOutput: output).result) }
         }
         return history
     }

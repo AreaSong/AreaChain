@@ -170,4 +170,49 @@ struct CoreClipboardCollectTests {
         #expect(collections.items == [recovered.current] && collections.activeDraft === draft)
         #expect(draft.title == "Keep draft" && draft.isDirty)
     }
+
+    @Test func batchPageRejectsMisassociatedProofsWithoutReplacingPriorRows() async throws {
+        let f = try FilesSessionFixture(collections: true); defer { f.close() }
+        let source = try f.base.file("Two batches.txt", Data([2, 3])); try await f.observe([source])
+        let observation = try #require(f.files.observations.first?.input.observation)
+        for title in ["First batch", "Second batch"] {
+            _ = try f.files.retain(observation, collection: .init(title: title, mode: .fixed))
+            await f.files.work?.value
+        }
+        #expect(f.port.collectionPublications == 2)
+        let external = try TemporaryTaskStore(temporaryRoot: f.base.task.root, scope: .init(library: f.base.task.library))
+        defer { try? external.close() }
+        try changeBatchCollections(f.files.rows, in: external, restoring: false)
+        try f.files.reload(); await f.files.work?.value
+        let oldRows = f.files.rows, oldNext = f.files.next
+        let tombstones = oldRows.compactMap { $0.collection?.current }
+        #expect(tombstones.count == 2 && tombstones.allSatisfy(\.isDeleted))
+        try changeBatchCollections(oldRows, in: external, restoring: true)
+        let actual = try external.listFileImportBatches(limit: 50, after: nil)
+        let input = "/clipboard file-batches", buffer = f.workspace.tasks.commandBuffer
+        for reply in [RestorationReplyMode.reversed, .missing, .repeated, .denied] {
+            f.port.restorationReply = reply
+            let calls = f.port.restorationChecks.count
+            buffer.text = input
+            try f.files.reload(command: buffer.capture(input)); await f.files.work?.value
+            #expect(f.files.rows == oldRows && f.files.next == oldNext && buffer.text == input)
+            #expect(f.port.restorationChecks.count == calls + 1 && f.port.restorationChecks.last?.map(\.tombstone) == tombstones)
+        }
+        f.port.restorationReply = .normal
+        try f.files.reload(command: buffer.capture(input)); await f.files.work?.value
+        #expect(f.files.rows == actual.items && f.files.next == actual.next && buffer.text.isEmpty)
+        #expect(f.port.collectionPublications == 2)
+    }
+
+    private func changeBatchCollections(_ rows: [FileImportBatchSnapshot], in store: TemporaryTaskStore, restoring: Bool) throws {
+        for row in rows {
+            let value = try #require(row.collection?.current), object = value.reference.object
+            let change = CollectionDeletion(object: object, expectedRevision: value.reference.revision,
+                newRevision: .fresh(), modifiedAt: value.modifiedAt)
+            let request = LocalCollectionRequest(reference: .init(library: object.library, invocation: .fresh(), request: .fresh()),
+                mutation: restoring ? .restore(change) : .delete(change))
+            let result = try store.commitCollection(request)
+            guard case .committed = result else { throw CoreCollectionFailure.invalidInput }
+        }
+    }
 }

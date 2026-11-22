@@ -128,6 +128,14 @@ struct CoreClipboardFilesSessionTests {
 }
 final class FilesSessionPort: FileImportBatchPort, @unchecked Sendable {
     let base: TemporaryTaskStore
+    private let proofLock = NSLock()
+    private var storedRestorationChecks: [[CollectionRestorationCheck]] = []
+    private var storedRestorationReply = RestorationReplyMode.normal
+    var restorationChecks: [[CollectionRestorationCheck]] { proofLock.withLock { storedRestorationChecks } }
+    var restorationReply: RestorationReplyMode {
+        get { proofLock.withLock { storedRestorationReply } }
+        set { proofLock.withLock { storedRestorationReply = newValue } }
+    }
     var page: FileImportBatchPage?
     var losePrepareReply = false
     var corruptPublishReceipt = false
@@ -142,8 +150,9 @@ final class FilesSessionPort: FileImportBatchPort, @unchecked Sendable {
         if losePrepareReply { losePrepareReply = false; throw CoreClipboardFailure.unavailable }; return result
     }
     func readFileImportBatch(_ ref: FileImportBatchRef) throws -> FileImportBatchSnapshot? { try base.readFileImportBatch(ref) }
-    func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
-        try base.verifiesCollectionRestoration(from: tombstone, to: current)
+    func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
+        proofLock.withLock { storedRestorationChecks.append(checks) }
+        return try restorationReply.transform(base.verifyCollectionRestorations(checks))
     }
     func listFileImportBatches(limit: Int, after: UUID?) throws -> FileImportBatchPage { try page ?? base.listFileImportBatches(limit: limit, after: after) }
     func prepareFileImportMember(_ ref: FileImportBatchRef, member: UUID, source: (any ResourceByteSource)?) throws -> FileImportMemberPreparation {

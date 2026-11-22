@@ -129,15 +129,15 @@ final class CollectionRestorationTests: XCTestCase {
         let head = restore.output
         let noop = try stored(.restore(change(head, time: 31)), from: head)
         let fork = try stored(.restore(change(tombstone, time: 40)), from: tombstone)
-        XCTAssertTrue(CollectionRestorationLineage.proves(from: tombstone, to: head, history: [restore, create, deletion]))
+        XCTAssertEqual(CollectionRestorationLineage(current: head, history: [restore, create, deletion])?.proves(from: tombstone), true)
         for bad in [[deletion, restore], [create, deletion, restore, fork], [create, deletion, noop]] {
-            XCTAssertFalse(CollectionRestorationLineage.proves(from: tombstone, to: head, history: bad))
+            XCTAssertNil(CollectionRestorationLineage(current: head, history: bad))
         }
         let a = try snapshot(reference: head.reference, title: "A", modified: 50)
         let b = try snapshot(reference: .init(object: head.reference.object, revision: .fresh()), title: "B", modified: 50)
         let cycle = try [stored(.replace(a, expectedRevision: b.reference.revision), from: b),
                          stored(.replace(b, expectedRevision: a.reference.revision), from: a)]
-        XCTAssertFalse(CollectionRestorationLineage.proves(from: tombstone, to: a, history: cycle))
+        XCTAssertNil(CollectionRestorationLineage(current: a, history: cycle))
     }
 
     func testSchemaSixteenWithExistingCollectionAndJournalRejectsWithoutWriting() throws {
@@ -172,6 +172,91 @@ final class CollectionRestorationTests: XCTestCase {
         XCTAssertEqual(try legacy.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM collections") }, 1)
     }
 
+    func testBatchKeepsDistinctAnchorsAndReportsEachExactCheckInItsOriginalOrder() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let first = try seedRestoration(on: store), second = try seedRestoration(on: store)
+        let deletion = try output(store.commitCollection(request(.delete(change(first.current, time: 40)))))
+        let current = try output(store.commitCollection(request(.restore(change(deletion, time: 50)))))
+        let oldAnchor = CollectionRestorationCheck(from: first.tombstone, to: current)
+        let newAnchor = CollectionRestorationCheck(from: deletion, to: current)
+        let fakeAnchor = try ManualCollectionSnapshot(reference: deletion.reference, title: "Wrong bytes at the same revision",
+            createdAt: deletion.createdAt, modifiedAt: deletion.modifiedAt, isDeleted: true, members: deletion.members)
+        let fakeCurrent = try snapshot(reference: current.reference, title: "Wrong current bytes", modified: 50)
+        let checks = [second, oldAnchor, newAnchor, oldAnchor, .init(from: fakeAnchor, to: current),
+            .init(from: deletion, to: first.current), .init(from: deletion, to: fakeCurrent),
+            .init(from: second.tombstone, to: current), .init(from: current, to: current), .init(from: deletion, to: deletion)]
+        let results = try store.verifyCollectionRestorations(checks)
+        XCTAssertEqual(results.map(\.check), checks)
+        XCTAssertEqual(results.map(\.verified), [true, true, true, true, false, false, false, false, false, false])
+        XCTAssertTrue(try store.confirmsCollectionRestorations([oldAnchor, newAnchor, oldAnchor]))
+        XCTAssertFalse(try store.confirmsCollectionRestorations(checks))
+        let unsupported = UnsupportedRestorationVerification()
+        XCTAssertEqual(try unsupported.verifyCollectionRestorations([oldAnchor, newAnchor]),
+            [.init(check: oldAnchor, verified: false), .init(check: newAnchor, verified: false)])
+        XCTAssertFalse(try unsupported.confirmsCollectionRestorations([oldAnchor, newAnchor]))
+        let foreign = try snapshot(reference: .init(object: .init(library: ContractExamples.otherLibrary,
+            object: current.reference.object.object), revision: current.reference.revision))
+        XCTAssertThrowsError(try store.verifyCollectionRestorations([second, .init(from: deletion, to: foreign)])) {
+            XCTAssertEqual($0 as? ContractViolation, .libraryMismatch(expected: DomainExamples.scope.library, actual: ContractExamples.otherLibrary))
+        }
+    }
+
+    func testBatchReadsTheSameWALSnapshotAcrossAnExternalCommitAndRevalidatesNextRead() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(), external = try fixture.open()
+        defer { try? store.close(); try? external.close() }
+        let first = try seedRestoration(on: store), second = try seedRestoration(on: store)
+        let newer = try replacement(second.current), change = request(.replace(newer, expectedRevision: second.current.reference.revision))
+        let check = CollectionRestorationCheck(from: second.tombstone, to: newer)
+        let interleave = RestorationExternalCommit()
+        try store.queue.writeWithoutTransaction { db in
+            db.trace { event in
+                // 准入前面的 sqlite_master 查询已建立读快照，此时仍未读取候选头。
+                if case .statement(let statement) = event, statement.sql == "PRAGMA foreign_key_check" { interleave.pauseReader() }
+            }
+        }
+        DispatchQueue.global().async { interleave.writeWhenReaderPaused { try external.commitCollection(change) } }
+        let captured = try store.verifyCollectionRestorations([first, second, check])
+        try store.queue.writeWithoutTransaction { $0.trace(options: []) }
+        XCTAssertTrue(interleave.committedWhileReading)
+        XCTAssertEqual(captured.map(\.verified), [true, true, false])
+        XCTAssertEqual(try store.verifyCollectionRestorations([first, second, check]).map(\.verified), [true, false, true])
+        let own = try replacement(first.current)
+        XCTAssertEqual(try output(store.commitCollection(request(.replace(own, expectedRevision: first.current.reference.revision)))), own)
+        XCTAssertEqual(try store.verifyCollectionRestorations([first, .init(from: first.tombstone, to: own), check]).map(\.verified),
+            [false, true, true])
+    }
+
+    func testFiftyCurrentHeadsShareOneAuditAndHistoryScan() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let checks = try (0..<50).map { _ in try seedRestoration(on: store) }
+        XCTAssertEqual(try store.listCollections(limit: 50).items.count, 50)
+        let trace = RestorationReadTrace()
+        try store.queue.writeWithoutTransaction { db in
+            db.trace { event in if case .statement(let statement) = event { trace.record(statement.sql) } }
+        }
+        let clock = ContinuousClock(), individualStart = clock.now
+        for check in checks { XCTAssertTrue(try store.verifiesCollectionRestoration(from: check.tombstone, to: check.current)) }
+        let individualTime = individualStart.duration(to: clock.now), individual = trace.take()
+        let batchStart = clock.now
+        XCTAssertEqual(try store.verifyCollectionRestorations(checks).map(\.verified), Array(repeating: true, count: checks.count))
+        let batchTime = batchStart.duration(to: clock.now), batch = trace.take()
+        XCTAssertEqual(individual, .init(transactions: 50, audits: 50, histories: 50, heads: 50, writes: 0))
+        XCTAssertEqual(batch, .init(transactions: 1, audits: 1, histories: 1, heads: 50, writes: 0))
+        print("Restoration proof, warm 50 collections / 150 commits: single \(individualTime), batch \(batchTime); SQL \(individual) -> \(batch)")
+    }
+
+    private func seedRestoration(on store: TemporaryTaskStore) throws -> CollectionRestorationCheck {
+        let original = try snapshot()
+        _ = try output(store.commitCollection(request(.create(original))))
+        let tombstone = try output(store.commitCollection(request(.delete(change(original, time: 20)))))
+        let current = try output(store.commitCollection(request(.restore(change(tombstone, time: 30)))))
+        return .init(from: tombstone, to: current)
+    }
+
+    private func replacement(_ current: ManualCollectionSnapshot) throws -> ManualCollectionSnapshot {
+        try snapshot(reference: .init(object: current.reference.object, revision: .fresh()), title: "Later", modified: 40)
+    }
+
     private func snapshot(reference: ObjectRevisionRef? = nil, title: String = "Restoration", members: [CollectionMember] = [],
                           modified: Double = 10) throws -> ManualCollectionSnapshot {
         try .init(reference: reference ?? .init(object: .init(library: DomainExamples.scope.library, object: .fresh()), revision: .fresh()),
@@ -196,5 +281,52 @@ final class CollectionRestorationTests: XCTestCase {
         if case .committed(let receipt) = result { return receipt.output }
         if case .alreadyCommitted(let receipt) = result { return receipt.output }
         throw TaskPersistenceError.unavailable
+    }
+}
+
+private struct UnsupportedRestorationVerification: CollectionRestorationVerificationPort {}
+
+private final class RestorationExternalCommit: @unchecked Sendable {
+    private let paused = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var didCommit = false, resumedInTime = false
+    var committedWhileReading: Bool { lock.withLock { didCommit && resumedInTime } }
+
+    func pauseReader() {
+        paused.signal()
+        let completed = finished.wait(timeout: .now() + 5) == .success
+        lock.withLock { resumedInTime = completed }
+    }
+
+    func writeWhenReaderPaused(_ write: () throws -> CommitOutcome<ManualCollectionSnapshot>) {
+        guard paused.wait(timeout: .now() + 5) == .success else { return }
+        defer { finished.signal() }
+        if case .committed = try? write() { lock.withLock { didCommit = true } }
+    }
+}
+
+private struct RestorationReadCounts: Equatable {
+    var transactions = 0, audits = 0, histories = 0, heads = 0, writes = 0
+}
+
+private final class RestorationReadTrace: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts = RestorationReadCounts()
+
+    func record(_ sql: String) {
+        lock.withLock {
+            switch sql {
+            case "PRAGMA foreign_key_check": counts.audits += 1
+            case "SELECT * FROM requests WHERE library=? AND kind='collection' AND commit_id IS NOT NULL": counts.histories += 1
+            case "SELECT * FROM collections WHERE library=? AND object=?": counts.heads += 1
+            default:
+                if sql.hasPrefix("BEGIN") { counts.transactions += 1 }
+                if ["INSERT", "UPDATE", "DELETE", "REPLACE"].contains(where: sql.hasPrefix) { counts.writes += 1 }
+            }
+        }
+    }
+
+    func take() -> RestorationReadCounts {
+        lock.withLock { let previous = counts; counts = .init(); return previous }
     }
 }

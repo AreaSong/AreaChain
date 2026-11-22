@@ -41,16 +41,32 @@ final class CollectionLocalStore: Sendable {
         }
     }
 
-    func verifiesRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
-        try scope.validate(tombstone.reference.object)
-        try scope.validate(current.reference.object)
-        guard tombstone.isDeleted, !current.isDeleted, tombstone.reference.object == current.reference.object else { return false }
+    func verifyRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
+        for check in checks {
+            try scope.validate(check.tombstone.reference.object)
+            try scope.validate(check.current.reference.object)
+        }
+        let eligible = checks.filter { $0.tombstone.isDeleted && !$0.current.isDeleted &&
+            $0.tombstone.reference.object == $0.current.reference.object }
+        guard !eligible.isEmpty else { return checks.map { .init(check: $0, verified: false) } }
         return try queue.read { db in
             try validate(db)
-            let object = current.reference.object
-            guard try CollectionStoreValidation.read(object, in: db, scope: scope) == current else { return false }
-            let history = try CollectionRequestRecord.committed(for: object, in: db, scope: scope)
-            return CollectionRestorationLineage.proves(from: tombstone, to: current, history: history)
+            let objects = Set(eligible.map(\.current.reference.object))
+            var heads: [ObjectRef: ManualCollectionSnapshot] = [:]
+            for object in objects { heads[object] = try CollectionStoreValidation.read(object, in: db, scope: scope) }
+            let matching = Set(eligible.filter { heads[$0.current.reference.object] == $0.current }.map(\.current.reference.object))
+            let history = try CollectionRequestRecord.committed(for: matching, in: db, scope: scope)
+            var lineages: [ObjectRef: CollectionRestorationLineage] = [:]
+            for object in matching {
+                if let head = heads[object], let entries = history[object] {
+                    lineages[object] = .init(current: head, history: entries)
+                }
+            }
+            return checks.map { check in
+                let object = check.current.reference.object
+                let verified = heads[object] == check.current && lineages[object]?.proves(from: check.tombstone) == true
+                return .init(check: check, verified: verified)
+            }
         }
     }
     func resolve(_ ref: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? {
@@ -168,8 +184,8 @@ extension TemporaryTaskStore: CollectionPersistencePort {
     public func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
         try collectionStore.target(target, restoring: true)
     }
-    public func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
-        try collectionStore.verifiesRestoration(from: tombstone, to: current)
+    public func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
+        try collectionStore.verifyRestorations(checks)
     }
     public func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> { try collectionStore.commit(request) }
     public func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? { try collectionStore.resolve(reference) }

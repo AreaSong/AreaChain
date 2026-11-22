@@ -122,6 +122,7 @@ struct CoreCollectionRestorationTests {
         try f.collections.recover(deletion.reference, retry: true)
         await f.collections.work?.value
         #expect(f.collections.messageKey == "collections.savedRefreshFailed" && f.collections.pending.isEmpty)
+        #expect(f.port.restorationChecks.last?.map(\.tombstone) == [tombstone])
         #expect(f.collections.items == [restored] && f.port.requests.count == 2)
         let invalid = try #require(f.port.readOverride)
         f.port.page = .init(items: [invalid], next: nil)
@@ -175,12 +176,44 @@ struct CoreCollectionRestorationTests {
         f.port.mode = .normal
         try f.collections.recover(recent.reference, retry: false)
         await f.collections.work?.value
-        #expect(f.port.restorationAnchors.last == latest.reference)
+        #expect(f.port.restorationChecks.last?.map(\.tombstone) == [latest])
         try f.collections.recover(olderDeletion.reference, retry: true)
         await f.collections.work?.value
-        #expect(f.port.restorationAnchors.last == latest.reference)
+        #expect(f.port.restorationChecks.last?.map(\.tombstone) == [latest, olderTombstone])
         #expect(f.collections.messageKey == "collections.savedRefreshFailed")
         #expect(f.collections.items == [before])
+    }
+
+    @Test func collectionPagePublishesOnlyAfterEveryCurrentHeadIsVerified() async throws {
+        let f = try OrdinaryCollectionRestorationFixture(); defer { f.close() }
+        for name in ["First", "Second"] {
+            try await f.submit("/collection create --title \(name)")
+            try await f.submit("/collection delete \(name)")
+        }
+        try await f.submit("/collection list --scope recycled")
+        let recycled = f.collections.recycledItems, cursor = f.collections.displayedNext
+        #expect(recycled.count == 2)
+        for tombstone in recycled {
+            let restoration = CollectionRestoration(object: tombstone.reference.object, expectedRevision: tombstone.reference.revision,
+                newRevision: .fresh(), modifiedAt: tombstone.modifiedAt)
+            _ = try f.store.commitCollection(f.request(.restore(restoration)))
+        }
+        let current = try f.store.listCollections(limit: 50).items
+        var displayed: [ManualCollectionSnapshot] = []
+        f.collections.onDisplaySnapshot = { displayed.append($0) }
+        for reply in [RestorationReplyMode.reversed, .missing, .repeated, .denied] {
+            f.port.restorationReply = reply
+            let calls = f.port.restorationChecks.count
+            await f.reject("/collection list")
+            #expect(f.port.restorationChecks.count == calls + 1)
+            #expect(f.port.restorationChecks.last?.map(\.tombstone) == recycled)
+            #expect(f.collections.items.isEmpty && f.collections.recycledItems == recycled && displayed.isEmpty)
+            #expect(f.collections.listMode == .recycled && f.collections.displayedNext == cursor)
+        }
+        f.port.restorationReply = .normal
+        try await f.submit("/collection list")
+        #expect(f.collections.listMode == .active && f.collections.items == current && displayed == current)
+        #expect(f.collections.recycledItems.isEmpty)
     }
 }
 

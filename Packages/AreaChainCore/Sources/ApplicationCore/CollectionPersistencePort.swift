@@ -45,13 +45,51 @@ public struct CollectionPage: Equatable, Sendable {
     public init(items: [ManualCollectionSnapshot], next: ObjectID?) { self.items = items; self.next = next }
 }
 
-/// 在一个读事务中确认候选当前值及从已知墓碑到活动头的已提交历史。
+public struct CollectionRestorationCheck: Hashable, Sendable {
+    public let tombstone: ManualCollectionSnapshot
+    public let current: ManualCollectionSnapshot
+
+    public init(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) {
+        self.tombstone = tombstone; self.current = current
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(tombstone.reference); hasher.combine(current.reference)
+    }
+}
+
+public struct CollectionRestorationVerification: Equatable, Sendable {
+    public let check: CollectionRestorationCheck
+    public let verified: Bool
+
+    public init(check: CollectionRestorationCheck, verified: Bool) {
+        self.check = check; self.verified = verified
+    }
+}
+
+/// 单个读事务核对全部候选当前值和恢复链，按输入顺序逐项返回原检查值及结论。
 public protocol CollectionRestorationVerificationPort: Sendable {
-    func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool
+    func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification]
 }
 
 extension CollectionRestorationVerificationPort {
-    public func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool { false }
+    public func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
+        checks.map { .init(check: $0, verified: false) }
+    }
+
+    public func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
+        try confirmsCollectionRestorations([.init(from: tombstone, to: current)])
+    }
+
+    public func confirmsCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> Bool {
+        guard !checks.isEmpty else { return true }
+        var seen: Set<CollectionRestorationCheck> = []
+        let distinct = checks.filter { seen.insert($0).inserted }
+        let results = try verifyCollectionRestorations(distinct)
+        return results.count == distinct.count && zip(distinct, results).allSatisfy { check, result in
+            result.check == check && result.verified
+        }
+    }
 }
 
 /// 普通合成集合：删除只停止活动组织，保留成员关系、顺序与墓碑供后续显式恢复，不删除源对象。

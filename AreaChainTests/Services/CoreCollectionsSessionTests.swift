@@ -178,11 +178,16 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
     private var storedMode: Mode = .normal
     private var storedResultMode: ResultMode = .normal
     private var storedRequests: [LocalCollectionRequest] = []
-    private var storedRestorationAnchors: [ObjectRevisionRef] = []
+    private var storedRestorationChecks: [[CollectionRestorationCheck]] = []
+    private var storedRestorationReply = RestorationReplyMode.normal
     var mode: Mode { get { lock.withLock { storedMode } } set { lock.withLock { storedMode = newValue } } }
     var resultMode: ResultMode { get { lock.withLock { storedResultMode } } set { lock.withLock { storedResultMode = newValue } } }
     var requests: [LocalCollectionRequest] { lock.withLock { storedRequests } }
-    var restorationAnchors: [ObjectRevisionRef] { lock.withLock { storedRestorationAnchors } }
+    var restorationChecks: [[CollectionRestorationCheck]] { lock.withLock { storedRestorationChecks } }
+    var restorationReply: RestorationReplyMode {
+        get { lock.withLock { storedRestorationReply } }
+        set { lock.withLock { storedRestorationReply = newValue } }
+    }
     var page: CollectionPage?
     var readOverride: ManualCollectionSnapshot?
     var resultOverride: CollectionStoredResult?
@@ -196,9 +201,9 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
     func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
         try readOverride ?? base.readCollectionRestoreTarget(target)
     }
-    func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
-        lock.withLock { storedRestorationAnchors.append(tombstone.reference) }
-        return try base.verifiesCollectionRestoration(from: tombstone, to: current)
+    func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
+        lock.withLock { storedRestorationChecks.append(checks) }
+        return try restorationReply.transform(base.verifyCollectionRestorations(checks))
     }
     func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> {
         lock.withLock { storedRequests.append(request) }
@@ -242,6 +247,20 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
         return result
     }
     func resolveCollection(_ ref: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? { try base.resolveCollection(ref) }
+}
+
+enum RestorationReplyMode: Sendable {
+    case normal, reversed, missing, repeated, denied
+
+    func transform(_ results: [CollectionRestorationVerification]) -> [CollectionRestorationVerification] {
+        switch self {
+        case .normal: results
+        case .reversed: Array(results.reversed())
+        case .missing: Array(results.dropLast())
+        case .repeated: results.first.map { Array(repeating: $0, count: results.count) } ?? []
+        case .denied: Array(results.dropLast()) + (results.last.map { [.init(check: $0.check, verified: false)] } ?? [])
+        }
+    }
 }
 
 extension CoreCollectionsSessionTests {

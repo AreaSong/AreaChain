@@ -72,15 +72,17 @@ private struct CoreCollectionIntent: Sendable {
             }
             guard page.items.count <= 50, Set(page.items.map(\.reference.object)).count == page.items.count else { throw CoreCollectionFailure.invalidInput }
             var previous = cursor?.rawValue.uuidString ?? ""
+            var restorationChecks: [CollectionRestorationCheck] = []
             for item in page.items {
                 guard item.isDeleted == (mode == .recycled) else { throw CoreCollectionFailure.invalidInput }
-                try await self.qualify(item, deleted: mode == .recycled)
                 let key = item.reference.object.object.rawValue.uuidString
                 guard key > previous else { throw CoreCollectionFailure.invalidInput }; previous = key
+                restorationChecks += try self.checksForCandidate(item, deleted: mode == .recycled)
             }
             if let next = page.next {
                 guard page.items.count == 50, next == page.items.last?.reference.object.object, next != cursor else { throw CoreCollectionFailure.invalidInput }
             }
+            try await self.confirmRestorations(restorationChecks)
             let displayed: [ManualCollectionSnapshot]
             if more {
                 // 搜索或直接打开可能已把后续页的对象放进列表，游标仍只随已验证页推进。
@@ -342,6 +344,10 @@ private struct CoreCollectionIntent: Sendable {
     }
     private func idle() throws { guard work == nil else { throw CoreCollectionFailure.busy } }
     private func qualify(_ value: ManualCollectionSnapshot, deleted: Bool, historical: ManualCollectionSnapshot? = nil) async throws {
+        try await confirmRestorations(checksForCandidate(value, deleted: deleted, historical: historical))
+    }
+    private func checksForCandidate(_ value: ManualCollectionSnapshot, deleted: Bool,
+                                    historical: ManualCollectionSnapshot? = nil) throws -> [CollectionRestorationCheck] {
         guard value.reference.object.library == library, value.protection == .ordinary,
               deleted || !value.isDeleted, value.members.allSatisfy({ $0.target.object.library == library }),
               !retiredVersions.contains(value.reference) else {
@@ -351,16 +357,15 @@ private struct CoreCollectionIntent: Sendable {
         if let reference = currentVersions[value.reference.object], let known = knownVersions[reference] {
             guard value.createdAt == known.createdAt, value.modifiedAt.value >= known.modifiedAt.value else { throw CoreCollectionFailure.invalidInput }
         }
-        if !value.isDeleted {
-            let known = tombstones[value.reference.object]
-            var observed = known.map { [$0] } ?? []
-            if let historical, historical.isDeleted, historical != known { observed.append(historical) }
-            let port = port
-            for tombstone in observed {
-                guard try await Self.io({ try port.verifiesCollectionRestoration(from: tombstone, to: value) }) else {
-                    throw CoreCollectionFailure.invalidInput
-                }
-            }
+        guard !value.isDeleted else { return [] }
+        let observed = [tombstones[value.reference.object], historical].compactMap { $0 }.filter(\.isDeleted)
+        return observed.map { .init(from: $0, to: value) }
+    }
+    private func confirmRestorations(_ checks: [CollectionRestorationCheck]) async throws {
+        guard !checks.isEmpty else { return }
+        let port = port
+        guard try await Self.io({ try port.confirmsCollectionRestorations(checks) }) else {
+            throw CoreCollectionFailure.invalidInput
         }
     }
     private func remember(_ value: ManualCollectionSnapshot) {
