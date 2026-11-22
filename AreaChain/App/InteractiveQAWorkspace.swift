@@ -40,8 +40,8 @@ import SwiftUI
             policy: .init(), ownWindowSource: CoreCaptureOwnWindowSource.prepare, platformDirectory: CoreSCKCaptureDirectory())
         let sourceRoot = descriptor.root.appendingPathComponent("ResourceSources", isDirectory: true)
         try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
-        let sourceInfo = try sourceRoot.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
-        guard sourceInfo.isSymbolicLink == false, sourceInfo.isDirectory == true,
+        guard let sourceInfo = try? sourceRoot.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+              sourceInfo.isSymbolicLink == false, sourceInfo.isDirectory == true,
               sourceRoot.resolvingSymlinksInPath().deletingLastPathComponent() == descriptor.root else {
             throw InteractiveQASessionDescriptor.Failure.invalidSession
         }
@@ -52,7 +52,7 @@ import SwiftUI
                     pasteboard: try CoreResourceDeliveryPasteboard(name: descriptor.bundleIdentifier + ".delivery." + descriptor.sessionID.uuidString))),
             clipboard: CoreClipboardSession(port: opened, library: library, commandBuffer: commandBuffer,
                 reader: try .init(name: descriptor.bundleIdentifier + ".clipboard." + descriptor.sessionID.uuidString),
-                records: CoreClipboardRecords(port: opened, library: library, commandBuffer: commandBuffer))))
+                records: .init(port: opened, library: library, commandBuffer: commandBuffer)), bookmarkFetch: CoreBookmarkOfflineFixture.client()))
         workspace.installCollections(.init(port: opened, library: library, commandBuffer: commandBuffer))
         if let clipboard = workspace.clipboard {
             workspace.installClipboardFiles(.init(port: opened, library: library, commandBuffer: tasks.commandBuffer,

@@ -86,7 +86,7 @@ enum CoreDocumentOperation {
         return try ContentBlock(id: .fresh(), content: .table(DocumentTable(columns: columns, rows: rows)))
     }
 
-    static func table(rows: [[String]]) throws -> DocumentTable {
+    nonisolated static func table(rows: [[String]]) throws -> DocumentTable {
         let columns = (rows.first ?? []).map { _ in TableColumnID.fresh() }
         guard rows.allSatisfy({ $0.count == columns.count }) else { throw DocumentValidation.invalidTable }
         let rows = rows.map { row in

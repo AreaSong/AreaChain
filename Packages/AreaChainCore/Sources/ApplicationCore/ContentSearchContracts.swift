@@ -111,8 +111,11 @@ public struct ContentSearchOpened: Equatable, Sendable {
     public let location: LocatedDocumentSnapshot?
     public let resource: ResourceRead?
     public let bookmark: BookmarkSnapshot?
-    package init(hit: ContentSearchHit, location: LocatedDocumentSnapshot?, resource: ResourceRead? = nil, bookmark: BookmarkSnapshot? = nil) {
+    public let bookmarkOffline: BookmarkOfflineSnapshot?
+    package init(hit: ContentSearchHit, location: LocatedDocumentSnapshot?, resource: ResourceRead? = nil,
+                 bookmark: BookmarkSnapshot? = nil, bookmarkOffline: BookmarkOfflineSnapshot? = nil) {
         self.hit = hit; self.location = location; self.resource = resource; self.bookmark = bookmark
+        self.bookmarkOffline = bookmarkOffline
     }
 }
 

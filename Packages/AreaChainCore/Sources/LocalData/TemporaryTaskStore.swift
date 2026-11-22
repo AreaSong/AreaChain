@@ -19,6 +19,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var fileBatchStore: FileImportBatchStore { .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs) }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
     var collectionStore: CollectionLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
+    var bookmarkOfflineStore: BookmarkOfflineLocalStore { .init(store: self, queue: ownedQueue, audit: audit, bytes: resourceBytes) }
     var bookmarkStore: BookmarkLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
@@ -103,6 +104,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
     public func createDocument(_ document: ContentDocument) throws {
         guard document.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
+        guard document.owner.kind == .taskDescription else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(document.owner.object)
         do {
             try controlledWrite(changes: 1...1, verify: { db, _ in
@@ -114,6 +116,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
     public func applyDocument(_ edits: [DocumentEdit], context: DocumentEditContext) throws -> DocumentMutation {
         guard context.owner.kind != .record else { throw DocumentPersistenceError.metadataRequired }
+        guard context.owner.kind == .taskDescription else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(context.owner.object)
         do {
             return try controlledWrite(changes: 0...1, verify: { db, result in
@@ -416,7 +419,8 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         return try ownedQueue.read { db in
             try validateAggregateRead(db)
             if let kind = try LocalRequestLedger.kind(request, in: db), kind != .resource { throw ResourceValidation.invalidVersion }
-            guard try FileImportReservations.allowsStage(request, version: version, in: db, scope: scope) else {
+            guard try !BookmarkOfflineRows.assetReserved(request, in: db),
+                  try FileImportReservations.allowsStage(request, version: version, in: db, scope: scope) else {
                 throw ResourceValidation.invalidVersion
             }
             return try FileImportBatchJournal.member(request, in: db, scope: scope)?.resource.content

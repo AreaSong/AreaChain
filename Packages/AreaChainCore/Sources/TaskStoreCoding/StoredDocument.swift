@@ -14,14 +14,14 @@ struct StoredDocument: Codable {
     init(_ document: ContentDocument) {
         format = 1; library = document.owner.object.library.rawValue.uuidString
         owner = document.owner.object.object.rawValue.uuidString
-        kind = document.owner.kind == .record ? "record" : "taskDescription"
+        kind = document.owner.kind.rawValue
         revision = document.revision.rawValue.uuidString; blocks = document.blocks.map(StoredBlock.init)
     }
 
     func value() throws -> ContentDocument {
-        guard format == 1, ["record", "taskDescription"].contains(kind) else { throw TaskPersistenceError.corruptRecord }
+        guard format == 1, let ownerKind = DocumentOwner.Kind(rawValue: kind) else { throw TaskPersistenceError.corruptRecord }
         return try ContentDocument(owner: .init(object: StoreCoding.object(library: library, object: owner),
-            kind: kind == "record" ? .record : .taskDescription), revision: .init(rawValue: StoreCoding.uuid(revision)),
+            kind: ownerKind), revision: .init(rawValue: StoreCoding.uuid(revision)),
             blocks: blocks.map { try $0.value() })
     }
 }

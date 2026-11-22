@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -18,6 +18,15 @@ enum LocalRequestLedger {
     }
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         if let recorded = try recordedKind(reference, in: db) { return recorded }
+        if let pending = try preparedKind(reference, in: db) { return pending }
+        if try BookmarkOfflineRows.jobReserved(reference, in: db) { return .bookmarkOffline }
+        if try BookmarkOfflineRows.assetReserved(reference, in: db) { return .resource }
+        return nil
+    }
+    static func hasPreparedOrigin(_ reference: CommitRequestRef, in db: Database) throws -> Bool {
+        try preparedKind(reference, in: db) != nil
+    }
+    private static func preparedKind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         if try Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND invocation=? AND request=?",
             arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString]) != nil {
             return .resource
@@ -58,6 +67,9 @@ enum LocalRequestLedger {
     static func acceptsResource(_ request: LocalResourceRequest, in db: Database) throws -> Bool {
         if let kind = try kind(request.reference, in: db), kind != .resource { return false }
         guard try FileImportReservations.allowsResource(request, in: db, scope: .init(library: request.reference.library)) else { return false }
+        if try BookmarkOfflineRows.assetReserved(request.reference, in: db), try recordedKind(request.reference, in: db) == nil { return false }
+        if case .create = request.mutation, try BookmarkOfflineRows.objectReserved(request.mutation.target, in: db),
+           try recordedKind(request.reference, in: db) == nil { return false }
         let encoded = try ResourceSnapshotCoding.encode(request)
         if let row = try Row.fetchOne(db, sql: "SELECT payload FROM resource_outputs WHERE library=? AND invocation=? AND request=?",
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,
@@ -133,5 +145,6 @@ enum LocalRequestLedger {
         }
         try TaskParentHistory.validate(parentRequests, in: db, scope: scope, cancellation: cancellation)
         try BookmarkStoreRows.validateHeads(bookmarkHistory, in: db, scope: scope, cancellation: cancellation)
+        try BookmarkOfflineRows.validateAll(db, scope: scope, bookmarks: bookmarkHistory, cancellation: cancellation)
     }
 }

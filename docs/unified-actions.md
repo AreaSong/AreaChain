@@ -116,6 +116,10 @@
 
 `content open --owner bookmark`、正文引用 `--to-owner bookmark` 和 `collection add --kind bookmark` 接活跃收藏。收藏只支持当前对象位置。`search open` 可用 `--title`、`--url` 或 `--notes` 选择真实命中字段。见[操作示例](usage.md#普通链接收藏)与[持久边界](architecture.md#普通链接收藏)。
 
+### 离线收藏动作
+
+[离线收藏动作目录](../AreaChain/Services/Actions/CoreBookmarkArchiveActions.swift) 登记 `bookmark fetch`、`snapshot-list`、`snapshot-more`、`snapshot-open`、`snapshot-close`、`snapshot-resolve`、`snapshot-retry`、`snapshot-stop` 及中文路径。停止抓取须提交该次活动请求的完整身份，只停止仍可取消的尝试。抓取动作只在显式装配可用取回能力后可见。本轮隔离 QA 只登记既有合成网页和图片。固定版本及深块定位复用 `content open`，正文引用的 `--version` 用该收藏已保存的离线版本。抓取、打开和核对调用同一工作台及原输入身份。
+
 ### 普通合成资源动作
 
 [CoreResourceActions.swift](../AreaChain/Services/Actions/CoreResourceActions.swift) 仅在显式资源QA装配向同一StandardActionCatalog/registry登记 `resource.import/update/edit/open/source/refresh/more/resolve/retry/abandon/draft-new/draft-save/draft-discard`，中英文声明共用帮助/补全与完整命令，页面不另写提交逻辑。import需要 `--source`，update接受名称/备注和可选来源；open可指定 `--version` 与PDF `--page`，source仅在显式ResourceSources根逐层核验文件。完整命令可直接执行，候选点击仍只填参数。正文引用目标 `--to-owner resource` 与只读 `content.open --owner resource` 沿既有统一动作扩展，不让资源成为可编辑ContentDocument。

@@ -36,6 +36,9 @@ struct CoreWorkspaceAssembly {
         if let port = objects as? any BookmarkPersistencePort {
             workspace.bookmarks = .init(port: port, library: tasks.library, buffer: tasks.commandBuffer)
             workspace.registry.register(CoreBookmarkOperation.allCases.map { CoreBookmarkAction($0, workspace: workspace) })
+            if let archives = objects as? any BookmarkOfflinePersistencePort, let resources = objects as? any ResourcePersistencePort {
+                workspace.installBookmarkArchive(port: archives, resources: resources, client: companions.bookmarkFetch)
+            }
         }
         if let preferences {
             tasks.registry.register(StandardActionCatalog.coreAppearanceLanguageActions(preferences: preferences,
@@ -54,4 +57,5 @@ struct CoreWorkspaceCompanions {
     var imageEdits: CoreImageEditSession?
     var delivery: CoreResourceDeliverySession?
     var clipboard: CoreClipboardSession?
+    var bookmarkFetch: CoreBookmarkHTTP?
 }

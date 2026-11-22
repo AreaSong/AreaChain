@@ -124,7 +124,6 @@ struct CoreDocumentCommandInput {
         }
         let object = try workspace.objectTarget(word, owner: owner)
         if let version = try optionalUUID("version") {
-            guard owner != "bookmark" else { throw DocumentObjectReadError.versionUnavailable }
             let target = ContentReference.fixed(.init(object: object, contentRevision: .init(rawValue: version)))
             _ = try workspace.objects.readContentObject(target, position: .object)
             return target

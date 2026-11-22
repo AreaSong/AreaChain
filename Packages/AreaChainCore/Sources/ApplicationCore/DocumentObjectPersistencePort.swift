@@ -25,6 +25,7 @@ public enum ContentObjectRead: Equatable, Sendable {
     case document(LocatedDocumentSnapshot)
     case resource(ResourceRead)
     case bookmark(BookmarkSnapshot)
+    case bookmarkOffline(BookmarkOfflineSnapshot)
 }
 
 public protocol DocumentObjectPersistencePort: Sendable {

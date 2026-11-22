@@ -297,8 +297,7 @@ final class CoreWorkspaceSession {
                 target = fixed ? .fixed(resource.content.reference) : .current(object)
                 referenceTitles[object] = resource.metadata.name
             } else if let value = try? currentBookmark(object) {
-                guard !fixed else { throw DocumentObjectReadError.versionUnavailable }
-                target = .current(object)
+                target = try bookmarkReference(object, fixed: fixed)
                 referenceTitles[object] = value.displayTitle
             } else {
                 guard let value = try objects.readObjectDocument(object) else { throw DocumentObjectReadError.missingObject }

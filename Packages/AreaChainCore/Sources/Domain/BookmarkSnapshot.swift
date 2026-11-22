@@ -25,6 +25,8 @@ public struct BookmarkSnapshot: Equatable, Sendable {
 
     public var displayTitle: String { title ?? Self.host(of: url) ?? url }
 
+    public static func isWebAddress(_ text: String) -> Bool { host(of: text) != nil }
+
     public func hasSameText(as other: Self) -> Bool {
         url.utf8.elementsEqual(other.url.utf8) && RecordMetadata.literalTitleEqual(title, other.title) &&
             notes.utf8.elementsEqual(other.notes.utf8)

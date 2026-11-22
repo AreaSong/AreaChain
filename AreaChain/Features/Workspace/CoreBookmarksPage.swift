@@ -14,25 +14,11 @@ struct CoreBookmarksPage: View {
                     Text(LocalizedStringKey(bookmarks.messageKey)).font(DaybookType.caption)
                         .accessibilityIdentifier("bookmarks.feedback")
                     CoreCommandFeedbackText(session: workspace.tasks, alongside: bookmarks.messageKey)
-                    if let draft = bookmarks.activeDraft {
-                        draftPanel(draft, new: false)
-                    } else {
-                        draftPanel(bookmarks.creator, new: true)
-                    }
-                    ForEach(bookmarks.inactiveDirtyDrafts, id: \.id) { draft in
-                        if let baseline = draft.baseline {
-                            button(.open, label: Text(verbatim: baseline.displayTitle), input: .init(snapshot: baseline))
-                        }
-                    }
-                    ForEach(bookmarks.pendingRequests, id: \.self) { request in requestPanel(request) }
-                    DaybookDivider()
-                    listControls
-                    if bookmarks.items.isEmpty {
-                        DaybookEmptyState(title: bookmarks.recycled ? "bookmarks.recycled.empty" : "bookmarks.active.empty",
-                            compact: true, alignment: .leading)
-                    }
-                    ForEach(bookmarks.items, id: \.reference.object) { row($0) }
-                    if bookmarks.next != nil { button(.more) }
+                    if let ref = bookmarks.archive?.stoppable { CoreBookmarkOfflineStop(workspace: workspace, request: ref) }
+                    if let archive = bookmarks.archive, let reader = archive.reader {
+                        CoreBookmarkOfflineReaderView(workspace: workspace, archive: archive, reader: reader).id(reader.id)
+                    } else { bookmarkPanels }
+                    if bookmarks.archive?.reader == nil { bookmarkList }
                 }
                 .padding(DaybookSpacing.md)
             }
@@ -40,6 +26,32 @@ struct CoreBookmarksPage: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bookmarks.page")
         .onAppear { if !bookmarks.hasLoaded { _ = workspace.invokeBookmark(.refresh) } }
+    }
+
+    @ViewBuilder private var bookmarkPanels: some View {
+        if let draft = bookmarks.activeDraft {
+            draftPanel(draft, new: false)
+            if let archive = bookmarks.archive, let value = draft.baseline, !value.isRecycled {
+                CoreBookmarkOfflineControls(workspace: workspace, archive: archive, bookmark: value)
+            }
+        } else { draftPanel(bookmarks.creator, new: true) }
+    }
+
+    @ViewBuilder private var bookmarkList: some View {
+        ForEach(bookmarks.inactiveDirtyDrafts, id: \.id) { draft in
+            if let baseline = draft.baseline {
+                button(.open, label: Text(verbatim: baseline.displayTitle), input: .init(snapshot: baseline))
+            }
+        }
+        ForEach(bookmarks.pendingRequests, id: \.self) { request in requestPanel(request) }
+        DaybookDivider()
+        listControls
+        if bookmarks.items.isEmpty {
+            DaybookEmptyState(title: bookmarks.recycled ? "bookmarks.recycled.empty" : "bookmarks.active.empty",
+                compact: true, alignment: .leading)
+        }
+        ForEach(bookmarks.items, id: \.reference.object) { row($0) }
+        if bookmarks.next != nil { button(.more) }
     }
 
     private func draftPanel(_ draft: CoreBookmarkDraft, new: Bool) -> some View {

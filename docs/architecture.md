@@ -29,7 +29,7 @@ LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePo
 
 CoreDataCandidate 为旧 Task/Document 端口的临时 SQLite-backed 有限对照，保持 schema2，不支持新 Record/聚合/ObjectDoc 端口，Core Data 上下文/ORM 对象保留在模块内部。两个候选共用非产品 TaskStoreCoding，原 StoredTaskValues/StoredTiming 原样移动并由 package 薄门面封装；ApplicationCore/Domain 不反向依赖编码或具体后端。Core Data 的独立 context/协调器、NS 验证与乐观锁须按实际证据解释，不把旧 GRDB 的跨进程/故障证据转移给它，也不从测试宿主已有系统 SQLite 链接推断其私有存储连接的版本、配置或补丁。
 
-正文临时持久化共用 DocumentPersistencePort/TaskStoreCoding，而不复制第二套编辑规则。原正文持久基线为 schema2 仅新建（CoreData 仍保持该格式，GRDB 自 schema4 扩展记录元数据，当前为 schema18）：私有 ObjectRoot 只登记 task/record，维持资料库+ObjectID 的身份边界；taskDescription 必须归属已有 Task/root，该旧格式的 record 只有根与正文；新 schema4 必须有真实记录元数据，不能由旧正文反推。根注册不是权限模型。旧 schema 1 以真实旧格式合成库和 live WAL 验证只读拒绝及原件保留，不迁移/重建。已有 Task/root 而无 description 合法返回 nil；record 根丢正文、根丢 Task、正文丢根或 owner 索引/载荷不一致拒绝为损坏，不隐式修补。全局根键/关联/正文扫描与解码仍有规模成本，实验结果不代替生产目标验证。引用值保存也不证明目标资源存在、可读或已保留；当前正文不构成版本历史/完整备份或同步格式。
+正文临时持久化共用 DocumentPersistencePort/TaskStoreCoding，而不复制第二套编辑规则。原正文持久基线为 schema2 仅新建（CoreData 仍保持该格式，GRDB 自 schema4 扩展记录元数据，当前为 schema19）：私有 ObjectRoot 只登记 task/record，维持资料库+ObjectID 的身份边界；taskDescription 必须归属已有 Task/root，该旧格式的 record 只有根与正文；新 schema4 必须有真实记录元数据，不能由旧正文反推。根注册不是权限模型。旧 schema 1 以真实旧格式合成库和 live WAL 验证只读拒绝及原件保留，不迁移/重建。已有 Task/root 而无 description 合法返回 nil；record 根丢正文、根丢 Task、正文丢根或 owner 索引/载荷不一致拒绝为损坏，不隐式修补。全局根键/关联/正文扫描与解码仍有规模成本，实验结果不代替生产目标验证。引用值保存也不证明目标资源存在、可读或已保留；当前正文不构成版本历史/完整备份或同步格式。
 
 `TaskStoreProcessProbe` 是 macOS 主机条件加入的专用测试 executable，共享库不依赖它。唯一包门禁预构建后，XCTest 通过同构建目录的精确 executable 启动隔离子进程，以 JSON/PID/阶段握手控制 CAS、忙锁、提交后和事务内终止；Process 控制只存在于测试/探针边界，进程终止不证明断电耐久或系统 SQLite 已修复。
 
@@ -43,7 +43,7 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 ### 普通本地新库候选
 
-[OrdinaryLocalLibrary](../Packages/AreaChainCore/Sources/LocalData/OrdinaryLocalLibrary.swift) 提供明确的创建和仅重开入口，沿同一 `TemporaryTaskStore` 存储、schema18 和现有应用端口。App 的 [OrdinaryLocalWorkspaceLocation](../AreaChain/Services/OrdinaryLocalWorkspaceLocation.swift) 只在应用运行身份下推导自身沙盒 Application Support 内的固定候选位置。项目当前日用入口仍走原 SwiftData。原临时入口、QA 描述符和位置准入继续沿原路径。
+[OrdinaryLocalLibrary](../Packages/AreaChainCore/Sources/LocalData/OrdinaryLocalLibrary.swift) 提供明确的创建和仅重开入口，沿同一 `TemporaryTaskStore` 存储、schema19 和现有应用端口。App 的 [OrdinaryLocalWorkspaceLocation](../AreaChain/Services/OrdinaryLocalWorkspaceLocation.swift) 只在应用运行身份下推导自身沙盒 Application Support 内的固定候选位置。项目当前日用入口仍走原 SwiftData。原临时入口、QA 描述符和位置准入继续沿原路径。
 
 创建按明确的 LibraryID 在固定父目录独占准备私有目录。中断后只恢复同一身份、形状受支持的准备目录。先持久化数据库和受管字节目录，检查点后关闭 SQLite，同步文件及目录，再加就绪标记、独占重命名发布和同步父目录。准备残留和不识别的内容保留；仅重开所见缺失、错误身份或格式明确报错。重复创建已发布身份也沿该库的重开校验。
 
@@ -61,11 +61,11 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [CommandTargetResolver](../Packages/AreaChainCore/Sources/ApplicationCore/CommandTargets.swift) 公开 init/resolve 与共用 classify，宿主传入共享 binder 保留的 CommandWord，统一区分引号字面值、上下文与完整引用；旧 resolve 复用同一分类，不另建 UI 字符串解析。上下文仍须 freeze、作用域及动作基数检查，再权威读取并进入同一提交链，不能充当授权或最终准备。
 
-`readTarget` 接受 [TaskTargetLookup](../Packages/AreaChainCore/Sources/ApplicationCore/TaskTargetLookup.swift) 的 occurrence/definition/name，返回定义、明确执行、正文及真实修订。LocalData 在同一个 read 事务完成准入、唯一性判断及聚合组装；[TaskTargetReads](../Packages/AreaChainCore/Sources/LocalData/TaskTargetReads.swift) 对名称扫描绑定库内全部定义并复用既有解码校验，沿用公共解析器的 Swift String==（含 Unicode 规范等价、区分大小写），不改 SQL collation/LIKE。零匹配、名称歧义、定义多执行分开拒绝；两执行已足以证明歧义，不能 LIMIT 1 选首项。显式 occ:/id: 不依赖显示页；@current/@selected 由宿主冻结引用并核作用域/基数后再读取，不伪造完整页或访问能力。查询之后的写入仍走编辑双 CAS 或执行 CAS，不增加无关字段依赖；该权威查询基线未改 schema3/私有队列和准入；记录单元先提升schema4，资源单元为schema5，OCR结果单元为schema6，捕获单元为schema7、当前 schema18 保留共用输出、图片草稿与手动集合，并加入执行修订历史，CoreData 不实现新端口。345包历史证据见[当前单元](redesign.md#跨分页命令的权威目标查询)。
+`readTarget` 接受 [TaskTargetLookup](../Packages/AreaChainCore/Sources/ApplicationCore/TaskTargetLookup.swift) 的 occurrence/definition/name，返回定义、明确执行、正文及真实修订。LocalData 在同一个 read 事务完成准入、唯一性判断及聚合组装；[TaskTargetReads](../Packages/AreaChainCore/Sources/LocalData/TaskTargetReads.swift) 对名称扫描绑定库内全部定义并复用既有解码校验，沿用公共解析器的 Swift String==（含 Unicode 规范等价、区分大小写），不改 SQL collation/LIKE。零匹配、名称歧义、定义多执行分开拒绝；两执行已足以证明歧义，不能 LIMIT 1 选首项。显式 occ:/id: 不依赖显示页；@current/@selected 由宿主冻结引用并核作用域/基数后再读取，不伪造完整页或访问能力。查询之后的写入仍走编辑双 CAS 或执行 CAS，不增加无关字段依赖；该权威查询基线未改 schema3/私有队列和准入；记录单元先提升schema4，资源单元为schema5，OCR结果单元为schema6，捕获单元为schema7、当前 schema19 保留共用输出、图片草稿与手动集合，并加入执行修订历史，CoreData 不实现新端口。345包历史证据见[当前单元](redesign.md#跨分页命令的权威目标查询)。
 
 [TaskAggregatePreparation](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePreparation.swift) 复用 Domain 编辑/状态规则；LocalData 在同一 IMMEDIATE 事务创建定义、执行、初始正文与请求结果，或先核定义/正文双修订再原子编辑。完成/重开仅修改明确执行。标题与请求输入按 UTF-8 字面处理。LocalTaskRequest 绑定 CommitRequestRef，同身份同输入返回历史 committed/noChange；错输入拒绝，后续目标变化不会令原请求重新执行。COMMIT 结果不确定返回 indeterminate，调用方保留原请求并 resolve；未找到结果与读取失败分开表达。
 
-[TaskRequestRecord](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift) 与 [RecordRequestRecord](../Packages/AreaChainCore/Sources/LocalData/RecordRequestRecord.swift) 保存各自请求、必要基线、结果与提交身份，当前由 [LocalRequestLedger](../Packages/AreaChainCore/Sources/LocalData/LocalRequestLedger.swift) 共用 schema18 的 requests 表。主键为 library/invocation/request，不含 kind；同身份跨 task/record/resource/ocr/collection/taskParent/bookmark 的提交及核对明确拒绝，不返回错类型结果或伪装 nil。编码含正文，仅限合成临时库，不是保护或日志格式；新格式只读拒旧保留，不迁移。CoreData 保持原 schema2，未实现新聚合端口。
+[TaskRequestRecord](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift) 与 [RecordRequestRecord](../Packages/AreaChainCore/Sources/LocalData/RecordRequestRecord.swift) 保存各自请求、必要基线、结果与提交身份，当前由 [LocalRequestLedger](../Packages/AreaChainCore/Sources/LocalData/LocalRequestLedger.swift) 共用 schema19 的 requests 表。主键为 library/invocation/request，不含 kind；同身份跨 task/record/resource/ocr/collection/taskParent/bookmark 的提交及核对明确拒绝，不返回错类型结果或伪装 nil。编码含正文，仅限合成临时库，不是保护或日志格式；新格式只读拒旧保留，不迁移。CoreData 保持原 schema2，未实现新聚合端口。
 
 聚合提交完整前后审计，不借用旧单对象固定行数快速资格；`TemporaryTaskStore` 的 ownedQueue/audit 保持 private，公开聚合入口与队列同文件，内部 SQL/编码拆文件，借出 queue 仍永久失格。该单库事务不承担跨服务一致性、生产访问/加密、Outbox、同步或整组持久提交。328例实际包证据及连接重开、COMMIT busy、分页的覆盖限制见[重构接续](redesign.md#事项聚合与本地请求结果证据)；App/交互式QA接入属于独立进行中的单元，不能据包通过宣称原生已运行。
 
@@ -95,9 +95,9 @@ UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时
 
 [RecordMetadata](../Packages/AreaChainCore/Sources/Domain/RecordMetadata.swift) 保存可空独立标题、必有 CivilDate、创建/修改 Instant 和保护意图；摘要仅展示，不回写成标题。日期/时间由准备入口冻结，实际无变化或同请求重放不推进修改时刻，列表仍按创建时刻倒序。创建时刻不可由编辑替换。当前只支持普通合成记录，旧值或提议为 private 均明确不支持；意图字段不等于授权、密钥或已经加密。
 
-日期列表在同一个读事务内按既有创建时刻倒序、同刻按对象 ID 排序，逐条比较已验证元数据中的 CivilDate，收集首批 `limit + 1` 匹配后只为返回页组装正文。存储仍使用 schema18，并继续执行已有全库准入检查。日期游标绑定日期、资料库和发出游标的连接。后续读观察到连接内或外写入时要求刷新，重开后也须重新开始。无日期的原列表游标继续沿既有规则使用。
+日期列表在同一个读事务内按既有创建时刻倒序、同刻按对象 ID 排序，逐条比较已验证元数据中的 CivilDate，收集首批 `limit + 1` 匹配后只为返回页组装正文。存储仍使用 schema19，并继续执行已有全库准入检查。日期游标绑定日期、资料库和发出游标的连接。后续读观察到连接内或外写入时要求刷新，重开后也须重新开始。无日期的原列表游标继续沿既有规则使用。
 
-[RecordPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 提供真实记录创建/编辑、同读事务列表/详情/目标查询、commitRecord/resolveRecord；当前 schema18 沿用记录单元schema4的同一 IMMEDIATE 事务写对象根、records 元数据、ContentDocument 与统一请求结果。编辑校验元数据及正文双修订，失败不发布半份状态；COMMIT 不确定沿原身份核对。GRDB 的 createDocument(record)/applyDocument(record) 均 metadataRequired 拒绝，不能绕开元数据修订/修改时刻/请求身份；旧测试与 Probe 用显式合成元数据迁到聚合入口，CoreData2保留旧正文能力但不冒充新记录端口。已有 schema3 先只读拒绝，保留主库/WAL/逻辑内容，不清空或迁移真实库；所有新表/编码进入完整准入与受控资格边界。
+[RecordPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 提供真实记录创建/编辑、同读事务列表/详情/目标查询、commitRecord/resolveRecord；当前 schema19 沿用记录单元schema4的同一 IMMEDIATE 事务写对象根、records 元数据、ContentDocument 与统一请求结果。编辑校验元数据及正文双修订，失败不发布半份状态；COMMIT 不确定沿原身份核对。GRDB 的 createDocument(record)/applyDocument(record) 均 metadataRequired 拒绝，不能绕开元数据修订/修改时刻/请求身份；旧测试与 Probe 用显式合成元数据迁到聚合入口，CoreData2保留旧正文能力但不冒充新记录端口。已有 schema3 先只读拒绝，保留主库/WAL/逻辑内容，不清空或迁移真实库；所有新表/编码进入完整准入与受控资格边界。
 
 正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
 
@@ -117,7 +117,7 @@ UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时
 
 [ResourceByteStore](../Packages/AreaChainCore/Sources/LocalData/ResourceByteStore.swift) 只使用经过库准入的受管根。临时库在 stage 时懒建字节目录，普通本地候选库在发布前建立该目录；旧schema先只读拒绝，不先建目录或改原件。来源协议由宿主冻结真实来源，offset读取有界并核完整长度/EOF；包不把字节hash当原生文件访问资格。1MiB分块写/hash/受管读取，文件/目录实际sync后，才允许DB登记；用户文件名不拼地址，root、leaf与父路径拒越界/符号链接。这里以 CryptoKit/Darwin 实现标准 SHA-256 和受管读取；同步复用 ManagedStoreFiles，后者仅额外导入 Darwin，检查器拒绝其他位置和嵌套同名文件。
 
-资源单元schema5增加resources/resource_versions，当前 schema18 沿用OCR并共用capture/imageEdit/clipboard输出journal及图片草稿，复用不含kind的全局requests主键；metadata/版本/对象根/请求结果在一个IMMEDIATE事务登记，跨task/record/resource错身份明确拒绝。stage侧车绑定请求及完整版本描述，stage不是业务成功；字节准备失败或DB登记回滚不发布资源，未登记字节保留供核对/重试。COMMIT不确定按原请求resolve，不重造对象。文件与SQLite不是天然原子，该可恢复次序不宣称断电原子性。完整准入核资源历史请求的baseline/output与版本行精确一致；删改已提交旧版本是DB损坏，不能伪装从未有此版本。外部blob缺失/损坏不纳入全库准入，逐资源打开实际分块校验并明确不可用，不能阻断无关Task/Record正常操作。
+资源单元schema5增加resources/resource_versions，当前 schema19 沿用OCR并共用capture/imageEdit/clipboard输出journal及图片草稿，复用不含kind的全局requests主键；metadata/版本/对象根/请求结果在一个IMMEDIATE事务登记，跨task/record/resource错身份明确拒绝。stage侧车绑定请求及完整版本描述，stage不是业务成功；字节准备失败或DB登记回滚不发布资源，未登记字节保留供核对/重试。COMMIT不确定按原请求resolve，不重造对象。文件与SQLite不是天然原子，该可恢复次序不宣称断电原子性。完整准入核资源历史请求的baseline/output与版本行精确一致；删改已提交旧版本是DB损坏，不能伪装从未有此版本。外部blob缺失/损坏不纳入全库准入，逐资源打开实际分块校验并明确不可用，不能阻断无关Task/Record正常操作。
 
 ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件总大小上限；ResourceStreamStageInput可分块导入更大文件。ResourceRead.bytes为nil时表示实际完整校验已过、超内联预算，预览必须说明能力限制，不能显示空文件或缺失。测试实际为64MiB+1字节，不是65MiB或产品规模上限。readContentObject明确返回document或resource投影，资源不伪装ContentDocument；正文current/fixed与RelationRef复用，解除一处关系不删资源，反链仍只计当前正文。搜索只资源自身名称/备注，resourceVersion与metadata修订独立，未接PDF全文/OCR或引用目标扩展。
 
@@ -127,7 +127,7 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 [CaptureProvenance](../Packages/AreaChainCore/Sources/Domain/CaptureProvenance.swift) 可空附在ResourceContentVersion，保存模式、capturedAt、实际像素尺寸、piece来源种类/可得numeric ID、显式坐标空间、sourceRect→output像素仿射与clip、原屏scale和共同output密度。native ID只是事实，不是跨进程定位/权限；无窗口标题、正文、SC对象或授权句柄。每piece四角映射必须finite，合法裁剪可超canvas；各屏采样与输出重采样分开，不把插值当原生细节。元数据随不可变版本进入canonical编码/请求绑定，与blob去重独立，不塞用户notes。
 
-[CapturedImportPort](../Packages/AreaChainCore/Sources/ApplicationCore/CapturedImportPort.swift) 仅接一次已捕字节：首次prepare分块验证/sync bytes，再在当前 schema18 的 resource_outputs的capture purpose保存完整input及LocalResourceRequest；只有两者确认后prepared，COMMIT未知返回indeterminate按原ref读journal核对。stage本身不等于可恢复准备或资源发布。同header且journal已有时核原受管bytes，忽略新source并返回原digest/请求，不能称已比较或保存新的B；重拍必须新ref/version。同ID换header、已有global kind/payload冲突均拒绝，IMMEDIATE内重查避免read→stage竞态，孤立bytes保留不自动删。
+[CapturedImportPort](../Packages/AreaChainCore/Sources/ApplicationCore/CapturedImportPort.swift) 仅接一次已捕字节：首次prepare分块验证/sync bytes，再在当前 schema19 的 resource_outputs的capture purpose保存完整input及LocalResourceRequest；只有两者确认后prepared，COMMIT未知返回indeterminate按原ref读journal核对。stage本身不等于可恢复准备或资源发布。同header且journal已有时核原受管bytes，忽略新source并返回原digest/请求，不能称已比较或保存新的B；重拍必须新ref/version。同ID换header、已有global kind/payload冲突均拒绝，IMMEDIATE内重查避免read→stage竞态，孤立bytes保留不自动删。
 
 [ResourceOutputJournalStore](../Packages/AreaChainCore/Sources/LocalData/ResourceOutputJournalStore.swift) 与 [ResourceOutputJournalRecord](../Packages/AreaChainCore/Sources/LocalData/ResourceOutputJournalRecord.swift) 保持队列/audit私有；publish/resolve只接ref、使用原resource ledger/payload，不接受捕获器，也不嵌套公开事务。read/list按完整原request核publication，nil仅无发布回执，不等bytes-ready；published后blob缺失仍保原receipt，openCapturedImport单独核对并报缺损。关库重开可发现准备项并发布原bytes，不读原场景/路径。旧schema6先只读拒绝保库/WAL/目录，不迁移；新表/编码进入完整准入和受控资格，CoreData2不支持。
 
@@ -197,7 +197,7 @@ gallery来自显式资源列表按钮或搜索结果，保存稳定有序fixed r
 
 ### 剪贴板观测与正式保留
 
-[ClipboardRetentionPort](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) 保存独立观测UUID、时刻、representation、长度与摘要及完整资源准备输入；观测是来源关系，不是唯一资源键。同观测的新的明确保留可产生独立对象并复用底层blob，原完整request重试仍使用原对象/版本/payload。PNG单元在当时schema9增加clipboard purpose与非唯一observation列，当前 schema18 继续复用原bytes暂存/校验、IMMEDIATE审计事务及统一resource ledger；不存在剪贴板与正文的跨服务原子事务。当时旧8保留证据与下节旧9保留证据分别解释，不迁移真实资料。
+[ClipboardRetentionPort](../Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift) 保存独立观测UUID、时刻、representation、长度与摘要及完整资源准备输入；观测是来源关系，不是唯一资源键。同观测的新的明确保留可产生独立对象并复用底层blob，原完整request重试仍使用原对象/版本/payload。PNG单元在当时schema9增加clipboard purpose与非唯一observation列，当前 schema19 继续复用原bytes暂存/校验、IMMEDIATE审计事务及统一resource ledger；不存在剪贴板与正文的跨服务原子事务。当时旧8保留证据与下节旧9保留证据分别解释，不迁移真实资料。
 
 [CoreClipboardObservation](../AreaChain/Services/CoreClipboardObservation.swift) 仅在显式动作中读取QA独立命名板、冻结该次PNG原有可用字节，不读general、不建轮询或申请TCC、不把历史PNG冒称原始任意格式。每次读取分配新观测UUID，不复用旧历史hash去重UUID或changeCount；读取前后changeCount变化拒绝本次观测。显式HTML/RTF原格式归档见下节，多表示组合保留、可编辑转换和文件提升继续保留完整目标。
 
@@ -267,13 +267,21 @@ bindings追加保存OCR源修订和完整typed目标请求，旧payload不可覆
 
 [BookmarkPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/BookmarkPersistencePort.swift) 复用对象根、预期修订和全局请求表。schema18 新增 bookmarks 表、bookmark 请求种类及集合成员种类。创建、改动、回收及恢复在原 IMMEDIATE 事务同时保存快照和原请求。回收保留身份、字段与已有引用。历史按前像拼成完整的已提交链，无变化结果也须逐值来自该链。不确定结果按原请求核对；应用在确认原提交后另读当前头，留住较新的文本输入。旧格式先只读拒绝。原受控写审计与完整准入使用同一表名单。
 
-收藏没有正文版本。共用正文引用和集合成员按对象读取当前活动收藏，回收期间显示不可用，恢复后重新可达。搜索匹配收藏自身手工标题、原网址及备注，打开时复核对象修订与命中位置，正文引用不会扩张来源匹配。合成工作台只装配一个[收藏页](../AreaChain/Features/Workspace/CoreBookmarksPage.swift)，按钮、完整命令与文本草稿使用同一动作。离线网页快照、图片、联网抓取、真实资料迁移及日用切换另行验收。
+收藏没有正文版本。共用正文引用和集合成员按对象读取当前活动收藏，回收期间显示不可用，恢复后重新可达。搜索匹配收藏自身手工标题、原网址及备注，打开时复核对象修订与命中位置，正文引用不会扩张来源匹配。合成工作台只装配一个[收藏页](../AreaChain/Features/Workspace/CoreBookmarksPage.swift)，按钮、完整命令与文本草稿使用同一动作。离线版本在下节描述。真实联网和日用迁移另行验收。
+
+### 离线收藏正文和固定图片
+
+离线抓取先登记 [BookmarkOfflineIntent](../Packages/AreaChainCore/Sources/ApplicationCore/BookmarkOfflinePersistencePort.swift)，冻结收藏、原网址、对象修订与离线版本。schema19 新增准备请求、成员与版本表。准备清单中的成功图片沿原受管资源写入做字节校验，成功发布事务同时登记这些资源与离线版本并复核原收藏修订。准备中断不造空版本。已准备的原请求可核对和重试，既有准备字节按原路径保留。提交成功事实与以后图片是否能读分开。重新抓取按提交序号追加版本，手工标题、备注和已保存的旧版本保留。内容版本引用进入同一原生收藏页，当前对象引用仍打开元数据，固定引用打开指定离线版本。全库搜索只加入该收藏最新已发布正文。
+
+[平台取回策略](../AreaChain/Services/CoreBookmarkHTTP.swift) 在每次请求、重定向与图片资源读取前批准目标。地址策略拒绝 IANA 特殊用途、本机接口地址、混合公私地址和非公开名称。NIO 传输以通过的数字地址拨号，核同一对端并保留原 Host 和服务证书身份。TLS 采用系统根和原名核验，在受控后台使用本地证书与吊销事实，禁止补取中间证书及在线吊销查询。处理不使用代理、浏览器会话、凭据、自动重定向或自动压缩解码。公开地址策略约束应用自身实际拨号目标，运行环境透明路由与 VPN 不在本单元的控制范围。
+
+正文 UTF-8 输入最多 2 MiB。每个响应的头限制为 32 KiB。每链至多 5 次跳转，本次获取和准备共享 45 秒预算。图片最多 20 个固定版本，单个最多 2 MiB 与 1600 万像素，全部传输分配 12 MiB，失败传输消耗已分配额度。静态正文抽取忽略脚本、表单及不能保存的交互内容。图片缺项在原位置显示原因。原生缩略图串行解码，每个限制长边 512 像素和 2 MiB 像素缓存。本轮隔离 QA 只装配登记的合成响应，真实适配器未在日用启用。
 
 ### 手动集合与请求核对
 
 [ManualCollectionSnapshot](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift) 保存普通集合标题、修订、创建与修改时间、墓碑及有序成员。成员有稳定的 RelationID，引用同库原事项定义、记录或资源。资源 current 与各个 fixed 版本是可并存的完整目标。同一目标重复加入保留原快照，移动保留关系身份，回收保留成员关系和原对象。
 
-[CollectionPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift) 统一提交、列表、权威目标读取与历史核对。手动集合在 schema13 引入 collections 和 collection_members，当前 schema18 沿用原对象根、写审计与全局 requests。提交以预期修订校验，在同一 IMMEDIATE 事务保存快照、成员索引与请求结果；集合变更不可重复使用该对象已发布的修订，历史准入也核对成功修订的唯一性。准入检查快照、关系顺序、目标种类、固定版本与完整请求历史。task、record、resource、ocr、collection 共用请求主键，错类型明确拒绝。旧 schema12 非空合成库通过原格式夹具验证只读拒绝，主库、WAL 与受管字节保留。CoreData2 未装配集合。
+[CollectionPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift) 统一提交、列表、权威目标读取与历史核对。手动集合在 schema13 引入 collections 和 collection_members，当前 schema19 沿用原对象根、写审计与全局 requests。提交以预期修订校验，在同一 IMMEDIATE 事务保存快照、成员索引与请求结果；集合变更不可重复使用该对象已发布的修订，历史准入也核对成功修订的唯一性。准入检查快照、关系顺序、目标种类、固定版本与完整请求历史。task、record、resource、ocr、collection 共用请求主键，错类型明确拒绝。旧 schema12 非空合成库通过原格式夹具验证只读拒绝，主库、WAL 与受管字节保留。CoreData2 未装配集合。
 
 schema17 新增集合恢复请求的持久编码，表结构沿用。schema16 及更早库在可写打开之前拒绝，保留原件。恢复以当前墓碑的预期修订为前置条件，只翻转状态并生成新修订与修改时间。集合身份、创建时间、标题和有序关系保持不变；以明确对象 ID 和相同活动修订提交恢复时记录 noChange。
 
@@ -528,7 +536,7 @@ AreaChain/
 
 ### 多文件有序导入与原资源事实
 
-[FileImportBatchPort](../Packages/AreaChainCore/Sources/ApplicationCore/FileImportBatchPort.swift) 保存冻结观察、读取时间与有序成员的完整Resource创建请求；相对来源路径/stat身份只是可信根内重开校验，不是授权。schema12 引入的 file_import_batches 在当前 schema18 继续保存 canonical header，file_import_members只作有序/身份/目标索引，完整准入逐字段互核。成功进度直接从原Resource requests/完整receipt投影，不另存易漂移计数。resource_outputs的fileImport purpose确认原stage，同原LocalRequestLedger/IMMEDIATE前后审计发布；前项未成时后项以及直接Resource stage/commit不能绕过，跨kind/request/目标及反向canonical冲突拒绝，Resource发布后的同类型新版本编辑保留。
+[FileImportBatchPort](../Packages/AreaChainCore/Sources/ApplicationCore/FileImportBatchPort.swift) 保存冻结观察、读取时间与有序成员的完整Resource创建请求；相对来源路径/stat身份只是可信根内重开校验，不是授权。schema12 引入的 file_import_batches 在当前 schema19 继续保存 canonical header，file_import_members只作有序/身份/目标索引，完整准入逐字段互核。成功进度直接从原Resource requests/完整receipt投影，不另存易漂移计数。resource_outputs的fileImport purpose确认原stage，同原LocalRequestLedger/IMMEDIATE前后审计发布；前项未成时后项以及直接Resource stage/commit不能绕过，跨kind/request/目标及反向canonical冲突拒绝，Resource发布后的同类型新版本编辑保留。
 
 [ResourceByteStore](../Packages/AreaChainCore/Sources/LocalData/ResourceByteStore.swift) 对冻结批次在blob/sidecar关联之前比完整expected content（digest/0byte/filename/media/capture）；坏首次stage拒后正确源仍可保存，先有不兼容stage时不接纳新batch header。兼容或已确认stage恢复沿受管字节，不重读新source。bytes和SQLite不宣称跨介质原子；partial保已成、停后续，unknown按原完整header/request resolve，正常重开只续未完成。精确a6cf9dd旧11非空合成库拒绝保main/WAL/managed，不真实迁移。
 

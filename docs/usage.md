@@ -44,6 +44,22 @@ AreaChain 既是菜单栏上的轻量随手待办本，也是支持沉浸规划�
 
 修改命令只改提供的字段。用一对空引号清空标题或备注，网址始终需要合法的 HTTP 或 HTTPS 地址。以手工标题或完整原网址找收藏。匹配多项时使用明确对象引用。当前库搜索包含自己的标题、网址和备注。正文及集合引用跟随收藏当前值，回收期间不可打开。联网打开、下载离线正文与图片仍待接入。
 
+### 离线收藏
+
+在收藏详情可查看已保存的离线版本。只读阅读页显示来源、采集时间、正文和已固定保存的图片。预期图片缺失时会显示原位置和原因。核对或重试沿原保存请求，不重新下载网页。需要新的内容时重新发起抓取。
+
+合成 QA 可对登记夹具运行下列命令。真实网页抓取及日用启用需要另行验收。
+
+```text
+/bookmark create --url "https://reading-fixture.areachain.example/article" --title "离线示例"
+/bookmark fetch "离线示例"
+/bookmark snapshot-list "离线示例"
+/bookmark snapshot-open "离线示例"
+/bookmark snapshot-close
+```
+
+省略 `--version` 打开最新保存版本。原收藏详情中的版本行打开对应固定版本。图片可显式打开共用资源预览，关闭后返回同一离线版本。每行可按已保存版本核对原请求，也可用 `bookmark snapshot-resolve --target <收藏> --version <版本>`。原请求可用 `bookmark snapshot-resolve` 或 `bookmark snapshot-retry` 加原 `--invocation` 与 `--request` 核对。抓取期间可以从收藏页停止这次尝试，也可执行 `bookmark snapshot-stop` 加该次请求的身份。已准备内容及提交结果继续沿原请求处理。
+
 ### 显式资源QA
 
 仅上述独立QA身份和明确临时会话支持此资源页。来源限定在该描述根下的 `ResourceSources`；文件名或完整路径都不能授予访问其它目录的资格。进入资源页选择文件、填写名称/备注后保存；处理中不表示已保存，失败保留草稿。也可在同一搜索框提交完整命令：

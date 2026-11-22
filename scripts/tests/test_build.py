@@ -79,6 +79,8 @@ class BuildCommandTests(unittest.TestCase):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.xcode_call()["args"][-1], "build")
+        self.assertIn("-disableAutomaticPackageResolution", self.xcode_call()["args"])
+        self.assertIn("-onlyUsePackageVersionsFromResolvedFile", self.xcode_call()["args"])
         self.assertNotIn("-allowProvisioningUpdates", self.xcode_call()["args"])
         self.assertFalse({"pkill", "ditto", "open"} & {row["tool"] for row in self.records()})
 

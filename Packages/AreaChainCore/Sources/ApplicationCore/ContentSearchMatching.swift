@@ -14,7 +14,12 @@ package enum ContentSearchMatching {
                             query: ContentSearchQuery, cancellation: ContentSearchCancellation) throws -> ContentSearchHit? {
         try cancellation.check()
         if let document {
-            let kindMatches = kind == .task ? document.owner.kind == .taskDescription : document.owner.kind == .record
+            let kindMatches = switch kind {
+            case .task: document.owner.kind == .taskDescription
+            case .record: document.owner.kind == .record
+            case .bookmark: document.owner.kind == .bookmarkOffline
+            case .collection, .resource: false
+            }
             guard document.owner.object == object.object, kindMatches else { throw TaskPersistenceError.corruptRecord }
         }
         var locations: [ContentSearchLocation] = [], preview = ""

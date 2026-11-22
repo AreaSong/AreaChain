@@ -27,6 +27,7 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
 @MainActor @Observable final class CoreBookmarkSession {
     let library: LibraryID
     private var port: any BookmarkPersistencePort
+    var archive: CoreBookmarkArchiveSession?
     private let buffer: CoreCommandBuffer
     private let clock: () -> Date
     private(set) var creator = CoreBookmarkDraft()
@@ -59,8 +60,12 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
     private var retired: Set<ObjectRevisionRef> = []
     private var tombstones: [ObjectRef: [ObjectRevisionRef: BookmarkSnapshot]] = [:]
     var pendingRequests: [CommitRequestRef] { pending.keys.sorted { $0.request.rawValue.uuidString < $1.request.rawValue.uuidString } }
-    var canClose: Bool { pending.isEmpty && !creator.isDirty && !drafts.values.contains(where: \.isDirty) }
+    var canClose: Bool {
+        archive?.work == nil && archive?.hasUnconfirmed != true && pending.isEmpty && !creator.isDirty && !drafts.values.contains(where: \.isDirty)
+    }
     var closeIssue: String? {
+        if archive?.work != nil { return "bookmarks.offline.processing" }
+        if archive?.hasUnconfirmed == true { return "bookmarks.offline.uncertain" }
         if !pending.isEmpty { return "bookmarks.uncertain" }
         return canClose ? nil : "bookmarks.unsaved"
     }
@@ -70,7 +75,17 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
         self.port = port; self.library = library; self.buffer = buffer; self.clock = clock
     }
 
-    func replacePort(_ port: any BookmarkPersistencePort) { self.port = port }
+    func replacePort(_ port: any BookmarkPersistencePort) {
+        self.port = port
+        if let archives = port as? any BookmarkOfflinePersistencePort, let resources = port as? any ResourcePersistencePort {
+            archive?.replacePorts(archives, resources: resources)
+        }
+    }
+
+    func requireSavedArchiveSource(_ object: ObjectRef) throws {
+        try requireNoPending(object)
+        guard drafts[object]?.isDirty != true else { throw CoreBookmarkFailure.dirty }
+    }
 
     func refresh(recycled newMode: Bool? = nil, more: Bool = false) throws {
         let mode = newMode ?? recycled, after = more ? next : nil
@@ -156,6 +171,7 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
         if drafts[value.reference.object]?.isDirty != true, !pending.values.contains(where: { $0.request.mutation.target == value.reference.object }) {
             drafts[value.reference.object] = .init(value)
         }
+        archive?.closeReader()
         editing = value.reference.object; messageKey = "bookmarks.ready"
     }
 

@@ -14,6 +14,7 @@ struct CoreDocumentEditorActions {
     var importCSV: (() -> Void)?
     var exportCSV: ((ContentDocument, ContentBlock) -> Void)?
     var tableDelivery: CoreDocumentTableDeliveryControls?
+    var readOnlyBlock: ((ContentBlock) -> AnyView?)?
 }
 
 /// 同一结构化编辑组件用于事项说明与记录正文；View仅产生typed意图，修改交共同应用入口。
@@ -22,6 +23,7 @@ struct CoreDocumentEditor: View {
     let actions: CoreDocumentEditorActions
     var readOnly = false
     var allowsLocationOpen = true
+    var showsBlockControls = true
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -31,8 +33,11 @@ struct CoreDocumentEditor: View {
             if !readOnly { toolbar }
             ForEach(Array(editor.document.blocks.enumerated()), id: \.element.id) { index, block in
                 VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-                    blockToolbar(block, index: index, tableNumber: tableNumbers[block.id])
-                    content(block)
+                    if readOnly, let custom = actions.readOnlyBlock?(block) { custom }
+                    else {
+                        if showsBlockControls { blockToolbar(block, index: index, tableNumber: tableNumbers[block.id]) }
+                        content(block)
+                    }
                 }
                 .id(BodyLocation.Position.block(block.id))
                 .background {

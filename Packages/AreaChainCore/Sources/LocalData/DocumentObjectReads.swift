@@ -28,11 +28,15 @@ extension TemporaryTaskStore {
             guard position == .object else { throw DocumentObjectReadError.missingLocation }
             return .resource(try resourceRead(reference, bytes: bytes, in: db))
         case "bookmark":
-            guard case .current = reference else { throw DocumentObjectReadError.versionUnavailable }
-            guard position == .object else { throw DocumentObjectReadError.missingLocation }
             guard let value = try BookmarkStoreRows.read(reference.object, in: db, scope: scope), !value.isRecycled else {
                 throw DocumentObjectReadError.missingObject
             }
+            if case .fixed(let version) = reference {
+                guard let archived = try BookmarkOfflineRows.version(version, in: db) else { throw DocumentObjectReadError.versionUnavailable }
+                guard archived.document.contains(.init(owner: version.object, position: position)) else { throw DocumentObjectReadError.missingLocation }
+                return .bookmarkOffline(archived)
+            }
+            guard position == .object else { throw DocumentObjectReadError.missingLocation }
             return .bookmark(value)
         default: return .document(try locatedDocument(reference, position: position, in: db))
         }

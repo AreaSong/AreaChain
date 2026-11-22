@@ -7,6 +7,7 @@ import TaskStoreCoding
 
 extension TemporaryCoreDataTaskStore {
     public func readDocument(_ owner: DocumentOwner) throws -> ContentDocument? {
+        guard owner.kind != .bookmarkOffline else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(owner.object)
         return try operation { context in
             try validateDocumentOwner(owner, context: context)
@@ -37,6 +38,7 @@ extension TemporaryCoreDataTaskStore {
     }
 
     func validateDocumentOwner(_ owner: DocumentOwner, context: NSManagedObjectContext) throws {
+        guard owner.kind != .bookmarkOffline else { throw DocumentPersistenceError.wrongOwnerKind }
         if let root = try rootRecord(owner.object, context: context), root.value(forKey: "kind") as? String != (owner.kind == .record ? "record" : "task") {
             throw DocumentPersistenceError.wrongOwnerKind
         }

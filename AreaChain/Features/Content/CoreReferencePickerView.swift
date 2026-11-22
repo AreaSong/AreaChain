@@ -121,7 +121,8 @@ struct CoreReferencePickerView: View {
             VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                 DaybookSectionHeader(title: "bookmarks.title", icon: "bookmark", count: bookmarks.referenceItems.count)
                 ForEach(bookmarks.referenceItems, id: \.reference.object) { value in
-                    candidate(value.reference.object, title: value.displayTitle, subtitle: nil, icon: "bookmark", currentOnly: true)
+                    candidate(value.reference.object, title: value.displayTitle, subtitle: nil,
+                        icon: "bookmark", currentOnly: workspace.bookmarks?.archive == nil)
                 }
                 if bookmarks.referenceNext != nil {
                     Button("core.task.more") { _ = workspace.invokeBookmark(.more, input: .init(references: true)) }

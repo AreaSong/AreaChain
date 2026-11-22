@@ -186,23 +186,40 @@ extension CoreWorkspaceSession {
 
     func presentBookmark(_ value: BookmarkSnapshot, for target: ContentReference, position: BodyLocation.Position,
                          command: CoreCommandSubmission? = nil) throws {
-        guard case .current(let object) = target, object == value.reference.object, position == .object, !value.isRecycled,
-              let bookmarks else { throw CoreContentFailure.invalidTarget }
-        try bookmarks.open(value, command: command)
+        guard target.object == value.reference.object, !value.isRecycled, let bookmarks else { throw CoreContentFailure.invalidTarget }
+        switch target {
+        case .current:
+            guard position == .object else { throw DocumentObjectReadError.missingLocation }
+            try bookmarks.open(value, command: command)
+        case .fixed(let version):
+            guard let archive = bookmarks.archive else { throw DocumentObjectReadError.versionUnavailable }
+            try bookmarks.open(value, command: command)
+            try archive.open(value.reference.object, revision: version.contentRevision, position: position)
+        }
         revealBookmarks()
         tasks.reportFeedback("bookmarks.ready")
     }
 
     func presentBookmarkSearch(_ opened: ContentSearchOpened) throws -> Bool {
         guard opened.hit.kind == .bookmark else {
-            if opened.bookmark != nil { throw CoreContentFailure.invalidTarget }
+            if opened.bookmark != nil || opened.bookmarkOffline != nil { throw CoreContentFailure.invalidTarget }
             return false
         }
         guard let value = opened.bookmark, value.reference == opened.hit.object, !value.isRecycled,
-              opened.location == nil, opened.resource == nil, opened.hit.documentVersion == nil, opened.hit.resourceVersion == nil,
+              opened.resource == nil, opened.hit.resourceVersion == nil,
               let bookmarks else { throw CoreContentFailure.invalidTarget }
         guard try bookmarks.current(value.reference.object) == value else { throw ContentSearchError.staleHit }
-        try presentBookmark(value, for: .current(value.reference.object), position: .object)
+        if let snapshot = opened.bookmarkOffline {
+            guard snapshot.version == opened.hit.documentVersion, snapshot.version.object == value.reference.object,
+                  let located = opened.location, located.object.document == snapshot.document,
+                  let archive = bookmarks.archive else { throw CoreContentFailure.invalidTarget }
+            try bookmarks.open(value)
+            try archive.show(snapshot, position: located.location.position)
+            revealBookmarks()
+        } else {
+            guard opened.location == nil else { throw CoreContentFailure.invalidTarget }
+            try presentBookmark(value, for: .current(value.reference.object), position: .object)
+        }
         return true
     }
 }

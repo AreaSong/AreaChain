@@ -1,7 +1,7 @@
 import CoreContracts
 
 public struct DocumentOwner: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case record, taskDescription }
+    public enum Kind: String, Sendable { case record, taskDescription, bookmarkOffline }
     public let object: ObjectRef
     public let kind: Kind
     public init(object: ObjectRef, kind: Kind) { self.object = object; self.kind = kind }

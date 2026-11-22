@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 18
+    static let format = 19
     static let statements = [
         "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
         """
@@ -161,7 +161,7 @@ enum TaskStoreSchema {
             payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
-    ]
+    ] + BookmarkOfflineRows.schema
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -183,10 +183,11 @@ enum TaskStoreSchema {
         try validateRelations(db, scope: scope, cancellation: cancellation)
     }
 
-    static let tableNames: Set<String> = ["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
+    static let tableNames = Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
                                          "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts", "clipboard_records",
                                          "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members",
-                                         "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"]
+                                         "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"])
+        .union(BookmarkOfflineRows.tables)
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -278,7 +279,7 @@ enum TaskStoreSchema {
             guard document.owner.object.library.rawValue.uuidString == row["library"],
                   document.owner.object.object.rawValue.uuidString == row["object"],
                   document.revision.rawValue.uuidString == row["revision"],
-                  (document.owner.kind == .record ? "record" : "taskDescription") == row["kind"] as String else {
+                  document.owner.kind.rawValue == row["kind"] as String else {
                 throw TaskPersistenceError.corruptRecord
             }
             // 缺父必须留下 LEFT JOIN 行接受拒绝；重复匹配也不能把一份正文静默放大或取首项。

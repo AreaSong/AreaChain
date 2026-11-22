@@ -17,6 +17,14 @@
 		ACCOREAPPBUILD000000004 /* LocalData in Frameworks */ = {isa = PBXBuildFile; productRef = ACCOREPRODUCT000000000004 /* LocalData */; };
 		ACCORETSTBUILD000000004 /* LocalData in Frameworks */ = {isa = PBXBuildFile; productRef = ACCOREPRODUCT000000000004 /* LocalData */; };
 		ACRICHSOUPBUILD000000001 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = ACRICHSOUPPRODUCT00000001 /* SwiftSoup */; };
+		ACOFFLINEBUILD0000000001 /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000001 /* NIOPosix */; };
+		ACOFFLINEBUILD0000000002 /* NIOHTTP1 in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000002 /* NIOHTTP1 */; };
+		ACOFFLINEBUILD0000000003 /* NIOSSL in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000003 /* NIOSSL */; };
+		ACOFFLINEBUILD0000000004 /* NIOEmbedded in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000004 /* NIOEmbedded */; };
+		ACOFFLINEBUILD0000000005 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000005 /* NIOCore */; };
+		ACOFFLINETSTLK0000000002 /* NIOHTTP1 in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000002 /* NIOHTTP1 */; };
+		ACOFFLINETSTLK0000000003 /* NIOSSL in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000003 /* NIOSSL */; };
+		ACOFFLINETSTLK0000000005 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = ACOFFLINEPROD00000000005 /* NIOCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -85,6 +93,10 @@
 				ACCOREAPPBUILD000000003 /* ApplicationCore in Frameworks */,
 				ACCOREAPPBUILD000000004 /* LocalData in Frameworks */,
 				ACRICHSOUPBUILD000000001 /* SwiftSoup in Frameworks */,
+				ACOFFLINEBUILD0000000001 /* NIOPosix in Frameworks */,
+				ACOFFLINEBUILD0000000002 /* NIOHTTP1 in Frameworks */,
+				ACOFFLINEBUILD0000000003 /* NIOSSL in Frameworks */,
+				ACOFFLINEBUILD0000000005 /* NIOCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,6 +108,10 @@
 				ACCORETSTBUILD000000002 /* Domain in Frameworks */,
 				ACCORETSTBUILD000000003 /* ApplicationCore in Frameworks */,
 				ACCORETSTBUILD000000004 /* LocalData in Frameworks */,
+				ACOFFLINETSTLK0000000002 /* NIOHTTP1 in Frameworks */,
+				ACOFFLINETSTLK0000000003 /* NIOSSL in Frameworks */,
+				ACOFFLINEBUILD0000000004 /* NIOEmbedded in Frameworks */,
+				ACOFFLINETSTLK0000000005 /* NIOCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -165,6 +181,10 @@
 					ACCOREPRODUCT000000000003 /* ApplicationCore */,
 					ACCOREPRODUCT000000000004 /* LocalData */,
 				ACRICHSOUPPRODUCT00000001 /* SwiftSoup */,
+				ACOFFLINEPROD00000000001 /* NIOPosix */,
+				ACOFFLINEPROD00000000002 /* NIOHTTP1 */,
+				ACOFFLINEPROD00000000003 /* NIOSSL */,
+				ACOFFLINEPROD00000000005 /* NIOCore */,
 			);
 			productName = AreaChain;
 			productReference = A1APPF0000000000000001 /* AreaChain.app */;
@@ -192,6 +212,10 @@
 					ACCOREPRODUCT000000000002 /* Domain */,
 					ACCOREPRODUCT000000000003 /* ApplicationCore */,
 					ACCOREPRODUCT000000000004 /* LocalData */,
+					ACOFFLINEPROD00000000002 /* NIOHTTP1 */,
+					ACOFFLINEPROD00000000003 /* NIOSSL */,
+					ACOFFLINEPROD00000000004 /* NIOEmbedded */,
+					ACOFFLINEPROD00000000005 /* NIOCore */,
 			);
 			productName = AreaChainTests;
 			productReference = A1TESTF000000000000001 /* AreaChainTests.xctest */;
@@ -255,7 +279,7 @@
 			productRefGroup = A1PROD0000000000000001 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			packageReferences = (ACCOREPACKAGE000000000001 /* AreaChainCore */, ACRICHSOUPPACKAGE00000001 /* SwiftSoup */, );
+			packageReferences = (ACCOREPACKAGE000000000001 /* AreaChainCore */, ACRICHSOUPPACKAGE00000001 /* SwiftSoup */, ACOFFLINENIOPACKAGE00001 /* swift-nio */, ACOFFLINESSLPACKAGE00001 /* swift-nio-ssl */, );
 			targets = (
 				A1TARG0000000000000001 /* AreaChain */,
 				A1TARG0000000000000003 /* AreaChainWidget */,
@@ -332,12 +356,22 @@
 
 
 
+/* Begin XCRemoteSwiftPackageReference section */
+		ACOFFLINENIOPACKAGE00001 /* swift-nio */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/apple/swift-nio.git"; requirement = {kind = exactVersion; version = 2.100.0; }; };
+		ACOFFLINESSLPACKAGE00001 /* swift-nio-ssl */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/apple/swift-nio-ssl.git"; requirement = {kind = exactVersion; version = 2.32.0; }; };
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		ACCOREPRODUCT000000000001 /* CoreContracts */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = CoreContracts; };
 		ACCOREPRODUCT000000000002 /* Domain */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = Domain; };
 		ACCOREPRODUCT000000000003 /* ApplicationCore */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = ApplicationCore; };
 		ACCOREPRODUCT000000000004 /* LocalData */ = {isa = XCSwiftPackageProductDependency; package = ACCOREPACKAGE000000000001 /* AreaChainCore */; productName = LocalData; };
 		ACRICHSOUPPRODUCT00000001 /* SwiftSoup */ = {isa = XCSwiftPackageProductDependency; package = ACRICHSOUPPACKAGE00000001 /* SwiftSoup */; productName = SwiftSoup; };
+		ACOFFLINEPROD00000000001 /* NIOPosix */ = {isa = XCSwiftPackageProductDependency; package = ACOFFLINENIOPACKAGE00001 /* swift-nio */; productName = NIOPosix; };
+		ACOFFLINEPROD00000000002 /* NIOHTTP1 */ = {isa = XCSwiftPackageProductDependency; package = ACOFFLINENIOPACKAGE00001 /* swift-nio */; productName = NIOHTTP1; };
+		ACOFFLINEPROD00000000003 /* NIOSSL */ = {isa = XCSwiftPackageProductDependency; package = ACOFFLINESSLPACKAGE00001 /* swift-nio-ssl */; productName = NIOSSL; };
+		ACOFFLINEPROD00000000004 /* NIOEmbedded */ = {isa = XCSwiftPackageProductDependency; package = ACOFFLINENIOPACKAGE00001 /* swift-nio */; productName = NIOEmbedded; };
+		ACOFFLINEPROD00000000005 /* NIOCore */ = {isa = XCSwiftPackageProductDependency; package = ACOFFLINENIOPACKAGE00001 /* swift-nio */; productName = NIOCore; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */

@@ -159,7 +159,9 @@ final class CollectionRestorationTests: XCTestCase {
         try legacy.write { db in
             // 17 只增加请求变体，DDL 除原格式标记外仍是 16。
             let oldScope = "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))"
-            let oldTables = TaskStoreSchema.statements.dropFirst().filter { !$0.contains("CREATE TABLE bookmarks") }.map {
+            let oldTables = TaskStoreSchema.statements.dropFirst().filter {
+                !$0.contains("CREATE TABLE bookmarks") && !$0.contains("CREATE TABLE bookmark_offline_")
+            }.map {
                 $0.replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
             }
             for sql in [oldScope] + oldTables { try db.execute(sql: sql) }
