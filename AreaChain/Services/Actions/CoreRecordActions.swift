@@ -8,11 +8,12 @@ struct CoreRecordActionInput {
     var target: ObjectRef?
     var snapshot: RecordAggregateSnapshot?
     var protection: RecordProtection = .ordinary
+    var listScope: CoreRecordListScope = .records
 }
 
 enum CoreRecordOperation: String, CaseIterable {
     case create = "record.create", edit = "record.edit", open = "record.open"
-    case refresh = "record.refresh", more = "record.more", resolve = "record.resolve", retry = "record.retry"
+    case list = "record.list", refresh = "record.refresh", more = "record.more", resolve = "record.resolve", retry = "record.retry"
     case draftSave = "record.draft-save", draftDiscard = "record.draft-discard", draftNew = "record.draft-new"
 
     var names: [String] {
@@ -20,6 +21,7 @@ enum CoreRecordOperation: String, CaseIterable {
         case .create: ["create", "创建"]
         case .edit: ["edit", "编辑"]
         case .open: ["open", "打开"]
+        case .list: ["list", "列表"]
         case .refresh: ["refresh", "刷新"]
         case .more: ["more", "更多"]
         case .resolve: ["resolve", "核对结果"]
@@ -39,6 +41,10 @@ enum CoreRecordOperation: String, CaseIterable {
         if self == .create || self == .edit {
             parameters += [.init(key: "title", type: .text), .init(key: "date", type: .text), .init(key: "private", type: .boolean)]
             if self == .edit { parameters.append(.init(key: "body", type: .text)) }
+        }
+        if self == .list { parameters.append(.init(key: "day", type: .text)) }
+        if self == .refresh || self == .more {
+            parameters.append(.init(key: "scope", type: .choice(CoreRecordListScope.allCases.map(\.rawValue))))
         }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(paths: [["record", names[0]], ["记录", names[1]]],
             parameters: parameters, input: .none, output: .none))
@@ -66,8 +72,11 @@ enum CoreRecordOperation: String, CaseIterable {
         case .edit:
             guard let snapshot = input.snapshot else { return .init(success: false, messageKey: "core.tasks.invalid") }
             success = records.editCommand(snapshot, fields: input.fields, protection: input.protection, source: source)
-        case .refresh: success = records.refresh()
-        case .more: success = records.loadMore()
+        case .list:
+            success = records.list(input.fields["day"])
+            if success { reveal() }
+        case .refresh: success = records.refresh(scope: input.listScope)
+        case .more: success = records.loadMore(scope: input.listScope)
         case .draftNew: records.showCreator(); success = true; reveal()
         case .open:
             success = input.target.map(records.open) ?? false
@@ -94,6 +103,9 @@ enum CoreRecordOperation: String, CaseIterable {
             guard values.count == 1 else { throw CoreRecordFailure.invalidInput }
             switch values[0] {
             case .text(let value): input.fields[key] = value
+            case .choice(let value):
+                guard key == "scope", let scope = CoreRecordListScope(rawValue: value) else { throw CoreRecordFailure.invalidInput }
+                input.listScope = scope
             case .boolean(let value): input.protection = value ? .private : .ordinary
             case .target(let word):
                 if [.draftSave, .draftDiscard].contains(operation) { input.target = try records.commandDraftTarget(word) }

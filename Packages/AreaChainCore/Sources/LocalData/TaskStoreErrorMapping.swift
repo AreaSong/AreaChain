@@ -8,7 +8,7 @@ extension TemporaryTaskStore {
         if let error = error as? DomainValidation { return error }
         if error is DocumentValidation || error is DocumentPersistenceError || error is TaskAggregateError ||
             error is TaskTargetLookupError || error is RecordValidation || error is DocumentObjectReadError ||
-            error is ContentSearchError || error is ResourceValidation || error is OCRValidation { return error }
+            error is ContentSearchError || error is RecordDayQueryError || error is ResourceValidation || error is OCRValidation { return error }
         if error is OccurrenceSnapshotValidation { return TaskPersistenceError.corruptRecord }
         if let error = error as? DatabaseError {
             if error.resultCode == .SQLITE_BUSY || error.resultCode == .SQLITE_LOCKED { return TaskPersistenceError.busy }

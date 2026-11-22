@@ -17,6 +17,7 @@ private struct CoreRecordPending {
 }
 
 enum CoreRecordFailure: Error { case invalidInput, unresolvedRequest, rejected, dirtyDraft, richBody }
+enum CoreRecordListScope: String, CaseIterable { case records, references }
 
 /// 记录元数据和正文只能通过真实Record聚合端口提交；不借旧DocumentPort绕过修改时刻/双基线。
 @MainActor @Observable
@@ -32,6 +33,10 @@ final class CoreRecordSession {
     private(set) var editing: ObjectRef?
     private(set) var items: [RecordAggregateSnapshot] = []
     private(set) var next: RecordListCursor?
+    private var dayList: (day: CivilDate, items: [RecordAggregateSnapshot], next: RecordDayListCursor?)?
+    var listDay: CivilDate? { dayList?.day }
+    var listItems: [RecordAggregateSnapshot] { dayList?.items ?? items }
+    var listHasMore: Bool { dayList.map { $0.next != nil } ?? (next != nil) }
     private(set) var messageKey = "core.tasks.ready"
     var query = ""
 
@@ -69,7 +74,7 @@ final class CoreRecordSession {
     var hasPendingRequests: Bool { !pending.isEmpty }
     func reportFailure(_ error: Error) -> Bool { run { throw error } }
     var visibleItems: [RecordAggregateSnapshot] {
-        query.isEmpty ? items : items.filter { Self.displayTitle($0).localizedStandardContains(query) }
+        query.isEmpty ? listItems : listItems.filter { Self.displayTitle($0).localizedStandardContains(query) }
     }
 
     func isDirty(_ object: ObjectRef) -> Bool { drafts[object]?.isDirty == true || pending[object] != nil }
@@ -210,17 +215,39 @@ final class CoreRecordSession {
         }
     }
 
-    @discardableResult func refresh() -> Bool {
+    @discardableResult func list(_ explicitDay: String?) -> Bool {
         run {
-            let page = try self.port.listRecords(limit: 100, after: nil)
-            try page.items.forEach(self.qualify)
-            if let next = page.next { try LibraryScope(library: self.library).validate(next.object) }
-            self.items = page.items; self.next = page.next
+            if let explicitDay {
+                try setDayList(CoreRecordDates.explicitDay(explicitDay, validation: .storedCivilDate))
+            } else {
+                try refreshAll()
+                dayList = nil
+            }
+            messageKey = "core.tasks.ready"
         }
     }
 
-    @discardableResult func loadMore() -> Bool {
+    @discardableResult func refresh(scope: CoreRecordListScope = .records) -> Bool {
         run {
+            if scope == .records, let day = listDay { try setDayList(day) }
+            else { try refreshAll() }
+            messageKey = "core.tasks.ready"
+        }
+    }
+
+    @discardableResult func loadMore(scope: CoreRecordListScope = .records) -> Bool {
+        run {
+            if scope == .records, let current = dayList {
+                guard let after = current.next else { return }
+                let page = try readDayPage(current.day, after: after)
+                let known = Set(current.items.map(\.metadata.reference.object))
+                guard page.items.allSatisfy({ !known.contains($0.metadata.reference.object) }) else {
+                    throw RecordDayQueryError.cursorMismatch
+                }
+                dayList = (current.day, current.items + page.items, page.next)
+                messageKey = "core.tasks.ready"
+                return
+            }
             guard let cursor = self.next else { return }
             let page = try self.port.listRecords(limit: 100, after: cursor)
             try page.items.forEach(self.qualify)
@@ -228,7 +255,35 @@ final class CoreRecordSession {
             let known = Set(self.items.map { $0.metadata.reference.object })
             self.items += page.items.filter { !known.contains($0.metadata.reference.object) }
             self.next = page.next
+            messageKey = "core.tasks.ready"
         }
+    }
+
+    private func refreshAll() throws {
+        let page = try port.listRecords(limit: 100, after: nil)
+        try page.items.forEach(qualify)
+        if let next = page.next { try LibraryScope(library: library).validate(next.object) }
+        items = page.items; next = page.next
+    }
+
+    private func setDayList(_ day: CivilDate) throws {
+        let page = try readDayPage(day, after: nil)
+        dayList = (day, page.items, page.next)
+    }
+
+    private func readDayPage(_ day: CivilDate, after: RecordDayListCursor?) throws -> RecordDayPage {
+        let page = try port.listRecords(on: day, limit: 100, after: after)
+        try page.items.forEach(qualify)
+        guard page.items.allSatisfy({ $0.metadata.day == day }),
+              Set(page.items.map(\.metadata.reference.object)).count == page.items.count,
+              page.items.count <= 100 else { throw RecordDayQueryError.cursorMismatch }
+        if let next = page.next {
+            guard next.day == day, let last = page.items.last?.metadata, page.items.count == 100,
+                  next.position == .init(createdAt: last.createdAt, object: last.reference.object) else {
+                throw RecordDayQueryError.cursorMismatch
+            }
+        }
+        return page
     }
 
     func prepareToClose() -> Bool {
@@ -351,6 +406,7 @@ final class CoreRecordSession {
             case RecordValidation.unsupportedProtection: messageKey = "records.private.unsupported"
             case RecordValidation.emptyContent: messageKey = "records.empty"
             case DomainValidation.invalidDate: messageKey = "records.date.invalid"
+            case RecordDayQueryError.staleCursor, RecordDayQueryError.cursorMismatch: messageKey = "records.list.refreshNeeded"
             default: messageKey = "core.tasks.failed"
             }
             return false

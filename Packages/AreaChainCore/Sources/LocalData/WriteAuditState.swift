@@ -31,8 +31,8 @@ struct WriteAuditStamp: Equatable {
         let configuration = try pragmas.map { try String.fetchOne(db, sql: "PRAGMA \($0)") ?? "<missing>" }
         let rows = try Row.fetchAll(db, sql: "SELECT type, name, tbl_name, coalesce(sql, '') AS sql FROM main.sqlite_schema ORDER BY type, name")
         let schema = rows.map { row in ["type", "name", "tbl_name", "sql"].map { row[$0] as String }.joined(separator: "\u{0}") }
-        return try Self(externalVersion: Int64.fetchOne(db, sql: "PRAGMA data_version")!,
-                        localChanges: Int64.fetchOne(db, sql: "SELECT total_changes()")!, configuration: configuration,
+        let changes = try changeCounters(db)
+        return Self(externalVersion: changes.external, localChanges: changes.local, configuration: configuration,
                         schema: schema, hasTriggers: !temporary.isEmpty || rows.contains { $0["type"] as String == "trigger" },
                         hasOnlyStoreObjects: rows.allSatisfy { row in
                             let type: String = row["type"]
@@ -43,6 +43,14 @@ struct WriteAuditStamp: Equatable {
                                 "collections", "collection_members", "task_parent_state", "task_parent_links"].contains(name)) ||
                                 (type == "index" && name.hasPrefix("sqlite_autoindex_") && row["sql"] as String == "")
                         })
+    }
+
+    static func changeCounters(_ db: Database) throws -> (external: Int64, local: Int64) {
+        guard let external = try Int64.fetchOne(db, sql: "PRAGMA data_version"),
+              let local = try Int64.fetchOne(db, sql: "SELECT total_changes()") else {
+            throw TaskPersistenceError.unavailable
+        }
+        return (external, local)
     }
 }
 

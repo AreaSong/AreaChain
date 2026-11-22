@@ -9,6 +9,8 @@ struct CoreRecordsPage: View {
     @Environment(\.locale) private var locale
     @State private var titleFocused = false
     @State private var dayFocused = false
+    @State private var listDayText = ""
+    @State private var listDayFocused = false
 
     init(workspace: CoreWorkspaceSession) {
         self.workspace = workspace
@@ -24,11 +26,13 @@ struct CoreRecordsPage: View {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                     editorHeader
                     metadata
-                    Text(verbatim: workspace.tasks.feedbackText(locale: locale))
-                        .font(DaybookType.caption)
-                        .foregroundStyle(DaybookPalette.text.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("records.feedback")
+                    if workspace.tasks.messageKey != "records.list.refreshNeeded" {
+                        Text(verbatim: workspace.tasks.feedbackText(locale: locale))
+                            .font(DaybookType.caption)
+                            .foregroundStyle(DaybookPalette.text.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("records.feedback")
+                    }
                     documentEditor
                     pendingRequests
                     DaybookDivider()
@@ -45,6 +49,9 @@ struct CoreRecordsPage: View {
         .onChange(of: editor.id) {
             titleFocused = false
             dayFocused = false
+        }
+        .onChange(of: records.listDay, initial: true) { _, day in
+            listDayText = day.map(CoreRecordDates.key) ?? ""
         }
     }
 
@@ -156,21 +163,71 @@ struct CoreRecordsPage: View {
 
     private var recordList: some View {
         LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-            DaybookSectionHeader(title: "records.list", icon: "note.text", count: records.visibleItems.count)
+            DaybookSectionHeader(title: "records.list", icon: "note.text")
+            recordDayFilter
+            if records.messageKey == "records.list.refreshNeeded" {
+                Text("records.list.refreshNeeded")
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("records.list.feedback")
+            }
             if records.visibleItems.isEmpty {
-                DaybookEmptyState(title: records.query.isEmpty ? "records.list.empty" : "records.list.searchEmpty",
+                DaybookEmptyState(title: listEmptyTitle,
                     systemImage: "note.text", compact: true, alignment: .leading)
             }
             ForEach(records.visibleItems, id: \.metadata.reference.object) { value in
                 recordRow(value)
             }
-            if records.next != nil {
+            if records.listHasMore {
                 Button("core.task.more") { workspace.invokeRecord(.more) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                     .accessibilityIdentifier("records.more")
             }
         }
         .accessibilityIdentifier("records.list")
+    }
+
+    private var listEmptyTitle: LocalizedStringKey {
+        if !records.listItems.isEmpty { return "records.list.searchEmpty" }
+        return records.listDay == nil ? "records.list.empty" : "records.list.dayEmpty"
+    }
+
+    private var recordDayFilter: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            HStack(spacing: DaybookSpacing.sm) {
+                DaybookInputShell(kind: .search, focused: listDayFocused, leading: { EmptyView() }, field: {
+                    DaybookTextField(text: $listDayText, placeholder: L10n.string("records.list.dateField", locale: locale),
+                        focus: $listDayFocused, onSubmit: applyListDay, allowsShiftNewline: false)
+                        .accessibilityLabel(Text("records.list.dateField"))
+                        .accessibilityIdentifier("records.list.dateField")
+                }, trailing: { EmptyView() })
+                Button("records.list.filter", action: applyListDay)
+                    .disabled(listDayText.isEmpty)
+                    .accessibilityIdentifier("records.list.filter")
+                if records.listDay != nil {
+                    Button("records.list.all") { workspace.invokeRecord(.list) }
+                        .accessibilityIdentifier("records.list.all")
+                }
+            }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            HStack(spacing: DaybookSpacing.sm) {
+                if let day = records.listDay {
+                    Text(L10n.format("records.list.dateScope", locale: locale, CoreRecordDates.key(day)))
+                } else {
+                    Text("records.list.all")
+                }
+                Text(L10n.format("records.list.loaded", locale: locale, records.listItems.count))
+            }
+            .font(DaybookType.caption)
+            .foregroundStyle(DaybookPalette.text.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("records.list.scope")
+        }
+    }
+
+    private func applyListDay() {
+        workspace.invokeRecord(.list, input: .init(fields: ["day": listDayText]))
     }
 
     private func recordRow(_ value: RecordAggregateSnapshot) -> some View {

@@ -202,6 +202,9 @@ private final class RecordRecoveryFaultPort: RecordPersistencePort, @unchecked S
         return try store.readRecordTarget(lookup)
     }
     func listRecords(limit: Int, after: RecordListCursor?) throws -> RecordPage { try store.listRecords(limit: limit, after: after) }
+    func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor?) throws -> RecordDayPage {
+        try store.listRecords(on: day, limit: limit, after: after)
+    }
     func resolveRecord(_ reference: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? {
         lock.lock(); resolved.append(reference); lock.unlock()
         return try store.resolveRecord(reference)

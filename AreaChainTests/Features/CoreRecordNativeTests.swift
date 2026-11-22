@@ -165,6 +165,9 @@ private final class CoreNativeRecordPort: RecordPersistencePort, @unchecked Send
     func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? { try store.readRecord(reference) }
     func readRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot { try store.readRecordTarget(lookup) }
     func listRecords(limit: Int, after: RecordListCursor?) throws -> RecordPage { try store.listRecords(limit: limit, after: after) }
+    func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor?) throws -> RecordDayPage {
+        try store.listRecords(on: day, limit: limit, after: after)
+    }
     func resolveRecord(_ request: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? { try store.resolveRecord(request) }
     func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot> {
         lock.lock(); count += 1; lock.unlock()

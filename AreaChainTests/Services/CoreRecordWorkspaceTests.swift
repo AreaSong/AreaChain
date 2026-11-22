@@ -189,7 +189,13 @@ struct CoreRecordWorkspaceTests {
         let entries = CoreCommandCatalog.entries(registry: workspace.registry, locale: Locale(identifier: "en"), input: "/content row")
         #expect(entries.count == 3)
         #expect(entries.allSatisfy { $0.synopsis.contains("--owner <task|record>") })
-        #expect(CoreCommandCatalog.entries(registry: workspace.registry, locale: Locale(identifier: "zh-Hans"), input: "/记录").count == 10)
+        let recordEntries = CoreCommandCatalog.entries(registry: workspace.registry, locale: Locale(identifier: "zh-Hans"), input: "/记录")
+        #expect(recordEntries.count == 11)
+        #expect(recordEntries.first { $0.id == "record.list" }?.synopsis == "/记录 列表 [--day <text>]")
+        let englishList = CoreCommandCatalog.entries(registry: workspace.registry, locale: Locale(identifier: "en"), input: "/record list")
+        #expect(englishList.map(\.synopsis) == ["/record list [--day <text>]"])
+        #expect(recordEntries.first { $0.id == "record.refresh" }?.synopsis == "/记录 刷新 [--scope <records|references>]")
+        #expect(recordEntries.first { $0.id == "record.more" }?.synopsis == "/记录 更多 [--scope <records|references>]")
         #expect(command("/", workspace))
         #expect(workspace.showsCommandHelp)
         #expect(records.items.isEmpty && fixture.session.items.isEmpty)
@@ -358,9 +364,11 @@ final class CoreRecordAcknowledgementPort: RecordPersistencePort, @unchecked Sen
     private var losesReply = false
     private var recorded: [LocalRecordRequest] = []
     private var nextTargetRead: (() throws -> Void)?
+    private var dayListFails = false
     var requests: [LocalRecordRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func loseNextReply() { lock.lock(); losesReply = true; lock.unlock() }
+    func failNextDayList() { lock.lock(); dayListFails = true; lock.unlock() }
     func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? { try store.readRecord(reference) }
     func afterNextTargetRead(_ action: @escaping () throws -> Void) {
         lock.lock(); defer { lock.unlock() }; nextTargetRead = action
@@ -372,6 +380,11 @@ final class CoreRecordAcknowledgementPort: RecordPersistencePort, @unchecked Sen
         return snapshot
     }
     func listRecords(limit: Int, after: RecordListCursor?) throws -> RecordPage { try store.listRecords(limit: limit, after: after) }
+    func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor?) throws -> RecordDayPage {
+        lock.lock(); let fails = dayListFails; dayListFails = false; lock.unlock()
+        if fails { throw TaskPersistenceError.unavailable }
+        return try store.listRecords(on: day, limit: limit, after: after)
+    }
     func resolveRecord(_ request: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? { try store.resolveRecord(request) }
     func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot> {
         lock.lock(); let losesReply = self.losesReply; self.losesReply = false; recorded.append(request); lock.unlock()

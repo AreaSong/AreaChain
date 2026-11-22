@@ -290,6 +290,9 @@ final class CoreOCROutputRecordPort: RecordPersistencePort, @unchecked Sendable 
     func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? { try store.readRecord(reference) }
     func readRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot { try store.readRecordTarget(lookup) }
     func listRecords(limit: Int, after: RecordListCursor?) throws -> RecordPage { try store.listRecords(limit: limit, after: after) }
+    func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor?) throws -> RecordDayPage {
+        try store.listRecords(on: day, limit: limit, after: after)
+    }
     func resolveRecord(_ reference: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? { try store.resolveRecord(reference) }
     func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot> {
         lock.lock(); recorded.append(request); let job = expectedJob, lose = loseNextReply; loseNextReply = false; lock.unlock()

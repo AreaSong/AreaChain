@@ -31,6 +31,11 @@ struct CoreReferencePickerView: View {
             }
         }
         .accessibilityIdentifier("content.reference.picker")
+        .onAppear {
+            if workspace.records.listDay != nil {
+                workspace.invokeRecord(.refresh, input: .init(listScope: .references))
+            }
+        }
     }
 
     private var records: some View {
@@ -38,7 +43,7 @@ struct CoreReferencePickerView: View {
             HStack {
                 DaybookSectionHeader(title: "records.list", icon: "note.text", count: workspace.records.items.count)
                 Spacer()
-                Button("core.task.refresh") { workspace.invokeRecord(.refresh) }
+                Button("core.task.refresh") { workspace.invokeRecord(.refresh, input: .init(listScope: .references)) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             }
             if workspace.records.items.isEmpty {
@@ -49,7 +54,7 @@ struct CoreReferencePickerView: View {
                     subtitle: CoreRecordDates.key(item.metadata.day), icon: "note.text")
             }
             if workspace.records.next != nil {
-                Button("core.task.more") { workspace.invokeRecord(.more) }
+                Button("core.task.more") { workspace.invokeRecord(.more, input: .init(listScope: .references)) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             }
         }
@@ -115,6 +120,7 @@ struct CoreReferencePickerView: View {
             }
             HStack(spacing: DaybookSpacing.sm) {
                 Button("content.reference.current") { workspace.chooseReference(object, fixed: false) }
+                    .accessibilityIdentifier("content.reference.current." + object.object.rawValue.uuidString)
                 Button("content.reference.fixed") { workspace.chooseReference(object, fixed: true) }
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))

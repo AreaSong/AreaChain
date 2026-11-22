@@ -29,6 +29,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
     var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
     let scope: LibraryScope
+    let recordListConnection = UUID()
     public convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                             busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal) throws {
         try self.init(temporaryRoot: temporaryRoot, filename: filename, scope: scope,
@@ -303,6 +304,9 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
         do { return try ownedQueue.read { db in
             try validateAggregateRead(db); return try recordPage(limit: limit, after: after, in: db)
         } } catch { throw Self.mapped(error) }
+    }
+    public func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor? = nil) throws -> RecordDayPage {
+        do { return try ownedQueue.read { try recordDayPage(day, limit: limit, after: after, in: $0) } } catch { throw Self.mapped(error) }
     }
     public func resolveRecord(_ request: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? {
         guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }

@@ -19,7 +19,14 @@ extension TemporaryTaskStore {
 
     func recordAggregate(_ reference: ObjectRef, in db: Database) throws -> RecordAggregateSnapshot? {
         guard let metadata = try recordMetadata(reference, in: db) else { return nil }
-        guard let document = try document(.init(object: reference, kind: .record), in: db) else { throw TaskPersistenceError.corruptRecord }
+        return try recordAggregate(metadata, in: db)
+    }
+
+    private func recordAggregate(_ metadata: RecordMetadata, in db: Database) throws -> RecordAggregateSnapshot {
+        let reference = metadata.reference.object
+        guard let document = try document(.init(object: reference, kind: .record), in: db) else {
+            throw TaskPersistenceError.corruptRecord
+        }
         return try .init(metadata: metadata, document: document)
     }
 
@@ -48,6 +55,57 @@ extension TemporaryTaskStore {
     func recordPage(limit: Int, after: RecordListCursor?, in db: Database) throws -> RecordPage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
         if let after { try validate(after.object) }
+        var (sql, arguments) = recordOrdering(after: after)
+        sql += " LIMIT ?"; arguments += [limit + 1]
+        let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
+        let items = try rows.prefix(limit).map { row -> RecordAggregateSnapshot in
+            let metadata = try RecordStoreValidation.metadata(row, scope: scope)
+            guard let value = try recordAggregate(metadata.reference.object, in: db) else { throw TaskPersistenceError.corruptRecord }; return value
+        }
+        let next = rows.count > limit ? items.last.map { recordCursor($0.metadata) } : nil
+        return .init(items: items, next: next)
+    }
+
+    func recordDayPage(_ day: CivilDate, limit: Int, after: RecordDayListCursor?, in db: Database) throws -> RecordDayPage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        if let after {
+            try validate(after.position.object)
+            guard after.day == day else { throw RecordDayQueryError.cursorMismatch }
+        }
+        // 在首次读取页内容之前取连接观察值，避免给旧快照打上后来提交的版本。
+        let stamp = try recordDayReadStamp(in: db)
+        if let after, after.stamp != stamp { throw RecordDayQueryError.staleCursor }
+        try validateAggregateRead(db)
+        let matches = try recordMetadata(on: day, maximum: limit + 1, after: after?.position, in: db)
+        let items = try matches.prefix(limit).map { try recordAggregate($0, in: db) }
+        guard try recordDayReadStamp(in: db) == stamp else { throw RecordDayQueryError.staleCursor }
+        let next = matches.count > limit ? items.last.map {
+            RecordDayListCursor(day: day, position: recordCursor($0.metadata), stamp: stamp)
+        } : nil
+        return .init(items: items, next: next)
+    }
+
+    private func recordDayReadStamp(in db: Database) throws -> RecordDayReadStamp {
+        let changes = try WriteAuditStamp.changeCounters(db)
+        return .init(connection: recordListConnection, externalVersion: changes.external, localChanges: changes.local)
+    }
+
+    private func recordMetadata(on day: CivilDate, maximum: Int, after: RecordListCursor?, in db: Database) throws -> [RecordMetadata] {
+        let (sql, arguments) = recordOrdering(after: after)
+        let rows = try Row.fetchCursor(db, sql: sql, arguments: arguments)
+        var matches: [RecordMetadata] = []
+        while matches.count < maximum, let row = try rows.next() {
+            let metadata = try RecordStoreValidation.metadata(row, scope: scope)
+            if metadata.day == day { matches.append(metadata) }
+        }
+        return matches
+    }
+
+    private func recordCursor(_ metadata: RecordMetadata) -> RecordListCursor {
+        .init(createdAt: metadata.createdAt, object: metadata.reference.object)
+    }
+
+    private func recordOrdering(after: RecordListCursor?) -> (String, StatementArguments) {
         var sql = "SELECT * FROM records WHERE library=?"
         var arguments: StatementArguments = [scope.library.rawValue.uuidString]
         if let after {
@@ -55,13 +113,6 @@ extension TemporaryTaskStore {
             let instant = after.createdAt.value.timeIntervalSinceReferenceDate
             arguments += [instant, instant, after.object.object.rawValue.uuidString]
         }
-        sql += " ORDER BY created_at DESC, object LIMIT ?"; arguments += [limit + 1]
-        let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
-        let items = try rows.prefix(limit).map { row -> RecordAggregateSnapshot in
-            let metadata = try RecordStoreValidation.metadata(row, scope: scope)
-            guard let value = try recordAggregate(metadata.reference.object, in: db) else { throw TaskPersistenceError.corruptRecord }; return value
-        }
-        let next = rows.count > limit ? items.last.map { RecordListCursor(createdAt: $0.metadata.createdAt, object: $0.metadata.reference.object) } : nil
-        return .init(items: items, next: next)
+        return (sql + " ORDER BY created_at DESC, object", arguments)
     }
 }

@@ -87,6 +87,8 @@ schema14 新增 [OccurrenceRevisionHistory](../Packages/AreaChainCore/Sources/Lo
 
 [RecordMetadata](../Packages/AreaChainCore/Sources/Domain/RecordMetadata.swift) 保存可空独立标题、必有 CivilDate、创建/修改 Instant 和保护意图；摘要仅展示，不回写成标题。日期/时间由准备入口冻结，实际无变化或同请求重放不推进修改时刻，列表仍按创建时刻倒序。创建时刻不可由编辑替换。当前只支持普通合成记录，旧值或提议为 private 均明确不支持；意图字段不等于授权、密钥或已经加密。
 
+日期列表在同一个读事务内按既有创建时刻倒序、同刻按对象 ID 排序，逐条比较已验证元数据中的 CivilDate，收集首批 `limit + 1` 匹配后只为返回页组装正文。存储仍使用 schema16，并继续执行已有全库准入检查。日期游标绑定日期、资料库和发出游标的连接。后续读观察到连接内或外写入时要求刷新，重开后也须重新开始。无日期的原列表游标继续沿既有规则使用。
+
 [RecordPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 提供真实记录创建/编辑、同读事务列表/详情/目标查询、commitRecord/resolveRecord；当前 schema16 沿用记录单元schema4的同一 IMMEDIATE 事务写对象根、records 元数据、ContentDocument 与统一请求结果。编辑校验元数据及正文双修订，失败不发布半份状态；COMMIT 不确定沿原身份核对。GRDB 的 createDocument(record)/applyDocument(record) 均 metadataRequired 拒绝，不能绕开元数据修订/修改时刻/请求身份；旧测试与 Probe 用显式合成元数据迁到聚合入口，CoreData2保留旧正文能力但不冒充新记录端口。已有 schema3 先只读拒绝，保留主库/WAL/逻辑内容，不清空或迁移真实库；所有新表/编码进入完整准入与受控资格边界。
 
 正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
@@ -282,6 +284,8 @@ ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳�
 同对象未保存草稿拒绝完整正文/争同字段的编辑命令，输入保留，先保存或明确放弃；其它对象、读取导航及任务状态动作不受这道 dirty 门槛阻挡。保存/放弃均有统一动作/完整命令。核对或重试先按历史回执确认原请求，包括 noChange，再按同一事项执行或记录对象读取当前正文，刷新仍干净的编辑器。待定期间留下的修改保留原输入和 CAS 基线。读失败单独反馈已保存、刷新失败；请求仍结束。另一执行明确打开时读取自己的权威快照。A pending 时 B 保存先检查资格，不产生没有持久请求归属的孤儿 submission。
 
 [CoreDocumentActions](../AreaChain/Services/Actions/CoreDocumentAction.swift) 和 CoreObjectAction 注册块、表格、引用、草稿及 open/backlinks/close；按钮与完整命令使用同一 typed 入口。帮助与准备式补全从实际注册声明投影，点选只填命令。对象预览仍用同一组件只读模式；current/fixed 与反链/精确位置沿上述端口，任务定义多执行不能静默选首个执行。尚未访问的引用在进程重启后可显示 `↗` 占位，定位仍按稳定身份；命名展示留待后续优化。
+
+应用日期筛选时，记录页保留单独的日期分页结果，引用选择器继续读取全部记录。未筛选时两处复用全部记录分页。切换范围在新页校验完成后生效；记录保存及请求恢复刷新当前范围，与已打开编辑器的确认和当前正文读取各自进行。全库文字搜索和既有局部标题筛选沿各自入口。
 
 命令目标继续 readTarget 权威查询，不回 UI 分页 `items` 取目标；201项仅加载首100仍可操作未加载目标。记录单元的普通搜索原先仅筛已加载列表；当前全库自身文字搜索的包契约见上节，App新证据单列于本轮原生搜索验收，不把旧记录证据移作新搜索通过。持久整组、循环事项与完整查询/动作运行时仍未交付。记录/任务原生运行、历史失败及正常重开证据见[记录单元](redesign.md#记录与事项共用正文的原生验收)，不是生产、真人IME、强杀/断电或三代OS验收。
 
