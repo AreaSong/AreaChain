@@ -40,6 +40,7 @@ final class CoreSearchSession {
     private(set) var isOpening = false
     private var context = UUID()
     var source: CoreSearchSource { .init(context: context, snapshot: snapshot?.id) }
+    func dismissResultsForNavigation() { isPresented = false }
     func accepts(_ source: CoreSearchSource?) -> Bool { source == nil || source == self.source }
     private var generation = UUID()
     var operationID: UUID { generation }

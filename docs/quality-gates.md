@@ -146,7 +146,7 @@ CI 与本地统一调用 `scripts/quality_gate.py`，不维护第二套检查逻
 | 实现、共用代码与重构 | 模块内→项目共享→跨项目库按实际收益选择；相关仓储/解析测试；本地行为测试与静态门禁可运行；远端执行未取证 | 没有经授权的真实重构试跑；不强行提取跨项目库 |
 | 界面、语言与交互 | [原生验收](architecture.md#隔离验收与真实启用门禁)、项目 UI/验证技能；Theme/Features 隔离测试已有 | 真实键盘/输入法/系统集成不可用离屏样例替代 |
 | 环境、配置与依赖 | 下文环境记录；核对工程、清单、来源/许可证、定向回归；部分构建配置检查；无工具链固定/CI | 尚无认证过的支持版本矩阵；无第三方包时不制造锁文件 |
-| Git、评审与 CI | 下文检查顺序；跨模块只读复核只走 Claude Code `verifier`（见技能路由）；本地检查与 `.github/workflows/quality.yml` 已接入；push/PR 跑静态和 macOS 编译+SwiftLint，完整 Swift 测试仍手动触发 | 完整 Swift 测试不在每次 push 上跑；分支保护仍只要求静态检查；管理员可绕过 |
+| Git、评审与 CI | 下文检查顺序；跨模块契约采用[指定独立只读复核](../skill-routing.md#指定只读复核入口)；本地检查与 `.github/workflows/quality.yml` 已接入；push/PR 跑静态和 macOS 编译+SwiftLint，完整 Swift 测试仍手动触发 | 完整 Swift 测试不在每次 push 上跑；分支保护仍只要求静态检查；管理员可绕过 |
 | 测试、构建与验签 | `quality_gate.py`（Swift 测试走隔离 `build.sh qa`）、构建/验签；见 [signing.md](signing.md)；本地质量入口与脚本回归已接入 | 编译/候选包/原生运行是独立证据，不等于发行 |
 | 数据、迁移与恢复 | `ModelChangesTests`、`SnapshotImportValidationTests`、`PrivateBackupTests`、迁移夹具；有内存/临时磁盘测试 | 全历史升级、真实恢复、RPO/RTO 与应用进程被 SIGKILL 未验收；进程内 VACUUM 由进度回调中断覆盖语句中途失败/取消后的标记保留；独立 `sqlite3` SIGKILL 覆盖辅助进程被杀后库仍可读、随后 `finish` 成功 |
 | 错误、并发与资源 | 日历 generation、事务后清理、草稿/窗口生命周期；按故障注入验证；对应局部测试已有 | 排程真实失败、生产等待时序和长期泄漏未覆盖完整 |
@@ -174,6 +174,8 @@ OCR App本机限定证据按快照分层：严格服务73、页联动修后定�
 本地整合的新证据单独取源1455/51ae：58561为15方法17实例，96278为47方法68实例；31352两套render共8参数各两尺寸、全局串行，19075/95172两组Input串行各1通过。新B572 Support/schema8合成CUA正常退出重开两purpose原请求，2资源/3版本/3输出计数与原载荷不变，managed PNG直接核字节/view；具体入口见[组合验收](redesign.md#截图平台候选与图片编辑的本地整合验收)。Package/scripts/Config未变，481仅复用原同源证据；不代表真实platform、未发布/unknown GUI故障、真人IME、生产或性能通过。
 
 图片查看的新raw路径9354严格37方法63实例、68061独立前台Input1通过，1466/43c586fb前后一致；含P3/16bit原ImageIO profile/位深、真实managed EXIF8投影与查看旋转、101资源/50搜索真实分页、旧回调及dirty编辑草稿隔离。初编译nan歧义、ColorLCD/Generic RGB错误采样red及91856额外转sRGB8的P3/16bit真red保留。受控sRGB宿主要求实际cache为sRGB并按嵌入profile解释，exactRGBA未放宽；不据此保证任意显示profile/HDR。新62943实物与00BE Support会话CUA及只读业务表对照见[查看器验收](redesign.md#固定资源图片查看的限定验收)，不重未变包481。
+
+手动混合集合的包、服务、原生状态和真实合成会话证据见[集合接续](redesign.md#手动混合集合的接续状态)。组合验证覆盖原请求的成功、无变化、回收、新进程只读核对，以及精确旧 schema12 的只读拒绝。程序化输入与正常进程重开各有证据。异常终止后的未落盘意图、生产入口切换、旧依赖清退与真实资料迁移仍待相应验收。
 
 ### 固定的本地第三方解析依赖
 

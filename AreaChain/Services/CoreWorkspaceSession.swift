@@ -23,6 +23,7 @@ final class CoreObjectPreview {
 @MainActor @Observable
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession
+    var collections: CoreCollectionsSession?
     let records: CoreRecordSession
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
@@ -203,6 +204,7 @@ final class CoreWorkspaceSession {
 
     private func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef]) throws {
         try LibraryScope(library: library).validate(opened.hit.object.object)
+        if try presentCollectionSearch(opened) { return }
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         if opened.hit.kind == .resource {
             guard opened.location == nil, opened.hit.documentVersion == nil,
@@ -281,8 +283,9 @@ final class CoreWorkspaceSession {
             referenceTitle: { [weak self] in self?.referenceTitles[$0.target.object] ?? "↗" })
     }
 
-    func referenceDisplayTitle(_ object: ObjectRef) -> String? {
-        if let title = referenceTitles[object] { return title }
+    func cachedReferenceDisplayTitle(_ object: ObjectRef) -> String? { referenceTitles[object] }
+    func referenceDisplayTitle(_ object: ObjectRef, refresh: Bool = false) -> String? {
+        if !refresh, let title = referenceTitles[object] { return title }
         do {
             try LibraryScope(library: library).validate(object)
             if let resource = try? resources?.readTarget(.reference(object)) {
@@ -358,6 +361,7 @@ final class CoreWorkspaceSession {
     }
 
     func prepareToClose() -> Bool {
+        if let collections, !collections.canClose { tasks.reportFeedback("collections.unsaved"); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
         guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof) else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }

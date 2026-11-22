@@ -364,6 +364,13 @@
 
 显式HTML/RTF原格式归档继续复用上述观测/Session/动作/原页与资源journal，无新schema；Data不经String往返、不下载或执行HTML外链，不冒称可编辑转换，见[架构](architecture.md#剪贴板html与rtf原格式归档)。
 
+### 手动集合
+
+| 入口 | 源码 | 当前复用与消费者 |
+|---|---|---|
+| 关系与请求 | [ManualCollection.swift](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift)、[CollectionPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift)、[CollectionStoredResult.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionStoredResult.swift) | 复用 ObjectRef、RelationID、ContentReference 及原 LocalRequestLedger。LocalData 保存有序关系与墓碑，原请求、基线、输出和提交身份供只读核对 |
+| 集合页与统一指令 | [CoreCollectionsPage.swift](../AreaChain/Features/Workspace/CoreCollectionsPage.swift)、[CoreCollectionActions.swift](../AreaChain/Services/Actions/CoreCollectionActions.swift)、[CoreCollectionsSession.swift](../AreaChain/Services/CoreCollectionsSession.swift) | 显式 QA 的唯一集合页使用 DaybookPage、DaybookInputShell 和 DaybookTextField；14 项统一动作共享会话，打开成员复用事项、记录、资源预览，集合标题进入原 ContentSearchPort |
+
 ### 多文件默认导入
 
 | 职责 | 唯一入口 | 复用与边界 |

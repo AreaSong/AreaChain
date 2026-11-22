@@ -36,6 +36,7 @@ enum ActionCategory: String, CaseIterable, Hashable, Codable, Sendable {
     case subtask
     case planning
     case diary
+    case collection
     case tag
     case attachment
     case clipboard
@@ -57,6 +58,7 @@ enum ActionCategory: String, CaseIterable, Hashable, Codable, Sendable {
         case .routine: return "Routines"
         case .subtask: return "Subtasks"
         case .planning: return "Planning"
+        case .collection: return "Collections"
         case .diary: return "Diary"
         case .tag: return "Tags"
         case .attachment: return "Attachments"
@@ -77,6 +79,7 @@ enum ActionCategory: String, CaseIterable, Hashable, Codable, Sendable {
         case .routine: return "习惯"
         case .subtask: return "子任务"
         case .planning: return "规划"
+        case .collection: return "集合"
         case .diary: return "手记"
         case .tag: return "标签"
         case .attachment: return "附件"

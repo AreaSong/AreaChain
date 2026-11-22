@@ -18,7 +18,7 @@ final class UnifiedSearchController {
     @ObservationIgnored var navigationTask: Task<Void, Never>?
     var navigationRequestID: UUID?
     var inputFocused = true
-    @ObservationIgnored var trustedPage: (() -> ContentQueryPageContext)?
+    @ObservationIgnored var trustedPage: (() throws -> ContentQueryPageContext)?
     @ObservationIgnored var contentCommandTask: Task<Void, Never>?
     @ObservationIgnored var resumeTask: Task<Void, Never>?
     var objectSelectionLocation: String?

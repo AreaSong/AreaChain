@@ -14,7 +14,6 @@ struct MainSplitWorkspaceView: View {
     var coreWorkspace: CoreWorkspaceSession?
     /// 隔离宿主一出现就显示搜索页；正式版由 UnifiedSearchProduction 按当前查询决定，打开工作台仍落在原页面。
     var presentsSearchOnAppear = true
-
     init(navigation: WorkspaceNavigation? = nil, search: UnifiedSearchController? = nil,
          menubarSearch: UnifiedSearchController? = nil,
          hostContext: WorkspaceHostContext? = nil, coreTasks: CoreTaskSession? = nil, coreWorkspace: CoreWorkspaceSession? = nil, presentsSearchOnAppear: Bool = true) {
@@ -26,17 +25,14 @@ struct MainSplitWorkspaceView: View {
         self.coreWorkspace = coreWorkspace
         self.presentsSearchOnAppear = presentsSearchOnAppear
     }
-
     private var searchRouter: WorkspaceSearchRouter? {
         guard hostContext?.navigation === navigation, search?.navigationRouter?.navigation === navigation else { return nil }
         return search?.navigationRouter
     }
-
     private var activeInspectorFocus: WorkspaceInspectorFocus { searchRouter?.inspectorFocus ?? inspectorFocus }
     private var isIsolatedHost: Bool { hostContext?.isIsolated == true }
     @State private var inspectorWidth = WorkspaceLayout.inspectorIdealWidth
     @State private var inspectorFocus = WorkspaceInspectorFocus()
-
     @Query(sort: \TagItem.sortOrder) private var tags: [TagItem]
     @Query private var todos: [TodoItem]
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
@@ -92,7 +88,8 @@ struct MainSplitWorkspaceView: View {
             tags: tags,
             todos: todos,
             onlyAllItems: coreTasks != nil, coreRecordsEnabled: coreWorkspace != nil,
-            coreResourcesEnabled: coreWorkspace?.resources != nil, coreClipboardEnabled: coreWorkspace?.clipboard != nil
+            coreResourcesEnabled: coreWorkspace?.resources != nil, coreClipboardEnabled: coreWorkspace?.clipboard != nil,
+            coreCollectionsEnabled: coreWorkspace?.collections != nil
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -282,6 +279,8 @@ struct MainSplitWorkspaceView: View {
             CoreClipboardContent(workspace: coreWorkspace, clipboard: clipboard)
         } else if let coreWorkspace, coreWorkspace.resources != nil, navigation.selectedTab == .attachments {
             CoreResourcesPage(workspace: coreWorkspace)
+        } else if let coreWorkspace, let collections = coreWorkspace.collections, navigation.selectedTab == .collections {
+            CoreCollectionsPage(workspace: coreWorkspace, collections: collections)
         } else if let coreWorkspace, navigation.selectedTab == .diary {
             CoreRecordsPage(workspace: coreWorkspace)
         } else if let coreTasks {
@@ -317,6 +316,7 @@ struct MainSplitWorkspaceView: View {
                 GanttStandaloneView()
             case .diary:
                 DiaryStandaloneView(vault: hostContext?.vault)
+            case .collections: CoreCollectionsPage.unavailable
             case .attachments:
                 AttachmentBrowserPage()
             case .clipboard:

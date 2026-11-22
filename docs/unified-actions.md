@@ -101,6 +101,12 @@
 提交开始返回processing而非success；确认回执才消费原命令/草稿代次，后续输入保留。resolve/retry沿原请求；只有未形成提交请求的非在途prepare可abandon并保留草稿，unknown/indeterminate不可弃。PDF页按钮绑定当前presentation，旧source/id不取消新操作，按钮与完整content.close恢复原query/结果。资源动作未宣称持久业务撤销；AppKit输入撤销、内容版本和业务历史分别验收。限定证据与未覆盖项见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 
+### 手动集合动作
+
+[CoreCollectionActions](../AreaChain/Services/Actions/CoreCollectionActions.swift) 通过 StandardActionCatalog 装配到显式 QA 的同一注册表。集合页按钮和统一搜索命令共享动作与 CoreCollectionsSession。完整命令使用 `/collection create`、`open`、`rename`、`add`、`remove`、`move`、`delete`、`save`、`discard`、`list`、`more`、`resolve`、`retry`、`open-member`，并提供中文「集合」路径。
+
+成员的事项、记录和资源目标由原入口权威读取。资源省略版本时跟随当前，显式版本按固定版本处理。移除、移动与打开定位稳定关系，移动的位置参数从 1 开始。回收仅写集合墓碑；进程内保留的原意图允许明确重试，fresh 会话中 `resolve` 与 `retry` 均只读核对历史后刷新当前。当前装配覆盖直接命令和页面动作，管道目标适配、生产撤销历史与日用入口仍待接通。见[作用域与证据](redesign.md#手动混合集合的接续状态)。
+
 ### 剪贴板正式保留动作
 
 [CoreClipboardActions](../AreaChain/Services/Actions/CoreClipboardActions.swift) 在同一StandardActionCatalog/registry登记 `clipboard sample/observe/retain/clear/list/more/resolve/retry/open` 与中文“剪贴板”命令，原剪贴板页按钮调用同实例。sample仅向自身QA命名板写自生成PNG并冻结观测，observe只显式读该命名板；retain必有完整observation UUID与name，每个新的明确调用产生新资源身份。resolve/retry/open使用完整request+invocation，不按UUID片段或当前选中项猜目标。原request未知只核对/重试同payload，不重读板或重建资源。

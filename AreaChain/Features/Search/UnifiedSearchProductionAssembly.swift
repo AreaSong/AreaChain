@@ -100,7 +100,7 @@ import SwiftData
         menubar = try makeController(Self.menubarHost)
         let services = services, router = router
         workspace.trustedPage = {
-            services.navigation.queryContext(hostID: Self.workspaceHost, filters: services.filters.filters,
+            try services.navigation.queryContext(hostID: Self.workspaceHost, filters: services.filters.filters,
                                              calendar: router.objects.calendar, pendingLane: .overdue)
         }
         menubar.trustedPage = { Self.menubarPage(services) }

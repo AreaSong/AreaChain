@@ -12,6 +12,7 @@ struct WorkspaceSidebarView: View {
     var coreRecordsEnabled = false
     var coreResourcesEnabled = false
     var coreClipboardEnabled = false
+    var coreCollectionsEnabled = false
 
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
@@ -39,6 +40,7 @@ struct WorkspaceSidebarView: View {
                         if coreRecordsEnabled {
                             Section("sidebar.content") {
                                 tabRow(.diary)
+                                if coreCollectionsEnabled { tabRow(.collections) }
                                 if coreResourcesEnabled { tabRow(.attachments) }
                                 if coreClipboardEnabled { tabRow(.clipboard) }
                             }

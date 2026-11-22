@@ -39,7 +39,8 @@ struct WriteAuditStamp: Equatable {
                             let name: String = row["name"]
                             return (type == "table" && ["store_scope", "objects", "tasks", "occurrences", "records", "documents",
                                 "requests", "resources", "resource_versions", "ocr_jobs", "resource_outputs", "image_drafts",
-                                "clipboard_records", "clipboard_conversions", "file_import_batches", "file_import_members"].contains(name)) ||
+                                "clipboard_records", "clipboard_conversions", "file_import_batches", "file_import_members",
+                                "collections", "collection_members"].contains(name)) ||
                                 (type == "index" && name.hasPrefix("sqlite_autoindex_") && row["sql"] as String == "")
                         })
     }

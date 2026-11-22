@@ -50,6 +50,7 @@ import SwiftUI
             clipboard: CoreClipboardSession(port: opened, library: library, commandBuffer: tasks.commandBuffer,
                 reader: try .init(name: descriptor.bundleIdentifier + ".clipboard." + descriptor.sessionID.uuidString),
                 records: CoreClipboardRecords(port: opened, library: library, commandBuffer: tasks.commandBuffer)))
+        workspace.installCollections(.init(port: opened, library: library, commandBuffer: tasks.commandBuffer))
         if let clipboard = workspace.clipboard {
             workspace.installClipboardFiles(.init(port: opened, library: library, commandBuffer: tasks.commandBuffer,
                 reader: try .init(name: descriptor.bundleIdentifier + ".clipboard.files." + descriptor.sessionID.uuidString,
@@ -66,13 +67,14 @@ import SwiftUI
             guard current == self.descriptor else { throw InteractiveQASessionDescriptor.Failure.invalidSession }
             guard self.workspace.resourceWork == nil, !self.ocr.isBusy, !self.capture.isBusy, !self.imageEdits.isBusy,
                   !self.imageEdits.hasDraftPersistenceWork, self.workspace.resourceDelivery?.canClose != false,
-                  self.workspace.clipboard?.canClose != false else {
+                  self.workspace.clipboard?.canClose != false, self.workspace.collections?.canClose != false else {
                 throw CoreResourceFailure.unresolvedRequest
             }
             self.workspace.cancelSearchBeforeStoreClose()
             try self.store.close()
             let next = try TemporaryTaskStore(temporaryRoot: current.root, scope: .init(library: library))
             self.store = next
+            try self.workspace.collections?.replacePort(next)
             self.records.replacePort(next)
             self.resources.replacePort(next)
             self.ocr.replace(port: next, resources: next)

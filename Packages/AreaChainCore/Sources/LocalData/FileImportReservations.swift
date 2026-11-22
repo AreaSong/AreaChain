@@ -8,6 +8,7 @@ import TaskStoreCoding
 /// 只限制批次尚未发布的目标与固定child请求；发布后的资源版本编辑保持原语义。
 enum FileImportReservations {
     static func allowsOutput(_ input: ResourceOutputPreparationInput, in db: Database, scope: LibraryScope) throws -> Bool {
+        guard try permitsResourceKind(input.version.object, in: db) else { return false }
         if case .fileImport(let member) = input {
             guard let parent = try FileImportBatchJournal.containing(member.request.reference, in: db, scope: scope),
                   parent.input.members.contains(member), try parent.permits(member, in: db, scope: scope) else { return false }
@@ -17,6 +18,7 @@ enum FileImportReservations {
         return try !unpublishedObject(input.version.object, in: db)
     }
     static func allowsResource(_ request: LocalResourceRequest, in db: Database, scope: LibraryScope) throws -> Bool {
+        guard try permitsResourceKind(request.mutation.target, in: db) else { return false }
         if let member = try FileImportBatchJournal.member(request.reference, in: db, scope: scope) {
             guard try ResourceSnapshotCoding.encode(member.request) == ResourceSnapshotCoding.encode(request),
                   let parent = try FileImportBatchJournal.containing(request.reference, in: db, scope: scope),
@@ -28,6 +30,7 @@ enum FileImportReservations {
         return try !unpublishedObject(request.mutation.target, in: db)
     }
     static func allowsStage(_ ref: CommitRequestRef, version: ContentVersionRef, in db: Database, scope: LibraryScope) throws -> Bool {
+        guard try permitsResourceKind(version.object, in: db) else { return false }
         if let member = try FileImportBatchJournal.member(ref, in: db, scope: scope) {
             guard version == member.resource.content.reference,
                   let parent = try FileImportBatchJournal.containing(ref, in: db, scope: scope) else { return false }
@@ -39,5 +42,10 @@ enum FileImportReservations {
         try FileImportBatchJournal.reserves(object, in: db) && Row.fetchOne(db,
             sql: "SELECT 1 FROM resources WHERE library=? AND object=?",
             arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) == nil
+    }
+    private static func permitsResourceKind(_ object: ObjectRef, in db: Database) throws -> Bool {
+        let kind = try String.fetchOne(db, sql: "SELECT kind FROM objects WHERE library=? AND object=?",
+            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString])
+        return kind == nil || kind == "resource"
     }
 }

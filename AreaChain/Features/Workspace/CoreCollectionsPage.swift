@@ -1,0 +1,146 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import SwiftUI
+
+/// 手动集合在原工作台只保留这一页；成员沿原对象编辑和预览，不生成另一份正文。
+struct CoreCollectionsPage: View {
+    @Bindable var workspace: CoreWorkspaceSession
+    @Bindable var collections: CoreCollectionsSession
+    @Environment(\.locale) private var locale
+    @State private var creatorFocused = false
+    private var busy: Bool { collections.work != nil }
+    static var unavailable: some View {
+        DaybookPage(title: "collections.title", systemImage: "folder") {
+            Text("collections.unavailable").font(DaybookType.body)
+        }
+    }
+    var body: some View {
+        DaybookPage(title: "collections.title", systemImage: "folder", minWidth: 480, minHeight: 480) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                    Text("collections.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                    Text(LocalizedStringKey(collections.messageKey)).font(DaybookType.caption).accessibilityIdentifier("collections.feedback")
+                    DaybookSectionHeader(title: "collections.new", icon: "plus")
+                    DaybookInputShell(kind: .editor, focused: creatorFocused, leading: { EmptyView() }, field: {
+                        DaybookTextField(text: Binding(get: { collections.creator.title }, set: { collections.creator.title = $0 }),
+                            placeholder: L10n.string("collections.name", locale: locale),
+                            focus: $creatorFocused, onSubmit: {}, allowsShiftNewline: false).accessibilityIdentifier("collections.creator.title")
+                    }, trailing: { EmptyView() })
+                    HStack {
+                        button(.create, input: .init(title: collections.creator.title, creator: true)).disabled(busy)
+                        button(.discard, input: .init(target: .reference(collections.creator.object))).disabled(busy)
+                    }
+                    if let draft = collections.activeDraft {
+                        CoreCollectionEditor(workspace: workspace, collections: collections, draft: draft)
+                    }
+                    ForEach(collections.pendingReferences, id: \.self) { ref in
+                        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                            Text("collections.uncertain").font(DaybookType.caption)
+                            Text(ref.request.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                            Text(ref.invocation.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                            HStack { button(.resolve, input: .init(request: ref)); button(.retry, input: .init(request: ref)) }.disabled(busy)
+                        }
+                    }
+                    DaybookDivider()
+                    HStack { Text("collections.title").font(DaybookType.title); Spacer(); button(.list).disabled(busy) }
+                    ForEach(collections.items, id: \.reference.object) { value in
+                        Button { workspace.invokeCollection(.open, input: .init(target: .reference(value.reference.object))) } label: {
+                            HStack { Text(value.title); Spacer(); Text("\(value.members.count)").font(DaybookType.caption) }
+                        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
+                    }
+                    if collections.next != nil { button(.more).disabled(busy) }
+                }.padding(DaybookSpacing.md)
+            }
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("collections.page")
+    }
+    private func button(_ operation: CoreCollectionOperation, input: CoreCollectionActionInput = .init()) -> some View {
+        Button(LocalizedStringKey("collections.action." + operation.rawValue)) { workspace.invokeCollection(operation, input: input) }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier(operation.id)
+    }
+}
+private struct CoreCollectionEditor: View {
+    @Bindable var workspace: CoreWorkspaceSession
+    @Bindable var collections: CoreCollectionsSession
+    @Bindable var draft: CoreCollectionEditDraft
+    @Environment(\.locale) private var locale
+    @State private var titleFocused = false
+    @State private var memberFocused = false
+    @State private var versionFocused = false
+    private var busy: Bool { collections.work != nil || collections.pending[draft.baseline.reference.object] != nil }
+    private var target: CollectionTargetLookup { .reference(draft.baseline.reference.object) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+            DaybookDivider()
+            Text("collections.editing").font(DaybookType.title)
+            field($draft.title, key: "collections.name", id: "collections.editor.title", focus: $titleFocused)
+            HStack { button(.save, input: .init(target: target)); button(.discard, input: .init(target: target)) }.disabled(busy)
+            if draft.isDirty { Text("collections.dirty").font(DaybookType.caption) }
+            Picker("collections.member.kind", selection: $collections.memberKind) {
+                Text("collections.kind.task").tag("task"); Text("collections.kind.record").tag("record")
+                Text("collections.kind.resource").tag("resource")
+            }.pickerStyle(.segmented).disabled(busy).accessibilityIdentifier("collections.member.kind")
+            field($collections.memberName, key: "collections.member.name", id: "collections.member.name", focus: $memberFocused)
+            if collections.memberKind == "resource" {
+                field($collections.memberVersion, key: "collections.member.version", id: "collections.member.version", focus: $versionFocused)
+                Text("collections.resource.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+            }
+            Button("collections.action.add") {
+                do {
+                    let member = try workspace.collectionMember(kind: collections.memberKind, name: collections.memberName,
+                        version: collections.memberKind == "resource" && !collections.memberVersion.isEmpty ? collections.memberVersion : nil)
+                    workspace.invokeCollection(.add, input: .init(target: target, memberTarget: member))
+                } catch { workspace.tasks.reportFeedback("collections.failed") }
+            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy || draft.isDirty)
+                .accessibilityIdentifier("collection.add")
+            ForEach(Array(draft.baseline.members.enumerated()), id: \.element.id) { index, member in
+                VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                    HStack {
+                        Image(systemName: memberIcon(member.target))
+                        Text("\(index + 1). \(workspace.cachedReferenceDisplayTitle(member.target.object) ?? member.target.object.object.rawValue.uuidString)")
+                            .font(DaybookType.body)
+                    }
+                    if case .resource(let ref) = member.target {
+                        switch ref {
+                        case .current: Text("collections.resource.current").font(DaybookType.caption)
+                        case .fixed(let version):
+                            Text("collections.resource.fixed").font(DaybookType.caption)
+                            Text(version.contentRevision.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                        }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { actions(member, index: index) }
+                        VStack(alignment: .leading) { actions(member, index: index) }
+                    }.disabled(busy || draft.isDirty)
+                }.accessibilityElement(children: .contain).accessibilityIdentifier("collection.member." + member.id.rawValue.uuidString)
+            }
+            button(.delete, input: .init(target: target)).disabled(busy || draft.isDirty)
+        }.task(id: draft.baseline.reference) { workspace.refreshCollectionTitles(draft.baseline) }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("collections.editor")
+    }
+    private func memberIcon(_ target: CollectionMemberTarget) -> String {
+        switch target {
+        case .task: "list.bullet"
+        case .record: "note.text"
+        case .resource: "doc"
+        }
+    }
+    @ViewBuilder private func actions(_ member: CollectionMember, index: Int) -> some View {
+        button(.openMember, input: .init(target: target, member: member.id))
+        Button("collections.up") { workspace.invokeCollection(.move, input: .init(target: target, member: member.id, position: index)) }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(index == 0)
+        Button("collections.down") { workspace.invokeCollection(.move, input: .init(target: target, member: member.id, position: index + 2)) }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(index + 1 == draft.baseline.members.count)
+        button(.remove, input: .init(target: target, member: member.id))
+    }
+    private func button(_ operation: CoreCollectionOperation, input: CoreCollectionActionInput) -> some View {
+        Button(LocalizedStringKey("collections.action." + operation.rawValue)) { workspace.invokeCollection(operation, input: input) }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier(operation.id)
+    }
+    private func field(_ text: Binding<String>, key: String.LocalizationValue, id: String, focus: Binding<Bool>) -> some View {
+        DaybookInputShell(kind: .editor, focused: focus.wrappedValue, leading: { EmptyView() }, field: {
+            DaybookTextField(text: text, placeholder: L10n.string(key, locale: locale), focus: focus, onSubmit: {}, allowsShiftNewline: false)
+                .accessibilityIdentifier(id)
+        }, trailing: { EmptyView() })
+    }
+}

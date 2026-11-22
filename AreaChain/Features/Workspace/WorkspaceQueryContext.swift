@@ -1,8 +1,10 @@
 import Foundation
 
+private enum WorkspaceQueryContextFailure: Error { case unavailablePage }
+
 extension WorkspaceNavigation {
     /// 只有普通页签访问使用新 visit；明确导航暂挂不进入查询 reducer。
-    func queryContext(hostID: String, filters: BoardFilters, calendar: Calendar, pendingLane: PendingLane) -> ContentQueryPageContext {
+    func queryContext(hostID: String, filters: BoardFilters, calendar: Calendar, pendingLane: PendingLane) throws -> ContentQueryPageContext {
         let today = DayKey.today(calendar: calendar)
         let day = ContentQueryDateInterval(lowerBound: inspectingDayKey, upperBound: inspectingDayKey)
         let page: ContentQueryPage
@@ -19,6 +21,7 @@ extension WorkspaceNavigation {
                 page = .schedule(.init(lowerBound: days.first ?? today, upperBound: days.last ?? today))
             case .quadrant: page = .quadrants(dayKey: inspectingDayKey, selection: nil)
             case .diary: page = .diaries(tagID: filters.diary.tagID)
+            case .collections: throw WorkspaceQueryContextFailure.unavailablePage
             case .attachments: page = .images
             case .clipboard: page = .clipboard
             case .tags: page = .tags
@@ -44,7 +47,7 @@ extension UnifiedSearchController {
         navigationQueryRevision &+= 1
         do {
             try session.modelDidChange(expecting: buffer.lease.ownership)
-            let page = host.navigation.queryContext(hostID: buffer.lease.ownership.hostID,
+            let page = try host.navigation.queryContext(hostID: buffer.lease.ownership.hostID,
                 filters: host.filters.filters, calendar: router.objects.calendar, pendingLane: pendingLane)
             try coordinator.send(.query(.enterPage(page)), expecting: buffer.lease)
             _ = navigationInput(queryInputText)

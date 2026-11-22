@@ -19,7 +19,10 @@ extension TemporaryTaskStore {
             .init(query: request.query, hits: status == .cancelled ? [] : hits, status: status, scannedObjects: scanned)
         }
         do {
-            let cursor = try Row.fetchCursor(db, sql: "SELECT library,object,kind FROM objects WHERE library=? ORDER BY object",
+            let cursor = try Row.fetchCursor(db, sql: """
+                SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c ON c.library=o.library AND c.object=o.object
+                WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) ORDER BY o.object
+                """,
                                             arguments: [scope.library.rawValue.uuidString])
             while let row = try cursor.next() {
                 try cancellation.check()
@@ -56,7 +59,7 @@ extension TemporaryTaskStore {
                 resource: .init(snapshot: resource, content: resource.content, bytes: bytes.read(resource.content)))
         }
         guard let document = value.document else {
-            guard location == .title, value.kind == .task else { throw ContentSearchError.staleHit }
+            guard location == .title, value.kind == .task || value.kind == .collection else { throw ContentSearchError.staleHit }
             return .init(hit: hit, location: nil)
         }
         let position: BodyLocation.Position
@@ -83,6 +86,11 @@ extension TemporaryTaskStore {
         case "resource":
             guard let value = try resource(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
             return .init(revision: value.metadata.reference, kind: .resource, title: value.metadata.name, document: nil, resource: value)
+        case "collection":
+            guard let value = try CollectionStoreValidation.read(reference, in: db, scope: scope), !value.isDeleted else {
+                throw ContentSearchError.staleHit
+            }
+            return .init(revision: value.reference, kind: .collection, title: value.title, document: nil)
         case nil: return nil
         default: throw TaskPersistenceError.corruptRecord
         }

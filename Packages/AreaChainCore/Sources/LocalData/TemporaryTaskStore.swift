@@ -19,6 +19,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs)
     }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
+    var collectionStore: CollectionLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()

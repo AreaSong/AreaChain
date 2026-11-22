@@ -71,6 +71,7 @@ extension WorkspaceTab {
     /// 页面说明的唯一文案键；页头说明与统一搜索的 help.page 共用。
     var helpKeyName: String? {
         switch self {
+        case .collections: "collections.scope"
         case .tags: "tags.page.subtitle"
         case .diary: "diary.page.subtitle"
         case .clipboard: "clipboard.subtitle"

@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -92,14 +92,28 @@ enum LocalRequestLedger {
             UNION ALL SELECT 1 FROM clipboard_conversions c JOIN clipboard_records p ON c.library=p.library AND c.object=p.object LIMIT 1
             """) == nil else { throw TaskPersistenceError.corruptRecord }
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests")
+        var committedCollectionRevisions = Set<ObjectRevisionRef>()
         while let row = try cursor.next() {
             try cancellation?.check()
             switch row["kind"] as String {
-            case "task": _ = try TaskRequestRecord(row: row, scope: scope)
-            case "record": _ = try RecordRequestRecord(row: row, scope: scope)
+            case "task":
+                let record = try TaskRequestRecord(row: row, scope: scope)
+                try CollectionStoreValidation.validateHistoryRoot(record.output.definition.reference.object, kind: "task", in: db)
+            case "record":
+                let record = try RecordRequestRecord(row: row, scope: scope)
+                try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "record", in: db)
             case "resource":
                 let record = try ResourceRequestRecord(row: row, scope: scope)
                 try ResourceStoreValidation.validateHistory(record, in: db, scope: scope)
+                try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "resource", in: db)
+            case "collection":
+                let record = try CollectionRequestRecord(row: row, scope: scope)
+                if record.commit != nil, !committedCollectionRevisions.insert(record.output.reference).inserted {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                try CollectionStoreValidation.validateHistoryRoot(record.output.reference.object, kind: "collection", in: db)
+                try CollectionStoreValidation.validateTargets(record.output, in: db, scope: scope)
+                if let baseline = record.baseline { try CollectionStoreValidation.validateTargets(baseline, in: db, scope: scope) }
             case "ocr":
                 let record = try OCRRequestRecord(row: row, scope: scope)
                 try OCRStoreValidation.validateHistory(record, in: db, scope: scope)

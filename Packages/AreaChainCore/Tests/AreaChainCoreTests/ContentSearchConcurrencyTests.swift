@@ -42,7 +42,7 @@ final class ContentSearchConcurrencyTests: XCTestCase {
         reader.queue.writeWithoutTransaction { db in
             db.trace { event in
                 if case .statement(let statement) = event,
-                   statement.sql.hasPrefix("SELECT library,object,kind FROM objects WHERE") { barrier.pauseOnce() }
+                   statement.sql.hasPrefix("SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c") { barrier.pauseOnce() }
             }
         }
         DispatchQueue.global().async { barrier.finish(Result { try ContentSearchExamples.search(reader) }) }
@@ -80,7 +80,8 @@ final class ContentSearchConcurrencyTests: XCTestCase {
             store.queue.writeWithoutTransaction { db in
                 db.trace { event in
                     guard case .statement(let statement) = event else { return }
-                    let target = pauseOnTask ? "SELECT revision, payload FROM tasks" : "SELECT library,object,kind FROM objects WHERE"
+                    let target = pauseOnTask ? "SELECT revision, payload FROM tasks" :
+                        "SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c"
                     if statement.sql.hasPrefix(target) { cancellation.cancel() }
                 }
             }
