@@ -368,7 +368,7 @@ Core 宿主明确登记窗口后，可用 `/window resize compact --target @curr
 
 ### 多文件默认导入动作
 
-[CoreClipboardFilesActions](../AreaChain/Services/Actions/CoreClipboardFilesActions.swift) 在原Clipboard页注册9个中英动作，按钮与完整命令共用同实例，全页累计37：
+[CoreClipboardFilesActions](../AreaChain/Services/Actions/CoreClipboardFilesActions.swift) 在原剪贴板页提供对应中英动作，按钮与完整命令共用同实例：
 
 - `/clipboard sample-files`、`observe-files`：只自有QA命名板及当前ResourceSources，冻结本次读取顺序/成员；初始流式hash时 `/clipboard cancel-files` 可用，取消只本次观察，旧work退前不能新读取，不取消已耐久批次或已发布成果。
 - `/clipboard import-files --observation UUID`：新明确执行分配独立batch/member/object/version/request；同一观察可多次明确导入，不能以来源hash或观察ID永久去重。
@@ -376,4 +376,4 @@ Core 宿主明确登记窗口后，可用 `/window resize compact --target @curr
 - `/clipboard file-resolve --batch UUID`、`file-retry --batch UUID`：只沿原完整child请求核对，needsSource才按原身份重开；失败保成功/停后续，unknown先resolve，不换新板/重做成功资源。
 - `/clipboard file-open --batch UUID --member UUID`：已核对后打开原固定版本；正文引用继续用原content reference-add，引用失败不撤销已导入资源，分别反馈。
 
-默认逐文件独立保存，保留读取顺序，空文件可导入。原剪贴板页另登记 `/clipboard import-and-collect`（「剪贴板 导入并建集合」）及 `/clipboard file-open-collection`，前者必填观察及集合标题，可选 `--mode fixed`，否则跟随当前版本。原批次核对和继续动作恢复两类导入；组合需在原集合账确认后才消费原输入。打开沿唯一集合页并读当前集合。入口限显式 QA 的命名板和受限合成来源。见[架构](architecture.md#显式导入并建集合)。
+默认逐文件独立保存，保留读取顺序，空文件可导入。原剪贴板页另登记 `/clipboard import-and-collect`（「剪贴板 导入并建集合」）及 `/clipboard file-open-collection`，前者必填观察及集合标题，可选 `--mode fixed`，否则跟随当前版本。原批次核对和继续动作恢复两类导入；组合需在原集合账确认后才消费原输入。打开沿唯一集合页并读当前集合。读取新文件限显式 QA 和普通合成候选装配的独立命名板及受限来源；没有该输入时只提供既有耐久批次的列表、核对、继续与打开。继续按原身份读取；缺少原来源且未准备的成员停止。关库成功后旧动作与来源退役。见[架构](architecture.md#显式导入并建集合)。

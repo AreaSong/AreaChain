@@ -97,6 +97,7 @@
 - macOS 临时库进程故障沿现有包门禁预构建 TaskStoreProcessProbe，再由 XCTest 的 PID/握手/结果断言验证；不嵌套 build、不按名称终止进程，不把 SIGKILL 或两进程通过写成断电/多设备/最终存储选型已通过。
 
 - 普通工作台启动候选复用原身份分支、单槽会话和受管工作台。验收显式注入合成库，覆盖装配失败、迟到窗口动作、关窗重开及合成库退出保护。当前候选无生产启用入口。见[普通工作台接续](docs/redesign.md#普通工作台的启动装配接续状态)。
+- 普通候选的多文件导入和显式建集合复用原页、原动作及同库批次。分别验证输入能力、仅耐久恢复、替换源拒绝和旧挂载退役。测试描述书只用于固定合成来源，普通库使用原独立槽。见[接续](docs/redesign.md#普通工作台的多文件导入接续状态)。
 - 普通候选的收藏离线阅读复用已登记合成抓取与同库原请求。验收搜索最新正文、固定历史版本、缺图、取消和原请求恢复。网络权限、地址资格和真实资料来源另行核验。见[接续](docs/redesign.md#普通工作台的收藏离线阅读接续状态)。
 - 普通候选的交付复用已受控测试 Exports 与独立命名板。验收同一工作台的固定原件、派生像素、完整 CSV、原请求核对、碰撞及旧动作。真实路径和系统通用板不参与该候选。见[接续](docs/redesign.md#普通工作台的资源与表格输出接续状态)。
 - 普通候选的图片编辑和 OCR 复用原固定版本和耐久请求。在显式隔离数据上验证实际 Vision、源版本引用、动作退役及输出。复制能力只由宿主声明，在命名板验证失败和实际写入。见[普通工作台接续](docs/redesign.md#普通工作台的图片和文字识别接续状态)。
@@ -129,7 +130,7 @@
 
 - OCR复用fixed资源读取、DocumentEdit及全局requests：同FD完整校验后有界读取，核心只存作业/页状态/observations与人工修订，不导Vision/AppKit或用OCR文字执行命令。schema6逐页失败保前页、明确resume，按指定fixed source发现而非跨版本历史聚合。bindings保旧完整目标请求/OCR源修订，后修订/新明确输出不覆盖unknown；单Record分源页+fixed引用只准备payload，真实保存走既有aggregate/CAS/resolve。PDF页号不是新增Relation页锚；424/220及FIFO red见[OCR包证据](docs/redesign.md#普通合成ocr结果包证据)，后续App73/导航19、native4+1及CUA范围见[OCR原生验收](docs/redesign.md#普通合成ocr的原生验收)；各层不替代，不借限定样本声称任意质量/云私密/完整流程完成。
 
-- 剪贴板正式保留沿[ClipboardRetentionPort](Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift)复用原resource_outputs/ledger保存PNG及明确选择的HTML/RTF原Data；纯文本沿[ClipboardRecordPort](Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRecordPort.swift)同库clipboard_records绑定原UTF8与完整Record创建请求，发布仍走Record聚合。观测独立UUID，同观测多次明确保留可独立对象，原request重试不换源；当前 schema24 对旧库只读拒绝，不迁移。原.clipboard页基础20动作（PNG9/文本8/显式原格式3）加富文本组合8动作，基础共28动作，另多文件9动作后全页37动作，正文/搜索不复制实现，旧创建核对不降当前编辑，清历史不删正式内容/原来源；仅QA命名板普通合成，见[架构](docs/architecture.md#剪贴板纯文本与正式记录)及[接续](docs/redesign.md#剪贴板纯文本正式记录的接续状态)。默认原件＋可编辑记录＋fixed来源已在[rich单元声明范围](docs/redesign.md#剪贴板富文本转换的接续状态)接通，显式原格式归档动作自身仍只保Data、不执行或下载HTML。复杂RTF及更多HTML/RTF结构、显式文件集合、监听/贴回/同步等完整迁移仍未完成；已审简单列表与矩形文字表见[RTF接续](docs/redesign.md#rtf简单列表与矩形表格的接续状态)。
+- 剪贴板正式保留沿[ClipboardRetentionPort](Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRetentionPort.swift)复用原resource_outputs/ledger保存PNG及明确选择的HTML/RTF原Data；纯文本沿[ClipboardRecordPort](Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRecordPort.swift)同库clipboard_records绑定原UTF8与完整Record创建请求，发布仍走Record聚合。观测独立UUID，同观测多次明确保留可独立对象，原request重试不换源；当前 schema24 对旧库只读拒绝，不迁移。原剪贴板页按宿主实际能力提供 PNG、文字、原格式、富文本和多文件动作，正文/搜索不复制实现，旧创建核对不降当前编辑，清历史不删正式内容/原来源；仅QA命名板普通合成，见[架构](docs/architecture.md#剪贴板纯文本与正式记录)及[接续](docs/redesign.md#剪贴板纯文本正式记录的接续状态)。默认原件＋可编辑记录＋fixed来源已在[rich单元声明范围](docs/redesign.md#剪贴板富文本转换的接续状态)接通，显式原格式归档动作自身仍只保Data、不执行或下载HTML。复杂RTF及更多HTML/RTF结构、真实来源授权、监听、贴回和同步等完整迁移仍未完成；已审简单列表与矩形文字表见[RTF接续](docs/redesign.md#rtf简单列表与矩形表格的接续状态)。
 
 - 富文本默认组合原件+可编辑记录+fixed来源：原[提案/接纳端口](Packages/AreaChainCore/Sources/ApplicationCore/ClipboardRichConversionPort.swift)冻结所有输入及精确ASCII loss IDs，沿 schema11 引入的同库 journal/ledger 预留和反向审计；零loss由原命令自动落accept事实，有损才明确选择，unknown恢复不parse。App Services独占SwiftSoup本地固定vendor/RTF Data adapter，共享值层不导入parser/AppKit。原页/动作/只读预览与正式编辑复用，RTF支持已审单层bullet/decimal与单矩形文字表，列宽等精确loss须明确接纳；复杂/merge/nest/custom等未支持项继续阻断，不能称全部富文本无损；见[架构](docs/architecture.md#剪贴板富文本提案与精确接纳)及[接续](docs/redesign.md#剪贴板富文本转换的接续状态)。
 

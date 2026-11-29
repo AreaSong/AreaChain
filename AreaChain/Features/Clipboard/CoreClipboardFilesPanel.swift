@@ -11,12 +11,14 @@ struct CoreClipboardFilesPanel: View {
         VStack(alignment: .leading, spacing: DaybookSpacing.md) {
             DaybookDivider()
             DaybookSectionHeader(title: "clipboard.files.title", icon: "doc.on.doc", count: files.observations.count)
-            HStack {
-                button(.sample).disabled(busy); button(.observe).disabled(busy)
-                button(.cancel).disabled(!files.canCancelObservation)
+            if files.hasSource {
+                HStack {
+                    button(.sample).disabled(busy); button(.observe).disabled(busy)
+                    button(.cancel).disabled(!files.canCancelObservation)
+                }
+                Text("clipboard.files.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text("clipboard.files.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             Text(LocalizedStringKey(files.messageKey)).font(DaybookType.caption).accessibilityIdentifier("clipboard.files.feedback")
             ForEach(files.observations, id: \.input.observation) { value in
                 VStack(alignment: .leading, spacing: DaybookSpacing.sm) {

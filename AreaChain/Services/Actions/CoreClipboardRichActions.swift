@@ -110,7 +110,8 @@ struct CoreClipboardRichActionInput {
 }
 extension StandardActionCatalog {
     static func coreClipboardRichActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreClipboardRichOperation.allCases.map { CoreClipboardRichAction($0, workspace: workspace) }
+        CoreClipboardRichOperation.allCases.filter { $0 != .convert || workspace.clipboard?.hasObservationSource == true }
+            .map { CoreClipboardRichAction($0, workspace: workspace) }
     }
 }
 extension CoreWorkspaceSession {

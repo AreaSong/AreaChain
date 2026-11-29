@@ -9,7 +9,8 @@ import Observation
     private var port: any ClipboardRetentionPort
     let library: LibraryID
     let commandBuffer: CoreCommandBuffer
-    let reader: CoreClipboardObservationReader
+    private let reader: CoreClipboardObservationReader?
+    var hasObservationSource: Bool { reader != nil }
     let records: CoreClipboardRecords?
     var files: CoreClipboardFilesSession?
     var rich: CoreClipboardRichSession?
@@ -28,12 +29,15 @@ import Observation
     var canClose: Bool { work == nil && records?.canClose != false && rich?.canClose != false &&
         files?.canClose != false && pending.keys.allSatisfy { durable.contains($0) } }
     var isBusy: Bool { work != nil || records?.work != nil || rich?.work != nil || files?.work != nil }
-    init(port: any ClipboardRetentionPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardObservationReader,
+    init(port: any ClipboardRetentionPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardObservationReader?,
          records: CoreClipboardRecords? = nil) {
         self.port = port; self.library = library; self.commandBuffer = commandBuffer; self.reader = reader; self.records = records
         records?.onFeedback = { [weak self] key in self?.feedback(key) }
     }
-    func retire() { isRetired = true }
+    func retire() {
+        isRetired = true
+        files?.retire()
+    }
 
     private func acceptObservation(_ value: CoreClipboardSnapshot, feedback key: String) throws {
         guard !isRetired else { throw CoreClipboardFailure.unavailable }
@@ -42,34 +46,37 @@ import Observation
     }
 
     func replacePort(_ port: any ClipboardRetentionPort) throws {
-        guard canClose else { throw CoreClipboardFailure.busy }; self.port = port; verified = []
+        guard !isRetired, canClose else { throw CoreClipboardFailure.busy }; self.port = port; verified = []
     }
     func observe(sample: Bool) throws {
+        guard let reader else { throw CoreClipboardFailure.unavailable }
         guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sample() : reader.observe()
         try acceptObservation(value, feedback: "clipboard.retention.observed")
     }
     func observeText(sample: Bool) throws {
+        guard let reader else { throw CoreClipboardFailure.unavailable }
         guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sampleText() : reader.observe(text: true)
         try acceptObservation(value, feedback: "clipboard.text.observed")
     }
     func observeOriginal(_ format: CoreClipboardOriginalFormat, sample: Bool) throws {
+        guard let reader else { throw CoreClipboardFailure.unavailable }
         guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sampleOriginal(format) : reader.observeOriginal(format)
         try acceptObservation(value, feedback: "clipboard.original.observed")
     }
     func clearHistory() throws {
-        guard canClose else { throw CoreClipboardFailure.busy }
+        guard !isRetired, canClose else { throw CoreClipboardFailure.busy }
         try files?.clearHistory(); observations = []; feedback("clipboard.retention.cleared")
     }
     @discardableResult func retain(_ id: UUID, name: String, command: CoreCommandSubmission? = nil) throws -> CommitRequestRef {
-        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         guard let snapshot = observations.first(where: { $0.id == id }), snapshot.mediaType == "image/png" else { throw CoreClipboardFailure.invalidTarget }
         return try retain(snapshot, name: name, command: command)
     }
     @discardableResult func retainOriginal(_ id: UUID, name: String, command: CoreCommandSubmission? = nil) throws -> CommitRequestRef {
-        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         guard let snapshot = observations.first(where: { $0.id == id }), CoreClipboardOriginalFormat.matches(snapshot) else {
             throw CoreClipboardFailure.invalidTarget
         }
@@ -87,7 +94,7 @@ import Observation
     }
     /// 转换先核对原件发布事实；不通过当前选择或重新读取系统剪贴板补造来源。
     func sourceForConversion(_ ref: CommitRequestRef) async throws -> ClipboardRetentionSnapshot {
-        guard work == nil, ref.library == library else { throw CoreClipboardFailure.busy }
+        guard !isRetired, work == nil, ref.library == library else { throw CoreClipboardFailure.busy }
         let port = port
         guard let row = try await Self.io({ try port.readClipboardRetention(ref) }) else { throw CoreClipboardFailure.invalidTarget }
         try validate(row, reference: ref); upsert(row)
@@ -96,7 +103,7 @@ import Observation
         _ = try published(ref); return confirmed
     }
     func reload(more: Bool = false, command: CoreCommandSubmission? = nil) throws {
-        guard !isBusy, !more || next != nil else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy, !more || next != nil else { throw CoreClipboardFailure.busy }
         let cursor = more ? next : nil, port = port
         start(command: command) {
             let page = try await Self.io { try port.listClipboardRetentions(observation: nil, limit: 50, after: cursor) }
@@ -116,7 +123,7 @@ import Observation
         }
     }
     func recover(_ ref: CommitRequestRef, retry: Bool, command: CoreCommandSubmission? = nil) throws {
-        guard !isBusy, ref.library == library else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy, ref.library == library else { throw CoreClipboardFailure.busy }
         guard pending[ref] != nil || retentions.contains(where: { $0.input.reference == ref }) else { throw CoreClipboardFailure.invalidTarget }
         start(command: command) {
             let port = self.port
@@ -133,7 +140,7 @@ import Observation
         }
     }
     func published(_ ref: CommitRequestRef) throws -> ContentVersionRef {
-        guard verified.contains(ref), let row = retentions.first(where: { $0.input.reference == ref }),
+        guard !isRetired, verified.contains(ref), let row = retentions.first(where: { $0.input.reference == ref }),
               let result = row.publication else { throw CoreClipboardFailure.invalidTarget }
         try validatePublication(result, row: row)
         switch result {
@@ -207,12 +214,12 @@ import Observation
         else { retentions.insert(value, at: 0) }
     }
     private func start(command: CoreCommandSubmission?, body: @escaping @MainActor () async throws -> Bool) {
-        feedback("clipboard.retention.processing")
         work = Task {
             defer { self.work = nil }
             do { if try await body(), let command { self.commandBuffer.acknowledge(command) } }
             catch { self.feedback("clipboard.retention.uncertain") }
         }
+        feedback("clipboard.retention.processing")
     }
     private func feedback(_ key: String) { messageKey = key; onFeedback?(key) }
     private nonisolated static func io<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {

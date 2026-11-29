@@ -4,6 +4,7 @@ import CoreContracts
 import Darwin
 import Domain
 import Foundation
+import os
 
 /// 只读取显式QA命名板中的file-url表示，路径仍必须经过原来源根准入。
 @MainActor final class CoreClipboardFilesReader {
@@ -12,6 +13,7 @@ import Foundation
     nonisolated let library: LibraryID
     private let board: NSPasteboard
     private let hashCheckpoint: @Sendable (Int) throws -> Void
+    private let retired = OSAllocatedUnfairLock(initialState: false)
     init(name: String, sourceReader: CoreResourceSourceReader, library: LibraryID,
          hashCheckpoint: @escaping @Sendable (Int) throws -> Void = { _ in }) throws {
         guard name.hasPrefix("com.areachain.privacy-qa."), name.contains(".clipboard."),
@@ -19,7 +21,14 @@ import Foundation
         self.name = name; self.sourceReader = sourceReader; self.library = library; self.hashCheckpoint = hashCheckpoint
         board = NSPasteboard(name: .init(name))
     }
+    func retire() { retired.withLock { $0 = true } }
+
+    private nonisolated func requireActive() throws {
+        guard !retired.withLock({ $0 }) else { throw CoreClipboardFailure.unavailable }
+    }
+
     func observe() async throws -> CoreFileImportObservation {
+        try requireActive()
         try Task.checkCancellation()
         let before = board.changeCount
         guard let items = board.pasteboardItems, !items.isEmpty else { throw CoreClipboardFailure.unsupported }
@@ -36,25 +45,34 @@ import Foundation
             try CoreClipboardFileInput.freeze(urls: urls, reader: reader, library: library, capturedAt: capturedAt, checkpoint: checkpoint)
         }
         let result = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
+        try requireActive()
         try Task.checkCancellation()
         guard before == board.changeCount else { throw CoreClipboardFailure.changed }
         return result
     }
     nonisolated func source(for member: FileImportMember) throws -> CoreResourceFileSource {
+        try requireActive()
         guard member.request.reference.library == library else { throw CoreClipboardFailure.invalidTarget }
         let url = sourceReader.root.appendingPathComponent(member.source.relativePath)
         _ = try CoreClipboardFileInput.relativePath(url, reader: sourceReader)
         let source = try sourceReader.open(url)
-        guard source.frozenIdentity.utf8.elementsEqual(member.source.identity.utf8), source.byteCount == member.resource.content.byteCount else {
-            source.close(); throw CoreResourceSourceError.changed
+        do {
+            try requireActive()
+            guard source.frozenIdentity.utf8.elementsEqual(member.source.identity.utf8),
+                  source.byteCount == member.resource.content.byteCount else { throw CoreResourceSourceError.changed }
+            return source
+        } catch {
+            source.close()
+            throw error
         }
-        return source
     }
     /// 只在明确来源根中新建本次样本；O_EXCL不接管已有目录或覆盖已有文件。
     @discardableResult func sample() async throws -> CoreFileImportObservation {
+        try requireActive()
         let root = sourceReader.root
         let work = Task.detached(priority: .userInitiated) { try Self.createSample(root: root) }
         let urls = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
+        try requireActive()
         try Task.checkCancellation()
         let items = urls.map { url in
             let item = NSPasteboardItem(); item.setData(Data(url.absoluteString.utf8), forType: .fileURL); return item

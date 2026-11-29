@@ -14,35 +14,14 @@ struct CoreClipboardContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                     HStack {
-                        button(.sample); button(.observe); button(.clear)
+                        if clipboard.hasObservationSource { button(.sample); button(.observe) }
+                        button(.clear)
                     }.disabled(busy)
-                    if clipboard.records != nil { HStack { button(.sampleText); button(.observeText) }.disabled(busy) }
-                    originalControls
-                    DaybookInputShell(kind: .editor, focused: focused, leading: { EmptyView() }, field: {
-                        DaybookTextField(text: $clipboard.name, placeholder: L10n.string("resources.name", locale: locale),
-                            focus: $focused, onSubmit: {}, allowsShiftNewline: false)
-                            .accessibilityLabel(Text("resources.name")).accessibilityIdentifier("clipboard.retention.name")
-                    }, trailing: { EmptyView() })
+                    if clipboard.hasObservationSource { observationControls }
                     Text(LocalizedStringKey(clipboard.messageKey)).font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("clipboard.retention.feedback")
                     CoreCommandFeedbackText(session: workspace.tasks, alongside: clipboard.messageKey)
-                    DaybookSectionHeader(title: "clipboard.retention.history", icon: "clipboard", count: clipboard.observations.count)
-                    ForEach(clipboard.observations) { item in
-                        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                            Text(item.filename).font(DaybookType.body)
-                            Text(item.id.uuidString).font(DaybookType.caption).textSelection(.enabled)
-                            if let text = item.text { Text(verbatim: text).font(DaybookType.body).lineLimit(6).textSelection(.enabled) }
-                            if CoreClipboardOriginalFormat.matches(item) {
-                                Text("clipboard.original.observation").font(DaybookType.caption)
-                                if clipboard.rich != nil {
-                                    Button("clipboard.rich.action.convert") {
-                                        workspace.invokeRich(.convert, input: .init(observation: item.id, name: clipboard.name))
-                                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("clipboard.convert")
-                                }
-                                button(.retainOriginal, input: .init(observation: item.id, name: clipboard.name))
-                            } else { button(item.text == nil ? .retain : .retainRecord, input: .init(observation: item.id, name: clipboard.name)) }
-                        }.disabled(busy)
-                    }
+                    if clipboard.hasObservationSource { observations }
                     DaybookDivider()
                     HStack { Text("clipboard.retention.formal").font(DaybookType.title); Spacer(); button(.list) }.disabled(busy)
                     ForEach(clipboard.retentions, id: \.input.reference) { row in retention(row) }
@@ -60,6 +39,34 @@ struct CoreClipboardContent: View {
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("clipboard.retention.panel")
+    }
+    @ViewBuilder private var observationControls: some View {
+        if clipboard.records != nil { HStack { button(.sampleText); button(.observeText) }.disabled(busy) }
+        originalControls
+        DaybookInputShell(kind: .editor, focused: focused, leading: { EmptyView() }, field: {
+            DaybookTextField(text: $clipboard.name, placeholder: L10n.string("resources.name", locale: locale),
+                focus: $focused, onSubmit: {}, allowsShiftNewline: false)
+                .accessibilityLabel(Text("resources.name")).accessibilityIdentifier("clipboard.retention.name")
+        }, trailing: { EmptyView() })
+    }
+    @ViewBuilder private var observations: some View {
+        DaybookSectionHeader(title: "clipboard.retention.history", icon: "clipboard", count: clipboard.observations.count)
+        ForEach(clipboard.observations) { item in
+            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                Text(item.filename).font(DaybookType.body)
+                Text(item.id.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                if let text = item.text { Text(verbatim: text).font(DaybookType.body).lineLimit(6).textSelection(.enabled) }
+                if CoreClipboardOriginalFormat.matches(item) {
+                    Text("clipboard.original.observation").font(DaybookType.caption)
+                    if clipboard.rich != nil {
+                        Button("clipboard.rich.action.convert") {
+                            workspace.invokeRich(.convert, input: .init(observation: item.id, name: clipboard.name))
+                        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("clipboard.convert")
+                    }
+                    button(.retainOriginal, input: .init(observation: item.id, name: clipboard.name))
+                } else { button(item.text == nil ? .retain : .retainRecord, input: .init(observation: item.id, name: clipboard.name)) }
+            }.disabled(busy)
+        }
     }
     private var originalControls: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {

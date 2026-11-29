@@ -24,7 +24,10 @@ struct CoreClipboardFilesSessionTests {
         let a = row.items[0].member.resource, b = row.items[1].member.resource
         #expect(a.metadata.reference.object != b.metadata.reference.object && a.content.digest == b.content.digest)
         #expect(f.workspace.submit("/record create --title \"Files reference\""))
-        #expect(f.workspace.submit("/content reference-add \"Files reference\" --owner record --to \"B-first.txt\" --to-owner resource --version \(a.content.reference.contentRevision.rawValue.uuidString)"))
+        let reference = "/content reference-add \"Files reference\" --owner record --to \"B-first.txt\" --to-owner resource"
+            + " --version \(a.content.reference.contentRevision.rawValue.uuidString)"
+        f.workspace.tasks.commandDraft = reference
+        #expect(f.workspace.submit(reference) && f.workspace.tasks.commandDraft.isEmpty)
         try FileManager.default.removeItem(at: first); try FileManager.default.removeItem(at: second)
         #expect(f.workspace.invokeClipboard(.clear)); #expect(f.files.observations.isEmpty)
         try f.base.task.store.close()

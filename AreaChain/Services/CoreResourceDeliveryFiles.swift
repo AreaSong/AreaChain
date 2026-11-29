@@ -50,18 +50,8 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
         try self.init(validatedSessionRoot: session.root)
     }
     static func testing(session: InteractiveQASessionDescriptor) throws -> CoreResourceDeliveryFiles {
-        #if AREACHAIN_QA && !AREACHAIN_INTERACTIVE_QA
-        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
-        guard session.root.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(temporary),
-              let identifier = Bundle.main.bundleIdentifier, session.bundleIdentifier == identifier,
-              try InteractiveQASessionDescriptor.load(path: session.root.appendingPathComponent("session.json").path,
-                  identifier: identifier, temporary: session.root.deletingLastPathComponent()) == session else {
-            throw CoreResourceDeliveryFailure.unavailable
-        }
+        try session.requireTestingTemporary(mismatch: CoreResourceDeliveryFailure.unavailable)
         return try .init(validatedSessionRoot: session.root)
-        #else
-        throw CoreResourceDeliveryFailure.unavailable
-        #endif
     }
     private init(validatedSessionRoot: URL) throws {
         let parent = try Self.openDirectory(validatedSessionRoot)

@@ -38,13 +38,7 @@ import SwiftUI
         capture = CoreCaptureWorkspace(session: CoreCaptureSession(provider: captureScene.provider(), limits: captureScene.limits),
             bridge: CoreCapturedResourceBridge(port: opened, library: library), targets: captureScene.targets,
             policy: .init(), ownWindowSource: CoreCaptureOwnWindowSource.prepare, platformDirectory: CoreSCKCaptureDirectory())
-        let sourceRoot = descriptor.root.appendingPathComponent("ResourceSources", isDirectory: true)
-        try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
-        guard let sourceInfo = try? sourceRoot.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
-              sourceInfo.isSymbolicLink == false, sourceInfo.isDirectory == true,
-              sourceRoot.resolvingSymlinksInPath().deletingLastPathComponent() == descriptor.root else {
-            throw InteractiveQASessionDescriptor.Failure.invalidSession
-        }
+        let sourceRoot = try descriptor.resourceSources()
         workspace = assembly.makeWorkspace(companions: .init(
             resources: resources, sourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr, capture: capture, imageEdits: imageEdits,
             delivery: .init(resources: opened, library: library, commandBuffer: commandBuffer,

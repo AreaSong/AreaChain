@@ -82,5 +82,27 @@ extension InteractiveQASessionDescriptor {
         throw Failure.invalidSession
         #endif
     }
+
+    func requireTestingTemporary(mismatch: any Error = Failure.invalidSession) throws {
+        #if AREACHAIN_QA && !AREACHAIN_INTERACTIVE_QA
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        guard root.path.hasPrefix(temporary), Bundle.main.bundleIdentifier == bundleIdentifier,
+              try Self.load(path: root.appendingPathComponent("session.json").path,
+                            identifier: bundleIdentifier, temporary: root.deletingLastPathComponent()) == self else {
+            throw mismatch
+        }
+        #else
+        throw mismatch
+        #endif
+    }
+
+    func resourceSources() throws -> URL {
+        let directory = root.appendingPathComponent("ResourceSources", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let info = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+              info.isSymbolicLink == false, info.isDirectory == true,
+              directory.resolvingSymlinksInPath().deletingLastPathComponent() == root else { throw Failure.invalidSession }
+        return directory
+    }
     var root: URL { URL(fileURLWithPath: rootPath).resolvingSymlinksInPath().standardizedFileURL }
 }

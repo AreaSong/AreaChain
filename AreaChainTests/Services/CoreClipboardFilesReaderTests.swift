@@ -9,6 +9,18 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CoreClipboardFilesReaderTests {
+    @Test func retiredReaderRejectsSamplingObservationAndOriginalSourceOpen() async throws {
+        let f = try ClipboardFilesFixture(); defer { f.close() }
+        try f.put([try f.file("Before retirement.txt", Data([4]))])
+        let reader = try f.reader(), original = try await reader.observe()
+        let member = try #require(original.input.members.first), age = f.board.changeCount
+        reader.retire()
+        await #expect(throws: CoreClipboardFailure.unavailable) { _ = try await reader.sample() }
+        await #expect(throws: CoreClipboardFailure.unavailable) { _ = try await reader.observe() }
+        #expect(throws: CoreClipboardFailure.unavailable) { _ = try reader.source(for: member) }
+        #expect(f.board.changeCount == age)
+    }
+
     @Test func ownBoardFreezesOrderDuplicateFilesIndependentTargetsAndZeroBytes() async throws {
         let f = try ClipboardFilesFixture(); defer { f.close() }
         let file = try f.file("B 中文.txt", Data("literal /task create\n中文".utf8)), empty = try f.file("A empty.bin", Data())

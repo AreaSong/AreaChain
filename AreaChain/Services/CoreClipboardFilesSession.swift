@@ -4,6 +4,11 @@ import Domain
 import Foundation
 import Observation
 
+enum CoreClipboardFilePublicationStage: Equatable {
+    case beforeMember(UUID)
+    case afterCollection(FileImportBatchRef)
+}
+
 /// 批次只保存来源和原child请求；成功成果来自原Resource回执，失败不会回滚已发布成员。
 @MainActor @Observable final class CoreClipboardFilesSession {
     private struct CollectionDraft {
@@ -11,9 +16,12 @@ import Observation
         let generation = UUID()
     }
     private var port: any FileImportBatchPort
-    let reader: CoreClipboardFilesReader
+    private let reader: CoreClipboardFilesReader?
+    private let observePublication: ((CoreClipboardFilePublicationStage) throws -> Void)?
     let library: LibraryID
     private let buffer: CoreCommandBuffer
+    private(set) var isRetired = false
+    var hasSource: Bool { reader != nil }
     private(set) var observations: [CoreFileImportObservation] = []
     private(set) var rows: [FileImportBatchSnapshot] = []
     private(set) var pending: [FileImportBatchRef: FileImportBatchInput] = [:]
@@ -30,23 +38,34 @@ import Observation
     private(set) var next: UUID?
     private(set) var work: Task<Void, Never>?
     private(set) var observing = false
-    var canCancelObservation: Bool { observing && work != nil }
+    var canCancelObservation: Bool { !isRetired && observing && work != nil }
     private(set) var messageKey = "clipboard.files.ready"
     var onFeedback: ((String) -> Void)?
     var onPublished: ((ResourceSnapshot) -> Void)?
     var canClose: Bool { work == nil && pending.keys.allSatisfy { durable.contains($0) } }
-    init(port: any FileImportBatchPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardFilesReader) {
+    init(port: any FileImportBatchPort, library: LibraryID, commandBuffer: CoreCommandBuffer, reader: CoreClipboardFilesReader?,
+         observePublication: ((CoreClipboardFilePublicationStage) throws -> Void)? = nil) {
         self.port = port; self.library = library; buffer = commandBuffer; self.reader = reader
+        self.observePublication = observePublication
+    }
+    func retire() {
+        isRetired = true
+        reader?.retire()
+        onFeedback = nil; onPublished = nil
     }
     func replacePort(_ port: any FileImportBatchPort) throws {
+        try requireActive()
         guard canClose else { throw CoreClipboardFailure.busy }; self.port = port; verified = []
     }
     func observe(sample: Bool, command: CoreCommandSubmission? = nil) throws {
+        try requireActive()
+        guard let reader else { throw CoreClipboardFailure.unavailable }
         guard work == nil else { throw CoreClipboardFailure.busy }
         observing = true
         start(command: command) {
-            let value = try await (sample ? self.reader.sample() : self.reader.observe())
+            let value = try await (sample ? reader.sample() : reader.observe())
             try Task.checkCancellation()
+            try self.requireActive()
             guard value.input.reference.library == self.library else { throw CoreClipboardFailure.invalidTarget }
             self.observations.insert(value, at: 0); self.feedback("clipboard.files.observed"); return true
         }
@@ -57,6 +76,7 @@ import Observation
         if let command { buffer.acknowledge(command) }
     }
     func clearHistory() throws {
+        try requireActive()
         guard canClose else { throw CoreClipboardFailure.busy }
         observations = []; collectionDrafts = [:]; submittedCollectionDrafts = [:]
     }
@@ -66,7 +86,7 @@ import Observation
     }
 
     func editCollectionDraft(_ observation: UUID, title: String? = nil, mode: FileImportCollectionMode? = nil) {
-        guard observations.contains(where: { $0.input.observation == observation }) else { return }
+        guard !isRetired, observations.contains(where: { $0.input.observation == observation }) else { return }
         let previous = collectionDraft(observation)
         let next = CoreFileImportCollectionInput(title: title ?? previous.title, mode: mode ?? previous.mode)
         if next != previous { collectionDrafts[observation] = .init(input: next) }
@@ -74,6 +94,8 @@ import Observation
 
     @discardableResult func retain(_ observation: UUID, collection: CoreFileImportCollectionInput? = nil,
                                    command: CoreCommandSubmission? = nil) throws -> FileImportBatchRef {
+        try requireActive()
+        guard hasSource else { throw CoreClipboardFailure.unavailable }
         guard work == nil else { throw CoreClipboardFailure.busy }
         if let collection, let reference = continuingCollection(observation, input: collection, command: command) {
             try recover(reference, retry: true, command: command)
@@ -100,6 +122,7 @@ import Observation
         }?.key
     }
     func reload(more: Bool = false, command: CoreCommandSubmission? = nil) throws {
+        try requireActive()
         guard work == nil, !more || next != nil else { throw CoreClipboardFailure.busy }
         let cursor = more ? next : nil, port = port
         start(command: command) {
@@ -128,6 +151,7 @@ import Observation
         }
     }
     func recover(_ ref: FileImportBatchRef, retry: Bool, command: CoreCommandSubmission? = nil) throws {
+        try requireActive()
         guard work == nil, ref.library == library else { throw CoreClipboardFailure.busy }
         start(command: command) {
             let port = self.port
@@ -140,6 +164,7 @@ import Observation
         }
     }
     func published(_ ref: FileImportBatchRef, member: UUID) throws -> ContentVersionRef {
+        try requireActive()
         guard let row = rows.first(where: { $0.input.reference == ref }), let item = row.items.first(where: { $0.member.id == member }),
               confirmed[ref] == row.input, verified.contains(item.member.request.reference), let result = item.outcome else {
             throw CoreClipboardFailure.invalidTarget
@@ -148,6 +173,7 @@ import Observation
         guard Self.saved(result) else { throw CoreClipboardFailure.invalidTarget }; return item.member.resource.content.reference
     }
     func collectionToOpen(_ ref: FileImportBatchRef) throws -> ObjectRef {
+        try requireActive()
         guard let row = rows.first(where: { $0.input.reference == ref }),
               let collection = row.collection, confirmedCollections[ref] == collection.result, !collection.current.isDeleted else {
             throw CoreClipboardFailure.invalidTarget
@@ -182,13 +208,12 @@ import Observation
             }
             var preparation = try await Self.io { try port.prepareFileImportMember(ref, member: member.id, source: nil) }
             if case .needsSource = preparation {
-                let reader = reader
-                let source = try await Self.io { try reader.source(for: member) }; defer { source.close() }
-                preparation = try await Self.io { try port.prepareFileImportMember(ref, member: member.id, source: source) }
+                preparation = try await prepareFromSource(ref, member: member, port: port)
             }
             switch preparation {
             case .ready(let request):
                 guard request == member.request else { throw CoreClipboardFailure.invalidTarget }
+                try observePublication?(.beforeMember(member.id))
                 guard try consume(await Self.io { try port.publishFileImportMember(ref, member: member.id) }, member: member, batch: ref) else { return false }
             case .published(let result): guard try consume(result, member: member, batch: ref) else { return false }
             case .indeterminate(let returned):
@@ -209,6 +234,16 @@ import Observation
         feedback(row.input.collectionRequest == nil ? "clipboard.files.saved" : "clipboard.files.collectionSaved"); return true
     }
 
+    private func prepareFromSource(_ ref: FileImportBatchRef, member: FileImportMember,
+                                   port: any FileImportBatchPort) async throws -> FileImportMemberPreparation {
+        guard let reader else { return .needsSource }
+        do {
+            let source = try await Self.io { try reader.source(for: member) }
+            defer { source.close() }
+            return try await Self.io { try port.prepareFileImportMember(ref, member: member.id, source: source) }
+        } catch is CoreResourceSourceError { return .needsSource }
+    }
+
     private func confirmCollection(_ ref: FileImportBatchRef, request: LocalCollectionRequest, retry: Bool) async throws -> Bool {
         let port = port
         if try await readLatest(ref, from: port).collection != nil { return true }
@@ -216,6 +251,7 @@ import Observation
         switch try await Self.io({ try port.publishFileImportCollection(ref) }) {
         case .committed(let receipt), .alreadyCommitted(let receipt):
             guard receipt.request == request.reference else { throw CoreClipboardFailure.invalidTarget }
+            try observePublication?(.afterCollection(ref))
             let result = try CollectionStoredResult(request: request, baseline: nil, output: receipt.output, commitID: receipt.commit)
             guard try await readLatest(ref, from: port).collection?.result == result else { throw CoreClipboardFailure.invalidTarget }
             return true
@@ -319,13 +355,19 @@ import Observation
         }
     }
     private func start(command: CoreCommandSubmission?, body: @escaping @MainActor () async throws -> Bool) {
-        feedback("clipboard.files.processing")
         work = Task {
             defer { self.work = nil; self.observing = false }
-            do { if try await body(), let command { self.buffer.acknowledge(command) } }
+            do {
+                try self.requireActive()
+                if try await body(), !self.isRetired, let command { self.buffer.acknowledge(command) }
+            }
             catch is CancellationError { self.feedback("clipboard.files.cancelled") }
             catch { self.feedback("clipboard.files.uncertain") }
         }
+        feedback("clipboard.files.processing")
+    }
+    private func requireActive() throws {
+        guard !isRetired else { throw CoreClipboardFailure.unavailable }
     }
     private func feedback(_ key: String) { messageKey = key; onFeedback?(key) }
     private nonisolated static func io<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {

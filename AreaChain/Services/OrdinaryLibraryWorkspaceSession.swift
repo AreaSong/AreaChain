@@ -14,6 +14,23 @@ import Observation
     }
 }
 
+@MainActor struct OrdinaryClipboardFilesSource {
+    private let testSession: InteractiveQASessionDescriptor
+    let boardName: String
+    var observePublication: ((CoreClipboardFilePublicationStage) throws -> Void)?
+
+    init(testSession: InteractiveQASessionDescriptor) throws {
+        try testSession.requireTestingTemporary()
+        self.testSession = testSession
+        boardName = testSession.bundleIdentifier + ".clipboard.files." + testSession.sessionID.uuidString
+    }
+
+    func reader(library: LibraryID) throws -> CoreClipboardFilesReader {
+        try testSession.requireTestingTemporary()
+        return try .init(name: boardName, sourceReader: .init(root: testSession.resourceSources()), library: library)
+    }
+}
+
 @MainActor struct OrdinaryDeliveryTargets {
     private let files: CoreResourceDeliveryFiles
     let pasteboard: CoreResourceDeliveryPasteboard
@@ -55,6 +72,7 @@ import Observation
     private let deliveryTargets: OrdinaryDeliveryTargets?
     private let ocrOutput: CoreResourceDeliveryPasteboard?
     private let clipboardSource: OrdinaryClipboardSource?
+    private let clipboardFilesSource: OrdinaryClipboardFilesSource?
     private let resourceSourceReader: CoreResourceSourceReader?
     private let closeStore: (TemporaryTaskStore) throws -> Void
     private var closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
@@ -72,10 +90,12 @@ import Observation
     var registry: ActionRegistry { workspace?.registry ?? closedRegistry }
 
     init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
-         clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
+         clipboardSource: OrdinaryClipboardSource? = nil, clipboardFilesSource: OrdinaryClipboardFilesSource? = nil,
+         ocrOutput: CoreResourceDeliveryPasteboard? = nil,
          deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
          closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
+        self.clipboardFilesSource = clipboardFilesSource
         self.closeStore = closeStore
         self.ocrOutput = ocrOutput
         self.deliveryTargets = deliveryTargets
@@ -158,7 +178,8 @@ import Observation
                     let assembly = try CoreWorkspaceAssembly(port: opened.store, library: opened.library,
                         navigation: navigation, commandBuffer: buffer)
                     let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
-                    let clipboard = self.clipboardSource?.connect(store: opened.store, library: opened.library, buffer: buffer)
+                    let files = try self.makeClipboardFiles(store: opened.store, library: opened.library, buffer: buffer)
+                    let clipboard = try self.makeClipboard(store: opened.store, library: opened.library, buffer: buffer, hasFiles: files != nil)
                     let images = CoreImageEditSession(resources: opened.store, library: opened.library, commandBuffer: buffer,
                         publications: .init(port: opened.store), draftPersistence: .init(port: opened.store))
                     let ocr = CoreOCRSession(port: opened.store, resources: opened.store, library: opened.library, commandBuffer: buffer,
@@ -175,6 +196,7 @@ import Observation
                             clipboard: clipboard, decoder: { try CoreClipboardRichDecoder.decode(bytes: $0, mediaType: $1) }))
                     }
                     workspace.installCollections(.init(port: opened.store, library: opened.library, commandBuffer: buffer))
+                    if let files { workspace.installClipboardFiles(files) }
                     try workspace.tasks.refresh()
                     guard workspace.records.refresh(), resources.refresh() else { throw CoreContentFailure.invalidTarget }
                     workspace.registry.register(StandardActionCatalog.ordinaryLibraryActions([.close], workspace: self))
@@ -187,6 +209,27 @@ import Observation
                 _ = self.feedback(true, create ? "library.created" : "library.opened")
             } catch { _ = self.feedback(false, self.message(for: error)) }
         }
+    }
+
+    private func makeClipboardFiles(store: TemporaryTaskStore, library: LibraryID, buffer: CoreCommandBuffer) throws -> CoreClipboardFilesSession? {
+        let reader = try clipboardFilesSource?.reader(library: library)
+        if reader == nil, try store.listFileImportBatches(limit: 1).items.isEmpty { return nil }
+        return .init(port: store, library: library, commandBuffer: buffer, reader: reader,
+            observePublication: clipboardFilesSource?.observePublication)
+    }
+
+    private func makeClipboard(store: TemporaryTaskStore, library: LibraryID, buffer: CoreCommandBuffer,
+                               hasFiles: Bool) throws -> CoreClipboardSession? {
+        if let clipboardSource { return clipboardSource.connect(store: store, library: library, buffer: buffer) }
+        if !hasFiles, try !hasClipboardHistory(in: store) { return nil }
+        return .init(port: store, library: library, commandBuffer: buffer, reader: nil,
+            records: .init(port: store, library: library, commandBuffer: buffer))
+    }
+
+    private func hasClipboardHistory(in store: TemporaryTaskStore) throws -> Bool {
+        if try !store.listClipboardRetentions(limit: 1).items.isEmpty { return true }
+        if try !store.listClipboardRecords(limit: 1).items.isEmpty { return true }
+        return try !store.listClipboardRich(limit: 1).items.isEmpty
     }
 
     private func registerClosedActions() {

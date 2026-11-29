@@ -599,11 +599,11 @@ AreaChain/
 
 ### 多文件有序导入与原资源事实
 
-[FileImportBatchPort](../Packages/AreaChainCore/Sources/ApplicationCore/FileImportBatchPort.swift) 保存冻结观察、读取时间与有序成员的完整Resource创建请求；相对来源路径/stat身份只是可信根内重开校验，不是授权。schema12 引入的 file_import_batches 在当前 schema24 继续保存 canonical header，file_import_members只作有序/身份/目标索引，完整准入逐字段互核。成功进度直接从原Resource requests/完整receipt投影，不另存易漂移计数。resource_outputs的fileImport purpose确认原stage，同原LocalRequestLedger/IMMEDIATE前后审计发布；前项未成时后项以及直接Resource stage/commit不能绕过，跨kind/request/目标及反向canonical冲突拒绝，Resource发布后的同类型新版本编辑保留。
+[FileImportBatchPort](../Packages/AreaChainCore/Sources/ApplicationCore/FileImportBatchPort.swift) 保存冻结观察、读取时间与有序成员的完整Resource创建请求；相对来源路径/stat身份只是可信根内重开校验，不是授权。schema12 引入的 file_import_batches 继续保存 canonical header，file_import_members只作有序/身份/目标索引，完整准入逐字段互核。成功进度直接从原Resource requests/完整receipt投影，不另存易漂移计数。resource_outputs的fileImport purpose确认原stage，同原LocalRequestLedger/IMMEDIATE前后审计发布；前项未成时后项以及直接Resource stage/commit不能绕过，跨kind/request/目标及反向canonical冲突拒绝，Resource发布后的同类型新版本编辑保留。
 
 [ResourceByteStore](../Packages/AreaChainCore/Sources/LocalData/ResourceByteStore.swift) 对冻结批次在blob/sidecar关联之前比完整expected content（digest/0byte/filename/media/capture）；坏首次stage拒后正确源仍可保存，先有不兼容stage时不接纳新batch header。兼容或已确认stage恢复沿受管字节，不重读新source。bytes和SQLite不宣称跨介质原子；partial保已成、停后续，unknown按原完整header/request resolve，正常重开只续未完成。精确a6cf9dd旧11非空合成库拒绝保main/WAL/managed，不真实迁移。
 
-[CoreClipboardFilesReader](../AreaChain/Services/CoreClipboardFilesReader.swift) 只读自身 QA 命名板文件 URL，先核授权根与原 URL 组件，再逐源流式计算摘要并及时关闭。[CoreClipboardFilesSession](../AreaChain/Services/CoreClipboardFilesSession.swift) 从原批次读取进度，只有原请求仍需来源时才重开文件。初始观察可取消，取消不撤销耐久批次。默认导入保持读取顺序，逐文件建立独立资源。清历史丢弃观察和未提交表单，保留正式内容与耐久批次。
+[CoreClipboardFilesReader](../AreaChain/Services/CoreClipboardFilesReader.swift) 只读自身 QA 命名板文件 URL，先核授权根与原 URL 组件，再逐源流式计算摘要并及时关闭。[CoreClipboardFilesSession](../AreaChain/Services/CoreClipboardFilesSession.swift) 从原批次读取进度，只有原请求仍需来源时才重开文件。初始观察可取消，取消不撤销耐久批次。默认导入保持读取顺序，逐文件建立独立资源。清历史丢弃观察和未提交表单，保留正式内容与耐久批次。普通候选用测试描述书提供固定非链接来源子目录并在原普通槽内写入。只装文件来源时没有普通剪贴板观察动作。撤去来源后能发现已有耐久批次，继续已准备成员。成员仍需原文件时停止，并保留已发布资源。成功关闭资料库后退役此前的来源和动作。
 
 #### 显式导入并建集合
 

@@ -9,6 +9,12 @@ enum CoreClipboardOperation: String, CaseIterable {
     case recordRetry = "record-retry", recordOpen = "record-open"
     case sampleOriginal = "sample-original", observeOriginal = "observe-original", retainOriginal = "retain-original"
     var id: String { "clipboard." + rawValue }
+    var needsObservationSource: Bool {
+        switch self {
+        case .sample, .observe, .retain, .sampleText, .observeText, .retainRecord, .sampleOriginal, .observeOriginal, .retainOriginal: true
+        case .clear, .list, .more, .resolve, .retry, .open, .recordList, .recordMore, .recordResolve, .recordRetry, .recordOpen: false
+        }
+    }
     var chinese: String {
         switch self {
         case .sampleOriginal: "原格式示例"
@@ -154,7 +160,8 @@ struct CoreClipboardActionInput {
 }
 extension StandardActionCatalog {
     static func coreClipboardActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreClipboardOperation.allCases.map { CoreClipboardAction($0, workspace: workspace) }
+        CoreClipboardOperation.allCases.filter { !$0.needsObservationSource || workspace.clipboard?.hasObservationSource == true }
+            .map { CoreClipboardAction($0, workspace: workspace) }
     }
 }
 extension CoreWorkspaceSession {

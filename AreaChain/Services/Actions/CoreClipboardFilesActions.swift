@@ -9,6 +9,12 @@ enum CoreClipboardFilesOperation: String, CaseIterable {
     case resolve = "file-resolve", retry = "file-retry", open = "file-open"
     case collect = "import-and-collect", openCollection = "file-open-collection"
     var id: String { "clipboard." + rawValue }
+    var needsSource: Bool {
+        switch self {
+        case .cancel, .sample, .observe, .retain, .collect: true
+        case .list, .more, .resolve, .retry, .open, .openCollection: false
+        }
+    }
     var chinese: String {
         switch self {
         case .cancel: "停止读取"
@@ -58,7 +64,8 @@ struct CoreClipboardFilesActionInput {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreClipboardFilesActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let clipboard = workspace.clipboard, let files = clipboard.files else {
+        guard let workspace, let clipboard = workspace.clipboard, !clipboard.isRetired,
+              let files = clipboard.files, !files.isRetired, workspace.registry.action(for: id) === self else {
             return .init(success: false, messageKey: "clipboard.files.stopped")
         }
         do {
@@ -97,7 +104,7 @@ struct CoreClipboardFilesActionInput {
         catch { return .init(success: false, messageKey: "clipboard.files.stopped") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw CoreClipboardFailure.unavailable }
+        guard let workspace, step.registration == registration else { throw CoreClipboardFailure.unavailable }
         var input = CoreClipboardFilesActionInput()
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreClipboardFailure.invalidTarget }
@@ -129,9 +136,10 @@ struct CoreClipboardFilesActionInput {
 }
 extension CoreWorkspaceSession {
     func installClipboardFiles(_ files: CoreClipboardFilesSession) {
-        clipboard?.files = files
+        guard let clipboard, clipboard.files == nil else { return }
+        clipboard.files = files
         let operations = CoreClipboardFilesOperation.allCases.filter {
-            collections != nil || ($0 != .collect && $0 != .openCollection)
+            (!$0.needsSource || files.hasSource) && (collections != nil || ($0 != .collect && $0 != .openCollection))
         }
         registry.register(operations.map { CoreClipboardFilesAction($0, workspace: self) })
         files.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }

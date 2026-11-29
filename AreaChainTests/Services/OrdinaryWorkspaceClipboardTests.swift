@@ -135,6 +135,21 @@ struct OrdinaryWorkspaceClipboardTests {
         try await verifyRich(.rtf, bytes: Data(#"{\rtf1\ansi Local RTF body}"#.utf8), source: f, workspace: workspace, rich: rich)
         #expect(workspace.records.items.count == 2 && resources.items.count == 3)
         #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host.session))
+
+        let withoutInput = f.disk.makeSession(withSource: false)
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: withoutInput)); await withoutInput.work?.value
+        let reopened = try #require(withoutInput.workspace), archived = try #require(reopened.clipboard)
+        let conversions = try #require(archived.rich)
+        #expect(!archived.hasObservationSource && archived.files == nil)
+        #expect(reopened.registry.action(for: "clipboard.convert") == nil)
+        #expect(!reopened.invokeClipboard(.list)); await archived.work?.value
+        #expect(archived.retentions.contains { $0.input.reference == original.input.reference })
+        #expect(!reopened.invokeRich(.list)); await conversions.work?.value
+        #expect(conversions.rows.count == 2)
+        let proposal = try #require(conversions.rows.first?.proposal.reference)
+        #expect(!reopened.invokeRich(.resolve, input: .init(request: proposal))); await conversions.work?.value
+        #expect(conversions.verified.contains(proposal))
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: withoutInput))
     }
 
     private func verifyRich(
