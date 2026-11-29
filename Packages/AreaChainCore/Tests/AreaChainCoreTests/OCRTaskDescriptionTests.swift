@@ -53,6 +53,8 @@ final class OCRTaskDescriptionTests: XCTestCase {
         XCTAssertEqual(try occurrenceCount(store), 0)
         XCTAssertEqual(try store.resolveOCRTaskDescription(job: jobRef, request: append.reference), .alreadyCommitted(receipt))
         XCTAssertEqual(try store.readTaskDefinitionContent(.definition(object)), redone)
+        XCTAssertEqual(try store.readLocation(.fixed(saved.document.version), position: .object).object.document, saved.document)
+        XCTAssertEqual(try store.readLocation(.fixed(initial.document.version), position: .object).object.document, initial.document)
     }
 
     func testBindingRejectsMismatchedPageTextFixedSourceAndDefinitionRevision() throws {

@@ -106,8 +106,12 @@ struct CoreRecordWorkspaceTests {
         #expect(relation.id != storedRelation.id)
         #expect(throws: (any Error).self) { try fixture.store.readLocation(.current(stored.metadata.reference.object), position: .block(.fresh())) }
         let mutation = try CoreTaskRequests.mutation(.edit, fields: ["title": task.definition.title, "body": "new"], item: task, library: fixture.library)
-        _ = try fixture.store.commit(.init(reference: fixture.request(), mutation: mutation))
-        #expect(throws: (any Error).self) { try fixture.store.readLocation(.fixed(task.document.version), position: .object) }
+        let result = try fixture.store.commit(.init(reference: fixture.request(), mutation: mutation))
+        guard case .committed(let receipt) = result else { Issue.record("应提交较新的正文"); return }
+        #expect(try fixture.store.readLocation(replaced.target, position: .object).object.document == task.document)
+        let current = try fixture.store.readLocation(.current(task.definition.reference.object), position: .object)
+        #expect(current.object.document == receipt.output.document && current.object.document != task.document)
+        #expect(try fixture.store.readBacklinks(to: task.definition.reference.object) == [replaced])
     }
 
     @Test func recordMetadataUsesPreparedDayAndCreationTimeAndNoChangeKeepsModificationTime() throws {

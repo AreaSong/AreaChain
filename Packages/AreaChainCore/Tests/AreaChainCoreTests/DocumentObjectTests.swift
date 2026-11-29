@@ -54,7 +54,11 @@ final class DocumentObjectTests: XCTestCase {
         XCTAssertEqual(try store.readLocation(fixed, position: position).object.document, original.document)
         let changed = try RecordPersistenceExamples.output(store.commitRecord(RecordPersistenceExamples.operation(.edit(
             RecordPersistenceExamples.edit(original, edits: [.remove(table.id)])))))
-        XCTAssertThrowsError(try store.readLocation(fixed, position: .object)) { XCTAssertEqual($0 as? DocumentObjectReadError, .versionUnavailable) }
+        XCTAssertEqual(try store.readLocation(fixed, position: position).object.document, original.document)
+        let unknown = ContentReference.fixed(.init(object: fixed.object, contentRevision: .fresh()))
+        XCTAssertThrowsError(try store.readLocation(unknown, position: .object)) {
+            XCTAssertEqual($0 as? DocumentObjectReadError, .versionUnavailable)
+        }
         XCTAssertThrowsError(try store.readLocation(.current(changed.metadata.reference.object), position: position)) {
             XCTAssertEqual($0 as? DocumentObjectReadError, .missingLocation)
         }

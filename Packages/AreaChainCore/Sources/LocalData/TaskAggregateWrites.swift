@@ -34,14 +34,15 @@ extension TemporaryTaskStore {
     }
 
     func insertTaskDocument(_ document: ContentDocument, in db: Database) throws {
-        try validateNewRecordReferences(from: nil, to: document, in: db)
+        try validateNewDocumentReferences(from: nil, to: document, in: db)
         let task = document.owner.object
+        let payload = try TaskSnapshotCoding.encodeCanonicalDocument(document)
         try db.execute(sql: """
             INSERT INTO documents(library, object, kind, object_kind, task, revision, payload)
             VALUES (?, ?, 'taskDescription', 'task', ?, ?, ?)
             """, arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, task.object.rawValue.uuidString,
-                              document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
-        try reserveDocument(document, in: db)
+                              document.revision.rawValue.uuidString, payload])
+        try ContentRevisionHistory.reserve(document, payload: payload, in: db)
     }
 
     private func updateAggregate(_ snapshot: TaskAggregateSnapshot, baseline: TaskAggregateSnapshot, in db: Database) throws {
@@ -61,12 +62,13 @@ extension TemporaryTaskStore {
             try reserveDefinition(snapshot.definition, in: db)
         }
         if snapshot.document.revision != baseline.document.revision {
-            try validateNewRecordReferences(from: baseline.document, to: snapshot.document, in: db)
+            try validateNewDocumentReferences(from: baseline.document, to: snapshot.document, in: db)
+            let payload = try TaskSnapshotCoding.encodeCanonicalDocument(snapshot.document)
             try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
-                arguments: [snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document),
+                arguments: [snapshot.document.revision.rawValue.uuidString, payload,
                             task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.document.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
-            try reserveDocument(snapshot.document, in: db)
+            try ContentRevisionHistory.reserve(snapshot.document, payload: payload, in: db)
         }
     }
 
@@ -78,9 +80,5 @@ extension TemporaryTaskStore {
     func reserveDefinition(_ definition: TaskDefinition, in db: Database) throws {
         try ContentRevisionHistory.reserve(.definition, object: definition.reference.object,
             revision: definition.reference.revision.rawValue.uuidString, in: db)
-    }
-
-    func reserveDocument(_ document: ContentDocument, in db: Database) throws {
-        try ContentRevisionHistory.reserve(.document, object: document.owner.object, revision: document.revision.rawValue.uuidString, in: db)
     }
 }

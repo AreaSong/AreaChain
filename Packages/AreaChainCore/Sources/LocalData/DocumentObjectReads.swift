@@ -44,10 +44,14 @@ extension TemporaryTaskStore {
 
     func locatedDocument(_ target: ContentReference, position: BodyLocation.Position, in db: Database) throws -> LocatedDocumentSnapshot {
         try validate(target.object)
-        guard let object = try objectDocument(target.object, in: db) else { throw DocumentObjectReadError.missingObject }
-        if case .fixed(let version) = target, version.contentRevision != object.document.revision {
-            throw DocumentObjectReadError.versionUnavailable
-        }
+        guard let current = try objectDocument(target.object, in: db) else { throw DocumentObjectReadError.missingObject }
+        let object: ObjectDocumentSnapshot
+        if case .fixed(let version) = target {
+            guard let document = try ContentRevisionHistory.document(version, owner: current.owner, in: db) else {
+                throw DocumentObjectReadError.versionUnavailable
+            }
+            object = .init(owner: current.owner, title: current.title, document: document)
+        } else { object = current }
         let location = BodyLocation(owner: target.object, position: position)
         guard object.document.contains(location) else { throw DocumentObjectReadError.missingLocation }
         return .init(object: object, location: location)

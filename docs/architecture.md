@@ -128,9 +128,11 @@ UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时
 
 [RecordPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 提供真实记录创建/编辑、同读事务列表/详情/目标查询、commitRecord/resolveRecord；当前 schema24 沿用记录单元schema4的同一 IMMEDIATE 事务写对象根、records 元数据、ContentDocument 与统一请求结果。编辑校验元数据及正文双修订，失败不发布半份状态；COMMIT 不确定沿原身份核对。GRDB 的 createDocument(record)/applyDocument(record) 均 metadataRequired 拒绝，不能绕开元数据修订/修改时刻/请求身份；旧测试与 Probe 用显式合成元数据迁到聚合入口，CoreData2保留旧正文能力但不冒充新记录端口。已有 schema3 先只读拒绝，保留主库/WAL/逻辑内容，不清空或迁移真实库；所有新表/编码进入完整准入与受控资格边界。
 
-正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
+正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文。schema37 的 fixed 在当前对象可读时按库、对象和修订读取已发行的不可变正文，缺少对应版本时返回 versionUnavailable。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
 
-在普通记录生命周期中，[RecordRecyclingPort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 单独提供已回收记录和带作用范围的游标读取。回收、恢复仍为 `commitRecord` 的新变体。schema36 的活动投影校验回收列与元数据一致。写入使用所见元数据修订，保留正文版本、创建时间、引用和原关系。普通名称/日期/搜索/反链和引用选择只读活动记录。显式回收只读预览保留原正文，但不会提供编辑资格。固定记录引用只有当前正文版本可用，新增或改向时在事务内复核；已经存在的关系可在目标不可读时保留，资源的独立固定版本不受此规则影响。详见[记录回收与恢复](redesign.md#普通记录的回收与恢复)。
+在普通记录生命周期中，[RecordRecyclingPort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 单独提供已回收记录和带作用范围的游标读取。回收、恢复仍为 `commitRecord` 的新变体。schema36 的活动投影校验回收列与元数据一致。写入使用所见元数据修订，保留正文版本、创建时间、引用和原关系。普通名称/日期/搜索/反链和引用选择只读活动记录。显式回收只读预览保留原正文，但不会提供编辑资格。固定记录引用新增或改向时在事务内复核目标仍活动、所选已发行版本仍可读；已经存在的关系可在目标不可读时保留，资源的独立固定版本不受此规则影响。详见[记录回收与恢复](redesign.md#普通记录的回收与恢复)。
+
+schema37 在 [ContentRevisionHistory](../Packages/AreaChainCore/Sources/LocalData/ContentRevisionHistory.swift) 的正文修订行保存确定编码的正文。当前表和修订行共用本次事务的一份编码；原请求格式不变。准入解码全部历史正文并核对所有者、种类、版本及确定编码。普通读取对当前正文及原请求按键和字节核对，选中的固定正文按精确键重新解码。底层直接写入没有独立的全文请求回执，结构校验无法证明这类历史正文未被重新编码后改写。从原固定版本定位块和表格格，标题及反链仍取当前对象。详见[事项和记录的固定正文版本](redesign.md#事项和记录的固定正文版本)。
 
 ### 基础表格 CSV 交换
 
@@ -336,7 +338,7 @@ schema17 新增集合恢复请求的持久编码，表结构沿用。schema16 �
 
 普通事项完成和重开沿同一历史处理。schema23 起业务候选与回执区分集合和具体事项执行。恢复在原事项事务内追加 format 4 状态恢复事实，写入前核对全库历史头、原请求与当前物理执行，以及完整未改字段。新事实携带当次操作时间与原有效完成事实，包括未知发生时间，原事实保留。有效完成时间由领域投影读取，普通新完成仍生成新的时间。当前执行含恢复事实时，读取核对其位置、内容和已提交恢复回执。普通任务提交、旧候选及只读查询均无权创建此类恢复。管道的原搜索条件保存在原请求的既有历史中。
 
-schema24 的普通事项说明与记录编辑撤销从原请求提取完整前像和结果。历史补偿以原对象和当前元数据、正文修订校验，写入新的 Task format 5 或 Record format 2 请求。已实际发布的元数据及正文修订登记在同库身份索引。只有核对过的历史补偿建立各字段修订到逻辑端点的映射。编辑恢复保留原结构身份，事项执行及其持续追加的事实保持当前值。记录的标题、归属日与正文一起恢复，保留创建时间并更新修改时刻。重新引入的引用在写入事务内核对目标及版本元数据，自身固定引用按新正文版本判定。受管字节沿原打开入口检查，实际缺失时反馈。原固定选择保持，反链根据当前正文关系读取。
+schema24 的普通事项说明与记录编辑撤销从原请求提取完整前像和结果。历史补偿以原对象和当前元数据、正文修订校验，写入新的 Task format 5 或 Record format 2 请求。已实际发布的元数据及正文修订登记在同库身份索引。只有核对过的历史补偿建立各字段修订到逻辑端点的映射。编辑恢复保留原结构身份，事项执行及其持续追加的事实保持当前值。记录的标题、归属日与正文一起恢复，保留创建时间并更新修改时刻。重新引入的引用在写入事务内核对目标及版本元数据，自身固定引用可绑定已发行的同对象旧版，或同一提交实际发行的最终新版。受管字节沿原打开入口检查，实际缺失时反馈。原固定选择保持，反链根据当前正文关系读取。
 
 ### Core 命令管道
 

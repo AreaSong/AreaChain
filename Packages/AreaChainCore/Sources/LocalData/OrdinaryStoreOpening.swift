@@ -109,7 +109,7 @@ enum OrdinaryStoreOpening {
                 try db.inTransaction(.immediate) {
                     try files.verify()
                     if seed { try TaskStoreSchema.prepare(db, scope: scope) }
-                    else { try TaskStoreSchema.validateExisting(db, scope: scope) }
+                    else { try TaskStoreSchema.validateAdmission(db, scope: scope) }
                     try TaskStoreRowValidation.validateCurrent(db, scope: scope)
                     try files.verify()
                     audit.didInitialAudit()
@@ -144,7 +144,7 @@ enum OrdinaryStoreOpening {
     }
 
     private static func validateContents(_ db: Database, scope: LibraryScope) throws {
-        try TaskStoreSchema.validateExisting(db, scope: scope)
+        try TaskStoreSchema.validateAdmission(db, scope: scope)
         try TaskStoreRowValidation.validateCurrent(db, scope: scope)
     }
 }

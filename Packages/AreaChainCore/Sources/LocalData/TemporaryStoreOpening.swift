@@ -30,7 +30,7 @@ enum TemporaryStoreOpening {
                 }
                 let probe = try DatabaseQueue(path: url.path, configuration: readOnly)
                 defer { try? probe.close() }
-                try probe.read { try TaskStoreSchema.validateExisting($0, scope: scope) }
+                try probe.read { try TaskStoreSchema.validateAdmission($0, scope: scope) }
                 admissionAudits += 1
                 guard try probe.read({ try String.fetchOne($0, sql: "PRAGMA journal_mode") }) == journal.rawValue else {
                     throw TaskPersistenceError.unsupportedStore

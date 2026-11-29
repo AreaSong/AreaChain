@@ -140,6 +140,36 @@ struct CoreReferencePickerState: Identifiable {
 }
 
 extension CoreWorkspaceSession {
+    func chooseReference(_ object: ObjectRef, fixed: Bool, expected: ContentVersionRef? = nil, ticket: CoreReferencePickerTicket? = nil) {
+        guard ticket?.matches(self) ?? true, let picker = referencePicker, let editor = editor(picker.editorID) else { return }
+        if let context = picker.tableImport { chooseTableCSV(object, editor: editor, context: context); return }
+        do {
+            let target: ContentReference
+            if let resource = try? resources?.readTarget(.reference(object)) {
+                target = fixed ? .fixed(resource.content.reference) : .current(object)
+                rememberReferenceTitle(resource.metadata.name, for: object)
+            } else if let value = try? currentBookmark(object) {
+                target = try bookmarkReference(object, fixed: fixed)
+                rememberReferenceTitle(value.displayTitle, for: object)
+            } else if fixed, let expected {
+                guard expected.object == object else { throw DocumentObjectReadError.versionUnavailable }
+                let value = try objects.readLocation(.fixed(expected), position: .object)
+                guard value.object.document.version == expected else { throw DocumentObjectReadError.versionUnavailable }
+                target = .fixed(expected)
+                rememberReferenceTitle(value.object.title, for: object)
+            } else {
+                guard let value = try objects.readObjectDocument(object) else { throw DocumentObjectReadError.missingObject }
+                target = fixed ? .fixed(value.document.version) : .current(object)
+                rememberReferenceTitle(value.title, for: object)
+            }
+            guard ticket?.matches(self) ?? true else { return }
+            let applied: Bool
+            if let block = picker.replacing { applied = applyDocument(.replaceReference(block, target), editor: editor) }
+            else { applied = applyDocument(.insertReference(target, before: nil), editor: editor) }
+            if applied { referencePicker = nil }
+        } catch { tasks.reportFeedback("content.reference.unavailable") }
+    }
+
     func dismissReferencePicker(_ id: UUID) {
         if referencePicker?.id == id { referencePicker = nil }
     }

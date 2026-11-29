@@ -77,7 +77,7 @@ final class RecordLifecyclePersistenceTests: XCTestCase {
         XCTAssertEqual(try first.readRecord(object), current)
     }
 
-    func testNewFixedReferenceRequiresAVersionStillReadableAtCommit() throws {
+    func testNewFixedReferenceKeepsAnIssuedVersionAcrossConcurrentEditButRejectsUnknownAndRecycledTargets() throws {
         let fixture = try TaskStoreExamples(), first = try fixture.open(), second = try fixture.open()
         defer { try? first.close(); try? second.close() }
         let target = try seed(first, 0, "Fixed target")
@@ -87,19 +87,23 @@ final class RecordLifecyclePersistenceTests: XCTestCase {
         let edit = try RecordPersistenceExamples.edit(target, title: target.metadata.title,
             edits: [.replaceText(target.document.blocks[0].id, "New target body")])
         let versionTwo = try RecordPersistenceExamples.output(second.commitRecord(RecordPersistenceExamples.operation(.edit(edit))))
-        let stale = try linkRequest(other, .fixed(target.document.version))
-        XCTAssertEqual(try first.commitRecord(stale), .rejected(.referenceUnavailable))
-        XCTAssertNil(try first.resolveRecord(stale.reference))
-        XCTAssertEqual(try second.readRecord(other.metadata.reference.object), other)
+        let stable = try link(first, source: other, target: .fixed(target.document.version))
+        XCTAssertEqual(stable.document.relations.first?.target, .fixed(target.document.version))
+        let unknown = ContentVersionRef(object: target.document.version.object, contentRevision: .fresh())
+        let notIssued = try linkRequest(stable, .fixed(unknown))
+        XCTAssertEqual(try first.commitRecord(notIssued), .rejected(.referenceUnavailable))
+        XCTAssertNil(try first.resolveRecord(notIssued.reference))
+        XCTAssertEqual(try second.readRecord(other.metadata.reference.object), stable)
         let rename = try RecordPersistenceExamples.edit(existing, title: "Renamed", modified: 25)
         let renamed = try RecordPersistenceExamples.output(first.commitRecord(RecordPersistenceExamples.operation(.edit(rename))))
         XCTAssertEqual(renamed.document, existing.document)
-        _ = try link(first, source: other, target: .fixed(versionTwo.document.version))
         _ = try second.commitRecord(lifecycle(versionTwo, true, at: 35))
         let unavailable = try seed(first, 3, "Source for unavailable target")
         let newCurrent = try linkRequest(unavailable, .current(target.metadata.reference.object))
         XCTAssertEqual(try first.commitRecord(newCurrent), .rejected(.referenceUnavailable))
         XCTAssertNil(try first.resolveRecord(newCurrent.reference))
+        let oldFixed = try linkRequest(unavailable, .fixed(target.document.version))
+        XCTAssertEqual(try first.commitRecord(oldFixed), .rejected(.referenceUnavailable))
         XCTAssertEqual(try second.readRecord(unavailable.metadata.reference.object), unavailable)
     }
 
@@ -181,7 +185,8 @@ final class RecordLifecyclePersistenceTests: XCTestCase {
     }
 
     private func linkRequest(_ source: RecordAggregateSnapshot, _ target: ContentReference) throws -> LocalRecordRequest {
-        let block = try DocumentExamples.reference(4, occurrence: 5, target: target, owner: source.metadata.reference.object)
+        let index = source.document.blocks.count + 4
+        let block = try DocumentExamples.reference(index, occurrence: index, target: target, owner: source.metadata.reference.object)
         return RecordPersistenceExamples.operation(.edit(try RecordPersistenceExamples.edit(
             source, title: source.metadata.title, edits: [.insert(block, before: nil)])))
     }

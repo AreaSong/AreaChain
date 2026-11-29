@@ -119,6 +119,7 @@ struct CoreDocumentEditor: View {
                 Button { actions.openReference(relation) } label: {
                     Label(actions.referenceTitle(relation), systemImage: "link")
                 }
+                .accessibilityIdentifier("content.reference.open." + block.id.rawValue.uuidString)
                 Spacer()
                 if !readOnly { Button("content.reference.change") { actions.changeReference(block.id) } }
             }

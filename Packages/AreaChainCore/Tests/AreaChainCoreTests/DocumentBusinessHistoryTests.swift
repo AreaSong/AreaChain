@@ -43,9 +43,9 @@ final class DocumentBusinessHistoryTests: XCTestCase {
         XCTAssertTrue(try store.readBacklinks(to: resource.object).isEmpty)
         XCTAssertEqual(try store.commitBusinessHistory(undoRecord), try store.resolveBusinessHistory(undoRecord.reference))
         XCTAssertEqual(try store.resolveRecord(undoRecord.reference), .rejected(.requestIdentityMismatch))
-        XCTAssertThrowsError(try store.readContentObject(.fixed(record.document.version), position: .object)) {
-            XCTAssertEqual($0 as? DocumentObjectReadError, .versionUnavailable)
-        }
+        XCTAssertEqual(try store.readLocation(.fixed(record.document.version), position: .object).object.document, record.document)
+        XCTAssertEqual(try store.readLocation(.fixed(prior.document.version), position: .object).object.document, prior.document)
+        XCTAssertEqual(try store.readLocation(.current(record.metadata.reference.object), position: .object).object.document, redone.document)
     }
 
     func testEarlierDescriptionUndoPreservesExecutionFactsAppendedByUndoingCompletion() throws {
@@ -65,34 +65,51 @@ final class DocumentBusinessHistoryTests: XCTestCase {
         XCTAssertEqual(redone.occurrence, pending.occurrence)
     }
 
-    func testRecycledBookmarkAndUnavailableFinalSelfVersionStopBeforeWriting() throws {
-        for selfFixed in [false, true] {
-            let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
-            let object = DomainExamples.numberedObject(80), initialRevision = ContentRevision.fresh()
-            let target: ContentReference = selfFixed ? .fixed(.init(object: object, contentRevision: initialRevision)) :
-                .current(try recycleBookmark(store))
-            let reference = try referenceBlock(owner: object, target: target, kind: .object)
-            let record = try seedRecord(store, object: object, blocks: [DocumentExamples.paragraph(0, "Retained body"), reference],
-                revision: initialRevision)
-            if selfFixed { XCTAssertNoThrow(try store.readContentObject(target, position: .object)) }
-            let changed = try editRecord(record, title: nil, day: record.metadata.day, edits: [.remove(reference.id)], in: store)
-            let before = try store.readBusinessHistory(), candidate = try command(.undo, store)
-            if selfFixed { try assertSelfReferenceChecksTheFinalVersion(changed.document, in: store) }
-            XCTAssertEqual(try store.commitBusinessHistory(candidate), .rejected(.referenceUnavailable))
-            XCTAssertEqual(try store.readRecord(object), changed)
-            XCTAssertEqual(try store.readBusinessHistory(), before)
-            XCTAssertNil(try store.resolveBusinessHistory(candidate.reference))
-        }
+    func testRecycledBookmarkStopsUndoBeforeWriting() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let object = DomainExamples.numberedObject(80)
+        let target = ContentReference.current(try recycleBookmark(store))
+        let block = try referenceBlock(owner: object, target: target, kind: .object)
+        let record = try seedRecord(store, object: object, blocks: [DocumentExamples.paragraph(0, "Retained body"), block])
+        let changed = try editRecord(record, title: nil, day: record.metadata.day, edits: [.remove(block.id)], in: store)
+        let before = try store.readBusinessHistory(), candidate = try command(.undo, store)
+        XCTAssertEqual(try store.commitBusinessHistory(candidate), .rejected(.referenceUnavailable))
+        XCTAssertEqual(try store.readRecord(object), changed)
+        XCTAssertEqual(try store.readBusinessHistory(), before)
+        XCTAssertNil(try store.resolveBusinessHistory(candidate.reference))
     }
 
-    private func assertSelfReferenceChecksTheFinalVersion(_ current: ContentDocument, in store: TemporaryTaskStore) throws {
-        let fixed = ContentReference.fixed(current.version)
-        XCTAssertNoThrow(try store.readContentObject(fixed, position: .object))
-        let reference = try referenceBlock(owner: current.owner.object, target: fixed, kind: .object)
-        let result = try ContentDocument(owner: current.owner, revision: .fresh(), blocks: current.blocks + [reference])
-        XCTAssertThrowsError(try store.queue.read { db in
-            try store.validateRestoredReferences(from: current, to: result, in: db)
-        }) { XCTAssertTrue($0 is HistoryReferenceFailure) }
+    func testUndoCanRestoreFixedSelfLinkToItsIssuedEarlierVersion() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let object = DomainExamples.numberedObject(81), initial = ContentRevision.fresh()
+        let fixed = ContentReference.fixed(.init(object: object, contentRevision: initial))
+        let block = try referenceBlock(owner: object, target: fixed, kind: .object)
+        let original = try seedRecord(store, object: object, blocks: [DocumentExamples.paragraph(0, "Retained body"), block],
+            revision: initial)
+        let changed = try editRecord(original, title: nil, day: original.metadata.day, edits: [.remove(block.id)], in: store)
+        let later = ContentReference.fixed(changed.document.version)
+        let laterBlock = try referenceBlock(owner: object, target: later, kind: .object)
+        let candidate = try ContentDocument(owner: changed.document.owner, revision: .fresh(), blocks: changed.document.blocks + [laterBlock])
+        XCTAssertNoThrow(try store.queue.read { db in
+            try store.validateRestoredReferences(from: changed.document, to: candidate, in: db)
+        })
+        let restored = try recordOutput(apply(command(.undo, store), in: store))
+        XCTAssertNotEqual(restored.document.revision, initial)
+        XCTAssertEqual(restored.document.relations.map(\.target), [fixed])
+        XCTAssertEqual(try store.readLocation(fixed, position: .object).object.document, original.document)
+    }
+
+    func testSelfReferenceCannotPointAtARevisionThatWasNeverIssued() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let object = DomainExamples.numberedObject(83)
+        let original = try seedRecord(store, object: object, blocks: [DocumentExamples.paragraph(0, "Current body")])
+        let target = ContentReference.fixed(.init(object: object, contentRevision: .fresh()))
+        let block = try referenceBlock(owner: object, target: target, kind: .object)
+        let edit = try RecordPersistenceExamples.edit(original, edits: [.insert(block, before: nil)])
+        let request = RecordPersistenceExamples.operation(.edit(edit))
+        XCTAssertEqual(try store.commitRecord(request), .rejected(.referenceUnavailable))
+        XCTAssertNil(try store.resolveRecord(request.reference))
+        XCTAssertEqual(try store.readRecord(object), original)
     }
 
     func testPrimitiveAndAggregateCannotReissueOldContentOrDefinitionRevisions() throws {

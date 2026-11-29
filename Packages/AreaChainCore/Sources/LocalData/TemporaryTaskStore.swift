@@ -139,7 +139,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         } catch { throw documentError(error) }
     }
     private func documentError(_ error: Error) -> Error {
-        if error is RecordReferenceFailure { return DocumentPersistenceError.invalidDocument }
+        if error is FixedDocumentReferenceFailure { return DocumentPersistenceError.invalidDocument }
         if Self.mapped(error) as? TaskPersistenceError == .invalidOccurrence { return DocumentPersistenceError.invalidDocument }
         return Self.mapped(error)
     }

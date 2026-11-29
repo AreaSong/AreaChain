@@ -24449,6 +24449,23 @@
         }
       }
     },
+    "content.preview.fixed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed version · Read only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定版本 · 只读"
+          }
+        }
+      }
+    },
     "content.preview.close": {
       "extractionState": "manual",
       "localizations": {

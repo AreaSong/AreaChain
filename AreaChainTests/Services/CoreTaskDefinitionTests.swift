@@ -112,6 +112,32 @@ struct CoreTaskDefinitionTests {
         #expect(workspace.referencePicker == nil && destination.document.relations.count == 1)
     }
 
+    @Test func fixedPickerSelectionRetainsTheRenderedVersionAcrossAnUpdate() async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), host = fixture.makeSession(withSource: false)
+        _ = OrdinaryLibraryWorkspaceFixture.submit("/library create", in: host)
+        await host.work?.value
+        let workspace = try #require(host.workspace)
+        try #require(submit("/record create Before --title Target", workspace))
+        try #require(submit("/record create Source --title Source", workspace))
+        let initial = try workspace.records.readTarget(.name("Target"))
+        try #require(submit("/record open Source", workspace))
+        let source = try #require(workspace.records.activeDraft)
+        let toolbar = workspace.documentActions(source.document, save: {}, discard: {})
+        toolbar.insertReference()
+        let ticket = try #require(CoreReferencePickerTicket(workspace))
+        try #require(submit("/record edit Target --body After", workspace))
+        let object = initial.metadata.reference.object
+        let updated = try workspace.records.readTarget(.reference(object))
+        #expect(updated.document.version != initial.document.version)
+        workspace.chooseReference(object, fixed: true, expected: initial.document.version, ticket: ticket)
+        #expect(workspace.referencePicker == nil)
+        #expect(source.document.document.relations.map(\.target) == [.fixed(initial.document.version)])
+        try #require(submit("/record draft-save Source", workspace))
+        let saved = try workspace.records.readTarget(.name("Source"))
+        #expect(saved.document.relations.map(\.target) == [.fixed(initial.document.version)])
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host))
+    }
+
     @Test func recoveryKeepsLaterInputAndDoesNotDisplayTheEarlierStoredReceiptAsCurrent() throws {
         let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
         let fields = ["title": "Recover", "repeat": "daily", "repeat-from": "2026-03-02", "repeat-zone": "UTC", "repeat-plan": "all-day"]

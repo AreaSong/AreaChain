@@ -4,7 +4,7 @@ import Domain
 import GRDB
 
 enum HistoryReferenceFailure: Error { case unavailable }
-enum RecordReferenceFailure: Error { case unavailable }
+enum FixedDocumentReferenceFailure: Error { case unavailable }
 
 extension TemporaryTaskStore {
     func recordIsRecycled(_ object: ObjectRef, in db: Database) throws -> Bool {
@@ -12,16 +12,16 @@ extension TemporaryTaskStore {
             arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) == true
     }
 
-    func validateNewRecordReferences(from old: ContentDocument?, to updated: ContentDocument, in db: Database) throws {
+    func validateNewDocumentReferences(from old: ContentDocument?, to updated: ContentDocument, in db: Database) throws {
         let prior = Set(old?.relations ?? [])
         for relation in updated.relations where !prior.contains(relation) {
             let target = relation.target.object
-            let isSelf = target == updated.owner.object && updated.owner.kind == .record
-            guard try isSelf || objectKind(target, in: db) == "record" else { continue }
-            guard try !recordIsRecycled(target, in: db) else { throw RecordReferenceFailure.unavailable }
-            if case .fixed(let version) = relation.target {
-                let actual = try isSelf ? updated.version : document(.init(object: target, kind: .record), in: db)?.version
-                guard actual == version else { throw RecordReferenceFailure.unavailable }
+            let kind = try documentTargetKind(target, after: updated, in: db)
+            guard let kind else { continue }
+            if kind == .record, try recordIsRecycled(target, in: db) { throw FixedDocumentReferenceFailure.unavailable }
+            if case .fixed(let version) = relation.target,
+               try !hasDocumentVersion(version, kind: kind, after: updated, in: db) {
+                throw FixedDocumentReferenceFailure.unavailable
             }
         }
     }
@@ -56,9 +56,25 @@ extension TemporaryTaskStore {
         if kind == "record" {
             guard try activeRecordAggregate(object, in: db)?.metadata.protection == .ordinary else { return false }
         } else if try definition(object, in: db) == nil { return false }
-        let current = object == after.owner.object ? after : try document(.init(object: object, kind: kind == "task" ? .taskDescription : .record), in: db)
-        guard let current else { return false }
-        if case .fixed(let version) = target { return current.version == version }
-        return true
+        let documentKind: DocumentOwner.Kind = kind == "task" ? .taskDescription : .record
+        if case .fixed(let version) = target { return try hasDocumentVersion(version, kind: documentKind, after: after, in: db) }
+        if object == after.owner.object { return true }
+        return try document(.init(object: object, kind: documentKind), in: db) != nil
+    }
+
+    private func documentTargetKind(_ object: ObjectRef, after: ContentDocument, in db: Database) throws -> DocumentOwner.Kind? {
+        if object == after.owner.object { return after.owner.kind }
+        switch try objectKind(object, in: db) {
+        case "record": return .record
+        case "task": return .taskDescription
+        default: return nil
+        }
+    }
+
+    private func hasDocumentVersion(_ version: ContentVersionRef, kind: DocumentOwner.Kind, after: ContentDocument,
+                                    in db: Database) throws -> Bool {
+        let owner = DocumentOwner(object: version.object, kind: kind)
+        if owner == after.owner, version == after.version { return true }
+        return try ContentRevisionHistory.document(version, owner: owner, in: db) != nil
     }
 }

@@ -34,15 +34,16 @@ extension TemporaryTaskStore {
             revision: definition.reference.revision.rawValue.uuidString, in: db)
     }
     func insertPrimitiveDocument(_ document: ContentDocument, in db: Database) throws {
-        try validateNewRecordReferences(from: nil, to: document, in: db)
+        try validateNewDocumentReferences(from: nil, to: document, in: db)
+        let payload = try TaskSnapshotCoding.encodeCanonicalDocument(document)
                 let owner = document.owner
                 try validateDocumentOwner(owner, in: db)
                 try db.execute(sql: """
                     INSERT INTO documents(library, object, kind, object_kind, task, revision, payload) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString, documentKind(owner),
                         owner.kind == .record ? "record" : "task", owner.kind == .record ? nil : owner.object.object.rawValue.uuidString,
-                        document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
-        try reserveDocument(document, in: db)
+                        document.revision.rawValue.uuidString, payload])
+        try ContentRevisionHistory.reserve(document, payload: payload, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDocumentCreate, object: owner.object, revision: document.revision.rawValue.uuidString, in: db)
     }
     func updatePrimitiveDefinition(_ replacement: TaskDefinition, expected: ObjectRevision, in db: Database) throws {
@@ -71,12 +72,13 @@ extension TemporaryTaskStore {
         }
     }
     func writePrimitiveDocument(_ document: ContentDocument, replacing old: ContentDocument, in db: Database) throws {
-        try validateNewRecordReferences(from: old, to: document, in: db)
+        try validateNewDocumentReferences(from: old, to: document, in: db)
+        let payload = try TaskSnapshotCoding.encodeCanonicalDocument(document)
                 try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
-                    arguments: [document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document),
+                    arguments: [document.revision.rawValue.uuidString, payload,
                         scope.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString, old.revision.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
-        try reserveDocument(document, in: db)
+        try ContentRevisionHistory.reserve(document, payload: payload, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDocumentEdit, object: document.owner.object,
             revision: document.revision.rawValue.uuidString, in: db)
     }

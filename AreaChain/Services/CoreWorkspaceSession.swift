@@ -10,10 +10,12 @@ final class CoreObjectPreview {
     let document: CoreDocumentEditorSession
     let definition: ObjectRevisionRef?
     let isRecycledRecord: Bool
-    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil, isRecycledRecord: Bool = false) {
+    let isFixed: Bool
+    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil, isRecycledRecord: Bool = false, isFixed: Bool = false) {
         object = value.object; document = CoreDocumentEditorSession(value.object.document)
         self.definition = definition
         self.isRecycledRecord = isRecycledRecord
+        self.isFixed = isFixed
         document.location = value.location.position
     }
 }
@@ -248,6 +250,8 @@ final class CoreWorkspaceSession {
         return result.success
     }
 
+    func rememberReferenceTitle(_ title: String?, for object: ObjectRef) { referenceTitles[object] = title ?? "↗" }
+
     func cachedReferenceDisplayTitle(_ object: ObjectRef) -> String? { referenceTitles[object] }
     func referenceDisplayTitle(_ object: ObjectRef, refresh: Bool = false) -> String? {
         if !refresh, let title = referenceTitles[object] { return title }
@@ -269,52 +273,37 @@ final class CoreWorkspaceSession {
         } catch { return nil }
     }
 
-    func chooseReference(_ object: ObjectRef, fixed: Bool, expected: ContentVersionRef? = nil, ticket: CoreReferencePickerTicket? = nil) {
-        guard ticket?.matches(self) ?? true, let picker = referencePicker, let editor = editor(picker.editorID) else { return }
-        if let context = picker.tableImport { chooseTableCSV(object, editor: editor, context: context); return }
-        do {
-            let target: ContentReference
-            if let resource = try? resources?.readTarget(.reference(object)) {
-                target = fixed ? .fixed(resource.content.reference) : .current(object)
-                referenceTitles[object] = resource.metadata.name
-            } else if let value = try? currentBookmark(object) {
-                target = try bookmarkReference(object, fixed: fixed)
-                referenceTitles[object] = value.displayTitle
-            } else {
-                guard let value = try objects.readObjectDocument(object) else { throw DocumentObjectReadError.missingObject }
-                if fixed, let expected, value.document.version != expected { throw DocumentObjectReadError.versionUnavailable }
-                target = fixed ? .fixed(value.document.version) : .current(object)
-                referenceTitles[object] = value.title ?? "↗"
-            }
-            guard ticket?.matches(self) ?? true else { return }
-            let applied: Bool
-            if let block = picker.replacing { applied = applyDocument(.replaceReference(block, target), editor: editor) }
-            else { applied = applyDocument(.insertReference(target, before: nil), editor: editor) }
-            if applied { referencePicker = nil }
-        } catch { tasks.reportFeedback("content.reference.unavailable") }
-    }
-
     @discardableResult func open(_ target: ContentReference, position: BodyLocation.Position, command: CoreCommandSubmission? = nil) -> Bool {
         do {
             try LibraryScope(library: library).validate(target.object)
-            search?.enterCommand()
             if (try? resources?.readTarget(.reference(target.object))) != nil {
                 guard position == .object else { throw ResourceValidation.invalidLocation }
+                search?.enterCommand()
                 let source = resourcePreview?.reference.object == target.object ? resourcePreviewSearchSource : nil
                 startResourcePreview(target, command: command, searchSource: source); return false
             }
             if let value = try bookmarks?.bookmarkIfPresent(target.object) {
+                search?.enterCommand()
                 try presentBookmark(value, for: target, position: position, command: command); return true
             }
             let value = try objects.readLocation(target, position: position)
+            let location = BodyLocation(owner: target.object, position: position)
+            guard value.object.owner.object == target.object, value.object.document.owner == value.object.owner,
+                  value.location == location, value.object.document.contains(location) else { throw CoreContentFailure.invalidTarget }
+            let next: CoreObjectPreview
+            switch target {
+            case .current: next = CoreObjectPreview(value, definition: try editableDefinition(for: value))
+            case .fixed(let expected):
+                guard value.object.document.version == expected else { throw DocumentObjectReadError.versionUnavailable }
+                next = CoreObjectPreview(value, isFixed: true)
+            }
+            let incoming = try objects.readBacklinks(to: target.object)
+            search?.enterCommand()
             cancelImageViewing()
             resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
-            let incoming = try objects.readBacklinks(to: target.object)
             if !hasPreview { previewReturnTab = navigation.selectedTab }
             metadataPreview = nil; previewFromSearch = false
-            let definition: ObjectRevisionRef?
-            if case .current = target { definition = try editableDefinition(for: value) } else { definition = nil }
-            preview = CoreObjectPreview(value, definition: definition)
+            preview = next
             backlinks = incoming
             referenceTitles[target.object] = value.object.title ?? "↗"
             navigation.selectedTab = value.object.owner.kind == .record ? .diary : .allItems

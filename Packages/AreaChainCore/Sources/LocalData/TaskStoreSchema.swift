@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 36
+    static let format = 37
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -185,7 +185,12 @@ enum TaskStoreSchema {
             try db.execute(sql: "INSERT INTO collection_parent_state(library,initial_revision,revision) VALUES (?,?,?)",
                 arguments: [scope.library.rawValue.uuidString, collectionRevision, collectionRevision])
         }
+        try validateAdmission(db, scope: scope)
+    }
+
+    static func validateAdmission(_ db: Database, scope: LibraryScope) throws {
         try validateExisting(db, scope: scope)
+        try ContentRevisionHistory.validateStoredDocuments(db, scope: scope)
     }
 
     static func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
