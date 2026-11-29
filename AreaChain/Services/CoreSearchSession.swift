@@ -31,6 +31,7 @@ final class CoreSearchSession {
     private var port: any ContentSearchPort
     private var objects: any DocumentObjectPersistencePort
     private(set) var library: LibraryID
+    private(set) var portGeneration = UUID()
     private(set) var phase: CoreSearchPhase = .idle
     private(set) var snapshot: ContentSearchSnapshot?
     private(set) var items: [ContentSearchHit] = []
@@ -69,14 +70,8 @@ final class CoreSearchSession {
         let cancellation = ContentSearchCancellation(); self.cancellation = cancellation
         let task = Task { [weak self] in
             do {
-                try await Task.sleep(for: delay)
-                try Task.checkCancellation()
-                let read = Task.detached(priority: .userInitiated) { try port.search(request, cancellation: cancellation) }
-                let value = try await withTaskCancellationHandler { try await read.value } onCancel: {
-                    cancellation.cancel(); read.cancel()
-                }
+                let value = try await Self.read(request, port: port, delay: delay, cancellation: cancellation)
                 guard let self, self.generation == job, self.query == request.query, !Task.isCancelled else { return }
-                guard value.query == request.query else { throw ContentSearchError.queryMismatch }
                 let page = try value.page(query: request.query, limit: self.pageSize)
                 self.snapshot = value; self.items = page.items; self.next = page.next
                 self.phase = Self.phase(value)
@@ -111,7 +106,23 @@ final class CoreSearchSession {
     }
 
     func replace(port: any ContentSearchPort, objects: any DocumentObjectPersistencePort, library: LibraryID) {
-        clear(); self.port = port; self.objects = objects; self.library = library
+        clear(); self.port = port; self.objects = objects; self.library = library; portGeneration = UUID()
+    }
+
+    func readForPipeline(_ query: ContentSearchQuery) async throws -> ContentSearchSnapshot {
+        guard query.library == library else { throw ContentSearchError.queryMismatch }
+        return try await Self.read(.init(query: query, budget: budget), port: port,
+            delay: .zero, cancellation: ContentSearchCancellation())
+    }
+
+    private static func read(_ request: ContentSearchRequest, port: any ContentSearchPort, delay: Duration,
+                             cancellation: ContentSearchCancellation) async throws -> ContentSearchSnapshot {
+        try await Task.sleep(for: delay)
+        try Task.checkCancellation()
+        let read = Task.detached(priority: .userInitiated) { try port.search(request, cancellation: cancellation) }
+        let value = try await withTaskCancellationHandler { try await read.value } onCancel: { cancellation.cancel(); read.cancel() }
+        guard value.query == request.query else { throw ContentSearchError.queryMismatch }
+        return value
     }
 
     @discardableResult func loadMore(from source: CoreSearchSource? = nil) -> Task<Void, Never>? {

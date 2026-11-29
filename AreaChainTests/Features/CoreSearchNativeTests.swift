@@ -47,6 +47,73 @@ struct CoreSearchNativeRenderingTests {
 
 @Suite(.serialized) @MainActor
 struct CoreSearchNativeInputTests {
+    @Test(arguments: ["en", "zh-Hans"])
+    func pipelineRunsViaNativeReturnAndReportsItsFinalEffect(language: String) async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let item = try f.seedTask("准备讲稿"), record = try f.seedRecord("准备讲稿记录", body: "original")
+        let host = try CoreTaskNativeHost(data: f.task, language: language, scheme: language == "en" ? .light : .dark,
+            size: language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize, workspace: f.workspace)
+        defer { host.close() }
+        let source = language == "en" ? #"/search query "准备讲稿" | search tasks | task complete"#
+            : #"/搜索 查询 "准备讲稿" | 搜索 筛选事项 | 事项 完成"#
+        let barrier = f.port.holdSearch("准备讲稿")
+        defer { barrier.release() }
+        try await submitPipeline(source, in: host)
+        try await barrier.wait()
+        try await SystemPageHost.settle(host.window)
+        #expect(f.workspace.pipeline.phase == .running && f.task.session.commandDraft == source)
+        #expect(NativeSyntaxUI.identifiers(in: host.window).contains("pipeline.cancel"))
+        barrier.release()
+        await f.workspace.pipeline.work?.value
+        try await SystemPageHost.settle(host.window)
+        #expect(f.workspace.pipeline.phase == .completed && f.workspace.pipeline.completedSteps == 3)
+        #expect(f.task.session.commandDraft.isEmpty && f.task.port.requests.count == 1)
+        let completed = try f.task.store.readTask(item.occurrence.reference)
+        let preserved = try f.task.store.readRecord(record.metadata.reference.object)
+        let feedback = try host.strings(identifier: "core.tasks.feedback")
+        #expect(completed?.occurrence.state == .completed && preserved == record)
+        #expect(feedback.contains(L10n.string("core.pipeline.completed", locale: host.locale)))
+    }
+
+    @Test func originalInputShowsPipelineRecoveryButtonsWhichDoNotRepeatTheQuery() async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let item = try f.seedTask("prepare task")
+        f.task.port.behavior = .failBeforeCommit
+        let host = try CoreTaskNativeHost(data: f.task, workspace: f.workspace); defer { host.close() }
+        let source = #"/search query "prepare" | search tasks | task complete"#
+        try await submitPipeline(source, in: host)
+        await f.workspace.pipeline.work?.value
+        try await SystemPageHost.settle(host.window)
+        let pending = try #require(f.task.session.pendingRequest)
+        #expect(f.task.session.commandDraft == source && f.workspace.pipeline.phase == .unknown)
+        try await clickPipelineControl("pipeline.resolve", in: host)
+        #expect(f.workspace.pipeline.messageKey == "core.pipeline.notRecorded" && f.task.port.requests == [pending])
+        try await clickPipelineControl("pipeline.retry", in: host)
+        let stored = try f.task.store.readTask(item.occurrence.reference)
+        #expect(stored?.occurrence.state == .completed && f.workspace.pipeline.phase == .completed)
+        #expect(f.port.recordedRequests.count == 1 && f.task.port.requests == [pending, pending] && f.task.session.commandDraft.isEmpty)
+    }
+
+    private func submitPipeline(_ source: String, in host: CoreTaskNativeHost) async throws {
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        try await SystemPageHost.settle(host.window)
+        let field = try #require(host.fields.first {
+            $0.placeholderString == L10n.string("content.search.currentList", locale: host.locale)
+        })
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText(source, replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        host.window.sendEvent(try host.returnEvent())
+    }
+
+    private func clickPipelineControl(_ identifier: String, in host: CoreTaskNativeHost) async throws {
+        let node = try #require(SettingsButtonTestSupport.elements(host.window.contentView).first {
+            SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == identifier
+        })
+        try await SettingsButtonTestSupport.reveal(node, in: host.window)
+        try await SettingsButtonTestSupport.click(node, in: host.window)
+    }
+
     @Test func nativeHeaderCompositionDoesNotExecuteCommandsAndOrdinaryTextThenUsesTheSameCommandChain() async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         _ = try f.seedTask("needle task")

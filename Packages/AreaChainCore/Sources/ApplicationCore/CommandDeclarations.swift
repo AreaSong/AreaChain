@@ -17,7 +17,13 @@ public struct CommandParameter: Equatable, Sendable {
 }
 
 public enum CommandPortType: Equatable, Sendable {
-    case none, occurrenceTargets, completionPreview, text
+    case none, occurrenceTargets, completionPreview, text, contentSearch, taskSearchMatches
+}
+
+/// 声明前序产物是必需输入，或是一个现有命令参数的唯一替代来源。
+public enum CommandPipelineInput: Equatable, Sendable {
+    case required
+    case insteadOfParameter(String)
 }
 
 public struct CommandDeclaration: Equatable, Sendable {
@@ -25,9 +31,12 @@ public struct CommandDeclaration: Equatable, Sendable {
     public let parameters: [CommandParameter]
     public let input: CommandPortType
     public let output: CommandPortType
+    public let pipelineInput: CommandPipelineInput?
 
-    public init(paths: [[String]], parameters: [CommandParameter], input: CommandPortType, output: CommandPortType) {
+    public init(paths: [[String]], parameters: [CommandParameter], input: CommandPortType, output: CommandPortType,
+                pipelineInput: CommandPipelineInput? = nil) {
         self.paths = paths; self.parameters = parameters; self.input = input; self.output = output
+        self.pipelineInput = pipelineInput
     }
 }
 

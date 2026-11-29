@@ -91,4 +91,36 @@ final class CommandBindingTests: XCTestCase {
         XCTAssertEqual(word.value, "@current")
         XCTAssertTrue(word.isQuoted)
     }
+
+    func testRequiredUpstreamAndExplicitParameterAreMutuallyExclusive() throws {
+        let query = CommandRegistration(contract: .init(id: "query", version: 1),
+            syntax: .init(paths: [["query"]], parameters: [.init(key: "text", type: .text, required: true, positional: true)],
+                input: .none, output: .contentSearch))
+        let filter = CommandRegistration(contract: .init(id: "filter", version: 1),
+            syntax: .init(paths: [["filter"]], parameters: [], input: .contentSearch, output: .taskSearchMatches, pipelineInput: .required))
+        let complete = CommandRegistration(contract: .init(id: "complete", version: 1),
+            syntax: .init(paths: [["complete"]], parameters: [.init(key: "target", type: .target, required: true, positional: true)],
+                input: .taskSearchMatches, output: .none, pipelineInput: .insteadOfParameter("target")))
+        let register = [query, filter, complete]
+        let pipeline = try CommandExamples.pipeline(#"/query "literal | /complete" | filter | complete"#)
+        let plan = try CommandBinder.bind(pipeline, registrations: register)
+        XCTAssertEqual(plan.steps[0].parameters["text"], [.text("literal | /complete")])
+        XCTAssertNil(plan.steps[2].parameters["target"])
+        let rejected: [(String, CommandIssue)] = [("/filter", .pipelineInputRequired(step: 0)),
+            ("/query term | complete", .pipelineTypeMismatch(step: 1)), ("/complete", .missingParameter("target")),
+            ("/query term | filter | complete explicit", .pipelineParameterConflict(step: 2, parameter: "target"))]
+        for (source, issue) in rejected {
+            XCTAssertThrowsError(try CommandBinder.bind(CommandExamples.pipeline(source), registrations: register)) {
+                XCTAssertEqual($0 as? CommandIssue, issue)
+            }
+        }
+        XCTAssertNotNil(try CommandBinder.bind(CommandExamples.pipeline("/complete explicit"), registrations: register).steps[0].parameters["target"])
+    }
+
+    func testOversizedPipelineStopsBeforeBindingAnyStep() throws {
+        let source = "/" + Array(repeating: "unregistered --wrong", count: CommandBinder.maximumSteps + 1).joined(separator: " | ")
+        XCTAssertThrowsError(try CommandBinder.bind(CommandExamples.pipeline(source), registrations: [])) {
+            XCTAssertEqual($0 as? CommandIssue, .pipelineTooLong(limit: CommandBinder.maximumSteps))
+        }
+    }
 }

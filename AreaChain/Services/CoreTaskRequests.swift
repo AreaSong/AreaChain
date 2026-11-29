@@ -7,7 +7,7 @@ import Foundation
 enum CoreTaskRequests {
     static func mutation(_ operation: CoreTaskOperation, fields: [String: String],
                          item: TaskAggregateSnapshot?, library: LibraryID,
-                         document: CoreDocumentSubmission? = nil) throws -> LocalTaskMutation {
+                         document: CoreDocumentSubmission? = nil, completion: CoreTaskPipelineCompletion? = nil) throws -> LocalTaskMutation {
         if operation == .create { return .create(try create(fields, library: library)) }
         guard let item else { throw CoreTaskFailure.invalidInput }
         if operation == .edit { return .edit(try edit(fields, item: item, document: document)) }
@@ -18,10 +18,10 @@ enum CoreTaskRequests {
                 context: .init(expectedRevision: item.occurrence.revision, newRevision: .fresh())))
         }
         guard operation == .complete || operation == .reopen else { throw CoreTaskFailure.invalidInput }
-        let now = try Instant(Date())
+        let now = try completion?.time ?? Instant(Date())
         return .state(.init(reference: item.occurrence.reference, command: operation == .complete ? .complete : .reopen,
             context: .init(expectedRevision: item.occurrence.revision, newRevision: .fresh()),
-            fact: .init(occurredAt: .known(now), recordedAt: now, source: .user)))
+            fact: .init(occurredAt: .known(now), recordedAt: now, source: .user), completionTarget: completion?.target))
     }
 
     private static func create(_ fields: [String: String], library: LibraryID) throws -> TaskAggregateSnapshot {

@@ -23,7 +23,7 @@ struct CoreTaskItemsView: View {
                 .frame(height: DaybookMetrics.inputHeight * 2)
             Text(verbatim: session.feedbackText(locale: locale)).font(DaybookType.caption)
                 .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("core.tasks.feedback")
-            if session.hasPendingWrite {
+            if session.hasStandalonePendingWrite {
                 HStack {
                     Button("core.task.resolve") { session.invoke(.resolve) }
                     Button("core.task.retry") { session.invoke(.retry) }

@@ -12,10 +12,11 @@ struct CoreSearchActionInput {
 }
 
 enum CoreSearchOperation: String, CaseIterable {
-    case query = "search.query", next = "search.next", open = "search.open", cancel = "search.cancel", clear = "search.clear"
+    case query = "search.query", tasks = "search.tasks", next = "search.next", open = "search.open", cancel = "search.cancel", clear = "search.clear"
     var names: [String] {
         switch self {
         case .query: ["query", "查询"]
+        case .tasks: ["tasks", "筛选事项"]
         case .next: ["next", "下一页"]
         case .open: ["open", "打开"]
         case .cancel: ["cancel", "取消"]
@@ -30,15 +31,19 @@ enum CoreSearchOperation: String, CaseIterable {
                 .init(key: "title", type: .boolean), .init(key: "url", type: .boolean), .init(key: "notes", type: .boolean), .init(key: "block", type: .text),
                 .init(key: "row", type: .text), .init(key: "column", type: .text)]
         }
-        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
-            paths: [["search", names[0]], ["搜索", names[1]]], parameters: parameters, input: .none, output: .none))
+        return .init(contract: .init(id: rawValue, version: self == .query ? 2 : 1), syntax: .init(
+            paths: [["search", names[0]], ["搜索", names[1]]], parameters: parameters,
+            input: self == .tasks ? .contentSearch : .none,
+            output: self == .query ? .contentSearch : self == .tasks ? .taskSearchMatches : .none,
+            pipelineInput: self == .tasks ? .required : nil))
     }
 }
 
-@MainActor final class CoreSearchAction: BaseAction, CoreCommandAction {
+@MainActor final class CoreSearchAction: BaseAction, CorePipelineAction {
     let operation: CoreSearchOperation
     private weak var workspace: CoreWorkspaceSession?
     var registration: CommandRegistration { operation.registration }
+    var supportsPipeline: Bool { operation == .query || operation == .tasks }
     init(_ operation: CoreSearchOperation, workspace: CoreWorkspaceSession) {
         self.operation = operation; self.workspace = workspace
         super.init(id: .init(operation.rawValue), titleKey: "content.search.action." + operation.names[0],
@@ -55,6 +60,7 @@ enum CoreSearchOperation: String, CaseIterable {
             guard let text = input.text else { return .init(success: false, messageKey: "core.tasks.invalid") }
             workspace.dismissPreview()
             work = search.search(text, localeIdentifier: workspace.searchLocaleIdentifier, immediately: input.immediately)
+        case .tasks: return .init(success: false, messageKey: "core.pipeline.inputRequired")
         case .next: workspace.dismissPreview(); work = search.loadMore(from: input.source)
         case .open:
             guard let object = input.object else { return .init(success: false, messageKey: "core.tasks.invalid") }
@@ -94,6 +100,27 @@ enum CoreSearchOperation: String, CaseIterable {
         if operation == .open { workspace.search?.enterCommand() }
         let input = try CoreSearchCommandInput(step, workspace: workspace)
         return invoke(input.value, command: workspace.tasks.commandBuffer.capture(source))
+    }
+
+    func performPipeline(_ step: BoundCommandStep, input: CorePipelineValue, context: CorePipelineContext) async throws -> CorePipelineValue {
+        guard let workspace, let search = workspace.search else { throw CorePipelineFailure.sessionChanged }
+        switch (operation, input) {
+        case (.query, .none):
+            let input = try CoreSearchCommandInput(step, workspace: workspace)
+            guard let text = input.value.text else { throw CorePipelineFailure.invalidPlan }
+            let value = try await search.readForPipeline(.init(library: context.library, text: text, localeIdentifier: context.locale))
+            switch value.status {
+            case .complete: return .search(value)
+            case .partial: throw CorePipelineFailure.partialSearch
+            case .cancelled: throw CancellationError()
+            }
+        case (.tasks, .search(let snapshot)):
+            guard snapshot.query.library == context.library, let hits = snapshot.completeHits(of: .task) else {
+                throw CorePipelineFailure.invalidPlan
+            }
+            return .tasks(query: snapshot.query, hits: hits)
+        default: throw CorePipelineFailure.invalidPlan
+        }
     }
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         guard case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else { throw CoreContentFailure.invalidTarget }

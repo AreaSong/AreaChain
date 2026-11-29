@@ -28,6 +28,7 @@ final class CoreWorkspaceSession {
     let resourceDelivery: CoreResourceDeliverySession?
     let tableImport = CoreDocumentTableImport()
     let imageViewer = CoreResourceImageSession()
+    let pipeline = CoreCommandPipeline()
     var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
     let resourceSourceReader: CoreResourceSourceReader?
@@ -118,7 +119,11 @@ final class CoreWorkspaceSession {
             ocr.outputs?.onTaskSaved = { [weak tasks] in tasks?.synchronizeCleanDraft($0) }
             ocr.outputs?.onRecordSaved = { [weak records] in try records?.synchronizeCleanDraft($0) }
         }
-        if let searchPort { installSearch(searchPort) }
+        if let searchPort {
+            installSearch(searchPort)
+            registry.register(StandardActionCatalog.corePipelineControls(workspace: self))
+            tasks.blocksReconnect = { [weak self] in self?.pipeline.requiresSettlement == true }
+        }
         tasks.revealTasks = { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .allItems
         }
@@ -131,21 +136,6 @@ final class CoreWorkspaceSession {
         tasks.reportFeedback(result.messageKey)
         return result.success
     }
-    @discardableResult func submit(_ source: String) -> Bool {
-        do {
-            switch try CommandParser.parse(source) {
-            case .search(let query):
-                return invokeSearch(.query, input: .init(text: query))
-            case .help:
-                showsCommandHelp = true; tasks.reportFeedback("content.command.help"); return true
-            case .command(let syntax):
-                let result = try registry.performCoreCommand(syntax, source: source)
-                tasks.reportFeedback(result)
-                return result.success
-            }
-        } catch { tasks.reportFeedback(.init(success: false, messageKey: "core.tasks.invalid")); return false }
-    }
-
     private func installSearch(_ port: any ContentSearchPort) {
         let search = CoreSearchSession(port: port, objects: objects, library: library)
         self.search = search
@@ -358,6 +348,7 @@ final class CoreWorkspaceSession {
         return true
     }
     func checkCanClose(libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
+        if pipeline.requiresSettlement { tasks.reportFeedback(pipeline.messageKey); return false }
         if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
         if let collections, !collections.canClose { tasks.reportFeedback(collections.closeIssue); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }

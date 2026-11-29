@@ -58,6 +58,9 @@ public enum CommandIssue: Error, Equatable, Sendable {
     case unexpectedPositional(CommandSourceRange)
     case invalidValue(String, CommandSourceRange)
     case pipelineTypeMismatch(step: Int)
+    case pipelineInputRequired(step: Int)
+    case pipelineParameterConflict(step: Int, parameter: String)
+    case pipelineTooLong(limit: Int)
     case pipelineExecutionUnavailable
     case invalidReference(String)
     case missingTarget(String)

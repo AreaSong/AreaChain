@@ -72,6 +72,7 @@ private enum StoredTaskMutation: Codable {
     case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState), timing(StoredAggregateTiming)
     var requestFormat: Int {
         if case .timing = self { return 2 }
+        if case .state(let edit) = self, edit.completionTarget != nil { return 3 }
         return 1
     }
     init(_ value: LocalTaskMutation) {
@@ -92,7 +93,7 @@ private enum StoredTaskMutation: Codable {
     }
 }
 
-/// 时间补丁有独立判别；旧版创建、编辑和状态载荷沿用 format 1。
+/// 时间补丁有独立判别；未绑定搜索版本的状态载荷沿用 format 1。
 private struct StoredAggregateTiming: Codable {
     private enum Field<Value: Codable>: Codable { case keep, set(Value), clear }
     private let target: StoredOccurrenceReference
@@ -168,6 +169,19 @@ private struct StoredAggregateEdit: Codable {
 }
 
 private struct StoredAggregateState: Codable {
+    struct CompletionTarget: Codable {
+        let definition: String
+        let document: String
+
+        init(_ value: TaskCompletionTargetRevision) {
+            definition = value.definition.rawValue.uuidString; document = value.document.rawValue.uuidString
+        }
+
+        func value() throws -> TaskCompletionTargetRevision {
+            try .init(definition: .init(rawValue: StoreCoding.uuid(definition)), document: .init(rawValue: StoreCoding.uuid(document)))
+        }
+    }
+
     let target: StoredOccurrenceReference
     let command: String
     let expected: String
@@ -175,6 +189,7 @@ private struct StoredAggregateState: Codable {
     let occurred: Double?
     let recorded: Double
     let source: String
+    let completionTarget: CompletionTarget?
     init(_ value: TaskAggregateStateEdit) {
         target = StoredOccurrenceReference(value.reference)
         switch value.command {
@@ -187,6 +202,7 @@ private struct StoredAggregateState: Codable {
         expected = value.context.expectedRevision.rawValue.uuidString; new = value.context.newRevision.rawValue.uuidString
         if case .known(let instant) = value.fact.occurredAt { occurred = instant.value.timeIntervalSinceReferenceDate } else { occurred = nil }
         recorded = value.fact.recordedAt.value.timeIntervalSinceReferenceDate; source = value.fact.source == .user ? "user" : "imported"
+        completionTarget = value.completionTarget.map(CompletionTarget.init)
     }
     func value() throws -> TaskAggregateStateEdit {
         let action: OccurrenceCommand
@@ -202,6 +218,7 @@ private struct StoredAggregateState: Codable {
         return try .init(reference: target.value(), command: action,
             context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(new))),
             fact: .init(occurredAt: occurred.map { .known(try Instant(Date(timeIntervalSinceReferenceDate: $0))) } ?? .unknown,
-                        recordedAt: Instant(Date(timeIntervalSinceReferenceDate: recorded)), source: source == "user" ? .user : .imported))
+                        recordedAt: Instant(Date(timeIntervalSinceReferenceDate: recorded)), source: source == "user" ? .user : .imported),
+            completionTarget: completionTarget?.value())
     }
 }

@@ -13,11 +13,19 @@ struct CoreCommandResult {
 }
 
 extension ActionRegistry {
-    @MainActor func performCoreCommand(_ pipeline: CommandPipeline, source: String) throws -> CoreCommandResult {
+    @MainActor func bindCoreCommand(_ pipeline: CommandPipeline) throws -> BoundCommandPipeline {
         let registered = allActions.compactMap { $0 as? any CoreCommandAction }
-        let bound = try CommandBinder.bind(pipeline, registrations: registered.map(\.registration))
+        return try CommandBinder.bind(pipeline, registrations: registered.map(\.registration))
+    }
+
+    @MainActor func performCoreCommand(_ pipeline: CommandPipeline, source: String) throws -> CoreCommandResult {
+        try performCoreCommand(bindCoreCommand(pipeline), source: source)
+    }
+
+    @MainActor func performCoreCommand(_ bound: BoundCommandPipeline, source: String) throws -> CoreCommandResult {
         guard bound.steps.count == 1, let step = bound.steps.first,
-              let action = action(for: .init(step.registration.contract.id)) as? any CoreCommandAction else {
+              let action = action(for: .init(step.registration.contract.id)) as? any CoreCommandAction,
+              action.registration == step.registration else {
             throw CoreContentFailure.invalidTarget
         }
         return try action.performCommand(step, source: source)

@@ -93,9 +93,11 @@ final class CoreSearchBarrierPort: ContentSearchPort, @unchecked Sendable {
     private var barriers: [CoreSearchBarrier] = []
     private var mainReads = 0
     private var requests: [ContentSearchRequest] = []
+    private var budget: ContentSearchBudget?
     var mainThreadReads: Int { lock.lock(); defer { lock.unlock() }; return mainReads }
     var recordedRequests: [ContentSearchRequest] { lock.lock(); defer { lock.unlock() }; return requests }
     init(_ store: TemporaryTaskStore) { self.store = store }
+    func useBudget(_ value: ContentSearchBudget) { lock.withLock { budget = value } }
     func holdSearch(_ text: String) -> CoreSearchBarrier {
         lock.lock(); defer { lock.unlock() }
         let barrier = CoreSearchBarrier(); searches[text] = barrier; barriers.append(barrier); return barrier
@@ -107,8 +109,10 @@ final class CoreSearchBarrierPort: ContentSearchPort, @unchecked Sendable {
     func releaseAll() { lock.lock(); let values = barriers; lock.unlock(); values.forEach { $0.release() } }
     func search(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation) throws -> ContentSearchSnapshot {
         lock.lock(); requests.append(request); if Thread.isMainThread { mainReads += 1 }
-        let barrier = searches.removeValue(forKey: request.query.text); lock.unlock()
-        let value = try store.search(request, cancellation: cancellation)
+        let barrier = searches.removeValue(forKey: request.query.text)
+        let query = budget.map { ContentSearchRequest(query: request.query, budget: $0) } ?? request
+        lock.unlock()
+        let value = try store.search(query, cancellation: cancellation)
         barrier?.pause(); return value
     }
     func openSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,

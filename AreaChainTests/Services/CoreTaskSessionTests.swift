@@ -203,7 +203,7 @@ struct CoreTaskSessionTests {
 }
 
 final class CoreTaskFaultPort: TaskAggregatePersistencePort, @unchecked Sendable {
-    enum Behavior { case normal, failBeforeCommit, loseReply, alterTimingReply }
+    enum Behavior { case normal, failBeforeCommit, loseReply, alterTimingReply, wrongCompletionOutcome }
     private let lock = NSRecursiveLock()
     private let store: TemporaryTaskStore
     private var configured: Behavior = .normal
@@ -244,6 +244,9 @@ final class CoreTaskFaultPort: TaskAggregatePersistencePort, @unchecked Sendable
         let selected = configured; configured = .normal
         if selected == .failBeforeCommit { throw TaskPersistenceError.unavailable }
         let outcome = try store.commit(request)
+        if selected == .wrongCompletionOutcome, case .committed(let receipt) = outcome {
+            return .noChange(.init(request: receipt.request, output: receipt.output))
+        }
         if selected == .alterTimingReply, case .committed(let receipt) = outcome {
             let saved = receipt.output, original = saved.occurrence.snapshot
             let reminder = try Instant(Date(timeIntervalSinceReferenceDate: 500))

@@ -51,9 +51,22 @@ public struct TaskAggregateStateEdit: Equatable, Sendable {
     public let command: OccurrenceCommand
     public let context: OccurrenceEditContext
     public let fact: OccurrenceFactInput
+    public let completionTarget: TaskCompletionTargetRevision?
 
-    public init(reference: OccurrenceRef, command: OccurrenceCommand, context: OccurrenceEditContext, fact: OccurrenceFactInput) {
+    public init(reference: OccurrenceRef, command: OccurrenceCommand, context: OccurrenceEditContext,
+                fact: OccurrenceFactInput, completionTarget: TaskCompletionTargetRevision? = nil) {
         self.reference = reference; self.command = command; self.context = context; self.fact = fact
+        self.completionTarget = completionTarget
+    }
+}
+
+/// 与同一状态请求的执行身份和预期修订共同约束搜索所得目标。
+public struct TaskCompletionTargetRevision: Equatable, Sendable {
+    public let definition: ObjectRevision
+    public let document: ContentRevision
+
+    public init(definition: ObjectRevision, document: ContentRevision) {
+        self.definition = definition; self.document = document
     }
 }
 

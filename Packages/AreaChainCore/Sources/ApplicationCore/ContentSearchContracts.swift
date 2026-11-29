@@ -93,6 +93,10 @@ public struct ContentSearchSnapshot: Equatable, Sendable {
             next: end < hits.count ? .init(snapshotID: id, query: query, offset: end) : nil)
     }
     public func hit(for reference: ObjectRef) -> ContentSearchHit? { hits.first { $0.object.object == reference } }
+    public func completeHits(of kind: ContentSearchObjectKind) -> [ContentSearchHit]? {
+        guard status == .complete else { return nil }
+        return hits.filter { $0.kind == kind }
+    }
 }
 
 /// 一次搜索的协作取消；不向外提供数据库闭包或通用任务运行时。

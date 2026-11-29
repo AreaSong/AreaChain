@@ -48,16 +48,19 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .refresh || self == .more {
             parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
         }
-        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
-            paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
+        return .init(contract: .init(id: rawValue, version: self == .complete ? 2 : 1), syntax: .init(
+            paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters,
+            input: self == .complete ? .taskSearchMatches : .none, output: .none,
+            pipelineInput: self == .complete ? .insteadOfParameter("target") : nil))
     }
 }
 
 /// 元数据与执行对象共用注册来源；该动作只持有显式临时事项会话，不取得生产访问资格。
-@MainActor final class CoreTaskAction: BaseAction, CoreCommandAction {
+@MainActor final class CoreTaskAction: BaseAction, CorePipelineAction {
     private weak var session: CoreTaskSession?
     let operation: CoreTaskOperation
     var registration: CommandRegistration { operation.registration }
+    var supportsPipeline: Bool { operation == .complete }
 
     init(_ operation: CoreTaskOperation, session: CoreTaskSession) {
         self.operation = operation; self.session = session
@@ -77,6 +80,14 @@ enum CoreTaskOperation: String, CaseIterable {
         var input = try session.input(for: step)
         input.origin = .command(source: source, submission: submitted)
         return .init(success: session.invoke(operation, input: input), messageKey: session.messageKey)
+    }
+
+    func performPipeline(_ step: BoundCommandStep, input: CorePipelineValue, context: CorePipelineContext) async throws -> CorePipelineValue {
+        guard operation == .complete, let session, case .tasks(let query, let hits) = input,
+              query.library == context.library, step.parameters["target"] == nil else { throw CorePipelineFailure.invalidPlan }
+        guard let hit = hits.first else { throw CorePipelineFailure.noTask }
+        guard hits.count == 1 else { throw CorePipelineFailure.multipleTasks }
+        return .write(try session.completePipelineMatch(hit, context: context))
     }
 
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {

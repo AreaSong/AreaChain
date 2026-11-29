@@ -21,6 +21,12 @@ package enum TaskAggregatePreparation {
         case .state(let edit):
             let current = try required(current, reference: edit.reference)
             guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
+            if let target = edit.completionTarget {
+                guard edit.command == .complete else { throw TaskAggregateError.invalidAggregate }
+                guard current.definition.reference.revision == target.definition, current.document.revision == target.document else {
+                    throw DomainValidation.staleRevision
+                }
+            }
             let result = try current.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
             return try changingOccurrence(result, current: current)
         case .timing(let edit):

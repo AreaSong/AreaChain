@@ -14,7 +14,10 @@ public struct BoundCommandPipeline: Equatable, Sendable {
 
 /// 统一词法树与声明驱动绑定；业务准备前先检查整条管道，不执行任何步骤。
 public enum CommandBinder {
+    public static let maximumSteps = 32
+
     public static func bind(_ pipeline: CommandPipeline, registrations: [CommandRegistration]) throws -> BoundCommandPipeline {
+        guard pipeline.steps.count <= maximumSteps else { throw CommandIssue.pipelineTooLong(limit: maximumSteps) }
         try validate(registrations)
         let steps = try pipeline.steps.enumerated().map {
             try bindStep($0.element, registrations: registrations, allowsSlash: $0.offset > 0)
@@ -24,7 +27,11 @@ public enum CommandBinder {
                   steps[index].registration.syntax.input != .none else {
                 throw CommandIssue.pipelineTypeMismatch(step: index)
             }
+            if case .insteadOfParameter(let key)? = steps[index].registration.syntax.pipelineInput, steps[index].parameters[key] != nil {
+                throw CommandIssue.pipelineParameterConflict(step: index, parameter: key)
+            }
         }
+        if steps.first?.registration.syntax.pipelineInput == .required { throw CommandIssue.pipelineInputRequired(step: 0) }
         return BoundCommandPipeline(syntax: pipeline, steps: steps)
     }
 
@@ -47,6 +54,11 @@ public enum CommandBinder {
                   !positionals.dropLast().contains(where: \.multiple) else {
                 throw CommandIssue.invalidRegistration(registration.contract.id)
             }
+            if syntax.pipelineInput != nil, syntax.input == .none { throw CommandIssue.invalidRegistration(registration.contract.id) }
+            if case .insteadOfParameter(let key)? = syntax.pipelineInput,
+               !syntax.parameters.contains(where: { $0.key == key && $0.required && !$0.multiple }) {
+                throw CommandIssue.invalidRegistration(registration.contract.id)
+            }
         }
     }
 
@@ -66,11 +78,15 @@ public enum CommandBinder {
             throw CommandIssue.unknownCommand(step.words.first?.range ?? .init(offset: 0, length: 0))
         }
         let arguments = Array(step.words.dropFirst(match.1))
-        let parameters = try bindArguments(arguments, declaration: match.0.syntax)
+        let pipedParameter: String?
+        if allowsSlash, case .insteadOfParameter(let key)? = match.0.syntax.pipelineInput { pipedParameter = key }
+        else { pipedParameter = nil }
+        let parameters = try bindArguments(arguments, declaration: match.0.syntax, pipedParameter: pipedParameter)
         return BoundCommandStep(registration: match.0, parameters: parameters)
     }
 
-    private static func bindArguments(_ words: [CommandWord], declaration: CommandDeclaration) throws -> [String: [BoundCommandValue]] {
+    private static func bindArguments(_ words: [CommandWord], declaration: CommandDeclaration,
+                                      pipedParameter: String?) throws -> [String: [BoundCommandValue]] {
         var result: [String: [BoundCommandValue]] = [:]
         var cursor = 0
         var options = true
@@ -94,7 +110,7 @@ public enum CommandBinder {
                 try append(convert(word, as: parameter.type), parameter: parameter, to: &result, at: word.range)
             }
         }
-        for parameter in declaration.parameters where parameter.required && result[parameter.key] == nil {
+        for parameter in declaration.parameters where parameter.required && result[parameter.key] == nil && parameter.key != pipedParameter {
             throw CommandIssue.missingParameter(parameter.key)
         }
         return result

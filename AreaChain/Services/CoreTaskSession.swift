@@ -22,9 +22,11 @@ final class CoreTaskSession {
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil }
+    var hasStandalonePendingWrite: Bool { hasPendingWrite && pipelineRequest == nil }
     private var pendingOrigin: CoreTaskDraftOrigin?
     private var pendingCommand: CoreCommandSubmission?
-    private var pendingTimingEffect: OccurrenceMutation?
+    private var pendingOccurrenceEffect: OccurrenceMutation?
+    private var pipelineRequest: CommitRequestRef?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
     private(set) var editing: OccurrenceRef? { didSet { if editing != oldValue { editorSelectionGeneration = UUID() } } }
     private(set) var editorSelectionGeneration = UUID()
@@ -41,6 +43,7 @@ final class CoreTaskSession {
     var commandDraft: String { get { commandBuffer.text } set { commandBuffer.text = newValue } }
     @ObservationIgnored var revealTasks: (() -> Void)?
     @ObservationIgnored var commandRouter: ((String) -> Bool)?
+    @ObservationIgnored var blocksReconnect: (() -> Bool)?
     let registry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
 
     init(port: any TaskAggregatePersistencePort, library: LibraryID,
@@ -138,6 +141,7 @@ final class CoreTaskSession {
             case CoreTaskFailure.unresolvedRequest: messageKey = "core.tasks.uncertain"
             case CoreTaskFailure.invalidTiming: messageKey = "core.task.timing.invalid"
             case CoreTaskFailure.invalidPlanDay: messageKey = "core.task.list.invalid"
+            case let failure as CorePipelineFailure: messageKey = failure.messageKey
             case TaskPlanDayQueryError.staleCursor, TaskPlanDayQueryError.cursorMismatch: messageKey = "core.task.list.refreshNeeded"
             case CoreContentFailure.dirtyDraft: messageKey = "content.draft.commandBlocked"
             case CoreContentFailure.richBody, CoreRecordFailure.richBody: messageKey = "content.rich.required"
@@ -197,6 +201,7 @@ final class CoreTaskSession {
         case .refresh: try refresh(scope: input.listScope)
         case .more: try loadMore(scope: input.listScope)
         case .reconnect:
+            guard pipelineRequest == nil, blocksReconnect?() != true else { throw CorePipelineFailure.sessionChanged }
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
             let replacement = try reconnect()
             try taskParents.replacePort(from: replacement)
@@ -204,8 +209,10 @@ final class CoreTaskSession {
             registry.register(StandardActionCatalog.coreTaskActions(session: self))
             try refresh()
         case .resolve:
+            guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
             if taskParents.pending != nil { try taskParents.resolve(session: self) } else { try resolve() }
         case .retry:
+            guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
             if taskParents.pending != nil {
                 try taskParents.retry(session: self); finishCommand(input.origin); return
             }
@@ -235,16 +242,57 @@ final class CoreTaskSession {
                }) {
                 throw CoreContentFailure.dirtyDraft
             }
-            let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item,
-                library: library, document: input.documentSubmission)
-            let request = LocalTaskRequest(reference: .init(library: library, invocation: .fresh(), request: .fresh()), mutation: mutation)
-            if case .timing(let edit) = mutation, let item {
-                pendingTimingEffect = try item.occurrence.updatingTiming(edit.patch, context: edit.context)
-            }
-            pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
-            try accept(port.commit(request))
+            _ = try write(operation, input: input, item: item)
         }
         if ![.create, .edit, .schedule, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
+    }
+
+    private func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
+                       completion: CoreTaskPipelineCompletion? = nil) throws -> CoreTaskWriteConfirmation {
+        let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item,
+            library: library, document: input.documentSubmission, completion: completion)
+        let request = LocalTaskRequest(reference: completion?.request ?? .init(library: library, invocation: .fresh(), request: .fresh()),
+            mutation: mutation)
+        if case .timing(let edit) = mutation, let item {
+            pendingOccurrenceEffect = try item.occurrence.updatingTiming(edit.patch, context: edit.context)
+        } else if case .state(let edit) = mutation, edit.completionTarget != nil, let item {
+            pendingOccurrenceEffect = try item.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
+        }
+        pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
+        pipelineRequest = completion?.request
+        return try accept(port.commit(request))
+    }
+
+    func completePipelineMatch(_ hit: ContentSearchHit, context: CorePipelineContext) throws -> CoreTaskWriteConfirmation {
+        guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+        guard hit.kind == .task, hit.object.object.library == library, let document = hit.documentVersion else {
+            throw CorePipelineFailure.staleMatch
+        }
+        let item: TaskAggregateSnapshot
+        do { item = try readTarget(.definition(hit.object.object)) }
+        catch is TaskTargetLookupError { throw CorePipelineFailure.staleMatch }
+        guard item.definition.reference == hit.object, item.document.version == document else { throw CorePipelineFailure.staleMatch }
+        try Task.checkCancellation()
+        let completion = CoreTaskPipelineCompletion(request: .init(library: library, invocation: context.id, request: .fresh()),
+            time: context.time, target: .init(definition: hit.object.revision, document: document.contentRevision))
+        do { return try write(.complete, input: .init(target: item.occurrence.reference), item: item, completion: completion) }
+        catch {
+            if pipelineRequest == completion.request { throw CorePipelineFailure.unknown(completion.request) }
+            throw error
+        }
+    }
+
+    func resumePipelineWrite(_ reference: CommitRequestRef, retry: Bool) throws -> CoreTaskWriteConfirmation? {
+        guard pipelineRequest == reference, let request = pendingRequest, request.reference == reference else {
+            throw CorePipelineFailure.unknown(reference)
+        }
+        do {
+            if let outcome = try port.resolve(reference) { return try accept(outcome, recovering: true) }
+            return retry ? try accept(port.commit(request), recovering: true) : nil
+        } catch {
+            if pipelineRequest == reference { throw CorePipelineFailure.unknown(reference) }
+            throw error
+        }
     }
 
     private func blocksDirtyDraft(_ operation: CoreTaskOperation, input: CoreTaskActionInput) -> Bool {
@@ -343,7 +391,7 @@ final class CoreTaskSession {
         try accept(result, recovering: true)
     }
 
-    private func accept(_ outcome: CommitOutcome<TaskAggregateSnapshot>, recovering: Bool = false) throws {
+    @discardableResult private func accept(_ outcome: CommitOutcome<TaskAggregateSnapshot>, recovering: Bool = false) throws -> CoreTaskWriteConfirmation {
         let output: TaskAggregateSnapshot
         let reference: CommitRequestRef
         let changed: Bool
@@ -361,11 +409,11 @@ final class CoreTaskSession {
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
         guard let request = pendingRequest, reference == request.reference, output.occurrence.reference == request.mutation.target,
-              acceptsTimingReceipt(output.occurrence, for: request.mutation, changed: changed) else {
+              acceptsOccurrenceReceipt(output.occurrence, changed: changed), acceptsCompletionReceipt(output, for: request.mutation) else {
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
         // 恢复的回执可早于当前正文；它只能确认原操作，不能提供现时的表格顺序。
-        let refreshCurrent = if case .timing = request.mutation { true } else { recovering }
+        let refreshCurrent = recovering || pendingOccurrenceEffect != nil
         try finishDraft(after: output, deferEditorRefresh: refreshCurrent)
         clearPending()
         // 刷新失败仍明确保留提交成功的事实，不把重试变成第二次业务操作。
@@ -375,16 +423,23 @@ final class CoreTaskSession {
             if refreshCurrent { try refreshCleanDraft(output.occurrence.reference) }
         } catch { refreshed = false }
         messageKey = refreshed ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
+        return .init(outcome: outcome, refreshed: refreshed)
     }
 
-    private func acceptsTimingReceipt(_ output: TaskOccurrence, for mutation: LocalTaskMutation, changed: Bool) -> Bool {
-        guard case .timing = mutation else { return true }
+    private func acceptsCompletionReceipt(_ output: TaskAggregateSnapshot, for mutation: LocalTaskMutation) -> Bool {
+        guard case .state(let edit) = mutation, let target = edit.completionTarget else { return true }
+        return output.definition.reference.revision == target.definition && output.document.revision == target.document &&
+            output.occurrence.state == .completed
+    }
+
+    private func acceptsOccurrenceReceipt(_ output: TaskOccurrence, changed: Bool) -> Bool {
+        guard let pendingOccurrenceEffect else { return true }
         let effect: OccurrenceMutation = changed ? .changed(output) : .noChange(output)
-        return effect == pendingTimingEffect
+        return effect == pendingOccurrenceEffect
     }
 
     private func clearPending() {
-        pendingRequest = nil; pendingOrigin = nil; pendingCommand = nil; pendingTimingEffect = nil
+        pendingRequest = nil; pendingOrigin = nil; pendingCommand = nil; pendingOccurrenceEffect = nil; pipelineRequest = nil
     }
 
     private func finishDraft(after output: TaskAggregateSnapshot, deferEditorRefresh: Bool) throws {

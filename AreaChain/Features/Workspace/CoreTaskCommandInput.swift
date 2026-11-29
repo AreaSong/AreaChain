@@ -1,3 +1,4 @@
+import CoreContracts
 import SwiftUI
 
 struct CoreTaskCommandInput: View {
@@ -37,6 +38,16 @@ struct CoreTaskCommandInput: View {
             DaybookTextField(text: $buffer.text, placeholder: L10n.string(placeholder, locale: locale), focus: $focused,
                 onSubmit: submit, allowsShiftNewline: false)
         }, trailing: {
+            if let workspace, let run = workspace.pipeline.runID {
+                switch workspace.pipeline.phase {
+                case .running:
+                    pipelineButton(.cancel, symbol: "stop.circle", label: "core.pipeline.cancel", run: run, workspace: workspace)
+                case .unknown:
+                    pipelineButton(.resolve, symbol: "checkmark.circle", label: "core.pipeline.resolve", run: run, workspace: workspace)
+                    pipelineButton(.retry, symbol: "arrow.clockwise", label: "core.pipeline.retry", run: run, workspace: workspace)
+                default: EmptyView()
+                }
+            }
             if workspace != nil || isLibraryControl {
                 DaybookIconButton(systemName: "questionmark.circle", label: "content.command.help", size: .inline) {
                     help.wrappedValue = true
@@ -61,6 +72,12 @@ struct CoreTaskCommandInput: View {
                 }.padding(DaybookSpacing.md)
             }.frame(width: minimumWidth * 2, height: DaybookMetrics.inputHeight * 8)
         }
+    }
+
+    private func pipelineButton(_ operation: CorePipelineControlOperation, symbol: String, label: LocalizedStringKey,
+                                run: InvocationID, workspace: CoreWorkspaceSession) -> some View {
+        DaybookIconButton(systemName: symbol, label: label, size: .inline) { workspace.invokePipelineControl(operation, run: run) }
+            .accessibilityIdentifier(operation.rawValue)
     }
 
     private var help: Binding<Bool> {
