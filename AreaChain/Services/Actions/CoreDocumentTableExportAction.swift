@@ -20,7 +20,8 @@ import Foundation
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw CoreContentFailure.invalidTarget }
+        guard let workspace, workspace.resourceDelivery?.isRetired == false, workspace.registry.action(for: id) === self,
+              step.registration == registration else { throw CoreResourceDeliveryFailure.unavailable }
         let submission = workspace.tasks.commandBuffer.capture(source)
         guard workspace.tasks.commandBuffer.matches(submission) else { return .init(success: false, messageKey: "content.table.csv.changed") }
         let input = try CoreDocumentCommandInput(step)
@@ -32,7 +33,8 @@ import Foundation
 
     func invokeSaved(_ baseline: ContentDocument, seen: ContentBlock) -> CoreCommandResult {
         do {
-            guard let workspace, let saved = try workspace.objects.readObjectDocument(baseline.owner.object),
+            guard let workspace, workspace.resourceDelivery?.isRetired == false, workspace.registry.action(for: id) === self,
+                  let saved = try workspace.objects.readObjectDocument(baseline.owner.object),
                   saved.document == baseline, saved.document.blocks.first(where: { $0.id == seen.id }) == seen else {
                 throw CoreContentFailure.invalidTarget
             }

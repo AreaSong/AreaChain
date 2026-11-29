@@ -14,6 +14,30 @@ import Observation
     }
 }
 
+@MainActor struct OrdinaryDeliveryTargets {
+    private let files: CoreResourceDeliveryFiles
+    let pasteboard: CoreResourceDeliveryPasteboard
+    var confirmWrite: ((CoreResourceDeliveryReceipt) -> Bool)?
+    var exportRoot: URL { files.root }
+
+    init(testSession: InteractiveQASessionDescriptor, pasteboard: CoreResourceDeliveryPasteboard) throws {
+        files = try CoreResourceDeliveryFiles.testing(session: testSession)
+        self.pasteboard = pasteboard
+    }
+
+    func effects() -> CoreResourceDeliveryEffects {
+        var effects = CoreResourceDeliveryEffects(files: files, pasteboard: pasteboard)
+        guard let confirmWrite else { return effects }
+        let write = effects.write
+        effects.write = { id, target, payload in
+            let receipt = try await write(id, target, payload)
+            guard confirmWrite(receipt) else { throw CoreResourceDeliveryFailure.uncertain }
+            return receipt
+        }
+        return effects
+    }
+}
+
 /// 一个工作台根保留当前会话；生命周期动作从不走全局注册表或旧库。
 @MainActor @Observable final class OrdinaryLibraryWorkspaceSession {
     private struct OpenWorkspace {
@@ -21,6 +45,7 @@ import Observation
         let workspace: CoreWorkspaceSession
     }
     private let slot: OrdinaryLocalLibrary.Slot
+    private let deliveryTargets: OrdinaryDeliveryTargets?
     private let ocrOutput: CoreResourceDeliveryPasteboard?
     private let clipboardSource: OrdinaryClipboardSource?
     private let resourceSourceReader: CoreResourceSourceReader?
@@ -41,10 +66,11 @@ import Observation
 
     init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
          clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
-         closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
+         deliveryTargets: OrdinaryDeliveryTargets? = nil, closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
         self.closeStore = closeStore
         self.ocrOutput = ocrOutput
+        self.deliveryTargets = deliveryTargets
         closedNavigation.selectedTab = .allItems
         registerClosedActions()
     }
@@ -81,6 +107,7 @@ import Observation
             active.workspace.clipboard?.retire()
             active.workspace.imageEdits?.retire()
             active.workspace.ocr?.retire()
+            active.workspace.resourceDelivery?.retire()
             active.workspace.finishClosing()
             if let command { buffer.acknowledge(command) }
             closedBuffer = CoreCommandBuffer()
@@ -126,8 +153,12 @@ import Observation
                         publications: .init(port: opened.store), draftPersistence: .init(port: opened.store))
                     let ocr = CoreOCRSession(port: opened.store, resources: opened.store, library: opened.library, commandBuffer: buffer,
                         outputs: .init(tasks: opened.store, records: opened.store), copyText: self.ocrOutput?.writeText)
+                    let delivery = self.deliveryTargets.map { targets in
+                        CoreResourceDeliverySession(resources: opened.store, library: opened.library, commandBuffer: buffer, effects: targets.effects())
+                    }
                     let workspace = assembly.makeWorkspace(companions: .init(
-                        resources: resources, sourceReader: self.resourceSourceReader, ocr: ocr, imageEdits: images, clipboard: clipboard))
+                        resources: resources, sourceReader: self.resourceSourceReader, ocr: ocr, imageEdits: images,
+                        delivery: delivery, clipboard: clipboard))
                     if let clipboard {
                         workspace.installClipboardRich(.init(port: opened.store, resources: opened.store,
                             clipboard: clipboard, decoder: { try CoreClipboardRichDecoder.decode(bytes: $0, mediaType: $1) }))

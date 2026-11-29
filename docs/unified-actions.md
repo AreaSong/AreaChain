@@ -224,6 +224,8 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 
 每次独立外部交付有会话UUID，核对/重试以该身份取原payload+目标，不与资源发布请求混同。开始返回processing，真实回执才ACK对应buffer代次；晚到结果不替换后来的命令或草稿。unknown保关闭/重连保护，普通取消只停止尝试。实际目标变化后conflicted禁重试，明确abandon仅停止该冲突项、保留未知提示并不覆盖目标；普通unknown不可放弃。当前只进程内恢复、独立命名剪贴板和自有Exports，不接通用板/任意目录/生产权限。见[交付架构](architecture.md#固定资源与编辑结果交付)与[接续](redesign.md#图片复制与导出的接续状态)。
 
+普通候选显式注入原命名板及受管测试 Exports 时，固定资源、编辑图像和已保存表格使用同一交付会话。缺少目标时对应动作及原页控件不出现。测试输出留在指定合成目标，关库后旧请求不能再重试。
+
 ### 截图成果动作
 
 [CoreCaptureActions](../AreaChain/Services/Actions/CoreCaptureActions.swift) 向同一registry注册12项：`capture display/window/region/platform-sources/own-window/cancel/save/discard/list/more/resolve/retry`，并有中文路径。display/window只按已注入目录的确切ID；region严格四项有限`x,y,width,height`，不丢坏token猜新目标。own-window只在interactive显式提交时创建本次opaque自绘窗并进平台候选；初始化、list和普通合成按钮不调用SCK，新的系统三模式候选仅显式platform-sources加载目录、display/window/region带--source platform才走；省略仍synthetic，未知source拒绝。初始化零IO，普通testing硬拒真实backend，权限不足停不申请；当前没有真实目录/采样证据，不构成执行授权。

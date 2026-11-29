@@ -238,6 +238,10 @@ struct OrdinaryLibraryWorkspaceNativeTests {
         await images.work?.value
         await workspace.resourcePreviewWork?.value
         #expect(images.activeDraft?.source == original)
+        try await SystemPageHost.settle(window)
+        let controls = NativeSyntaxUI.identifiers(in: window)
+        #expect(workspace.resourceDelivery == nil && controls.contains("resources.preview"))
+        #expect(!controls.contains("image.delivery.panel") && !controls.contains("image.delivery.exportResult"))
         try await sendCandidateCommand("/image crop --rect 0,0,1400,800", in: window, locale: locale)
         await images.activeDraftPersistenceWork?.value
         try await sendCandidateCommand(locale.identifier == "en" ? "/image save --format png" : "/图片 保存 --format png",

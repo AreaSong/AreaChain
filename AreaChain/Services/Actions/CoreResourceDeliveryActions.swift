@@ -66,7 +66,8 @@ struct CoreResourceDeliveryActionInput {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreResourceDeliveryActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let delivery = workspace.resourceDelivery else { return .init(success: false, messageKey: "image.delivery.unavailable") }
+        guard let workspace, let delivery = workspace.resourceDelivery, !delivery.isRetired,
+              workspace.registry.action(for: id) === self else { return .init(success: false, messageKey: "image.delivery.unavailable") }
         do {
             guard input.previewID == nil || input.previewID == workspace.resourcePreview?.id else { throw CoreResourceDeliveryFailure.changed }
             if operation == .cancel {
@@ -119,7 +120,8 @@ struct CoreResourceDeliveryActionInput {
         }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw CoreResourceDeliveryFailure.unavailable }
+        guard let workspace, workspace.resourceDelivery?.isRetired == false, workspace.registry.action(for: id) === self,
+              step.registration == registration else { throw CoreResourceDeliveryFailure.unavailable }
         var input = CoreResourceDeliveryActionInput(), fields: [String: String] = [:]
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreResourceDeliveryFailure.invalidInput }

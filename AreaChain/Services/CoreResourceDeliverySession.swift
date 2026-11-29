@@ -72,6 +72,7 @@ struct CoreResourceDeliveryItem: Identifiable {
     private let renderer: @Sendable (ImageEditDefinition, ResourceVersionRead, CoreImageRenderBudget) throws -> CoreImageEditOutput
     private var prepared: [UUID: CoreResourceDeliveryPayload] = [:]
     private var commands: [UUID: CoreCommandSubmission] = [:]
+    private(set) var isRetired = false
     private var unconfirmed: Set<UUID> = []
     private(set) var items: [CoreResourceDeliveryItem] = []
     private(set) var messageKey = "image.delivery.ready" { didSet { onFeedback?(messageKey) } }
@@ -89,6 +90,12 @@ struct CoreResourceDeliveryItem: Identifiable {
         self.resources = resources; self.library = library; buffer = commandBuffer; self.effects = effects
         self.budget = budget; self.renderer = renderer
     }
+    func retire() {
+        isRetired = true
+        prepared.removeAll()
+        commands.removeAll()
+    }
+
     func replaceResources(_ resources: any ResourcePersistencePort) { self.resources = resources }
     nonisolated static func referenceText(_ source: ContentVersionRef) -> String {
         "/resource open id:\(source.object.library.rawValue)/\(source.object.object.rawValue) --version \(source.contentRevision.rawValue)"
@@ -96,7 +103,7 @@ struct CoreResourceDeliveryItem: Identifiable {
     @discardableResult func begin(source: ContentVersionRef, definition: ImageEditDefinition? = nil,
                                  encoding: ImageOutputEncoding = .png, filename: String? = nil, reference: Bool = false,
                                  command: CoreCommandSubmission? = nil) throws -> UUID {
-        guard !isBusy, source.object.library == library, definition == nil || definition?.source == source,
+        guard !isRetired, !isBusy, source.object.library == library, definition == nil || definition?.source == source,
               !reference || (definition == nil && filename == nil) else { throw CoreResourceDeliveryFailure.invalidInput }
         let target: CoreResourceDeliveryTarget = filename.map { .file($0) } ?? .pasteboard(change: effects.changeCount(), reference: reference)
         let resources = self.resources, renderer = self.renderer, budget = self.budget
@@ -131,7 +138,7 @@ struct CoreResourceDeliveryItem: Identifiable {
     private func start(_ origin: CoreDeliverySource, target: CoreResourceDeliveryTarget, encoding: ImageOutputEncoding?,
                        command: CoreCommandSubmission?,
                        prepare: @escaping @Sendable () throws -> (CoreResourceDeliveryPayload, ImagePixelSize?)) throws -> UUID {
-        guard !isBusy else { throw CoreResourceDeliveryFailure.invalidInput }
+        guard !isRetired, !isBusy else { throw CoreResourceDeliveryFailure.invalidInput }
         let id = UUID()
         guard !items.contains(where: { unconfirmed.contains($0.id) && Self.sameDestination($0.target, target) }) else {
             throw CoreResourceDeliveryFailure.uncertain
@@ -153,7 +160,7 @@ struct CoreResourceDeliveryItem: Identifiable {
         return id
     }
     func recover(_ id: UUID, retry: Bool, command: CoreCommandSubmission? = nil) throws {
-        guard !isBusy, let item = items.first(where: { $0.id == id }),
+        guard !isRetired, !isBusy, let item = items.first(where: { $0.id == id }),
               item.status != .conflicted, item.status != .abandoned, let payload = prepared[id] else {
             throw CoreResourceDeliveryFailure.invalidInput
         }
@@ -176,7 +183,7 @@ struct CoreResourceDeliveryItem: Identifiable {
     }
     func cancel() { work?.cancel() }
     func abandonConflict(_ id: UUID) throws {
-        guard !isBusy, items.contains(where: { $0.id == id && $0.status == .conflicted }) else { throw CoreResourceDeliveryFailure.invalidInput }
+        guard !isRetired, !isBusy, items.contains(where: { $0.id == id && $0.status == .conflicted }) else { throw CoreResourceDeliveryFailure.invalidInput }
         // 只停止本机重试；原效果仍未确认，不清目标、不补偿，也不丢本会话的冻结事实。
         unconfirmed.remove(id); update(id) { $0.status = .abandoned }; messageKey = "image.delivery.abandoned"
     }
