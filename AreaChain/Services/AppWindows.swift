@@ -151,18 +151,18 @@ final class PanelWindowController: BaseWindow {
         size: DaybookMetrics.Window.workspaceSize,
         minSize: DaybookMetrics.Window.workspaceMinSize,
         preferences: AppWindows.workspacePreferences,
-        root: {
-            AppWindows.workspaceViewProvider?() ?? AnyView(EmptyView())
-        }
+        root: { AppWindows.workspaceViewProvider?() }
     )
 
     private let titleKey: String
     private let size: NSSize
     private let configuredMinSize: NSSize?
-    private let root: @MainActor () -> AnyView
+    private let root: @MainActor () -> AnyView?
+    private let windowClosed: @MainActor (NSWindow?) -> Void
     private let preferences: AppPreferences
     private var preferenceObservation: PreferenceObservation?
     private weak var managedCloseWorkspace: CoreWorkspaceSession?
+    private weak var ordinaryCloseSession: OrdinaryLibraryWorkspaceSession?
     private let windowDrafts = WorkspaceWindowDraftScope()
 
     override var windowID: String { "window.workspace" }
@@ -180,12 +180,17 @@ final class PanelWindowController: BaseWindow {
         minSize: NSSize? = nil,
         preferences: AppPreferences? = nil,
         registry: WindowRegistry? = nil,
-        root: @escaping @MainActor () -> AnyView
+        windowClosed: @escaping @MainActor (NSWindow?) -> Void = { closing in
+            AppWindows.resignIfIdle(closing: closing)
+            DispatchQueue.main.async { AppWindows.resignIfIdle(closing: closing) }
+        },
+        root: @escaping @MainActor () -> AnyView?
     ) {
         self.titleKey = titleKey
         self.size = size
         self.configuredMinSize = minSize
         self.root = root
+        self.windowClosed = windowClosed
         self.preferences = preferences ?? .shared
         super.init(registry: registry)
         preferenceObservation = PreferenceObservation(preferences: self.preferences,
@@ -197,6 +202,18 @@ final class PanelWindowController: BaseWindow {
         show()
     }
 
+    func installOrdinaryCloseSession(_ session: OrdinaryLibraryWorkspaceSession) {
+        ordinaryCloseSession = session
+        ordinaryWorkspaceDidChange(session)
+    }
+
+    func ordinaryWorkspaceDidChange(_ session: OrdinaryLibraryWorkspaceSession) {
+        guard ordinaryCloseSession === session else { return }
+        if isOpen { mountLifetime.advance() }
+        managedCloseWorkspace = session.workspace
+        installManagedCloseForCurrentMount()
+    }
+
     func installManagedCloseWorkspace(_ workspace: CoreWorkspaceSession) {
         if managedCloseWorkspace !== workspace {
             managedCloseWorkspace = workspace
@@ -206,23 +223,30 @@ final class PanelWindowController: BaseWindow {
     }
 
     override func hasUnsavedChangesForWindowClose(excluding submission: WindowCloseSubmission?) -> Bool {
+        if let ordinaryCloseSession, ordinaryCloseSession.blocksWindowClosing(excluding: submission) { return true }
         if let managedCloseWorkspace { return managedCloseWorkspace.hasWindowCloseProtection(excluding: submission) }
         return windowDrafts.hasUnsavedWork(excluding: submission)
     }
 
     private func installManagedCloseForCurrentMount() {
-        guard isOpen, let managedCloseWorkspace else { return }
-        managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
+        guard isOpen else { return }
+        if let managedCloseWorkspace {
+            managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
+        } else if let ordinaryCloseSession {
+            let scope = ManagedWindowScope.capture(registry: registry, windows: [self], current: self)
+            let actions = ordinaryCloseSession.registry
+            actions.register(WindowCloseAction(scope: scope, buffer: ordinaryCloseSession.commandBuffer, commandRegistry: actions))
+        }
     }
 
     func show() {
         let shouldCenter = !(hostedWindow?.isVisible ?? false) && !(hostedWindow?.isMiniaturized ?? false)
         if hostedWindow == nil {
-            guard let provider = AppWindows.workspaceViewProvider else {
+            guard let content = root() else {
                 assertionFailure("AppWindows.workspaceViewProvider must be registered before showing workspace")
                 return
             }
-            let hosting = NSHostingController(rootView: provider().environment(\.workspaceWindowDraftScope, windowDrafts))
+            let hosting = NSHostingController(rootView: content.environment(\.workspaceWindowDraftScope, windowDrafts))
             // 禁止 NSHostingController 根据 GeometryReader 的 (0,0) 理想尺寸冲掉窗口 minSize
             hosting.sizingOptions = []
             hosting.view.frame = NSRect(origin: .zero, size: size)
@@ -272,13 +296,14 @@ final class PanelWindowController: BaseWindow {
         }
     }
 
+    override func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if !isManagedCloseRequest, ordinaryCloseSession?.blocksWindowClosing(excluding: nil) == true { return false }
+        return super.windowShouldClose(sender)
+    }
+
     override func windowWillClose(_ notification: Notification) {
         super.windowWillClose(notification)
-        let closing = notification.object as? NSWindow
-        AppWindows.resignIfIdle(closing: closing)
-        DispatchQueue.main.async {
-            AppWindows.resignIfIdle(closing: closing)
-        }
+        windowClosed(notification.object as? NSWindow)
     }
 
     private func refreshChrome() {

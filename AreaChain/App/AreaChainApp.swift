@@ -1,4 +1,5 @@
 import AppKit
+import LocalData
 import SwiftData
 import SwiftUI
 
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var current: AppDelegate?
     private var terminationConfirmed = false
     private var interactiveQA: InteractiveQAWorkspace?
+    private var ordinaryWorkspace: OrdinaryLibraryWorkspaceHost?
     var terminationLocale: () -> Locale = { AppPreferences.shared.resolvedLocale }
     private var isConfirmingTermination = false
     var presentQuitConfirmation: (NSAlert) -> NSApplication.ModalResponse = { alert in
@@ -43,19 +45,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DiaryWindows.shared.confirmTermination(composer: .shared, context: Persistence.session.container.mainContext)
     }
 
+    func installOrdinaryWorkspaceCandidate(
+        slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry
+    ) throws -> OrdinaryLibraryWorkspaceHost {
+        guard AppStartup.requireAllowed() == .testing, ordinaryWorkspace == nil else { throw AppLaunchPolicy.Rejection.testRuntime }
+        let candidate = try OrdinaryLibraryWorkspaceHost(slot: slot, preferences: preferences, registry: registry)
+        ordinaryWorkspace = candidate
+        return candidate
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if AppStartup.requireAllowed() == .interactiveQA {
-            do {
-                let descriptor = try AppStartup.interactiveSession.get()
-                interactiveQA = try InteractiveQAWorkspace(descriptor: descriptor)
-                interactiveQA?.show()
-            } catch {
-                fputs("AreaChain QA session unavailable [78]\n", stderr)
-                exit(78)
-            }
-            return
+        do {
+            try AppStartup.requireAllowed().construct(application: startApplicationServices, testing: {
+                self.ordinaryWorkspace?.show()
+            }, interactiveQA: {
+                let workspace = try InteractiveQAWorkspace(descriptor: AppStartup.interactiveSession.get())
+                self.interactiveQA = workspace
+                workspace.show()
+            })
+        } catch {
+            fputs("AreaChain QA session unavailable [78]\n", stderr)
+            exit(78)
         }
-        guard AppStartup.requireAllowed() == .application else { return }
+    }
+
+    private func startApplicationServices() {
         AppPreferences.shared.applyAppAppearance()
         PrivacyVault.shared.startLifecycle()
         NSApp.setActivationPolicy(.accessory)
@@ -139,11 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let ordinaryWorkspace { ordinaryWorkspace.show(); return false }
         if terminationPolicy == .interactiveQA { interactiveQA?.show(); return false }
         return true
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let ordinaryWorkspace { return ordinaryWorkspace.prepareToTerminate() ? .terminateNow : .terminateCancel }
         if terminationPolicy == .interactiveQA {
             do { try interactiveQA?.close(); return .terminateNow }
             catch { interactiveQA?.show(); return .terminateCancel }
@@ -187,15 +203,11 @@ struct AreaChainApp: App {
 
     init() {
         do {
-            if AppStartup.requireAllowed() == .interactiveQA {
-                container = try AppStartup.memoryContainer()
-                return
-            }
             container = try AppStartup.requireAllowed().construct(application: {
                 let session = Persistence.session
                 StoreHealth.shared.apply(session)
                 return session.container
-            }, testing: { try AppStartup.memoryContainer() })
+            }, testing: AppStartup.memoryContainer, interactiveQA: AppStartup.memoryContainer)
         } catch {
             fatalError("无法打开启动容器")
         }

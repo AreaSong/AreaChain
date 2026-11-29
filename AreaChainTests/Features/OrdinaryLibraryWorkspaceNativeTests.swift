@@ -1,4 +1,6 @@
 import AppKit
+import ApplicationCore
+import CoreContracts
 import SwiftUI
 import Testing
 @testable import AreaChain
@@ -82,5 +84,166 @@ struct OrdinaryLibraryWorkspaceNativeTests {
         #expect(session.workspace?.library == opened.library)
         #expect(NativeSyntaxUI.identifiers(in: window).contains("workspace.header.action.library.close"))
         #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: session))
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
+    func explicitCandidateUsesManagedWindowAndReopensTheSameLibrary(language: String) async throws {
+        let f = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let prefs = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryStartupNative." + UUID().uuidString)))
+        prefs.language = language == "en" ? .english : .chinese
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let candidate = try delegate.installOrdinaryWorkspaceCandidate(slot: f.slot, preferences: prefs, registry: registry)
+        let session = candidate.session
+        var legacyMounts = 0, legacyOpens = 0
+        let legacyRoot = AppWindows.workspaceViewProvider, legacyShow = AppWindows.showWorkspaceWindow
+        let activation = NSApp.activationPolicy()
+        AppWindows.workspaceViewProvider = { legacyMounts += 1; return AnyView(EmptyView()) }
+        AppWindows.showWorkspaceWindow = { legacyOpens += 1 }
+        defer {
+            session.commandBuffer.text = ""
+            _ = session.prepareToTerminate()
+            if let window = candidate.window.hostedWindow { SystemPageHost.release(window) }
+            registry.reset()
+            AppWindows.workspaceViewProvider = legacyRoot
+            AppWindows.showWorkspaceWindow = legacyShow
+            NSApp.setActivationPolicy(activation)
+        }
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        let window = try #require(candidate.window.hostedWindow)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        #expect(window is WorkspacePanelWindow && registry.openWindows.first === candidate.window)
+        #expect(session.workspace == nil && legacyMounts == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.libraryRoot.path).isEmpty)
+        try await verifyClosedCandidateGuard(candidate, delegate: delegate, window: window)
+        let windows = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let urls = ["quick-task", "quick-diary", "today", "action", "cli"].compactMap { URL(string: "areachain://" + $0) }
+        delegate.application(NSApp, open: urls)
+        #expect(legacyOpens == 0 && Set(NSApp.windows.map(ObjectIdentifier.init)) == windows)
+        let create = try #require(SettingsButtonTestSupport.elements(window.contentView).first {
+            SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == "workspace.header.action.library.create"
+        })
+        try await SettingsButtonTestSupport.click(create, in: window)
+        await session.work?.value
+        let opened = try #require(session.workspace)
+        #expect(session.registry.action(for: "win.open") == nil && session.registry.action(for: "app.quit") == nil)
+        let beforeCommands = Set(NSApp.windows.map(ObjectIdentifier.init))
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/win-open quick", in: session))
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/quit", in: session))
+        #expect(Set(NSApp.windows.map(ObjectIdentifier.init)) == beforeCommands && session.workspace === opened)
+        session.commandBuffer.text = ""
+        try await exerciseCandidateContent(host: candidate, workspace: opened, window: window, locale: prefs.resolvedLocale)
+        try await exerciseWindowReopen(candidate: candidate, delegate: delegate, workspace: opened, window: window)
+        #expect(legacyMounts == 0 && legacyOpens == 0)
+    }
+
+    private func verifyClosedCandidateGuard(
+        _ candidate: OrdinaryLibraryWorkspaceHost, delegate: AppDelegate, window: NSWindow
+    ) async throws {
+        let session = candidate.session
+        session.commandBuffer.text = "/library open"
+        #expect(!candidate.window.windowShouldClose(window))
+        #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
+        #expect(session.commandBuffer.text == "/library open")
+        #expect(!session.submit())
+        #expect(!candidate.window.windowShouldClose(window))
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/window close @current", in: session))
+        #expect(candidate.window.isOpen && window.isVisible)
+        await session.work?.value
+        #expect(session.workspace == nil && session.commandBuffer.text == "/window close @current")
+        session.commandBuffer.text = "ordinary search"
+        #expect(candidate.window.windowShouldClose(window))
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/window close @current", in: session))
+        #expect(!candidate.window.isOpen && !window.isVisible)
+        #expect(!delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+        try await SystemPageHost.settle(window)
+        #expect(candidate.window.hostedWindow === window && window.isVisible)
+    }
+
+    private func exerciseCandidateContent(
+        host: OrdinaryLibraryWorkspaceHost, workspace: CoreWorkspaceSession, window: NSWindow, locale: Locale
+    ) async throws {
+        let session = host.session
+        try await sendCandidateCommand(#"/task create "Candidate task""#, in: window, locale: locale)
+        try await sendCandidateCommand(#"/record create "Stored body" --title "Candidate record""#, in: window, locale: locale)
+        let task = try #require(workspace.tasks.items.first)
+        let record = try #require(workspace.records.items.first)
+        try await verifyCandidateSearch(workspace, window: window, locale: locale,
+            task: task.definition.reference.object, record: record.metadata.reference.object)
+        try await closeLibraryAndVerifyRetiredWindowAction(host, window: window, locale: locale)
+        let open = try #require(session.registry.action(for: "library.open") as? OrdinaryLibraryAction)
+        _ = open.invoke()
+        await session.work?.value
+        let reopened = try #require(session.workspace)
+        #expect(reopened !== workspace && reopened.library == workspace.library)
+        #expect(reopened.tasks.items == [task] && reopened.records.items == [record])
+    }
+
+    private func closeLibraryAndVerifyRetiredWindowAction(_ host: OrdinaryLibraryWorkspaceHost, window: NSWindow, locale: Locale) async throws {
+        let session = host.session
+        let oldRegistry = session.registry, oldBuffer = session.commandBuffer
+        let retired = try #require(oldRegistry.action(for: "win.close") as? WindowCloseAction)
+        let mounted = host.window.mountLifetime.generation
+        try await sendCandidateCommand("/library close", in: window, locale: locale)
+        #expect(session.workspace == nil && host.window.mountLifetime.generation != mounted)
+        let close = "/window close @current"
+        oldBuffer.text = close
+        guard case .command(let pipeline) = try CommandParser.parse(close) else {
+            Issue.record("The retired action fixture must bind a window close")
+            return
+        }
+        let bound = try CommandBinder.bind(pipeline, registrations: [retired.registration])
+        let step = try #require(bound.steps.first)
+        #expect(oldRegistry.action(for: "win.close") === retired)
+        #expect(!(try retired.performCommand(step, source: close)).success)
+        #expect(window.isVisible && oldBuffer.text == close)
+        #expect(OrdinaryLibraryWorkspaceFixture.submit(close, in: session))
+        #expect(!window.isVisible)
+        host.show()
+        try await SystemPageHost.settle(window)
+    }
+
+    private func verifyCandidateSearch(
+        _ workspace: CoreWorkspaceSession, window: NSWindow, locale: Locale, task: ObjectRef, record: ObjectRef
+    ) async throws {
+        let search = try #require(workspace.search)
+        try await sendCandidateCommand(#"/search query "Candidate""#, in: window, locale: locale)
+        await search.pendingOperation?.value
+        #expect(Set(search.items.map(\.object.object)) == [task, record])
+        for object in [task, record] {
+            let reference = "id:" + object.library.rawValue.uuidString + "/" + object.object.rawValue.uuidString
+            try await sendCandidateCommand("/search open " + reference, in: window, locale: locale)
+            await search.pendingOperation?.value
+            #expect(workspace.preview?.object.owner.object == object)
+            try await sendCandidateCommand("/content close", in: window, locale: locale)
+        }
+    }
+
+    private func exerciseWindowReopen(
+        candidate: OrdinaryLibraryWorkspaceHost, delegate: AppDelegate, workspace: CoreWorkspaceSession, window: NSWindow
+    ) async throws {
+        let current = try #require(candidate.session.workspace)
+        #expect(current.library == workspace.library)
+        current.tasks.createTitle = "Preserve current draft"
+        window.performClose(nil)
+        try await SystemPageHost.settle(window)
+        #expect(!window.isVisible && candidate.session.workspace === current)
+        #expect(!delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false))
+        try await SystemPageHost.settle(window)
+        #expect(candidate.window.hostedWindow === window && window.isVisible && candidate.session.workspace === current)
+        #expect(current.tasks.createTitle == "Preserve current draft")
+        current.tasks.createTitle = ""
+    }
+
+    private func sendCandidateCommand(_ text: String, in window: NSWindow, locale: Locale) async throws {
+        try await SystemPageHost.settle(window)
+        let input = try #require(SettingsButtonTestSupport.elements(window.contentView).compactMap { $0 as? DaybookAppKitTextField }.first {
+            $0.placeholderString == L10n.string("content.search.currentList", locale: locale)
+        })
+        try #require(window.makeFirstResponder(input))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText(text, replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        try await SettingsButtonTestSupport.key(36, in: window)
     }
 }

@@ -73,6 +73,28 @@ struct AppStartupTests {
         }
     }
 
+    @Test func interactiveFactoryIsSelectedOnlyByExistingLaunchPolicy() throws {
+        var e = evidence(marker: false, injection: false)
+        e.bundleIdentifier = "com.areachain.privacy-qa.interactive"
+        e.qaIdentifier = e.bundleIdentifier
+        e.interactiveBuild = true
+        e.interactiveSessionRequested = true
+        e.executionMode = "interactive"
+        let confirmed = AppLaunchPolicy.evaluate(e)
+        #expect(confirmed == .interactiveQA)
+        var calls: [String] = []
+        try confirmed.construct(application: { calls.append("application") }, testing: { calls.append("testing") },
+                                interactiveQA: { calls.append("interactive") })
+        #expect(calls == ["interactive"])
+        e.testMarkerPresent = true
+        let denied = AppLaunchPolicy.evaluate(e)
+        #expect(throws: AppLaunchPolicy.Rejection.self) {
+            try denied.construct(application: { calls.append("application") }, testing: { calls.append("testing") },
+                                 interactiveQA: { calls.append("interactive") })
+        }
+        #expect(calls == ["interactive"])
+    }
+
     @Test func realXCTestReachedAfterEarlyGateAndUsesMemory() throws {
         #expect(AppStartup.policy == .testing)
         #expect(AppStartup.evidence.testMarkerPresent)

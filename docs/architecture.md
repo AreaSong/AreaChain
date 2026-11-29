@@ -55,6 +55,8 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [OrdinaryLibraryWorkspaceRoot](../AreaChain/Features/Workspace/OrdinaryLibraryWorkspaceRoot.swift) 与 [OrdinaryLibraryWorkspaceSession](../AreaChain/Services/OrdinaryLibraryWorkspaceSession.swift) 在合成 App 宿主共用原工作台、顶栏、命令输入和内容页。成功打开后才装配同一个已打开库的事项、记录、资源与搜索；无资源来源只开放现有资源的读取和元数据编辑。每代会话持有自己的注册表与输入缓冲，转场只转移当前尚未消费的文本。关闭先核草稿、未确认请求及原关闭命令，再关闭 SQLite；完成后才清显示并退役会话。失败保留当前页、输入和预览。
 
+[OrdinaryLibraryWorkspaceHost](../AreaChain/App/OrdinaryLibraryWorkspaceHost.swift) 由实际 testing 启动身份下的 AppDelegate 显式注入合成单槽。由原受管工作台窗口挂载相同根视图。共享界面的 SwiftData 内存容器只服务视图环境，合成库业务始终走注入的 SQLite 会话。创建或打开失败保留空槽和命令输入。挂载来源变化时旧关窗动作失效。空槽建库和打开在途、未提交命令会挡关闭，普通查询文字可保留在同一窗口会话。关窗与关库分开，退出沿会话保护实际关闭资料库。正式应用与交互 QA 仍按原身份选择各自工厂。
+
 ### 事项聚合与本地请求结果
 
 事项定义保存两维优先级。 `p1` 同时重要和紧急，`p2` 仅重要，`p3` 仅紧急，`p4` 为未标记。修改核对定义修订，正文和每次执行原样保留。业务历史按确知定义及本次原优先级生成补偿修订。共享定义或正文变化同样推进该定义下各个已证明执行的历史头，每次执行自身的安排及事实照旧。

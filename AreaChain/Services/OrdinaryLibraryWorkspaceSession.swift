@@ -1,4 +1,5 @@
 import ApplicationCore
+import Foundation
 import LocalData
 import Observation
 
@@ -14,7 +15,10 @@ import Observation
     private var closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
     private let closedNavigation = WorkspaceNavigation(boardSelection: BoardSelection())
     private var closedBuffer = CoreCommandBuffer()
-    private var active: OpenWorkspace?
+    @ObservationIgnored var workspaceDidChange: (() -> Void)?
+    private var active: OpenWorkspace? {
+        didSet { workspaceDidChange?() }
+    }
     private(set) var work: Task<Void, Never>?
     private(set) var messageKey = "library.choose"
     var workspace: CoreWorkspaceSession? { active?.workspace }
@@ -35,7 +39,8 @@ import Observation
         do {
             switch try CommandParser.parse(commandBuffer.text) {
             case .command(let pipeline):
-                return try registry.performCoreCommand(pipeline, source: commandBuffer.text).success
+                let result = try registry.performCoreCommand(pipeline, source: commandBuffer.text)
+                return feedback(result.success, result.messageKey).success
             case .help, .search: return feedback(false, "library.choose").success
             }
         } catch { return feedback(false, "core.tasks.invalid").success }
@@ -67,6 +72,21 @@ import Observation
             self.active = nil
             return feedback(true, "library.closed")
         }
+    }
+
+    func prepareToTerminate() -> Bool {
+        guard !blocksWindowClosing(excluding: nil) else { return false }
+        return active == nil || execute(.close, command: nil).success
+    }
+
+    func blocksWindowClosing(excluding submission: WindowCloseSubmission?) -> Bool {
+        if work != nil { _ = feedback(false, "library.processing"); return true }
+        guard active == nil else { return false }
+        if case .core(let buffer, let command) = submission, buffer === closedBuffer, buffer.matches(command) { return false }
+        let input = closedBuffer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard input.hasPrefix("/"), input != "/" else { return false }
+        _ = feedback(false, "core.tasks.unsaved")
+        return true
     }
 
     private func startOpen(create: Bool, command: CoreCommandSubmission?) {

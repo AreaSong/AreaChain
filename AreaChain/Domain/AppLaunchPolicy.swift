@@ -53,11 +53,15 @@ enum AppLaunchPolicy: Equatable {
         return .application
     }
 
-    func construct<Value>(application: () throws -> Value, testing: () throws -> Value) throws -> Value {
+    func construct<Value>(
+        application: () throws -> Value, testing: () throws -> Value, interactiveQA: (() throws -> Value)? = nil
+    ) throws -> Value {
         switch self {
         case .application: return try application()
         case .testing: return try testing()
-        case .interactiveQA: throw Rejection.interactiveSession
+        case .interactiveQA:
+            guard let interactiveQA else { throw Rejection.interactiveSession }
+            return try interactiveQA()
         case .rejected(let reason): throw reason
         }
     }

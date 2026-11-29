@@ -1,0 +1,31 @@
+import LocalData
+import SwiftData
+import SwiftUI
+
+/// 既有工作台窗口和单槽会话由同一宿主持有。打开窗口只挂载内容。
+@MainActor final class OrdinaryLibraryWorkspaceHost {
+    let session: OrdinaryLibraryWorkspaceSession
+    let window: PanelWindowController
+
+    init(slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry) throws {
+        let session = OrdinaryLibraryWorkspaceSession(slot: slot)
+        let container = try AppStartup.memoryContainer()
+        let window = PanelWindowController(titleKey: "window.workspace", size: DaybookMetrics.Window.workspaceSize,
+            minSize: DaybookMetrics.Window.workspaceMinSize, preferences: preferences, registry: registry, windowClosed: { _ in }) {
+            AnyView(OrdinaryLibraryWorkspaceRoot(session: session).appChrome(prefs: preferences).modelContainer(container))
+        }
+        self.session = session
+        self.window = window
+        window.installOrdinaryCloseSession(session)
+        session.workspaceDidChange = { [weak window, weak session] in
+            if let session { window?.ordinaryWorkspaceDidChange(session) }
+        }
+    }
+
+    func show() {
+        AppWindows.revealWorkspace(opening: .init(navigation: session.navigation, dismissOverlay: {},
+            activate: AppWindows.becomeActive, show: window.show))
+    }
+
+    func prepareToTerminate() -> Bool { session.prepareToTerminate() }
+}
