@@ -12,8 +12,10 @@ final class CoreTaskEditDraft {
     var title: String
     let document: CoreDocumentEditorSession
     private(set) var rejectedPlainText: String?
+    let reminderDraft: CoreTaskReminderDraft
 
-    init(_ snapshot: TaskAggregateSnapshot) {
+    init(_ snapshot: TaskAggregateSnapshot, reminderDraft: CoreTaskReminderDraft? = nil) {
+        self.reminderDraft = reminderDraft ?? CoreTaskReminderDraft()
         baseline = snapshot; title = snapshot.definition.title
         document = CoreDocumentEditorSession(snapshot.document)
     }
@@ -46,11 +48,13 @@ final class CoreTaskEditDraft {
 enum CoreTaskDraftOrigin {
     case composer(title: String, body: String)
     case editor(reference: OccurrenceRef, id: UUID, title: String, document: CoreDocumentSubmission)
+    case reminder(CoreTaskReminderSubmission)
     case command(source: String, submission: CoreCommandSubmission? = nil)
 }
 
 struct CoreTaskActionInput {
     var fields: [String: String] = [:]
+    var reminders: [Instant]?
     var listScope: CoreTaskListScope = .tasks
     var target: OccurrenceRef?
     var snapshot: TaskAggregateSnapshot?
@@ -59,4 +63,32 @@ struct CoreTaskActionInput {
     var documentSubmission: CoreDocumentSubmission?
     var commandSubmission: CoreCommandSubmission?
     var origin: CoreTaskDraftOrigin?
+}
+
+extension CoreTaskSession {
+    func allowsHistoryChange(_ reference: OccurrenceRef) -> Bool {
+        !hasPendingWrite && editDrafts[reference]?.isDirty != true && editDrafts[reference]?.document.pending == nil
+    }
+
+    func refreshAfterHistory(_ reference: OccurrenceRef, allExecutionDrafts: Bool = false) -> Bool {
+        do {
+            try refresh()
+            if allExecutionDrafts { try refreshDefinitionDrafts(reference.task) } else { try refreshCleanDraft(reference) }
+            return true
+        } catch { return false }
+    }
+
+    func refreshDefinitionDrafts(_ object: ObjectRef) throws {
+        for reference in editDrafts.keys.filter({ $0.task == object }) { try refreshCleanDraft(reference) }
+    }
+}
+
+extension CoreTaskDraftOrigin {
+    func ownsDraft(_ occurrence: OccurrenceRef?) -> Bool {
+        switch self {
+        case .editor(let reference, _, _, _): reference == occurrence
+        case .reminder(let submitted): submitted.occurrence == occurrence
+        case .composer, .command: false
+        }
+    }
 }

@@ -37,10 +37,23 @@ struct OccurrenceBusinessHistory {
         return .occurrence(actual, .init(reference: command.reference, mutation: .stateHistory(edit)))
     }
 
+    func prepareReminders(_ command: BusinessHistoryCommand, target: OccurrenceRevisionRef) throws -> BusinessHistoryWrite {
+        guard let original = originals[command.candidate.source], case .reminders = original.request.mutation,
+              let baseline = original.baseline, let actual = heads[target.occurrence],
+              actual.occurrence.revision == target.revision, command.newRevision != target.revision,
+              original.output.occurrence.reference == target.occurrence else { throw TaskPersistenceError.staleRevision }
+        let expected = command.direction == .undo ? original.output : baseline
+        let desired = command.direction == .undo ? baseline : original.output
+        guard actual.occurrence.timing.reminders == expected.occurrence.timing.reminders else { throw TaskPersistenceError.staleRevision }
+        let edit = TaskRemindersEdit(reference: target.occurrence,
+            context: .init(expectedRevision: target.revision, newRevision: command.newRevision), reminders: desired.occurrence.timing.reminders)
+        return .taskReminders(actual, .init(reference: command.reference, mutation: .remindersHistory(edit)))
+    }
+
     mutating func observe(_ fact: BusinessEffectRecord, task: TaskRequestRecord) throws {
         let occurrence = task.output.occurrence, reference = occurrence.reference
         if let prior = heads[reference], prior != task.baseline { throw TaskPersistenceError.corruptRecord }
-        if fact.kind == .taskState {
+        if fact.kind == .taskState || fact.kind == .taskReminders {
             guard task.baseline != nil else { throw TaskPersistenceError.corruptRecord }
             originals[fact.id] = task
         }
@@ -127,7 +140,7 @@ enum OccurrenceRestorationProof {
         let reference = value.reference
         let rows = try Row.fetchCursor(db, sql: """
             SELECT * FROM business_effects WHERE library=? AND object=? AND occurrence=? AND expected_content IS NULL
-            AND kind IN ('undo','redo') ORDER BY ordinal
+            AND target_kind IS NULL AND kind IN ('undo','redo') ORDER BY ordinal
             """, arguments: [scope.library.rawValue.uuidString, reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString])
         var expected: [Int: OccurrenceFact] = [:]
         while let row = try rows.next() {

@@ -49,7 +49,7 @@ enum CoreTaskTimingInput {
         return try .set(.date(CoreRecordDates.explicitDay(day), timeZone: PlanningTimeZone(zone)))
     }
 
-    private static func instant(_ raw: String) throws -> Instant {
+    static func instant(_ raw: String) throws -> Instant {
         // 偏移决定绝对时刻，计划归属时区只用于原业务显示。
         let pattern = #"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,3})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"#
         guard raw.range(of: pattern, options: .regularExpression) == raw.startIndex..<raw.endIndex,

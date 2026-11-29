@@ -50,6 +50,8 @@ enum CoreTaskTimingDisplay {
         }
     }
 
+    static func reminder(_ instant: Instant, locale: Locale) -> String { clock(instant, zone: .gmt, locale: locale) }
+
     private static func historicalClock(_ date: Date, zone: TimeZone, locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale

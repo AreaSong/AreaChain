@@ -61,10 +61,10 @@ struct BusinessEffectRecord {
                                occurrenceRevision: UUID?, content: UUID?, kind: String?) throws -> BusinessHistoryTarget {
         let ref = ObjectRevisionRef(object: object, revision: metadata)
         if let kind {
-            guard kind == "taskPriority", occurrence == nil, occurrenceRevision == nil, content == nil else {
-                throw TaskPersistenceError.corruptRecord
-            }
-            return .taskPriority(ref)
+            guard occurrenceRevision == nil, content == nil else { throw TaskPersistenceError.corruptRecord }
+            if kind == "taskPriority", occurrence == nil { return .taskPriority(ref) }
+            if kind == "taskReminders", let occurrence { return .taskReminders(.init(occurrence: occurrence, revision: metadata)) }
+            throw TaskPersistenceError.corruptRecord
         }
         if let content {
             let document = EditedDocumentRevisionRef(metadata: ref, content: .init(object: object, contentRevision: .init(rawValue: content)))
@@ -93,14 +93,18 @@ struct BusinessEffectRecord {
             let showEdit = kind == .taskEdit || command?.candidate.current.document != nil
             let showPriority: Bool
             if case .taskPriority? = command?.candidate.current { showPriority = true } else { showPriority = kind == .taskPriority }
+            let showReminders: Bool
+            if case .taskReminders? = command?.candidate.current { showReminders = true } else { showReminders = kind == .taskReminders }
             let previous = record.baseline?.definition.title
             return .init(id: id, kind: kind, request: request, commit: commit, object: output.definition.reference.object,
                 occurrence: output.occurrence.reference, source: command?.candidate.source,
                 previousTitle: showEdit && previous.map({ !$0.utf8.elementsEqual(output.definition.title.utf8) }) == true ? previous : nil,
-                title: showState || showEdit || showPriority ? output.definition.title : nil,
+                title: showState || showEdit || showPriority || showReminders ? output.definition.title : nil,
                 previousState: showState ? record.baseline?.occurrence.state : nil, state: showState ? output.occurrence.state : nil,
                 previousPriority: showPriority ? record.baseline?.definition.priority : nil,
-                priority: showPriority ? output.definition.priority : nil)
+                priority: showPriority ? output.definition.priority : nil,
+                previousReminders: showReminders ? record.baseline?.occurrence.timing.reminders : nil,
+                reminders: showReminders ? output.occurrence.timing.reminders : nil)
         }
         if case .record(let record)? = evidence {
             let title = record.output.metadata.title, previous = record.baseline?.metadata.title

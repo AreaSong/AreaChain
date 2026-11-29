@@ -48,6 +48,9 @@ package enum TaskAggregatePreparation {
             }
             let result = try current.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
             return try changingOccurrence(result, current: current)
+        case .reminders(let edit), .remindersHistory(let edit):
+            let current = try required(current, reference: edit.reference)
+            return try changingOccurrence(current.occurrence.updatingReminders(edit.reminders, context: edit.context), current: current)
         case .timing(let edit):
             let current = try required(current, reference: edit.reference)
             return try changingOccurrence(current.occurrence.updatingTiming(edit.patch, context: edit.context), current: current)
@@ -91,6 +94,7 @@ extension LocalTaskMutation {
         case .edit(let value): value.reference
         case .state(let value): value.reference
         case .timing(let value): value.reference
+        case .reminders(let value), .remindersHistory(let value): value.reference
         case .stateHistory(let value): value.reference
         case .descriptionHistory(let value): value.reference
         case .priority(let value), .priorityHistory(let value): value.reference

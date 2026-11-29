@@ -551,6 +551,9 @@ QA默认根由真实身份推导为自身容器Application Support/AreaChain-QA/
 /task create --title "Delivery review" --plan-start 2026-11-01T01:15:00-04:00 --plan-end 2026-11-01T01:15:00-05:00 --plan-zone America/New_York --deadline-date 2026-11-02 --deadline-zone Asia/Shanghai
 /事项 改期 "Delivery review" --deadline-at 2026-11-02T10:00:00Z
 /task schedule "Delivery review" --clear-plan
+
+普通 Core 事项支持绝对时刻提醒。`/task create "事项" --remind-at 2026-11-01T01:30:00-04:00` 附带提醒创建。`/task reminders "事项" --at 2026-11-01T01:30:00-04:00 --at 2026-11-01T01:30:00-05:00` 按给定顺序替换该次执行的整个提醒列表。`--clear` 单独清空。也可在原事项详情添加、逐项移除或清空。提醒安排和业务撤销按当前资料库保存，系统投递尚未启用。
+
 /事项 改期 "Delivery review" --clear-deadline
 ```
 

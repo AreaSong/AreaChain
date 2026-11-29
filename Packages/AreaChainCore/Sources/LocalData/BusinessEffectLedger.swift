@@ -11,7 +11,7 @@ enum BusinessEffectLedger {
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
             object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
             expected_occurrence_revision TEXT, expected_content TEXT, content_revision TEXT,
-            target_kind TEXT CHECK(target_kind IS NULL OR target_kind='taskPriority'),
+            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN ('taskPriority','taskReminders')),
             UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """
@@ -51,6 +51,7 @@ enum BusinessEffectLedger {
         if case .state(let edit) = record.request.mutation, edit.command == .complete || edit.command == .reopen { return .taskState }
         if case .edit = record.request.mutation { return .taskEdit }
         if case .priority = record.request.mutation { return .taskPriority }
+        if case .reminders = record.request.mutation { return .taskReminders }
         return .task
     }
 
@@ -79,6 +80,7 @@ enum BusinessEffectLedger {
         case .occurrence(let ref), .taskDescription(let ref, _): occurrence = ref; targetKind = nil
         case .recordContent, .collection: occurrence = nil; targetKind = nil
         case .taskPriority: occurrence = nil; targetKind = "taskPriority"
+        case .taskReminders(let ref): occurrence = ref; targetKind = "taskReminders"
         }
         guard (target.document != nil) == (command.newContentRevision != nil) else { throw TaskPersistenceError.corruptRecord }
         try db.execute(sql: """

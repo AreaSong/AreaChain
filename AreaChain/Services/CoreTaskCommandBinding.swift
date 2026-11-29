@@ -9,6 +9,13 @@ extension CoreTaskSession {
         var input = CoreTaskActionInput()
         let frozen = context ?? currentTargetContext()
         for (key, values) in step.parameters {
+            if key == "at" || key == "remind-at" {
+                input.reminders = try values.map {
+                    guard case .text(let value) = $0 else { throw CoreTaskFailure.invalidInput }
+                    do { return try CoreTaskTimingInput.instant(value) } catch { throw CoreTaskFailure.invalidReminders }
+                }
+                continue
+            }
             guard values.count == 1 else { throw CoreTaskFailure.invalidInput }
             switch values[0] {
             case .text(let value): input.fields[key] = value
@@ -16,6 +23,9 @@ extension CoreTaskSession {
                 guard let scope = CoreTaskListScope(rawValue: value) else { throw CoreTaskFailure.invalidInput }
                 input.listScope = scope
             case .choice(let value) where key == "priority": input.fields[key] = value
+            case .boolean(let value) where key == "clear":
+                guard value else { throw CoreTaskFailure.invalidReminders }
+                input.fields[key] = "true"
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
             case .target(let word):

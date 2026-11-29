@@ -121,6 +121,9 @@ final class CollectionLocalStore: Sendable {
             case .occurrence(let before, let request):
                 guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
                 return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.occurrence, in: db)
+            case .taskReminders(let before, let request):
+                guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
+                return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.taskReminders, in: db)
             case .taskDescription(let before, let request):
                 guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
                 return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.taskDescription, in: db)
@@ -170,6 +173,11 @@ final class CollectionLocalStore: Sendable {
                 }
                 let output: BusinessHistoryOutput = command.candidate.current.document == nil ? .occurrence(saved.output) : .taskDescription(saved.output)
                 value = .init(command: command, event: effect.event(.task(saved)), output: output)
+            case .taskReminders:
+                guard let saved = try TaskRequestRecord.read(ref, in: db, scope: scope), saved.commitID == commit else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                value = .init(command: command, event: effect.event(.task(saved)), output: .taskReminders(saved.output))
             case .taskPriority:
                 guard let saved = try TaskRequestRecord.read(ref, in: db, scope: scope), saved.commitID == commit else {
                     throw TaskPersistenceError.corruptRecord

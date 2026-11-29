@@ -93,7 +93,7 @@ final class CoreTaskSession {
         let reference = item.occurrence.reference
         if let draft = editDrafts[reference] {
             if !draft.isDirty, draft.document.pending == nil, draft.baseline != item {
-                editDrafts[reference] = CoreTaskEditDraft(item)
+                editDrafts[reference] = CoreTaskEditDraft(item, reminderDraft: draft.reminderDraft)
             }
         } else { editDrafts[reference] = CoreTaskEditDraft(item) }
         editing = reference
@@ -101,7 +101,7 @@ final class CoreTaskSession {
     }
 
     func cancelEditing() {
-        if case .editor(let reference, _, _, _) = pendingOrigin, reference == editing {
+        if pendingOrigin?.ownsDraft(editing) == true {
             messageKey = "core.tasks.uncertain"; return
         }
         if let editing { editDrafts.removeValue(forKey: editing) }
@@ -139,6 +139,7 @@ final class CoreTaskSession {
             switch error {
             case CoreTaskFailure.rejected, CoreTaskFailure.reportedFailure: break
             case CoreTaskFailure.unresolvedRequest: messageKey = "core.tasks.uncertain"
+            case CoreTaskFailure.invalidReminders: messageKey = "core.task.reminders.invalid"
             case CoreTaskFailure.invalidTiming: messageKey = "core.task.timing.invalid"
             case CoreTaskFailure.invalidPlanDay: messageKey = "core.task.list.invalid"
             case let failure as CorePipelineFailure: messageKey = failure.messageKey
@@ -171,7 +172,8 @@ final class CoreTaskSession {
                 prepared.origin = .command(source: source, submission: submitted)
                 return invoke(operation, input: prepared)
             }
-        } catch { messageKey = "core.tasks.invalid"; return false }
+        } catch CoreTaskFailure.invalidReminders { messageKey = "core.task.reminders.invalid"; return false }
+        catch { messageKey = "core.tasks.invalid"; return false }
     }
 
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
@@ -190,7 +192,7 @@ final class CoreTaskSession {
             guard save(draft, command: command) else { throw CoreTaskFailure.reportedFailure }
         case .draftDiscard:
             guard let ref = input.target, editDrafts[ref] != nil else { throw CoreTaskFailure.invalidInput }
-            if case .editor(let pendingRef, _, _, _) = pendingOrigin, pendingRef == ref { throw CoreTaskFailure.unresolvedRequest }
+            if pendingOrigin?.ownsDraft(ref) == true { throw CoreTaskFailure.unresolvedRequest }
             editDrafts.removeValue(forKey: ref)
             if editing == ref {
                 editing = nil
@@ -202,7 +204,7 @@ final class CoreTaskSession {
         case .refresh: try refresh(scope: input.listScope)
         case .more: try loadMore(scope: input.listScope)
         case .reconnect:
-            guard pipelineRequest == nil, blocksReconnect?() != true else { throw CorePipelineFailure.sessionChanged }
+            guard pipelineRequest == nil, !hasPendingReminder, blocksReconnect?() != true else { throw CorePipelineFailure.sessionChanged }
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
             let replacement = try reconnect()
             try taskParents.replacePort(from: replacement)
@@ -225,7 +227,7 @@ final class CoreTaskSession {
             try taskParents.change(target.task, to: operation == .parent ? input.parent : nil, input: input, session: self)
         case .childrenMore:
             try taskParents.loadMore(session: self)
-        case .create, .edit, .schedule, .priority, .complete, .reopen:
+        case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen:
             guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
             var item = input.snapshot
             if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
@@ -245,16 +247,18 @@ final class CoreTaskSession {
             }
             _ = try write(operation, input: input, item: item)
         }
-        if ![.create, .edit, .schedule, .priority, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
+        if ![.create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
     }
 
     private func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
                        completion: CoreTaskPipelineCompletion? = nil) throws -> CoreTaskWriteConfirmation {
-        let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item,
-            library: library, document: input.documentSubmission, completion: completion)
+        let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item, library: library,
+            document: input.documentSubmission, completion: completion, reminders: input.reminders)
         let request = LocalTaskRequest(reference: completion?.request ?? .init(library: library, invocation: .fresh(), request: .fresh()),
             mutation: mutation)
-        if case .timing(let edit) = mutation, let item {
+        if case .reminders(let edit) = mutation, let item {
+            pendingOccurrenceEffect = try item.occurrence.updatingReminders(edit.reminders, context: edit.context)
+        } else if case .timing(let edit) = mutation, let item {
             pendingOccurrenceEffect = try item.occurrence.updatingTiming(edit.patch, context: edit.context)
         } else if case .state(let edit) = mutation, edit.completionTarget != nil, let item {
             pendingOccurrenceEffect = try item.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
@@ -298,6 +302,7 @@ final class CoreTaskSession {
 
     private func blocksDirtyDraft(_ operation: CoreTaskOperation, input: CoreTaskActionInput) -> Bool {
         if operation == .schedule || operation == .priority { return true }
+        if operation == .reminders, case .command = input.origin { return true }
         if operation == .edit, case .command = input.origin { return true }
         return false
     }
@@ -364,7 +369,7 @@ final class CoreTaskSession {
         guard !hasPendingWrite else { messageKey = "core.tasks.uncertain"; return false }
         let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittingClose = libraryCloseCommand.map { commandBuffer.matches($0) && OrdinaryLibraryOperation.isCloseCommand($0.source) } == true
-        guard createTitle.isEmpty, createBody.isEmpty, !editDrafts.values.contains(where: \.isDirty),
+        guard createTitle.isEmpty, createBody.isEmpty, !editDrafts.values.contains(where: { $0.isDirty || $0.reminderDraft.isDirty }),
               !command.hasPrefix("/") || command == "/" || submittingClose || durablePipelineCommand.map(commandBuffer.matches) == true ||
                 durableImageCommand?.matches(commandBuffer, library: library) == true else {
             messageKey = "core.tasks.unsaved"; return false
@@ -425,7 +430,7 @@ final class CoreTaskSession {
             if request.mutation.changesPriority { try refreshDefinitionDrafts(output.occurrence.reference.task) }
             else if refreshCurrent { try refreshCleanDraft(output.occurrence.reference) }
         } catch { refreshed = false }
-        messageKey = refreshed ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
+        messageKey = request.mutation.savingMessage(refreshed: refreshed, changed: changed)
         return .init(outcome: outcome, refreshed: refreshed)
     }
 
@@ -449,10 +454,12 @@ final class CoreTaskSession {
             guard let draft = editDrafts[reference], draft.id == id else { return }
             try draft.acknowledge(output, submission: document)
             if draft.title.utf8.elementsEqual(title.utf8) { draft.title = output.definition.title }
-            if !draft.isDirty {
+            if !draft.isDirty, !draft.reminderDraft.isDirty {
                 editDrafts.removeValue(forKey: reference)
                 if editing == reference { editing = nil }
             }
+        case .reminder(let submitted):
+            editDrafts[submitted.occurrence]?.reminderDraft.acknowledge(submitted)
         case .command:
             if !deferEditorRefresh { synchronizeCleanDraft(output) }
             finishCommand(pendingOrigin)
@@ -461,7 +468,7 @@ final class CoreTaskSession {
         if let pendingCommand { commandBuffer.acknowledge(pendingCommand) }
     }
 
-    private func refreshCleanDraft(_ reference: OccurrenceRef) throws {
+    func refreshCleanDraft(_ reference: OccurrenceRef) throws {
         guard let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil else { return }
         synchronizeCleanDraft(try readTarget(.occurrence(reference)))
     }
@@ -469,7 +476,7 @@ final class CoreTaskSession {
     func synchronizeCleanDraft(_ output: TaskAggregateSnapshot) {
         let reference = output.occurrence.reference
         if let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != output {
-            editDrafts[reference] = CoreTaskEditDraft(output)
+            editDrafts[reference] = CoreTaskEditDraft(output, reminderDraft: draft.reminderDraft)
         }
     }
 
@@ -478,22 +485,4 @@ final class CoreTaskSession {
     }
 }
 
-extension CoreTaskSession {
-    func allowsHistoryChange(_ reference: OccurrenceRef) -> Bool {
-        !hasPendingWrite && editDrafts[reference]?.isDirty != true && editDrafts[reference]?.document.pending == nil
-    }
-
-    func refreshAfterHistory(_ reference: OccurrenceRef, allExecutionDrafts: Bool = false) -> Bool {
-        do {
-            try refresh()
-            if allExecutionDrafts { try refreshDefinitionDrafts(reference.task) } else { try refreshCleanDraft(reference) }
-            return true
-        } catch { return false }
-    }
-
-    private func refreshDefinitionDrafts(_ object: ObjectRef) throws {
-        for reference in editDrafts.keys.filter({ $0.task == object }) { try refreshCleanDraft(reference) }
-    }
-}
-
-enum CoreTaskFailure: Error { case invalidInput, invalidTiming, invalidPlanDay, unresolvedRequest, rejected, reportedFailure }
+enum CoreTaskFailure: Error { case invalidInput, invalidTiming, invalidReminders, invalidPlanDay, unresolvedRequest, rejected, reportedFailure }

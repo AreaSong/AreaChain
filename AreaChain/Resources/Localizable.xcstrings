@@ -26455,6 +26455,166 @@
         }
       }
     },
+    "core.task.reminders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminders"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒安排"
+          }
+        }
+      }
+    },
+    "core.task.reminders.absoluteTime" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Date and time with UTC offset"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "带 UTC 偏移的日期和时刻"
+          }
+        }
+      }
+    },
+    "core.task.reminders.deliveryOff" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System delivery is off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统提醒投递尚未启用。"
+          }
+        }
+      }
+    },
+    "core.task.reminders.add" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add reminder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加提醒"
+          }
+        }
+      }
+    },
+    "core.task.reminders.remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove reminder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除此提醒"
+          }
+        }
+      }
+    },
+    "core.task.reminders.clear" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear reminders"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空提醒"
+          }
+        }
+      }
+    },
+    "core.task.reminders.invalid" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a date and time with a UTC offset, or clear the reminders."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入带 UTC 偏移的日期和时刻，或清空提醒。"
+          }
+        }
+      }
+    },
+    "core.task.reminders.saved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder schedule saved. System delivery is off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒安排已保存。系统提醒投递尚未启用。"
+          }
+        }
+      }
+    },
+    "core.task.reminders.unchanged" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder schedule unchanged. System delivery is off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒安排保持原样。系统提醒投递尚未启用。"
+          }
+        }
+      }
+    },
+    "core.task.reminders.savedRefreshFailed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder schedule saved. System delivery is off. Refresh failed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒安排已保存。系统提醒投递尚未启用，刷新页面失败。"
+          }
+        }
+      }
+    },
     "core.task.reopen": {
       "extractionState": "manual",
       "localizations": {
@@ -74014,6 +74174,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "事项归属修改"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskReminders" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder schedule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事项提醒安排"
           }
         }
       }

@@ -5,16 +5,22 @@ import Foundation
 
 /// 同一请求工厂供按钮和声明绑定后的命令调用；不复制领域状态转换或正文编辑规则。
 enum CoreTaskRequests {
-    static func mutation(_ operation: CoreTaskOperation, fields: [String: String],
-                         item: TaskAggregateSnapshot?, library: LibraryID,
-                         document: CoreDocumentSubmission? = nil, completion: CoreTaskPipelineCompletion? = nil) throws -> LocalTaskMutation {
-        if operation == .create { return .create(try create(fields, library: library)) }
+    static func mutation(_ operation: CoreTaskOperation, fields: [String: String], item: TaskAggregateSnapshot?, library: LibraryID,
+                         document: CoreDocumentSubmission? = nil, completion: CoreTaskPipelineCompletion? = nil,
+                         reminders: [Instant]? = nil) throws -> LocalTaskMutation {
+        if operation == .create { return .create(try create(fields, library: library, reminders: reminders ?? [])) }
         guard let item else { throw CoreTaskFailure.invalidInput }
         if operation == .edit { return .edit(try edit(fields, item: item, document: document)) }
         if operation == .priority {
             guard let raw = fields["priority"], let priority = TaskPriority(rawValue: raw) else { throw CoreTaskFailure.invalidInput }
             return .priority(.init(reference: item.occurrence.reference, expectedDefinition: item.definition.reference.revision,
                 newDefinition: .fresh(), priority: priority))
+        }
+        if operation == .reminders {
+            let clearing = fields["clear"] == "true"
+            guard clearing != (reminders != nil) else { throw CoreTaskFailure.invalidReminders }
+            return .reminders(.init(reference: item.occurrence.reference,
+                context: .init(expectedRevision: item.occurrence.revision, newRevision: .fresh()), reminders: reminders ?? []))
         }
         if operation == .schedule {
             let patch = try CoreTaskTimingInput.patch(fields)
@@ -29,14 +35,14 @@ enum CoreTaskRequests {
             fact: .init(occurredAt: .known(now), recordedAt: now, source: .user), completionTarget: completion?.target))
     }
 
-    private static func create(_ fields: [String: String], library: LibraryID) throws -> TaskAggregateSnapshot {
+    private static func create(_ fields: [String: String], library: LibraryID, reminders: [Instant]) throws -> TaskAggregateSnapshot {
         guard let title = fields["title"] else { throw CoreTaskFailure.invalidInput }
         let object = ObjectRef(library: library, object: .fresh())
         guard let priority = TaskPriority(rawValue: fields["priority"] ?? TaskPriority.unmarked.rawValue) else {
             throw CoreTaskFailure.invalidInput
         }
         let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: .oneTime, priority: priority)
-        let timing = try CoreTaskTimingInput.patch(fields).applying(to: OccurrenceTiming())
+        let timing = try CoreTaskTimingInput.patch(fields).applying(to: OccurrenceTiming(reminders: reminders))
         let occurrence = try TaskOccurrence(definition: definition, id: .fresh(), revision: .fresh(), timing: timing)
         let document = try ContentDocument(owner: .init(object: object, kind: .taskDescription), revision: .fresh(),
             blocks: [try ContentBlock(id: .fresh(), content: .paragraph(fields["body"] ?? ""))])
@@ -63,6 +69,16 @@ enum CoreTaskRequests {
 }
 
 extension LocalTaskMutation {
+    func savingMessage(refreshed: Bool, changed: Bool) -> String {
+        switch self {
+        case .reminders:
+            if !changed { return "core.task.reminders.unchanged" }
+        case .create(let task) where !task.occurrence.timing.reminders.isEmpty: break
+        default: return refreshed ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
+        }
+        return refreshed ? "core.task.reminders.saved" : "core.task.reminders.savedRefreshFailed"
+    }
+
     var changesPriority: Bool { if case .priority = self { return true }; return false }
 }
 
