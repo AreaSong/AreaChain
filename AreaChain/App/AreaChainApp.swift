@@ -48,11 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func installOrdinaryWorkspaceCandidate(
         slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
         clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
-        deliveryTargets: OrdinaryDeliveryTargets? = nil
+        deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil
     ) throws -> OrdinaryLibraryWorkspaceHost {
         guard AppStartup.requireAllowed() == .testing, ordinaryWorkspace == nil else { throw AppLaunchPolicy.Rejection.testRuntime }
         let candidate = try OrdinaryLibraryWorkspaceHost(slot: slot, preferences: preferences, registry: registry,
-            clipboardSource: clipboardSource, ocrOutput: ocrOutput, deliveryTargets: deliveryTargets)
+            clipboardSource: clipboardSource, ocrOutput: ocrOutput, deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource)
         ordinaryWorkspace = candidate
         return candidate
     }

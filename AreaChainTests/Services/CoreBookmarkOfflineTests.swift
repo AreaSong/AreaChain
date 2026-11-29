@@ -62,6 +62,10 @@ struct CoreBookmarkOfflineTests {
         await fresh.search?.pendingOperation?.value
         let hit = try #require(fresh.search?.items.first)
         #expect(hit.kind == .bookmark && hit.locations.count == 1 && hit.documentVersion != first.version)
+        fresh.tasks.commandDraft = #"/search query "First verifiable text""#
+        try #require(fresh.tasks.submitCommand())
+        await fresh.search?.pendingOperation?.value
+        #expect(fresh.search?.query?.text == "First verifiable text" && fresh.search?.items.isEmpty == true)
     }
 
     @Test func lostPublishReceiptIsRecoveredByOriginalReferenceWithoutRepeatingTransport() async throws {
@@ -88,7 +92,12 @@ struct CoreBookmarkOfflineTests {
         let recorded = try f.store.readBookmarkOfflineJournal(ref)
         guard case .published = recorded else { throw BookmarkOfflineError.invalidRequest }
         let before = await f.transfers.requests
-        #expect(!f.command("/bookmark snapshot-retry --invocation \(ref.invocation.rawValue) --request \(ref.request.rawValue)"))
+        let retry = "/bookmark snapshot-retry --invocation \(ref.invocation.rawValue) --request \(ref.request.rawValue)"
+        port.hideNextJournalRead()
+        #expect(!f.command(retry))
+        await replacement.work?.value
+        #expect(replacement.hasUnconfirmed && !replacement.pending.isEmpty && f.workspace.tasks.commandDraft == retry)
+        #expect(!f.command(retry))
         await replacement.work?.value
         #expect(replacement.messageKey == "bookmarks.offline.verified" && replacement.pending.isEmpty)
         let after = await f.transfers.requests
@@ -292,6 +301,8 @@ actor OfflineFixtureTransport {
 
 final class OfflineFaultPort: BookmarkOfflinePersistencePort, @unchecked Sendable {
     private let store: TemporaryTaskStore
+    private let lock = NSLock()
+    private var hiddenRead = false
     private let loseReply: Bool
     private let prepared: (@Sendable () throws -> Void)?
     private let published: (@Sendable () throws -> Void)?
@@ -317,7 +328,16 @@ final class OfflineFaultPort: BookmarkOfflinePersistencePort, @unchecked Sendabl
         }
         return result
     }
-    func readBookmarkOfflineJournal(_ request: CommitRequestRef) throws -> BookmarkOfflineJournal? { try store.readBookmarkOfflineJournal(request) }
+    func hideNextJournalRead() { lock.withLock { hiddenRead = true } }
+
+    func readBookmarkOfflineJournal(_ request: CommitRequestRef) throws -> BookmarkOfflineJournal? {
+        let hide = lock.withLock {
+            let hidden = hiddenRead
+            hiddenRead = false
+            return hidden
+        }
+        return hide ? nil : try store.readBookmarkOfflineJournal(request)
+    }
     func bookmarkOfflineRequests(for bookmark: ObjectRef) throws -> [CommitRequestRef] { try store.bookmarkOfflineRequests(for: bookmark) }
     func readBookmarkOffline(_ version: ContentVersionRef) throws -> BookmarkOfflineSnapshot? { try store.readBookmarkOffline(version) }
     func requestForBookmarkOfflineVersion(_ version: ContentVersionRef) throws -> CommitRequestRef? {

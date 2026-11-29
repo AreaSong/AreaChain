@@ -38,6 +38,12 @@ import Observation
     }
 }
 
+@MainActor struct OrdinaryBookmarkSource {
+    var observeArchiveWrite: CoreBookmarkArchiveWriteObservation?
+
+    func client() -> CoreBookmarkHTTP? { CoreBookmarkOfflineFixture.client() }
+}
+
 /// 一个工作台根保留当前会话；生命周期动作从不走全局注册表或旧库。
 @MainActor @Observable final class OrdinaryLibraryWorkspaceSession {
     private struct OpenWorkspace {
@@ -45,6 +51,7 @@ import Observation
         let workspace: CoreWorkspaceSession
     }
     private let slot: OrdinaryLocalLibrary.Slot
+    private let bookmarkSource: OrdinaryBookmarkSource?
     private let deliveryTargets: OrdinaryDeliveryTargets?
     private let ocrOutput: CoreResourceDeliveryPasteboard?
     private let clipboardSource: OrdinaryClipboardSource?
@@ -66,11 +73,13 @@ import Observation
 
     init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
          clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
-         deliveryTargets: OrdinaryDeliveryTargets? = nil, closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
+         deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
+         closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
         self.closeStore = closeStore
         self.ocrOutput = ocrOutput
         self.deliveryTargets = deliveryTargets
+        self.bookmarkSource = bookmarkSource
         closedNavigation.selectedTab = .allItems
         registerClosedActions()
     }
@@ -108,6 +117,7 @@ import Observation
             active.workspace.imageEdits?.retire()
             active.workspace.ocr?.retire()
             active.workspace.resourceDelivery?.retire()
+            active.workspace.bookmarks?.archive?.retire()
             active.workspace.finishClosing()
             if let command { buffer.acknowledge(command) }
             closedBuffer = CoreCommandBuffer()
@@ -158,7 +168,8 @@ import Observation
                     }
                     let workspace = assembly.makeWorkspace(companions: .init(
                         resources: resources, sourceReader: self.resourceSourceReader, ocr: ocr, imageEdits: images,
-                        delivery: delivery, clipboard: clipboard))
+                        delivery: delivery, clipboard: clipboard, bookmarkFetch: self.bookmarkSource?.client(),
+                        bookmarkArchiveWrite: self.bookmarkSource?.observeArchiveWrite))
                     if let clipboard {
                         workspace.installClipboardRich(.init(port: opened.store, resources: opened.store,
                             clipboard: clipboard, decoder: { try CoreClipboardRichDecoder.decode(bytes: $0, mediaType: $1) }))

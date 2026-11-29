@@ -49,6 +49,7 @@ struct CoreBookmarkArchiveActionInput {
     var revision: ContentRevision?
     var position: BodyLocation.Position = .object
     var request: CommitRequestRef?
+    var readerID: UUID?
 }
 
 @MainActor final class CoreBookmarkArchiveAction: BaseAction, CoreCommandAction {
@@ -64,7 +65,8 @@ struct CoreBookmarkArchiveActionInput {
     }
 
     func invoke(_ input: CoreBookmarkArchiveActionInput, command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let bookmarks = workspace.bookmarks, let archive = bookmarks.archive else {
+        guard let workspace, workspace.registry.action(for: id) === self,
+              let bookmarks = workspace.bookmarks, let archive = bookmarks.archive, !archive.isRetired else {
             return .init(success: false, messageKey: "bookmarks.offline.unavailable")
         }
         do {
@@ -80,8 +82,10 @@ struct CoreBookmarkArchiveActionInput {
                 try archive.recover(origin.request, retry: operation == .retry, version: origin.version, command: command)
                 return .init(success: false, messageKey: archive.messageKey)
             }
-            if operation == .close { archive.closeReader() }
-            else {
+            if operation == .close {
+                guard input.readerID.map(archive.acceptsReader) ?? true else { throw BookmarkOfflineError.invalidRequest }
+                archive.closeReader()
+            } else {
                 let source = try self.source(input, bookmarks: bookmarks)
                 try bookmarks.requireCurrent(command)
                 if try run(source, input: input, bookmarks: bookmarks, archive: archive, command: command) {
@@ -144,7 +148,8 @@ struct CoreBookmarkArchiveActionInput {
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw BookmarkOfflineError.invalidRequest }
+        guard let workspace, workspace.bookmarks?.archive?.isRetired == false, workspace.registry.action(for: id) === self,
+              step.registration == registration else { throw BookmarkOfflineError.invalidRequest }
         let command = workspace.tasks.commandBuffer.capture(source)
         var input = CoreBookmarkArchiveActionInput(), request: UUID?, invocation: UUID?
         for (key, values) in step.parameters {
@@ -181,12 +186,22 @@ struct CoreBookmarkArchiveActionInput {
 }
 
 extension CoreWorkspaceSession {
-    func installBookmarkArchive(port: any BookmarkOfflinePersistencePort, resources: any ResourcePersistencePort, client: CoreBookmarkHTTP?) {
-        let session = CoreBookmarkArchiveSession(port: port, resources: resources, client: client, buffer: tasks.commandBuffer)
+    func installBookmarkArchive(port: any BookmarkOfflinePersistencePort, resources: any ResourcePersistencePort,
+                                client: CoreBookmarkHTTP?, observeWrite: CoreBookmarkArchiveWriteObservation? = nil) {
+        let session = CoreBookmarkArchiveSession(port: port, resources: resources, client: client, buffer: tasks.commandBuffer,
+            observeWrite: observeWrite)
         bookmarks?.archive = session
         registry.register(CoreBookmarkArchiveOperation.allCases.filter { $0 != .fetch || session.canFetch }
             .map { CoreBookmarkArchiveAction($0, workspace: self) })
         session.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+    }
+
+    @discardableResult
+    func openBookmarkReaderContent(
+        _ target: ContentReference, position: BodyLocation.Position, archive: CoreBookmarkArchiveSession, readerID: UUID
+    ) -> Bool {
+        guard bookmarks?.archive === archive, archive.acceptsReader(readerID) else { return false }
+        return open(target, position: position)
     }
 
     func bookmarkReference(_ object: ObjectRef, fixed: Bool) throws -> ContentReference {

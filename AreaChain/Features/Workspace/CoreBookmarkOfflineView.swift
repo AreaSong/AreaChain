@@ -88,7 +88,9 @@ struct CoreBookmarkOfflineReaderView: View {
             HStack {
                 DaybookSectionHeader(title: "bookmarks.offline.reading", icon: "doc.text")
                 Spacer()
-                Button("bookmarks.offline.action.snapshot-close") { workspace.invokeBookmarkArchive(.close) }
+                Button("bookmarks.offline.action.snapshot-close") {
+                    workspace.invokeBookmarkArchive(.close, input: .init(readerID: reader.id))
+                }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                     .accessibilityIdentifier("bookmark.snapshot-close")
             }
@@ -109,10 +111,14 @@ struct CoreBookmarkOfflineReaderView: View {
         let images = Dictionary(uniqueKeysWithValues: reader.snapshot.images.map { ($0.block, $0) })
         actions.readOnlyBlock = { block in
             images[block.id].map { entry in
-                AnyView(CoreBookmarkArchivedImage(entry: entry, archive: archive, open: { workspace.open(.fixed($0), position: .object) }))
+                AnyView(CoreBookmarkArchivedImage(entry: entry, archive: archive, readerID: reader.id, open: {
+                    workspace.openBookmarkReaderContent(.fixed($0), position: .object, archive: archive, readerID: reader.id)
+                }))
             }
         }
-        actions.locate = { position in workspace.open(.fixed(reader.snapshot.version), position: position) }
+        actions.locate = { position in
+            workspace.openBookmarkReaderContent(.fixed(reader.snapshot.version), position: position, archive: archive, readerID: reader.id)
+        }
         return actions
     }
 
@@ -127,6 +133,7 @@ struct CoreBookmarkOfflineReaderView: View {
 private struct CoreBookmarkArchivedImage: View {
     let entry: BookmarkOfflineImage
     let archive: CoreBookmarkArchiveSession
+    let readerID: UUID
     let open: (ContentVersionRef) -> Void
     @State private var visual: CoreResourceVisual?
     @State private var failed = false
@@ -155,7 +162,7 @@ private struct CoreBookmarkArchivedImage: View {
         .task(id: entry.block) {
             guard case .retained(let ref) = entry.outcome else { return }
             do {
-                let loaded = try await archive.image(ref)
+                let loaded = try await archive.image(ref, readerID: readerID)
                 if !Task.isCancelled {
                     if case .image = loaded { visual = loaded }
                     else { failed = true }

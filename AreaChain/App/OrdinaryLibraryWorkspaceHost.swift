@@ -10,14 +10,14 @@ import SwiftUI
     init(
         slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
         clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
-        deliveryTargets: OrdinaryDeliveryTargets? = nil
+        deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil
     ) throws {
         if let ocrOutput, ocrOutput.name == clipboardSource?.reader.name { throw CoreResourceDeliveryFailure.invalidInput }
         if let output = deliveryTargets?.pasteboard.name, output == clipboardSource?.reader.name || output == ocrOutput?.name {
             throw CoreResourceDeliveryFailure.invalidInput
         }
         let session = OrdinaryLibraryWorkspaceSession(slot: slot, clipboardSource: clipboardSource, ocrOutput: ocrOutput,
-            deliveryTargets: deliveryTargets)
+            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource)
         let container = try AppStartup.memoryContainer()
         let window = PanelWindowController(titleKey: "window.workspace", size: DaybookMetrics.Window.workspaceSize,
             minSize: DaybookMetrics.Window.workspaceMinSize, preferences: preferences, registry: registry, windowClosed: { _ in }) {
