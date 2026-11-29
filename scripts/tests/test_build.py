@@ -46,8 +46,14 @@ class BuildCommandTests(unittest.TestCase):
             "if '-resultBundlePath' in sys.argv:\n"
             "    if os.environ.get('AREACHAIN_TEST_MISSING_RESULT') != '1':\n"
             "        Path(sys.argv[sys.argv.index('-resultBundlePath') + 1]).mkdir()\n"
-            "    print('Xcode test stdout')\n"
-            "    sys.exit(int(os.environ.get('AREACHAIN_TEST_XCODE_EXIT', '0')))\n"
+            "    testing = sys.argv[-1] in {'test', 'test-without-building'}\n"
+            "    print('Xcode test stdout' if testing else 'Xcode build stdout')\n"
+            "    if os.environ.get('AREACHAIN_TEST_XCODE_LONG_DIAGNOSTIC') == '1':\n"
+            "        print('build noise\\n' * 120, file=sys.stderr)\n"
+            "        print('Fixture.swift:102:37: error: use the exact call', file=sys.stderr)\n"
+            "        print('ordinary warning output\\n' * 120, file=sys.stderr)\n"
+            "    key = 'AREACHAIN_TEST_XCODE_EXIT' if testing else 'AREACHAIN_TEST_XCODE_BUILD_EXIT'\n"
+            "    sys.exit(int(os.environ.get(key, '0')))\n"
         )
         xcresult = require_lock + (
             "assert sys.argv[1:-1] == ['xcresulttool', 'get', 'test-results', 'summary', '--path']\n"
@@ -166,11 +172,38 @@ class BuildCommandTests(unittest.TestCase):
             self.assertIn("1 项通过", result.stdout)
         runs = [record["args"] for record in self.records() if "-resultBundlePath" in record["args"]]
         bundles = [run[run.index("-resultBundlePath") + 1] for run in runs]
-        self.assertEqual(len(set(bundles)), 3)
-        self.assertEqual([record["args"][-1] for record in self.records() if record["tool"] == "xcrun"], bundles)
+        self.assertEqual(len(bundles), 5)
+        self.assertEqual(len(set(bundles)), len(bundles))
+        test_bundles = [bundle for run, bundle in zip(runs, bundles) if run[-1] in ("test", "test-without-building")]
+        build_bundles = [bundle for run, bundle in zip(runs, bundles) if run[-1] == "build-for-testing"]
+        self.assertEqual([record["args"][-1] for record in self.records() if record["tool"] == "xcrun"], test_bundles)
         self.assertTrue(all(Path(path).is_dir() and path.endswith(".xcresult") for path in bundles))
-        self.assertTrue(Path(bundles[0]).is_relative_to(self.root / "build/PrivacyQA/Logs/Test"))
-        self.assertTrue(Path(bundles[1]).is_relative_to(self.root / "build/local-DerivedData/Logs/Test"))
+        self.assertTrue(Path(test_bundles[0]).is_relative_to(self.root / "build/PrivacyQA/Logs/Test"))
+        self.assertTrue(Path(test_bundles[1]).is_relative_to(self.root / "build/local-DerivedData/Logs/Test"))
+        self.assertTrue(all(Path(path).is_relative_to(self.root / "build/PrivacyQA/Logs/Build") for path in build_bundles))
+
+    def test_qa_preflight_failure_reports_its_own_path_and_preserves_65(self):
+        self.environment["AREACHAIN_TEST_XCODE_BUILD_EXIT"] = "65"
+        self.environment["AREACHAIN_TEST_XCODE_LONG_DIAGNOSTIC"] = "1"
+        paths = []
+        for missing in (False, True):
+            with self.subTest(missing=missing):
+                if self.trace.exists():
+                    self.trace.unlink()
+                self.environment["AREACHAIN_TEST_MISSING_RESULT"] = "1" if missing else "0"
+                result = self.invoke("qa", "--no-keep-front")
+                self.assertEqual(result.returncode, 65)
+                self.assertIn("Fixture.swift:102:37: error: use the exact call", result.stderr)
+                self.assertEqual([row["tool"] for row in self.records()], ["xcodebuild"])
+                args = self.xcode_call()["args"]
+                self.assertEqual(args[-1], "build-for-testing")
+                path = args[args.index("-resultBundlePath") + 1]
+                paths.append(path)
+                self.assertIn(f"Xcode 编译结果包：{path}", result.stdout)
+                self.assertIn("Xcode 编译结果包状态：" + ("未生成" if missing else "目录已生成"), result.stdout)
+                self.assertNotIn("Xcode 测试结果包：", result.stdout)
+                self.assertEqual(Path(path).is_dir(), not missing)
+        self.assertNotEqual(*paths)
 
     def test_current_result_missing_does_not_reuse_a_previous_success(self):
         self.assertEqual(self.invoke("qa").returncode, 0)
@@ -208,7 +241,8 @@ class BuildCommandTests(unittest.TestCase):
                 result = self.invoke(command)
                 self.assertEqual(result.returncode, 65)
                 self.assertIn("Xcode test stdout", result.stdout)
-                self.assertIn("AreaChain.xcresult", result.stdout)
+                self.assertIn("Xcode 测试结果包：", result.stdout)
+                self.assertIn("Xcode 测试结果包状态：目录已生成", result.stdout)
         self.assertNotIn("xcrun", [record["tool"] for record in self.records()])
 
     def test_qa_keeps_exact_xctest_and_swift_testing_method_selectors(self):

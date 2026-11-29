@@ -86,6 +86,19 @@ class KnownFailuresTests(unittest.TestCase):
         check, _ = self.run_tests([(65, "crashed", "", 1.0)])
         self.assertEqual(check["status"], "failed")
 
+    def test_compile_error_in_one_round_cannot_be_hidden_by_known_failure_in_another(self):
+        self.register(ENTRY)
+        background = self.root / "AreaChainTests/QuietTests.swift"
+        background.parent.mkdir()
+        background.write_text("@Suite(.tags(.backgroundWindow))\nstruct QuietTests {}\n", encoding="utf-8")
+        build_only = (65, "** TEST BUILD FAILED **\n", "AreaChain/Fixture.swift:12:3: error: type mismatch", 1.0)
+        known = (65, FAILING, "", 1.0)
+        for rounds in ((build_only, known), (known, build_only)):
+            check, run = self.run_tests(rounds, filters=("AreaChainTests/OldTests", "AreaChainTests/QuietTests"))
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(check["status"], "failed")
+            self.assertEqual(check["issues"], [])
+
     def test_known_failure_in_other_round_cannot_rescue_rejected_xcode_result(self):
         self.register(ENTRY)
         background = self.root / "AreaChainTests/QuietTests.swift"

@@ -314,6 +314,74 @@ class QualityGateTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["./scripts/build.sh", "qa", "--keep-front", "--only-testing", "AreaChainTests/FooTests"])
         self.assertIn("定向 Swift 测试", result["detail"])
 
+    def test_failed_xcode_round_keeps_middle_diagnostics_and_result_path(self):
+        bundle = str(self.root / "Logs/Build/AreaChain-1234abcd/AreaChain.xcresult")
+        error = "/fixture/Area Chain/Core.swift:102:37: error: call the method with ()"
+        warning = "/fixture/QA.swift:23:8: warning: string contains Other.swift:9:2: error: sample"
+        global_warning = "ld: warning: Swift string contains Other.swift:9:2: error: example"
+        stdout = "\n".join([*["before"] * 20, f"Xcode 编译结果包：{bundle}", "private source context", *["after"] * 20])
+        stderr = "\n".join([*["notice"] * 20, error, warning, global_warning, *["tail"] * 20, "Xcode 编译结果包状态：未生成"])
+        with patch.object(quality, "run_command", return_value=(65, stdout, stderr, 0.2)) as run:
+            check = quality.run_swift_tests(["AreaChainTests/FooTests"], root=self.root)
+        detail = check["detail"]
+        self.assertEqual(check["status"], "failed")
+        self.assertEqual(run.call_count, 1)
+        self.assertIn("退出码 65", detail)
+        self.assertIn(error, detail)
+        self.assertIn(f"{bundle}（未生成）", detail)
+        self.assertNotIn(warning, detail)
+        self.assertNotIn(global_warning, detail)
+        self.assertNotIn("private source context", detail)
+
+    def test_xcode_failure_diagnostics_and_summary_are_bounded(self):
+        long_message = "Value is invalid: " + "a" * 12_000 + "not printed"
+        error = "/fixture.swift:100:5: error: " + long_message
+        noise = "x" * 20_000
+        other = [f"/fixture.swift:{index}:5: error: failure {index}" for index in range(101, 125)]
+        stdout = "\n".join([noise, "start", error, error, *other, "finish"])
+        detail = quality.summarize_xcode_output(stdout, "", 65)
+        self.assertEqual(detail.count(": error:"), quality.XCODE_DIAGNOSTIC_LIMIT)
+        self.assertEqual(detail.count("/fixture.swift:100:5: error: "), 1)
+        self.assertIn("省略 13 条匹配的错误诊断", detail)
+        self.assertIn("省略 1", detail)
+        self.assertIn("未记录本轮 Xcode 结果包路径", detail)
+        self.assertNotIn("not printed", detail)
+        self.assertLess(max(map(len, detail.splitlines())), 900)
+
+    def test_located_error_has_priority_over_earlier_unlocated_errors(self):
+        error = "Fixture.swift:102:37: error: use a method call"
+        stdout = "\n".join([*(f"error: diagnostic {index}" for index in range(20)), error, *["tail"] * 8])
+        detail = quality.summarize_xcode_output(stdout, "", 65)
+        self.assertIn(error, detail)
+        self.assertIn("省略 9 条匹配的错误诊断", detail)
+        self.assertNotIn("error: diagnostic 19", detail)
+
+    def test_new_result_path_does_not_inherit_previous_existence_status(self):
+        before = str(self.root / "Logs/Build/AreaChain-1234abcd/AreaChain.xcresult")
+        current = str(self.root / "Logs/Build/AreaChain-5678efgh/AreaChain.xcresult")
+        output = f"Xcode 编译结果包：{before}\nXcode 编译结果包状态：目录已生成\nXcode 编译结果包：{current}"
+        detail = quality.summarize_xcode_output(output, "", 124)
+        self.assertIn(f"{current}（存在状态未确认）", detail)
+        self.assertNotIn(before, detail)
+        too_long = f"Xcode 编译结果包：/{'x' * 10_000}/Logs/Build/AreaChain-1234abcd/AreaChain.xcresult"
+        self.assertIn("未记录本轮", quality.summarize_xcode_output(too_long, "", 65))
+
+    def test_timeout_preserves_byte_streams_and_unconfirmed_artifact_path(self):
+        path = str(self.root / "Logs/Build/AreaChain-a123b456/AreaChain.xcresult")
+        before = f"Xcode 编译结果包：{path}\n".encode()
+        error = "Sources/Fixture.swift:18:2: error: timeout diagnostic"
+        expired = subprocess.TimeoutExpired(["xcodebuild"], 3, output=before, stderr=(error + "\n").encode() + b"\xe6")
+        with patch.object(quality.subprocess, "run", side_effect=expired):
+            code, stdout, stderr, _ = quality.run_command(["xcodebuild"], self.root, 3)
+        self.assertEqual(code, 124)
+        self.assertIn(path, stdout)
+        self.assertIn(error, stderr)
+        self.assertIn("命令超时。", stderr)
+        detail = quality.summarize_xcode_output(stdout, stderr, code)
+        self.assertIn(error, detail)
+        self.assertIn(f"{path}（存在状态未确认）", detail)
+        self.assertNotIn("未生成", detail)
+
     def test_infer_profile_detects_pure_ui_changes(self):
         ui_paths = ["AreaChain/Features/Task/TaskRow.swift", "AreaChain/Theme/DaybookPalette.swift"]
         self.assertEqual(quality.infer_profile(ui_paths, self.root), "ui")
@@ -328,6 +396,15 @@ class QualityGateTests(unittest.TestCase):
             result = quality.run_swift_build()
         self.assertEqual(result["status"], "passed")
         self.assertEqual(run.call_args.args[0], ["./scripts/build.sh", "build"])
+
+    def test_release_build_uses_the_same_failed_compile_excerpt(self):
+        diagnostic = "AreaChain/Fixture.swift:18:2: error: release compile fixture"
+        log = "\n".join([*["head"] * 40, diagnostic, *["tail"] * 40])
+        with patch.object(quality, "run_command", return_value=(65, "", log, 0.1)) as run:
+            result = quality.run_release_build()
+        self.assertEqual(run.call_args.args[0], ["./scripts/build.sh", "release"])
+        self.assertEqual(result["status"], "failed")
+        self.assertIn(diagnostic, result["detail"])
 
 
 if __name__ == "__main__":

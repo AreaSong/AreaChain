@@ -226,18 +226,30 @@ if [[ "$allow_provisioning" == "YES" ]]; then
     build_arguments+=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration)
 fi
 
-run_xcode_test() {
+run_xcode_result_action() {
     local derived_data="$1" action="$2"
     shift 2
-    local results="$derived_data/Logs/Test" run bundle
+    local phase="编译" log_kind="Build" run bundle code=0
+    case "$action" in
+        test|test-without-building) phase="测试"; log_kind="Test" ;;
+    esac
+    local results="$derived_data/Logs/$log_kind"
     mkdir -p "$results" || return 4
     run="$(mktemp -d "$results/AreaChain-XXXXXXXX")" || return 4
     bundle="$run/AreaChain.xcresult"
-    printf 'Xcode 测试结果包：%s\n' "$bundle"
-    xcodebuild "$@" -parallel-testing-enabled NO -resultBundlePath "$bundle" "$action" || return "$?"
-    python3 -B scripts/xcode_test_result.py "$bundle"
+    printf 'Xcode %s结果包：%s\n' "$phase" "$bundle"
+    xcodebuild "$@" -resultBundlePath "$bundle" "$action" || code=$?
+    if [[ -d "$bundle" ]]; then
+        printf 'Xcode %s结果包状态：目录已生成\n' "$phase"
+    else
+        printf 'Xcode %s结果包状态：未生成\n' "$phase"
+    fi
+    [[ "$code" -eq 0 ]] || return "$code"
+    if [[ "$log_kind" == "Test" ]]; then
+        python3 -B scripts/xcode_test_result.py "$bundle"
+    fi
 }
-export -f run_xcode_test
+export -f run_xcode_result_action
 
 if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
     build_arguments+=(-xcconfig Config/QA.xcconfig "AREACHAIN_QA_IDENTIFIER=$qa_identifier"
@@ -253,7 +265,7 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
             action="$1"; app="$2"; identifier="$3"; keep="$4"; mode="$5"; derived="$6"; shift 6
             build_action="build-for-testing"
             if [[ "$mode" == "interactive" ]]; then build_action="build"; fi
-            xcodebuild "$@" -parallel-testing-enabled NO "$build_action"
+            run_xcode_result_action "$derived" "$build_action" "$@" -parallel-testing-enabled NO
             python3 -B scripts/qa_identity.py "$app" --mode "$mode" --expected-identifier "$identifier"
             if [[ "$action" == "qa" ]]; then
                 keeper=""
@@ -263,7 +275,7 @@ if [[ "$command_name" == "qa" || "$command_name" == "qa-compile" ]]; then
                     trap '\''[[ -z "$keeper" ]] || kill "$keeper" 2>/dev/null || true'\'' EXIT INT TERM
                 fi
                 status=0
-                run_xcode_test "$derived" test-without-building "$@" || status=$?
+                run_xcode_result_action "$derived" test-without-building "$@" -parallel-testing-enabled NO || status=$?
                 if [[ -n "$keeper" ]]; then kill "$keeper" 2>/dev/null || true; wait "$keeper" 2>/dev/null || true; fi
                 [[ "$status" -eq 0 ]] || exit "$status"
                 python3 -B scripts/qa_identity.py "$app" --mode "$mode" --expected-identifier "$identifier"
@@ -280,9 +292,9 @@ elif [[ "$command_name" == "test" ]]; then
     run_with_lock "$wait_for_lock" env -u AREACHAIN_SYSTEM_KEYCHAIN_QA -u AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID \
         -u AREACHAIN_SYSTEM_KEYCHAIN_PHASE -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_QA \
         -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_RUN_ID -u TEST_RUNNER_AREACHAIN_SYSTEM_KEYCHAIN_PHASE \
-        bash -c 'run_xcode_test "$@"' test "$derived_data" test "${build_arguments[@]}"
+        bash -c 'run_xcode_result_action "$@"' test "$derived_data" test "${build_arguments[@]}" -parallel-testing-enabled NO
 else
-    run_with_lock "$wait_for_lock" xcodebuild "${build_arguments[@]}" build
+    run_with_lock "$wait_for_lock" bash -c 'run_xcode_result_action "$@"' build "$derived_data" build "${build_arguments[@]}"
     verify_candidate
     printf '产物仅保存在：%s\n' "$candidate_app"
 fi

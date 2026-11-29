@@ -54,8 +54,11 @@ def run_command(arguments, cwd=ROOT, timeout=900):
     except FileNotFoundError as error:
         return 127, "", str(error), time.monotonic() - started
     except subprocess.TimeoutExpired as error:
-        output = (error.stdout or "") if isinstance(error.stdout, str) else ""
-        return 124, output, "命令超时。", time.monotonic() - started
+        def partial_text(value):
+            return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else (value or "")
+
+        stderr = partial_text(error.stderr)
+        return 124, partial_text(error.stdout), "\n".join(filter(None, [stderr, "命令超时。"])), time.monotonic() - started
 
 
 def changed_files(root=ROOT, base_ref=None):
@@ -117,6 +120,76 @@ def summarize_output(stdout, stderr, limit=12):
     if len(lines) <= limit:
         return "\n".join(lines)
     return "\n".join(lines[: limit // 2] + [f"...（省略 {len(lines) - limit} 行）..."] + lines[-limit // 2 :])
+
+
+XCODE_DIAGNOSTIC_LIMIT = 12
+XCODE_DIAGNOSTIC_PART_LIMIT = 420
+XCODE_BUNDLE_PATH_LIMIT = 4096
+XCODE_LOCATED_DIAGNOSTIC = re.compile(r"^.+?:\d+(?::\d+)?:\s+(?P<severity>fatal error|error|warning|note|remark):\s*(?P<message>.*)$")
+XCODE_GLOBAL_DIAGNOSTIC = re.compile(
+    r"^(?:(?:<unknown>|xcodebuild|clang(?:\+\+)?|ld|swiftc):\s+)?"
+    r"(?P<severity>fatal error|error|warning|note|remark):\s*(?P<message>.*)$"
+)
+XCODE_BUNDLE_PATH = re.compile(r"^Xcode (编译|测试)结果包：(/.+/Logs/(?:Build|Test)/AreaChain-[A-Za-z0-9]{8}/AreaChain\.xcresult)$")
+XCODE_BUNDLE_STATUS = re.compile(r"^Xcode (编译|测试)结果包状态：(目录已生成|未生成)$")
+
+
+def xcode_error(line):
+    match = XCODE_GLOBAL_DIAGNOSTIC.match(line) or XCODE_LOCATED_DIAGNOSTIC.match(line)
+    return match if match and match["severity"] in ("error", "fatal error") else None
+
+
+def bounded_line(text, limit, *, keep_end=False):
+    if len(text) <= limit:
+        return text
+    excerpt = text[-limit:] if keep_end else text[:limit]
+    marker = f"…（省略 {len(text) - limit} 字符）…"
+    return marker + excerpt if keep_end else excerpt + marker
+
+
+def summarize_xcode_output(stdout, stderr, exit_code):
+    summary = summarize_output(stdout, stderr)
+    if exit_code == 0:
+        return summary
+    located_errors, global_errors = [], []
+    seen, total_errors = set(), 0
+    paths, states = {}, {}
+    for stream in (stdout, stderr):
+        for raw_line in stream.splitlines():
+            line = raw_line.strip()
+            if path := XCODE_BUNDLE_PATH.fullmatch(line):
+                phase, bundle = path.groups()
+                if len(bundle) <= XCODE_BUNDLE_PATH_LIMIT:
+                    paths[phase] = bundle
+                    states.pop(phase, None)
+            elif state := XCODE_BUNDLE_STATUS.fullmatch(line):
+                phase, status = state.groups()
+                if phase in paths:
+                    states[phase] = status
+            elif match := xcode_error(line):
+                bucket = located_errors if match.re is XCODE_LOCATED_DIAGNOSTIC else global_errors
+                if len(bucket) < XCODE_DIAGNOSTIC_LIMIT:
+                    prefix = bounded_line(line[:match.start("message")], XCODE_DIAGNOSTIC_PART_LIMIT, keep_end=True)
+                    excerpt = prefix + bounded_line(match["message"], XCODE_DIAGNOSTIC_PART_LIMIT)
+                    if excerpt in seen:
+                        continue
+                    bucket.append(excerpt)
+                    seen.add(excerpt)
+                total_errors += 1
+
+    errors = (located_errors + global_errors)[:XCODE_DIAGNOSTIC_LIMIT]
+    omitted = total_errors - len(errors)
+    detail = [bounded_line(line, XCODE_DIAGNOSTIC_PART_LIMIT) for line in summary.splitlines()
+              if not (XCODE_BUNDLE_PATH.fullmatch(line.strip()) or XCODE_BUNDLE_STATUS.fullmatch(line.strip()) or xcode_error(line.strip()))]
+    if errors:
+        detail.extend(["Xcode 错误诊断摘录：", *errors])
+        if omitted:
+            detail.append(f"…（省略 {omitted} 条匹配的错误诊断）…")
+    if paths:
+        detail += [f"Xcode {phase}结果包：{path}（{states.get(phase, '存在状态未确认')}）" for phase, path in paths.items()]
+    else:
+        detail.append("未记录本轮 Xcode 结果包路径。")
+    return "\n".join(detail)
 
 
 def run_workflow_check():
@@ -456,7 +529,7 @@ FULL_SWIFT_ROUND_TIMEOUT = 3 * 3600
 XCODEBUILD_TEST_FAILURE = 65
 
 
-def classify_test_failures(root, filters, codes, output):
+def classify_test_failures(root, filters, codes, outputs):
     """按已知既有失败登记表归类；返回 (状态覆盖或 None, 说明行, 问题行)。测试本身照常全部运行。"""
     registry, problems = known_failures.load(root)
     if problems:
@@ -464,7 +537,12 @@ def classify_test_failures(root, filters, codes, output):
     completed = all(code in (0, XCODEBUILD_TEST_FAILURE) for code in codes)
     if not completed:
         return None, [], []
-    failing = known_failures.failing_tests(output)
+    failing_by_round = [known_failures.failing_tests(output) for output in outputs]
+    if any(code == XCODEBUILD_TEST_FAILURE and (
+        not failing or "** TEST BUILD FAILED **" in output or "** BUILD FAILED **" in output
+    ) for code, output, failing in zip(codes, outputs, failing_by_round)):
+        return None, [], []
+    failing = set().union(*failing_by_round)
     known, unknown = known_failures.classify(failing, registry)
     lines, issues = [], []
     if known:
@@ -502,9 +580,9 @@ def run_swift_tests(filters=None, notes=(), root=ROOT, timeout=SWIFT_ROUND_TIMEO
         total += duration
         worst = code if worst == 0 else worst
         details.append(f"{label}（{'需离开电脑' if label == '前台轮' else '可以用电脑'}）退出码 {code}，"
-                       f"{duration:.0f} 秒\n{summarize_output(stdout, stderr)}".strip())
+                       f"{duration:.0f} 秒\n{summarize_xcode_output(stdout, stderr, code)}".strip())
     status = "passed" if worst == 0 else ("blocked" if worst in (126, 127) else "failed")
-    override, lines, issues = classify_test_failures(root, filters, codes, "\n".join(outputs))
+    override, lines, issues = classify_test_failures(root, filters, codes, outputs)
     status = override or status
     if filters and swift_test_scope.TEST_TARGET not in filters:
         shown = ", ".join(filters[:12]) + (f" 等 {len(filters)} 项" if len(filters) > 12 else "")
@@ -550,7 +628,7 @@ def run_swift_build():
     command = ["./scripts/build.sh", "build"]
     code, stdout, stderr, duration = run_command(command, timeout=1800)
     status = "passed" if code == 0 else ("blocked" if code in (126, 127) else "failed")
-    detail = summarize_output(stdout, stderr) or "Xcode 编译并验签 Debug 通过。"
+    detail = summarize_xcode_output(stdout, stderr, code) or "Xcode 编译并验签 Debug 通过。"
     return gate("swift-build", status, detail, command, duration=duration)
 
 
@@ -558,7 +636,7 @@ def run_release_build():
     command = ["./scripts/build.sh", "release"]
     code, stdout, stderr, duration = run_command(command, timeout=1800)
     status = "passed" if code == 0 else ("blocked" if code in (126, 127) else "failed")
-    return gate("release-candidate", status, summarize_output(stdout, stderr), command, duration=duration)
+    return gate("release-candidate", status, summarize_xcode_output(stdout, stderr, code), command, duration=duration)
 
 
 def run_performance_tests(root):
