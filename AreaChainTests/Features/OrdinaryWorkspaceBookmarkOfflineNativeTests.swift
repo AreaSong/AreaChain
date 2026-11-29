@@ -8,8 +8,7 @@ struct OrdinaryWorkspaceBookmarkOfflineNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
     func nativeFixtureFetchBodySearchAndFixedImageUseTheOriginalWorkbench(language: String) async throws {
         let f = try OrdinaryBookmarkWorkspaceFixture(), delegate = AppDelegate()
-        let defaults = try #require(UserDefaults(suiteName: "AreaChain.OrdinaryBookmarkNative." + UUID().uuidString))
-        let prefs = AppPreferences(defaults: defaults)
+        let prefs = try AppPreferences.ordinaryWindow()
         prefs.language = language == "en" ? .english : .chinese
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let host = try f.candidate(source: .init(), preferences: prefs, registry: registry, delegate: delegate)

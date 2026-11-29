@@ -44,13 +44,14 @@ final class CoreTaskSession {
     @ObservationIgnored var revealTasks: (() -> Void)?
     @ObservationIgnored var commandRouter: ((String) -> Bool)?
     @ObservationIgnored var blocksReconnect: (() -> Bool)?
-    let registry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
+    let registry: ActionRegistry
 
     init(port: any TaskAggregatePersistencePort, library: LibraryID,
          reconnect: (() throws -> any TaskAggregatePersistencePort)? = nil, commandBuffer: CoreCommandBuffer? = nil,
-         taskParentPort: (any TaskParentPersistencePort)? = nil) {
+         taskParentPort: (any TaskParentPersistencePort)? = nil, appHistory: ActionHistoryStore? = nil) {
         self.port = port; self.library = library; self.reconnect = reconnect
         self.commandBuffer = commandBuffer ?? CoreCommandBuffer()
+        registry = ActionRegistry(historyStore: appHistory ?? .inMemory(), registerBuiltins: false)
         taskParents = .init(port: taskParentPort ?? (port as? any TaskParentPersistencePort))
         registry.register(StandardActionCatalog.coreTaskActions(session: self))
     }

@@ -105,8 +105,11 @@ final class AppPreferences {
     @ObservationIgnored private let effects: LocalPreferenceEffects
     private let presentations: LocalPreferencePresentationLedger
     @ObservationIgnored private var revisions: [LocalPreferenceField: UInt64] = [:]
+    @ObservationIgnored private var historyRevisions: [LocalPreferenceField: UInt64] = [:]
+    @ObservationIgnored let appearanceLanguageHistory = AppearanceLanguageHistory()
     @ObservationIgnored private var isApplyingLocalSetting = false
     let localPreferenceSource: LocalPreferenceSource
+    let ordinaryWindowSuite: String?
     private(set) var localPreferenceBackend: LocalPreferenceBackendState
     private(set) var lastLocalPreferenceCommit: LocalPreferenceFileCommit?
     private(set) var lastLocalPreferenceRecovery: LocalPreferenceFileRecovery?
@@ -187,9 +190,23 @@ final class AppPreferences {
 
     var resolvedColorScheme: ColorScheme? { appearance.resolvedColorScheme }
 
-    init(defaults: UserDefaults = .standard, localStorage: LocalPreferenceStorage? = nil,
-         effects: LocalPreferenceEffects? = nil) {
+    /// 普通候选只接由此构造的独立域，UserDefaults 实例身份不能证明所属域。
+    static func ordinaryWindow() throws -> AppPreferences {
+        let suite = "AreaChain.OrdinaryWindow." + UUID().uuidString
+        guard AppStartup.requireAllowed() == .testing, let defaults = UserDefaults(suiteName: suite) else {
+            throw AppLaunchPolicy.Rejection.testRuntime
+        }
+        return .init(defaults: defaults, localStorage: nil, effects: nil, ordinaryWindowSuite: suite)
+    }
+
+    convenience init(defaults: UserDefaults = .standard, localStorage: LocalPreferenceStorage? = nil,
+                     effects: LocalPreferenceEffects? = nil) {
+        self.init(defaults: defaults, localStorage: localStorage, effects: effects, ordinaryWindowSuite: nil)
+    }
+
+    private init(defaults: UserDefaults, localStorage: LocalPreferenceStorage?, effects: LocalPreferenceEffects?, ordinaryWindowSuite: String?) {
         self.defaults = defaults
+        self.ordinaryWindowSuite = ordinaryWindowSuite
         let storage = localStorage ?? LocalPreferenceStorage(defaults: defaults)
         self.localStorage = storage
         fileStore = nil
@@ -220,6 +237,7 @@ final class AppPreferences {
     init(defaults: UserDefaults, fileStore: LocalPreferenceFileStore, startup: LocalPreferenceMigrationResult,
          effects: LocalPreferenceEffects) {
         self.defaults = defaults
+        ordinaryWindowSuite = nil
         localStorage = nil
         self.fileStore = fileStore
         self.effects = effects
@@ -251,7 +269,7 @@ final class AppPreferences {
     func readLocalSetting(_ field: LocalPreferenceField) -> LocalPreferenceSnapshot {
         let raw = (try? localStorage?.read(field)) ?? .unavailable
         return LocalPreferenceSnapshot(source: localPreferenceSource, field: field,
-            revision: revisions[field, default: 0], value: localValue(field), raw: raw)
+            revision: revisions[field, default: 0], value: localValue(field), raw: raw, historyRevision: historyRevisions[field, default: 0])
     }
 
     /// 保留旧 Binding 的同值写入/通知；命令的目标已满足判断不在这里做。
@@ -282,9 +300,12 @@ final class AppPreferences {
         revisions[value.field, default: 0] += 1
         let raw = (try? localStorage.read(value.field)) ?? .unavailable
         let matches = raw == value.raw
+        // 已知未改变原值的失败只推进尝试修订，不使原应用历史失效。
+        if matches || raw != before.raw { historyRevisions[value.field, default: 0] += 1 }
         if matches { updateLocalValue(value) }
         let after = LocalPreferenceSnapshot(source: localPreferenceSource, field: value.field,
-            revision: revisions[value.field, default: 0], value: localValue(value.field), raw: raw)
+            revision: revisions[value.field, default: 0], value: localValue(value.field), raw: raw,
+            historyRevision: historyRevisions[value.field, default: 0])
         var result = LocalPreferenceWriteResult(requested: value, before: before, after: after, write: write,
             readback: matches ? .matches : raw == .unavailable ? .unavailable : .differs)
         guard matches else { return result }

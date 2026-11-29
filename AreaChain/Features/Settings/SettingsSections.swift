@@ -2,13 +2,46 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
+struct AppearanceLanguageSettingsControls: View {
+    @Bindable var prefs: AppPreferences
+    let apply: (LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?
+    @State private var preferenceMessage: String?
+
+    var body: some View {
+        DaybookPicker("settings.language", selection: Binding(get: { prefs.language }, set: { choose(.language($0), kind: .language) }), options: [
+            DaybookPickerOption(.system, "language.system"),
+            DaybookPickerOption(.chinese, "language.chinese"),
+            DaybookPickerOption(.english, "language.english")
+        ], layout: .formRow)
+        .accessibilityIdentifier("settings.language")
+        .systemPageMarker("settings.language")
+        DaybookPicker("settings.look", selection: Binding(get: { prefs.appearance }, set: { choose(.appearance($0), kind: .theme) }), options: [
+            DaybookPickerOption(.system, "appearance.system"),
+            DaybookPickerOption(.light, "appearance.light"),
+            DaybookPickerOption(.dark, "appearance.dark")
+        ], layout: .formRow)
+        .accessibilityIdentifier("settings.look")
+        .systemPageMarker("settings.look")
+        if let preferenceMessage {
+            Text(verbatim: preferenceMessage)
+                .font(DaybookType.caption)
+                .foregroundStyle(DaybookPalette.text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.chrome.feedback")
+        }
+    }
+
+    private func choose(_ value: LocalPreferenceValue, kind: AppearanceLanguageAction.Kind) {
+        preferenceMessage = apply(value, kind)
+    }
+}
+
 // MARK: - General Settings Section
 
 struct GeneralSettingsSection: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var prefs = AppPreferences.shared
     @Bindable var gateway = ExternalActionGateway.shared
-    @State private var preferenceMessage: String?
     @Binding var launchesAtLogin: Bool
     var loginNeedsApproval: Bool
     var statusMessage: String?
@@ -16,26 +49,8 @@ struct GeneralSettingsSection: View {
 
     var body: some View {
         Section("settings.chrome") {
-            DaybookPicker("settings.language", selection: Binding(get: { prefs.language }, set: { choose(.language($0), kind: .language) }), options: [
-                DaybookPickerOption(.system, "language.system"),
-                DaybookPickerOption(.chinese, "language.chinese"),
-                DaybookPickerOption(.english, "language.english")
-            ], layout: .formRow)
-            .accessibilityIdentifier("settings.language")
-            .systemPageMarker("settings.language")
-            DaybookPicker("settings.look", selection: Binding(get: { prefs.appearance }, set: { choose(.appearance($0), kind: .theme) }), options: [
-                DaybookPickerOption(.system, "appearance.system"),
-                DaybookPickerOption(.light, "appearance.light"),
-                DaybookPickerOption(.dark, "appearance.dark")
-            ], layout: .formRow)
-            .accessibilityIdentifier("settings.look")
-            .systemPageMarker("settings.look")
-            if let preferenceMessage {
-                Text(verbatim: preferenceMessage)
-                    .font(DaybookType.caption)
-                    .foregroundStyle(DaybookPalette.text.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("settings.chrome.feedback")
+            AppearanceLanguageSettingsControls(prefs: prefs) { value, kind in
+                AppearanceLanguageAction(kind: kind, preferences: { prefs }).choose(value)
             }
             Button("controls.preview.title") {
                 AppWindows.openControlsPreview(localeID: prefs.resolvedLocale.identifier,
@@ -151,9 +166,7 @@ struct GeneralSettingsSection: View {
             }
         }
     }
-    private func choose(_ value: LocalPreferenceValue, kind: AppearanceLanguageAction.Kind) {
-        preferenceMessage = AppearanceLanguageAction(kind: kind, preferences: { prefs }).choose(value)
-    }
+
 }
 
 // MARK: - Sync Settings Section

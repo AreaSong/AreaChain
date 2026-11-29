@@ -8,7 +8,7 @@ struct OrdinaryWorkspaceClipboardFilesNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
     func filesOnlyCandidateUsesTheOriginalClipboardAndCollectionPages(language: String) async throws {
         let f = try OrdinaryClipboardFilesFixture(), delegate = AppDelegate()
-        let preferences = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryFilesNative." + UUID().uuidString)))
+        let preferences = try AppPreferences.ordinaryWindow()
         preferences.language = language == "en" ? .english : .chinese
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let host = try delegate.installOrdinaryWorkspaceCandidate(slot: f.disk.slot, preferences: preferences, registry: registry,

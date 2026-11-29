@@ -4,28 +4,50 @@ import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppPreferences.self) private var prefs
-    @Environment(\.locale) private var locale
-
     var observesSystemStatus = true
-    @State private var launchesAtLogin = false
-    @State private var loginNeedsApproval = false
-    @State private var statusMessage: String?
-    @State private var notifyStatus: UNAuthorizationStatus = .notDetermined
+    var appearanceChoice: ((LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?)?
     @State private var markers: Set<String> = []
-    @Bindable private var syncStatus = CalendarSyncStatus.shared
 
     var body: some View {
         DaybookPage(title: "window.settings", minWidth: 420, minHeight: 560) {
-            settingsForm
+            if let appearanceChoice {
+                Form {
+                    Section("settings.chrome") {
+                        AppearanceLanguageSettingsControls(prefs: prefs, apply: appearanceChoice)
+                    }
+                }
+                .formStyle(.grouped)
+                .daybookScroll()
+                .systemPageMarkers($markers)
+            } else {
+                SystemSettingsForm(observesSystemStatus: observesSystemStatus, markers: $markers)
+            }
         }
         .navigationTitle("AreaChain")
         .accessibilityIdentifier("settings.preferences")
         .accessibilityValue(markers.sorted().joined(separator: " "))
-        .onAppear {
-            guard observesSystemStatus else { return }
-            refreshLoginItem()
-            Task { notifyStatus = await NotificationScheduler.shared.currentStatus() }
-        }
+    }
+}
+
+private struct SystemSettingsForm: View {
+    @Environment(AppPreferences.self) private var prefs
+    @Environment(\.locale) private var locale
+
+    let observesSystemStatus: Bool
+    @Binding var markers: Set<String>
+    @State private var launchesAtLogin = false
+    @State private var loginNeedsApproval = false
+    @State private var statusMessage: String?
+    @State private var notifyStatus: UNAuthorizationStatus = .notDetermined
+    @Bindable private var syncStatus = CalendarSyncStatus.shared
+
+    var body: some View {
+        settingsForm
+            .onAppear {
+                guard observesSystemStatus else { return }
+                refreshLoginItem()
+                Task { notifyStatus = await NotificationScheduler.shared.currentStatus() }
+            }
     }
 
     private var settingsForm: some View {

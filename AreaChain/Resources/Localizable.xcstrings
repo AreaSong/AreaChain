@@ -36372,6 +36372,23 @@
         }
       }
     },
+    "pref.feedback.historyChanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This setting changed after the command. Undo or redo stopped."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这项设置在执行指令后已更改，撤销或重做已停止。"
+          }
+        }
+      }
+    },
     "pref.feedback.inputChanged": {
       "extractionState": "manual",
       "localizations": {

@@ -156,6 +156,72 @@ struct AppearanceLanguageActionTests {
         #expect(f.defaults.string(forKey: AppPreferences.appearanceKey) == prefs.appearance.rawValue)
     }
 
+    @Test func repeatedFieldUndoRedoAndNoChangeKeepLogicalHistory() throws {
+        let f = try AppearanceLanguageFixture(); defer { f.close() }
+        let registry = f.registry, prefs = f.prefs
+        func run(_ text: String) -> Bool { registry.executeCLI(text, context: .init()).isSuccess }
+        try #require(run("/theme light") && run("/theme dark") && run("/lang zh"))
+        try #require(run("/undo"))
+        #expect(prefs.language == .english && prefs.appearance == .dark)
+        try #require(run("/undo"))
+        #expect(prefs.appearance == .light)
+        try #require(run("/theme light"))
+        #expect(registry.historyStore.appliedEntries.count == 1 && registry.historyStore.undoneEntries.count == 2)
+        try #require(run("/undo") && prefs.appearance == .system)
+        try #require(run("/redo") && prefs.appearance == .light)
+        try #require(run("/redo") && prefs.appearance == .dark)
+        try #require(run("/redo") && prefs.language == .chinese)
+        try #require(run("/undo") && run("/theme light"))
+        #expect(!registry.historyStore.canRedo && prefs.language == .english)
+    }
+
+    @Test(arguments: [true, false])
+    func interveningPickerOrSetterPreservesTheNewValueAndStopsAtTheOldEntry(picker: Bool) throws {
+        let f = try AppearanceLanguageFixture(); defer { f.close() }
+        let prefs = f.prefs, registry = f.registry
+        let action = AppearanceLanguageAction(kind: .theme, preferences: { prefs })
+        func run(_ text: String) -> ActionExecutionStatus { registry.executeCLI(text, context: .init()) }
+        try #require(run("/lang zh").isSuccess && run("/theme dark").isSuccess)
+        if picker { #expect(action.choose(.appearance(.light)) == nil) }
+        else { prefs.appearance = .light }
+        let history = registry.historyStore.appliedEntries
+        let failed = run("/undo")
+        #expect(!failed.isSuccess && failed.message == L10n.string("pref.feedback.historyChanged", locale: prefs.resolvedLocale))
+        #expect(registry.historyStore.appliedEntries == history && prefs.appearance == .light && prefs.language == .chinese)
+        try #require(run("/theme dark").isSuccess && run("/undo").isSuccess)
+        prefs.appearance = .light
+        #expect(!run("/redo").isSuccess && prefs.appearance == .light)
+        #expect(registry.historyStore.canRedo)
+    }
+
+    @Test func fileBackendHonorsFieldRevisionsAndSameValuePickerInterruptsReplay() throws {
+        let f = try AppPreferencesFileFixture()
+        let prefs = try f.ready()
+        let registry = ActionRegistry(historyStore: .inMemory())
+        registry.register(SettingsAndPrivacyActions.all(preferences: prefs).filter { $0.id == "pref.theme" || $0.id == "pref.language" })
+        func run(_ text: String) -> Bool { registry.executeCLI(text, context: .init()).isSuccess }
+        let original = prefs.appearance, first: AppAppearance = original == .light ? .system : .light
+        try #require(run("/theme " + first.rawValue) && run("/theme dark"))
+        prefs.language = .chinese
+        try #require(run("/undo") && prefs.appearance == first)
+        try #require(run("/undo") && prefs.appearance == original && prefs.language == .chinese)
+        try #require(run("/redo") && run("/redo") && prefs.appearance == .dark)
+        let action = AppearanceLanguageAction(kind: .theme, preferences: { prefs })
+        #expect(action.choose(.appearance(.dark)) == nil)
+        #expect(!run("/undo") && prefs.appearance == .dark && registry.historyStore.appliedEntries.count == 2)
+    }
+
+    @Test func callbackWriteIsNotMistakenForTheCommandReadback() throws {
+        let f = try AppearanceLanguageFixture(); defer { f.close() }
+        let registry = f.registry, prefs = f.prefs
+        f.afterPost = { f.raw[.appearance] = .string("light") }
+        try #require(registry.executeCLI("/theme dark", context: .init()).isSuccess)
+        #expect(prefs.appearance == .dark && f.raw[.appearance] == .string("light"))
+        let writes = f.writes
+        #expect(!registry.executeCLI("/undo", context: .init()).isSuccess)
+        #expect(f.writes == writes && f.raw[.appearance] == .string("light") && registry.historyStore.canUndo)
+    }
+
     private func executeRetained(_ action: any CoreCommandAction, source: String) throws -> CoreCommandResult {
         guard case .command(let syntax) = try CommandParser.parse(source) else { throw CoreContentFailure.invalidTarget }
         let bound = try CommandBinder.bind(syntax, registrations: [action.registration])

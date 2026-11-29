@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 @MainActor
@@ -203,8 +204,11 @@ final class PanelWindowController: BaseWindow {
     }
 
     func installOrdinaryCloseSession(_ session: OrdinaryLibraryWorkspaceSession) {
+        preferenceObservation?.cancel()
+        preferenceObservation = nil
         ordinaryCloseSession = session
         ordinaryWorkspaceDidChange(session)
+        observeOrdinaryAppearance()
     }
 
     func ordinaryWorkspaceDidChange(_ session: OrdinaryLibraryWorkspaceSession) {
@@ -238,6 +242,7 @@ final class PanelWindowController: BaseWindow {
             WindowGeometryAction.install(in: actions, scope: scope, buffer: buffer) { [weak self] in
                 self?.hostedWindow?.screen?.visibleFrame
             }
+            if let target = try? scope.resolve(nil) { ordinaryCloseSession.installPreferences(for: target) }
         } else if let managedCloseWorkspace {
             managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
         }
@@ -316,6 +321,21 @@ final class PanelWindowController: BaseWindow {
         hostedWindow?.contentMinSize = targetMinSize
         hostedWindow?.title = ""
         hostedWindow?.titleVisibility = .hidden
+        if ordinaryCloseSession?.preferences != nil {
+            let appearance: NSAppearance? = switch preferences.appearance {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
+            hostedWindow?.appearance = appearance
+        }
+    }
+
+    private func observeOrdinaryAppearance() {
+        guard ordinaryCloseSession?.preferences != nil else { return }
+        withObservationTracking { refreshChrome() } onChange: { [weak self] in
+            Task { @MainActor in self?.observeOrdinaryAppearance() }
+        }
     }
 }
 

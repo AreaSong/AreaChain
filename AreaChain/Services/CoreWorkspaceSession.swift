@@ -31,7 +31,6 @@ final class CoreWorkspaceSession {
     let imageViewer = CoreResourceImageSession()
     let pipeline = CoreCommandPipeline()
     var businessHistory: CoreBusinessHistorySession?
-    var appHistoryScopeAvailable = false
     var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
     let resourceSourceReader: CoreResourceSourceReader?

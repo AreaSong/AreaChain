@@ -90,6 +90,7 @@ struct LocalPreferenceSnapshot: Equatable, Sendable {
     let revision: UInt64
     let value: LocalPreferenceValue
     let raw: LocalPreferenceRawValue
+    let historyRevision: UInt64
 
     var storedValue: LocalPreferenceValue? { raw.canonicalValue(for: field) }
 }

@@ -28,6 +28,12 @@ extension EnvironmentValues {
 }
 
 extension OrdinaryLibraryWorkspaceSession {
+    func appearanceSettings(choose: @escaping (LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?) -> some View {
+        SettingsView(appearanceChoice: choose)
+            .id(navigation.tabGeneration)
+            .id(registry.action(for: "pref.theme").map(ObjectIdentifier.init))
+    }
+
     func headerContent(merging content: WorkspaceHeaderContent) -> WorkspaceHeaderContent {
         let operations: [OrdinaryLibraryOperation] = workspace == nil ? [.create, .open] : [.close]
         let buttons = operations.compactMap { operation -> WorkspaceHeaderAction? in

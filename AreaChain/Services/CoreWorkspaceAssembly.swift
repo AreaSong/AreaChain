@@ -13,8 +13,8 @@ struct CoreWorkspaceAssembly {
 
     init(port: any TaskAggregatePersistencePort & RecordPersistencePort & DocumentObjectPersistencePort & ContentSearchPort,
          library: LibraryID, navigation: WorkspaceNavigation, commandBuffer: CoreCommandBuffer? = nil,
-         preferences: AppPreferences? = nil) throws {
-        try self.init(tasks: CoreTaskSession(port: port, library: library, commandBuffer: commandBuffer), recordPort: port,
+         preferences: AppPreferences? = nil, appHistory: ActionHistoryStore? = nil) throws {
+        try self.init(tasks: CoreTaskSession(port: port, library: library, commandBuffer: commandBuffer, appHistory: appHistory), recordPort: port,
             objects: port, search: port, navigation: navigation, preferences: preferences)
     }
 
@@ -42,9 +42,8 @@ struct CoreWorkspaceAssembly {
             }
         }
         if let preferences {
-            workspace.appHistoryScopeAvailable = true
-            tasks.registry.register(StandardActionCatalog.coreAppearanceLanguageActions(preferences: preferences,
-                registry: tasks.registry, commandBuffer: tasks.commandBuffer))
+            StandardActionCatalog.installCorePreferences(preferences, registry: tasks.registry, buffer: tasks.commandBuffer,
+                workspace: workspace, isMounted: { true })
         }
         return workspace
     }

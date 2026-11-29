@@ -68,6 +68,8 @@ import Observation
         let workspace: CoreWorkspaceSession
     }
     private let slot: OrdinaryLocalLibrary.Slot
+    let preferences: AppPreferences?
+    private let appHistory: ActionHistoryStore
     private let bookmarkSource: OrdinaryBookmarkSource?
     private let deliveryTargets: OrdinaryDeliveryTargets?
     private let ocrOutput: CoreResourceDeliveryPasteboard?
@@ -75,7 +77,7 @@ import Observation
     private let clipboardFilesSource: OrdinaryClipboardFilesSource?
     private let resourceSourceReader: CoreResourceSourceReader?
     private let closeStore: (TemporaryTaskStore) throws -> Void
-    private var closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
+    private var closedRegistry: ActionRegistry
     private let closedNavigation = WorkspaceNavigation(boardSelection: BoardSelection())
     private var closedBuffer = CoreCommandBuffer()
     @ObservationIgnored var workspaceDidChange: (() -> Void)?
@@ -94,8 +96,13 @@ import Observation
          clipboardSource: OrdinaryClipboardSource? = nil, clipboardFilesSource: OrdinaryClipboardFilesSource? = nil,
          ocrOutput: CoreResourceDeliveryPasteboard? = nil,
          deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
+         preferences: AppPreferences? = nil,
          closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
+        self.preferences = preferences
+        let history = ActionHistoryStore.inMemory()
+        appHistory = history
+        closedRegistry = ActionRegistry(historyStore: history, registerBuiltins: false)
         self.clipboardFilesSource = clipboardFilesSource
         self.closeStore = closeStore
         self.ocrOutput = ocrOutput
@@ -143,7 +150,7 @@ import Observation
             if let command { buffer.acknowledge(command) }
             closedBuffer = CoreCommandBuffer()
             closedBuffer.text = buffer.text
-            closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
+            closedRegistry = ActionRegistry(historyStore: appHistory, registerBuiltins: false)
             registerClosedActions()
             self.active = nil
             return feedback(true, "library.closed")
@@ -177,7 +184,7 @@ import Observation
                     let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
                     navigation.selectedTab = .allItems
                     let assembly = try CoreWorkspaceAssembly(port: opened.store, library: opened.library,
-                        navigation: navigation, commandBuffer: buffer)
+                        navigation: navigation, commandBuffer: buffer, appHistory: self.appHistory)
                     let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
                     let files = try self.makeClipboardFiles(store: opened.store, library: opened.library, buffer: buffer)
                     let clipboard = try self.makeClipboard(store: opened.store, library: opened.library, buffer: buffer, hasFiles: files != nil)
@@ -209,6 +216,31 @@ import Observation
                 if let command { input.acknowledge(command) }
                 _ = self.feedback(true, create ? "library.created" : "library.opened")
             } catch { _ = self.feedback(false, self.message(for: error)) }
+        }
+    }
+
+    func installPreferences(for target: ManagedWindowTarget) {
+        guard let preferences else { return }
+        let registry = registry
+        let checkMount = { [weak self, weak registry] in
+            guard let self, let registry else { return false }
+            return self.registry === registry && (try? target.resolve()) != nil
+        }
+        StandardActionCatalog.installCorePreferences(preferences, registry: registry, buffer: commandBuffer, workspace: workspace, isMounted: checkMount)
+    }
+
+    func mountedPreferenceChoice() -> ((LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?)? {
+        guard let theme = registry.action(for: "pref.theme") as? AppearanceLanguageAction,
+              let language = registry.action(for: "pref.language") as? AppearanceLanguageAction else { return nil }
+        let navigation = navigation, generation = navigation.tabGeneration
+        return { [weak self, weak navigation] value, kind in
+            let action = kind == .theme ? theme : language
+            return action.choose(value, validate: {
+                guard let self, let navigation, self.navigation === navigation,
+                      navigation.selectedTab == .settings, navigation.tabGeneration == generation else {
+                    throw CoreContentFailure.invalidTarget
+                }
+            })
         }
     }
 

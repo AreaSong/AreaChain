@@ -89,7 +89,7 @@ struct OrdinaryLibraryWorkspaceNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
     func explicitCandidateUsesManagedWindowAndReopensTheSameLibrary(language: String) async throws {
         let f = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
-        let prefs = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryStartupNative." + UUID().uuidString)))
+        let prefs = try AppPreferences.ordinaryWindow()
         prefs.language = language == "en" ? .english : .chinese
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let candidate = try delegate.installOrdinaryWorkspaceCandidate(slot: f.slot, preferences: prefs, registry: registry)
@@ -141,7 +141,7 @@ struct OrdinaryLibraryWorkspaceNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
     func nativeCandidateClipboardRetainsTextAndFindsTheSameRecordAfterReopen(language: String) async throws {
         let f = try OrdinaryWorkspaceClipboardFixture()
-        let preferences = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryClipboardNative." + UUID().uuidString)))
+        let preferences = try AppPreferences.ordinaryWindow()
         preferences.language = language == "en" ? .english : .chinese
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let host = try f.candidate(preferences: preferences, registry: registry)
@@ -202,7 +202,7 @@ struct OrdinaryLibraryWorkspaceNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
     func nativePublishedImageEditAndOCRUseOriginalActions(language: String) async throws {
         let f = try OrdinaryWorkspaceClipboardFixture()
-        let prefs = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryOCRNative." + UUID().uuidString)))
+        let prefs = try AppPreferences.ordinaryWindow()
         prefs.language = language == "en" ? .english : .chinese
         let outputName = "com.areachain.privacy-qa.delivery.native-ocr." + UUID().uuidString
         let output = try language == "en" ? CoreResourceDeliveryPasteboard(name: outputName) : nil

@@ -8,6 +8,27 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct OrdinaryLibraryStartupTests {
+    @Test func candidateRequiresPreferencesFromTheSeparateNamedDomainFactory() throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let standardHandle = AppPreferences(defaults: UserDefaults())
+        #expect(standardHandle.ordinaryWindowSuite == nil)
+        #expect(throws: AppLaunchPolicy.Rejection.self) {
+            _ = try delegate.installOrdinaryWorkspaceCandidate(slot: fixture.slot, preferences: standardHandle, registry: registry)
+        }
+        let first = try AppPreferences.ordinaryWindow(), second = try AppPreferences.ordinaryWindow()
+        let firstSuite = try #require(first.ordinaryWindowSuite), secondSuite = try #require(second.ordinaryWindowSuite)
+        #expect(firstSuite != secondSuite)
+        let firstDomain = try #require(UserDefaults(suiteName: firstSuite)), secondDomain = try #require(UserDefaults(suiteName: secondSuite))
+        defer {
+            firstDomain.removePersistentDomain(forName: firstSuite)
+            secondDomain.removePersistentDomain(forName: secondSuite)
+        }
+        first.language = .chinese
+        #expect(firstDomain.persistentDomain(forName: firstSuite)?[AppPreferences.languageKey] as? String == "chinese")
+        #expect(secondDomain.persistentDomain(forName: secondSuite)?[AppPreferences.languageKey] == nil)
+        _ = try delegate.installOrdinaryWorkspaceCandidate(slot: fixture.slot, preferences: first, registry: registry)
+    }
     @Test func busyAndAmbiguousCandidateDoNotMountOrCreateAFallback() async throws {
         let f = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
         let host = try candidate(f, delegate: delegate)
@@ -68,7 +89,7 @@ struct OrdinaryLibraryStartupTests {
     }
 
     private func candidate(_ f: OrdinaryLibraryWorkspaceFixture, delegate: AppDelegate) throws -> OrdinaryLibraryWorkspaceHost {
-        let prefs = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryStartup." + UUID().uuidString)))
+        let prefs = try AppPreferences.ordinaryWindow()
         return try delegate.installOrdinaryWorkspaceCandidate(slot: f.slot, preferences: prefs,
                                                              registry: WindowRegistry(activationPolicyHandler: { _ in }))
     }

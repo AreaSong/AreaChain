@@ -54,10 +54,11 @@ enum CoreBusinessHistoryOperation: String, CaseIterable {
 @MainActor final class CoreBusinessHistoryAction: BaseAction, CoreCommandAction {
     let operation: CoreBusinessHistoryOperation
     private weak var workspace: CoreWorkspaceSession?
+    private let preferences: CorePreferenceCommandHost?
     var registration: CommandRegistration { operation.registration }
 
-    init(_ operation: CoreBusinessHistoryOperation, workspace: CoreWorkspaceSession) {
-        self.operation = operation; self.workspace = workspace
+    init(_ operation: CoreBusinessHistoryOperation, workspace: CoreWorkspaceSession?, preferences: CorePreferenceCommandHost? = nil) {
+        self.operation = operation; self.workspace = workspace; self.preferences = preferences
         super.init(id: operation.id, titleKey: "core.history." + operation.rawValue, englishTitle: operation.names.english,
             chineseTitle: operation.names.chinese, commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") },
             category: .history, recordsUndo: false)
@@ -67,50 +68,25 @@ enum CoreBusinessHistoryOperation: String, CaseIterable {
 
     private func performLibrary(command: CoreCommandSubmission? = nil, reference: CommitRequestRef? = nil,
                                 filter: CoreBusinessHistoryQuery = .init()) -> CoreCommandResult {
-        guard let history = workspace?.businessHistory else { return .init(success: false, messageKey: "core.history.unavailable") }
+        guard preferences?.isCurrent(self) != false, let history = workspace?.businessHistory else {
+            return .init(success: false, messageKey: "core.history.unavailable")
+        }
         return history.invoke(operation, command: command, reference: reference, filter: filter)
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace, step.registration == registration, workspace.registry.action(for: id) === self else {
-            throw CoreContentFailure.invalidTarget
+        guard step.registration == registration else { throw CoreContentFailure.invalidTarget }
+        let filter = try Self.filter(step)
+        if step.parameters["scope"] == [.choice("app")] {
+            return preferences?.performHistory(self, source: source, filter: filter)
+                ?? .init(success: false, messageKey: "core.history.appUnavailable")
         }
+        guard let workspace else { return .init(success: false, messageKey: "core.history.unavailable") }
+        guard workspace.registry.action(for: id) === self else { throw CoreContentFailure.invalidTarget }
         let buffer = workspace.tasks.commandBuffer, command = buffer.capture(source)
         guard buffer.matches(command) else { return .init(success: false, messageKey: "pref.feedback.inputChanged") }
-        let filter = try Self.filter(step)
-        if step.parameters["scope"] == [.choice("app")] { return performApp(command, filter: filter, in: workspace) }
         let reference = try Self.reference(step, library: workspace.library)
         return performLibrary(command: command, reference: reference, filter: filter)
-    }
-
-    private func performApp(_ command: CoreCommandSubmission, filter: CoreBusinessHistoryQuery, in workspace: CoreWorkspaceSession) -> CoreCommandResult {
-        guard workspace.appHistoryScopeAvailable else { return .init(success: false, messageKey: "core.history.appUnavailable") }
-        let store = workspace.registry.historyStore
-        do {
-            let result: CoreCommandResult
-            switch operation {
-            case .undo:
-                guard store.canUndo else { return .init(success: false, messageKey: "pref.feedback.noUndo") }
-                _ = try store.undo(isVaultUnlocked: false)
-                result = Self.appFeedback(store.lastReplayFeedback, fallback: "pref.feedback.undone")
-            case .redo:
-                guard store.canRedo else { return .init(success: false, messageKey: "pref.feedback.noRedo") }
-                _ = try store.redo(isVaultUnlocked: false)
-                result = Self.appFeedback(store.lastReplayFeedback, fallback: "pref.feedback.redone")
-            case .history:
-                let lines = store.formattedHistoryLines(keyword: filter.keyword, limit: filter.limit, isVaultUnlocked: false)
-                result = lines.isEmpty ? .init(success: true, messageKey: "core.history.empty")
-                    : .init(success: true, messageKey: "pref.feedback.command", messageArguments: [lines.joined(separator: " · ")])
-            case .resolve, .retry: return .init(success: false, messageKey: "core.history.appUnavailable")
-            }
-            workspace.tasks.commandBuffer.acknowledge(command)
-            return result
-        } catch { return .init(success: false, messageKey: "core.history.failed") }
-    }
-
-    private static func appFeedback(_ message: String?, fallback: String) -> CoreCommandResult {
-        if let message { return .init(success: true, messageKey: "pref.feedback.command", messageArguments: [message]) }
-        return .init(success: true, messageKey: fallback)
     }
 
     private static func filter(_ step: BoundCommandStep) throws -> CoreBusinessHistoryQuery {

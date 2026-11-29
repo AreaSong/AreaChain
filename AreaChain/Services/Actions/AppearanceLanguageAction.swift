@@ -31,10 +31,6 @@ final class AppearanceLanguageAction: BaseAction, CoreCommandAction {
         private var target: String { self == .theme ? "外观主题" : "界面语言" }
         private var historyField: String { self == .theme ? "主题" : "语言" }
 
-        @MainActor func current(_ prefs: AppPreferences) -> LocalPreferenceValue {
-            self == .theme ? .appearance(prefs.appearance) : .language(prefs.language)
-        }
-
         func parse(_ token: String, before: LocalPreferenceValue) throws -> LocalPreferenceValue {
             switch before {
             case .appearance(let before):
@@ -90,7 +86,7 @@ final class AppearanceLanguageAction: BaseAction, CoreCommandAction {
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let core else { throw CoreContentFailure.invalidTarget }
+        guard let core, step.registration == registration else { throw CoreContentFailure.invalidTarget }
         var options: [String: String] = [:]
         for (key, values) in step.parameters {
             guard values.count == 1, case .text(let text) = values[0] else { throw CoreContentFailure.invalidTarget }
@@ -103,26 +99,32 @@ final class AppearanceLanguageAction: BaseAction, CoreCommandAction {
 
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         let prefs = preferences()
-        let observed = prefs.usesLegacyLocalPreferences ? prefs.readLocalSetting(kind.field) : nil
-        let before: LocalPreferenceValue
-        if let observed {
-            guard let stored = observed.storedValue else {
-                throw ActionExecutionError.executionFailed(L10n.string("pref.feedback.readUnavailable", locale: prefs.resolvedLocale))
-            }
-            before = stored
-        } else {
-            before = kind.current(prefs)
+        let check = {
+            if let core = self.core, !core.isCurrent(self) { throw CoreContentFailure.invalidTarget }
+            try self.validateBeforeWrite?()
+        }
+        try check()
+        let baseline = try AppearanceLanguageHistory.Baseline(field: kind.field, prefs: prefs)
+        guard let before = baseline.value(kind.field) else {
+            throw AppearanceLanguageHistory.failure("pref.feedback.readUnavailable", prefs: prefs)
         }
         let token = SettingsAndPrivacyActions.extractValueToken(arguments, keys: kind.options)
         let value: LocalPreferenceValue
         do { value = try kind.parse(token, before: before) }
         catch { throw ActionExecutionError.executionFailed(L10n.string("pref.feedback.invalidValue", locale: prefs.resolvedLocale)) }
-        let result = try commit(value, prefs: prefs, expecting: observed)
-        if before == value { return .init(message: result.summary, recordsHistory: false) }
+        let outcome = baseline.write(value, prefs: prefs, validate: check)
+        let result = try AppearanceLanguageFeedback.confirm(outcome, requested: value, prefs: prefs)
+        guard let after = AppearanceLanguageHistory.Baseline(confirmed: outcome) else {
+            throw AppearanceLanguageHistory.failure("pref.feedback.readUnavailable", prefs: prefs)
+        }
+        let history = prefs.appearanceLanguageHistory
+        guard let transition = history.confirm(before: baseline, after: after, from: before, to: value) else {
+            return .init(message: result.summary, recordsHistory: false)
+        }
         var replay: String?
         return .init(message: result.summary, diff: kind.diff(before: before, after: value),
-            undoClosure: { replay = try self.commit(before, prefs: prefs).warning },
-            redoClosure: { replay = try self.commit(value, prefs: prefs).warning },
+            undoClosure: { replay = try history.replay(transition, undo: true, prefs: prefs) },
+            redoClosure: { replay = try history.replay(transition, undo: false, prefs: prefs) },
             replayFeedback: { replay })
     }
 
@@ -138,15 +140,20 @@ final class AppearanceLanguageAction: BaseAction, CoreCommandAction {
     var inputChangedFeedback: String { L10n.string("pref.feedback.inputChanged", locale: preferences().resolvedLocale) }
 
     /// Picker 已有类型化值，无需再解析文本，也不占用命令撤销栈。
-    func choose(_ value: LocalPreferenceValue) -> String? {
-        do { return try commit(value, prefs: preferences()).warning }
+    func choose(_ value: LocalPreferenceValue, validate: (() throws -> Void)? = nil) -> String? {
+        let prefs = preferences()
+        do {
+            guard value.field == kind.field else { throw CoreContentFailure.invalidTarget }
+            let check = {
+                if let core = self.core, !core.isCurrent(self) { throw CoreContentFailure.invalidTarget }
+                try validate?()
+            }
+            try check()
+            let outcome = prefs.setLocalPreference(value, validateBeforeWrite: check)
+            let result = try AppearanceLanguageFeedback.confirm(outcome, requested: value, prefs: prefs)
+            prefs.appearanceLanguageHistory.invalidate(value.field)
+            return result.warning
+        }
         catch { return error.localizedDescription }
-    }
-
-    private func commit(_ value: LocalPreferenceValue, prefs: AppPreferences,
-                        expecting expected: LocalPreferenceSnapshot? = nil) throws -> (summary: String, warning: String?) {
-        guard value.field == kind.field else { throw CoreContentFailure.invalidTarget }
-        let result = prefs.setLocalPreference(value, expecting: expected, validateBeforeWrite: validateBeforeWrite)
-        return try AppearanceLanguageFeedback.confirm(result, requested: value, prefs: prefs)
     }
 }

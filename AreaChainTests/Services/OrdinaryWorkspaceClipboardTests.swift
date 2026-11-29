@@ -189,12 +189,7 @@ struct OrdinaryWorkspaceClipboardTests {
         preferences: AppPreferences? = nil, registry: WindowRegistry? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
         deliveryTargets: OrdinaryDeliveryTargets? = nil, makeRecordPort: @escaping (any ClipboardRecordPort) -> any ClipboardRecordPort = { $0 }
     ) throws -> OrdinaryLibraryWorkspaceHost {
-        let prefs: AppPreferences
-        if let preferences { prefs = preferences }
-        else {
-            let defaults = try #require(UserDefaults(suiteName: "AreaChain.OrdinaryClipboard." + UUID().uuidString))
-            prefs = AppPreferences(defaults: defaults)
-        }
+        let prefs = try preferences ?? AppPreferences.ordinaryWindow()
         return try delegate.installOrdinaryWorkspaceCandidate(slot: disk.slot, preferences: prefs,
             registry: registry ?? WindowRegistry(activationPolicyHandler: { _ in }),
             clipboardSource: .init(reader: reader, makeRecordPort: makeRecordPort), ocrOutput: ocrOutput, deliveryTargets: deliveryTargets)

@@ -10,8 +10,7 @@ struct OrdinaryWorkspaceGeometryNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
     func geometryFollowsTheOwnedWindowAcrossEmptySlotAndLibraryMounts(language: String) async throws {
         let f = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
-        let defaults = try #require(UserDefaults(suiteName: "AreaChain.OrdinaryGeometry." + UUID().uuidString))
-        let prefs = AppPreferences(defaults: defaults)
+        let prefs = try AppPreferences.ordinaryWindow()
         prefs.language = language == "en" ? .english : .chinese
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let host = try delegate.installOrdinaryWorkspaceCandidate(slot: f.slot, preferences: prefs, registry: registry)

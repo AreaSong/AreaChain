@@ -13,6 +13,7 @@ import SwiftUI
         ocrOutput: CoreResourceDeliveryPasteboard? = nil,
         deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil
     ) throws {
+        guard preferences.ordinaryWindowSuite != nil else { throw AppLaunchPolicy.Rejection.testRuntime }
         if let ocrOutput, ocrOutput.name == clipboardSource?.reader.name { throw CoreResourceDeliveryFailure.invalidInput }
         if let output = deliveryTargets?.pasteboard.name, output == clipboardSource?.reader.name || output == ocrOutput?.name {
             throw CoreResourceDeliveryFailure.invalidInput
@@ -23,7 +24,7 @@ import SwiftUI
         }
         let session = OrdinaryLibraryWorkspaceSession(slot: slot, clipboardSource: clipboardSource,
             clipboardFilesSource: clipboardFilesSource, ocrOutput: ocrOutput,
-            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource)
+            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource, preferences: preferences)
         let container = try AppStartup.memoryContainer()
         let window = PanelWindowController(titleKey: "window.workspace", size: DaybookMetrics.Window.workspaceSize,
             minSize: DaybookMetrics.Window.workspaceMinSize, preferences: preferences, registry: registry, windowClosed: { _ in }) {

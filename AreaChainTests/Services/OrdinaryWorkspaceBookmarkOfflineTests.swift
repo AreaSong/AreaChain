@@ -150,12 +150,7 @@ struct OrdinaryWorkspaceBookmarkOfflineTests {
     func candidate(
         source: OrdinaryBookmarkSource?, preferences: AppPreferences? = nil, registry: WindowRegistry? = nil, delegate: AppDelegate? = nil
     ) throws -> OrdinaryLibraryWorkspaceHost {
-        let prefs: AppPreferences
-        if let preferences { prefs = preferences }
-        else {
-            let defaults = try #require(UserDefaults(suiteName: "AreaChain.OrdinaryOffline." + UUID().uuidString))
-            prefs = AppPreferences(defaults: defaults)
-        }
+        let prefs = try preferences ?? AppPreferences.ordinaryWindow()
         let delegate = delegate ?? AppDelegate()
         return try delegate.installOrdinaryWorkspaceCandidate(slot: disk.slot, preferences: prefs,
             registry: registry ?? WindowRegistry(activationPolicyHandler: { _ in }), bookmarkSource: source)

@@ -48,6 +48,7 @@ struct MainSplitWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ordinaryLibraryWorkspace) private var installedLibrary
     private var library: OrdinaryLibraryWorkspaceSession? { isolatedCore != nil ? installedLibrary : nil }
+    private var coreTabs: [WorkspaceTab]? { isolatedCore.map { $0.tabs + (library?.preferences == nil ? [] : [.settings]) } }
     private var isInspectorVisible: Bool {
         isolatedCore == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
     }
@@ -94,19 +95,17 @@ struct MainSplitWorkspaceView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
     }
-
     private var sidebarColumn: some View {
         WorkspaceSidebarView(
             navigation: navigation,
             tags: tags,
             todos: todos,
-            coreTabs: isolatedCore?.tabs
+            coreTabs: coreTabs
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
         .ignoresSafeArea(.all, edges: .top)
     }
-
     private var inspectorColumn: some View {
         ZStack {
             Color(nsColor: .windowBackgroundColor) // token-exempt: 右侧内嵌面板外框与主画布共用系统灰底
@@ -193,11 +192,10 @@ struct MainSplitWorkspaceView: View {
             searchController: search,
             content: coreWorkspace.map { $0.pipelineHeader($0.businessHistoryHeader(base)) } ?? base,
             vault: isolatedCore == nil ? (hostContext?.vault ?? .shared) : nil,
-            coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: isolatedCore?.tabs, library: library
+            coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: coreTabs, library: library
         )
         .frame(height: height)
     }
-
     /// 第 3 块公用空间：右下主内容区（各页面代码插入槽，独立占满顶栏下方剩余空间）
     private var bottomContentSlot: some View {
         ZStack {
@@ -282,7 +280,9 @@ struct MainSplitWorkspaceView: View {
     // MARK: - Detail Router
     @ViewBuilder
     private var detailView: some View {
-        if let library, library.workspace == nil {
+        if let library, navigation.selectedTab == .settings, let choice = library.mountedPreferenceChoice() {
+            library.appearanceSettings(choose: choice)
+        } else if let library, library.workspace == nil {
             OrdinaryLibraryClosedPage(session: library)
         } else if let isolatedCore {
             isolatedCore.page(for: navigation.selectedTab)

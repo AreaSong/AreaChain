@@ -10,8 +10,7 @@ struct OrdinaryWorkspaceDeliveryNativeTests {
     func originalPreviewEditorAndSavedTableDeliverThroughTheSameNativeWorkbench(language: String) async throws {
         let f = try OrdinaryWorkspaceDeliveryFixture()
         defer { f.close() }
-        let defaults = try #require(UserDefaults(suiteName: "AreaChain.OrdinaryDeliveryNative." + UUID().uuidString))
-        let preferences = AppPreferences(defaults: defaults)
+        let preferences = try AppPreferences.ordinaryWindow()
         preferences.language = language == "en" ? .english : .chinese
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let host = try f.base.candidate(preferences: preferences, registry: registry, deliveryTargets: f.targets)
