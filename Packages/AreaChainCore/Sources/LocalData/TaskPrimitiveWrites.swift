@@ -29,6 +29,7 @@ extension TemporaryTaskStore {
                                 occurrence.reference.occurrence.rawValue.uuidString, occurrence.revision.rawValue.uuidString,
                                 TaskSnapshotCoding.encode(occurrence)])
                 try OccurrenceRevisionHistory.reserve(occurrence, in: db)
+        try reserveDefinition(definition, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveTask, object: definition.reference.object,
             revision: definition.reference.revision.rawValue.uuidString, in: db)
     }
@@ -40,6 +41,7 @@ extension TemporaryTaskStore {
                     """, arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString, documentKind(owner),
                         owner.kind == .record ? "record" : "task", owner.kind == .record ? nil : owner.object.object.rawValue.uuidString,
                         document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
+        try reserveDocument(document, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDocumentCreate, object: owner.object, revision: document.revision.rawValue.uuidString, in: db)
     }
     func updatePrimitiveDefinition(_ replacement: TaskDefinition, expected: ObjectRevision, in db: Database) throws {
@@ -48,6 +50,7 @@ extension TemporaryTaskStore {
                     arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
                                 scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expected.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        try reserveDefinition(replacement, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDefinition, object: reference,
             revision: replacement.reference.revision.rawValue.uuidString, in: db)
     }
@@ -71,6 +74,7 @@ extension TemporaryTaskStore {
                     arguments: [document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document),
                         scope.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString, expected.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        try reserveDocument(document, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDocumentEdit, object: document.owner.object,
             revision: document.revision.rawValue.uuidString, in: db)
     }

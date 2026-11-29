@@ -10,6 +10,7 @@ enum BusinessEffectLedger {
         CREATE TABLE business_effects (
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
             object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
+            expected_occurrence_revision TEXT, expected_content TEXT, content_revision TEXT,
             UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """
@@ -36,7 +37,7 @@ enum BusinessEffectLedger {
 
     static func recordTask(_ record: TaskRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
         let ref = record.request.reference
-        if case .stateHistory = record.request.mutation {
+        if record.request.mutation.isHistoryEdit {
             guard let command, let commit = record.commitID else { throw TaskPersistenceError.corruptRecord }
             try recordControl(command, request: ref, commit: commit, in: db)
         } else {
@@ -47,21 +48,46 @@ enum BusinessEffectLedger {
 
     static func taskKind(_ record: TaskRequestRecord) -> BusinessEffectKind {
         if case .state(let edit) = record.request.mutation, edit.command == .complete || edit.command == .reopen { return .taskState }
+        if case .edit = record.request.mutation { return .taskEdit }
         return .task
+    }
+
+    static func recordRecord(_ record: RecordRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
+        let ref = record.request.reference
+        if record.request.mutation.isHistoryEdit {
+            guard let command, let commit = record.commitID else { throw TaskPersistenceError.corruptRecord }
+            try recordControl(command, request: ref, commit: commit, in: db)
+        } else {
+            guard command == nil else { throw TaskPersistenceError.corruptRecord }
+            try recordRequest(ref, kind: recordKind(record), commit: record.commitID, in: db)
+        }
+    }
+
+    static func recordKind(_ record: RecordRequestRecord) -> BusinessEffectKind {
+        if case .edit = record.request.mutation { return .recordEdit }
+        return .record
     }
 
     private static func recordControl(_ command: BusinessHistoryCommand, request: CommitRequestRef, commit: CommitID, in db: Database) throws {
         guard command.reference == request else { throw TaskPersistenceError.corruptRecord }
         let target = command.candidate.current
-        let occurrence: String?
-        if case .occurrence(let ref) = target { occurrence = ref.occurrence.occurrence.rawValue.uuidString } else { occurrence = nil }
+        let occurrence: OccurrenceRevisionRef?
+        switch target {
+        case .occurrence(let ref), .taskDescription(let ref, _): occurrence = ref
+        case .recordContent, .collection: occurrence = nil
+        }
+        guard (target.document != nil) == (command.newContentRevision != nil) else { throw TaskPersistenceError.corruptRecord }
         try db.execute(sql: """
-            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision,expected_head,source,expected_revision,occurred)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision,expected_head,source,expected_revision,
+                occurred,expected_occurrence_revision,expected_content,content_revision)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, arguments: [request.library.rawValue.uuidString, command.direction.rawValue, request.invocation.rawValue.uuidString,
-                request.request.rawValue.uuidString, commit.rawValue.uuidString, target.object.object.rawValue.uuidString, occurrence,
+                request.request.rawValue.uuidString, commit.rawValue.uuidString, target.object.object.rawValue.uuidString,
+                occurrence?.occurrence.occurrence.rawValue.uuidString,
                 command.newRevision.rawValue.uuidString, command.candidate.head, command.candidate.source,
-                target.revision.rawValue.uuidString, command.time.value.timeIntervalSinceReferenceDate])
+                target.revision.rawValue.uuidString, command.time.value.timeIntervalSinceReferenceDate,
+                target.document == nil ? nil : occurrence?.revision.rawValue.uuidString,
+                target.document?.content.contentRevision.rawValue.uuidString, command.newContentRevision?.rawValue.uuidString])
         try advance(db)
     }
 

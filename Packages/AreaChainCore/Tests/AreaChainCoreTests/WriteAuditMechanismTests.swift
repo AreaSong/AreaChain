@@ -30,7 +30,7 @@ final class WriteAuditMechanismTests: XCTestCase {
         _ = try fixture.seed(store)
         let ownCommit = try connection.read { try WriteAuditStamp.capture($0) }
         XCTAssertEqual(ownCommit.externalVersion, initial.externalVersion)
-        XCTAssertEqual(ownCommit.localChanges - initial.localChanges, 6)
+        XCTAssertEqual(ownCommit.localChanges - initial.localChanges, 7)
         try connection.writeWithoutTransaction { db in
             try db.inTransaction(.immediate) {
                 try db.execute(sql: "UPDATE tasks SET revision = revision")

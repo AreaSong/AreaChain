@@ -125,10 +125,18 @@ enum LocalRequestLedger {
             case "task":
                 let record = try TaskRequestRecord(row: row, scope: scope)
                 try OccurrenceRevisionHistory.requireRecorded(record.output.occurrence, in: db)
-                if let baseline = record.baseline { try OccurrenceRevisionHistory.requireRecorded(baseline.occurrence, in: db) }
+                try ContentRevisionHistory.require(.definition, metadata: record.output.definition.reference, document: record.output.document, in: db)
+                if let baseline = record.baseline {
+                    try OccurrenceRevisionHistory.requireRecorded(baseline.occurrence, in: db)
+                    try ContentRevisionHistory.require(.definition, metadata: baseline.definition.reference, document: baseline.document, in: db)
+                }
                 try CollectionStoreValidation.validateHistoryRoot(record.output.definition.reference.object, kind: "task", in: db)
             case "record":
                 let record = try RecordRequestRecord(row: row, scope: scope)
+                try ContentRevisionHistory.require(.record, metadata: record.output.metadata.reference, document: record.output.document, in: db)
+                if let baseline = record.baseline {
+                    try ContentRevisionHistory.require(.record, metadata: baseline.metadata.reference, document: baseline.document, in: db)
+                }
                 try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "record", in: db)
             case "resource":
                 let record = try ResourceRequestRecord(row: row, scope: scope)

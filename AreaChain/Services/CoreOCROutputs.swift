@@ -87,6 +87,7 @@ enum CoreOCROutputState: Equatable {
                 } catch { refreshFailures.insert(reference) }
 
             case .record(let request):
+                guard request.mutation.acceptsOCRTargetBinding else { throw CoreOCRSessionError.invalidInput }
                 let port = records
                 let found = try await Self.io { try port.resolveRecord(request.reference) }
                 let result: CommitOutcome<RecordAggregateSnapshot>?
@@ -136,6 +137,7 @@ extension OCRTargetRequest {
             switch request.mutation {
             case .create(let value): return value.metadata.reference.object
             case .edit(let value): return value.metadata.reference.object
+            case .contentHistory(let value): return value.metadata.reference.object
             }
         }
     }

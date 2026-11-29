@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 23
+    static let format = 24
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -164,7 +164,7 @@ enum TaskStoreSchema {
             payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
-    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema]
+    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -195,7 +195,7 @@ enum TaskStoreSchema {
                                          "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"])
         .union(BookmarkOfflineRows.tables)
         .union(CollectionParentRows.tables)
-        .union(["business_effects"])
+        .union(["business_effects", "issued_content_revisions"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -229,6 +229,7 @@ enum TaskStoreSchema {
             try validateRootKeys(db, scope: scope, cancellation: cancellation)
             guard try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else { throw TaskPersistenceError.corruptRecord }
             try OccurrenceRevisionHistory.validate(db, scope: scope, cancellation: cancellation)
+            try ContentRevisionHistory.validate(db, scope: scope, cancellation: cancellation)
             guard try Row.fetchOne(db, sql: """
                 SELECT 1 FROM objects o WHERE
                     (o.kind = 'task' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.library=o.library AND t.object=o.object)) OR

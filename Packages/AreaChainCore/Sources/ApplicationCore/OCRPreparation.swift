@@ -26,7 +26,9 @@ package enum OCRPreparation {
                 guard request.mutation.acceptsOCRTargetBinding else { throw OCRValidation.invalidTarget }
                 guard request.mutation.target.task.library == definition.reference.library else { throw OCRValidation.invalidTarget }
             case .record(let request):
-                guard request.mutation.target.library == definition.reference.library else { throw OCRValidation.invalidTarget }
+                guard request.mutation.acceptsOCRTargetBinding, request.mutation.target.library == definition.reference.library else {
+                    throw OCRValidation.invalidTarget
+                }
             }
         }
     }
@@ -71,7 +73,7 @@ extension LocalTaskMutation {
     public var acceptsOCRTargetBinding: Bool {
         switch self {
         case .create, .edit, .state: true
-        case .timing, .stateHistory: false
+        case .timing, .stateHistory, .descriptionHistory: false
         }
     }
 }

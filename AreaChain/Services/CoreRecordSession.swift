@@ -10,6 +10,18 @@ private enum CoreRecordOrigin {
     case command(CoreCommandSubmission)
 }
 
+extension CoreRecordSession {
+    func allowsHistoryChange(_ reference: ObjectRef) -> Bool {
+        !isDirty(reference) && drafts[reference]?.document.pending == nil
+    }
+
+    func refreshAfterHistory(_ reference: ObjectRef) -> Bool {
+        let refreshed = refresh()
+        do { try refreshCleanDraft(reference); return refreshed }
+        catch { return false }
+    }
+}
+
 private struct CoreRecordPending {
     let request: LocalRecordRequest
     let origin: CoreRecordOrigin
@@ -58,6 +70,7 @@ final class CoreRecordSession {
         switch mutation {
         case .create(let snapshot): return snapshot.metadata
         case .edit(let edit): return edit.metadata
+        case .contentHistory: return nil
         }
     }
     func pendingBodySummary(_ object: ObjectRef) -> String? {
@@ -308,6 +321,7 @@ final class CoreRecordSession {
         switch mutation {
         case .create(let value): object = value.metadata.reference.object
         case .edit(let value): object = value.reference
+        case .contentHistory: throw CoreRecordFailure.invalidInput
         }
         try LibraryScope(library: library).validate(object)
         if case .command = origin, case .edit = mutation, isDirty(object) { throw CoreContentFailure.dirtyDraft }

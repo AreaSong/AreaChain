@@ -1,7 +1,9 @@
 import ApplicationCore
 import CoreContracts
 import Domain
+import Foundation
 import GRDB
+import TaskStoreCoding
 
 /// 只保存同一全库历史重放中的执行证据。撤销与重做的顺序仍由公共投影掌管。
 struct OccurrenceBusinessHistory {
@@ -13,7 +15,9 @@ struct OccurrenceBusinessHistory {
         heads[reference].map { .init(occurrence: reference, revision: $0.occurrence.revision) }
     }
 
-    func prepare(_ command: BusinessHistoryCommand, target: OccurrenceRevisionRef) throws -> BusinessHistoryWrite {
+    func head(_ reference: OccurrenceRef) -> TaskAggregateSnapshot? { heads[reference] }
+
+    func prepare(_ command: BusinessHistoryCommand, target: OccurrenceRevisionRef, lineage: DocumentRevisionLineage) throws -> BusinessHistoryWrite {
         guard let original = originals[command.candidate.source], let baseline = original.baseline,
               let actual = heads[target.occurrence], actual.occurrence.revision == target.revision,
               actual.occurrence.reference == original.output.occurrence.reference, command.newRevision != target.revision else {
@@ -21,7 +25,8 @@ struct OccurrenceBusinessHistory {
         }
         let expected = command.direction == .undo ? original.output : baseline
         let desired = command.direction == .undo ? baseline : original.output
-        guard actual.definition == expected.definition, actual.document == expected.document,
+        guard lineage.matches(DocumentBusinessHistory.reference(actual), DocumentBusinessHistory.reference(expected)),
+              DocumentBusinessHistory.sameDefinition(actual.definition, expected.definition), actual.document.blocks == expected.document.blocks,
               actual.occurrence.definitionRevision == expected.occurrence.definitionRevision,
               actual.occurrence.timing == expected.occurrence.timing, actual.occurrence.allowsSkipping == expected.occurrence.allowsSkipping,
               actual.occurrence.effectiveState == expected.occurrence.effectiveState else { throw TaskPersistenceError.staleRevision }
@@ -39,14 +44,17 @@ struct OccurrenceBusinessHistory {
             guard task.baseline != nil else { throw TaskPersistenceError.corruptRecord }
             originals[fact.id] = task
         }
-        if fact.command != nil {
+        if case .stateHistory = task.request.mutation {
             let index = occurrence.facts.count - 1
             guard let last = occurrence.facts.last, last.restoration != nil,
                   restored[reference, default: [:]].updateValue(last, forKey: index) == nil else {
                 throw TaskPersistenceError.corruptRecord
             }
         }
-        if case .edit = task.request.mutation { invalidate(reference.task) }
+        switch task.request.mutation {
+        case .edit, .descriptionHistory: invalidate(reference.task)
+        default: break
+        }
         heads[reference] = task.output
     }
 
@@ -62,16 +70,33 @@ struct OccurrenceBusinessHistory {
 
     func validate(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
         var remaining = Set(heads.keys).union(restored.keys)
-        let rows = try Row.fetchCursor(db, sql: "SELECT * FROM occurrences")
+        var verified = Set<ObjectRef>()
+        let rows = try Row.fetchCursor(db, sql: """
+            SELECT o.*, t.payload AS definition, d.payload AS description FROM occurrences o
+            LEFT JOIN tasks t ON t.library=o.library AND t.object=o.task
+            LEFT JOIN documents d ON d.library=o.library AND d.object=o.task
+            """)
         while let row = try rows.next() {
             try cancellation?.check()
             let reference = try OccurrenceRestorationProof.reference(row, scope: scope)
             let value = try TaskStoreRowValidation.occurrence(row, reference: reference)
             try OccurrenceRestorationProof.require(value, expected: restored[reference, default: [:]])
-            if let head = heads[reference], head.occurrence != value { throw TaskPersistenceError.corruptRecord }
+            if let head = heads[reference] {
+                guard head.occurrence == value else { throw TaskPersistenceError.corruptRecord }
+                if verified.insert(reference.task).inserted { try validateContents(head, row: row) }
+            }
             remaining.remove(reference)
         }
         guard remaining.isEmpty else { throw TaskPersistenceError.corruptRecord }
+    }
+
+    private func validateContents(_ head: TaskAggregateSnapshot, row: Row) throws {
+        guard let sourceDefinition = row["definition"] as Data?, let sourceDocument = row["description"] as Data? else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        let definition = try TaskSnapshotCoding.definition(from: sourceDefinition)
+        guard definition.reference == head.definition.reference, DocumentBusinessHistory.sameDefinition(definition, head.definition),
+              try TaskSnapshotCoding.document(from: sourceDocument) == head.document else { throw TaskPersistenceError.corruptRecord }
     }
 }
 
@@ -94,7 +119,8 @@ enum OccurrenceRestorationProof {
     static func require(_ value: TaskOccurrence, in db: Database, scope: LibraryScope) throws {
         let reference = value.reference
         let rows = try Row.fetchCursor(db, sql: """
-            SELECT * FROM business_effects WHERE library=? AND object=? AND occurrence=? AND kind IN ('undo','redo') ORDER BY ordinal
+            SELECT * FROM business_effects WHERE library=? AND object=? AND occurrence=? AND expected_content IS NULL
+            AND kind IN ('undo','redo') ORDER BY ordinal
             """, arguments: [scope.library.rawValue.uuidString, reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString])
         var expected: [Int: OccurrenceFact] = [:]
         while let row = try rows.next() {

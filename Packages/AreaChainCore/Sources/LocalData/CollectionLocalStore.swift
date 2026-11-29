@@ -106,7 +106,7 @@ final class CollectionLocalStore: Sendable {
         let ref = command.reference
         guard ref.library == scope.library, command.candidate.current.object.library == scope.library else { return .rejected(.scopeMismatch) }
         let mapsTaskErrors: Bool
-        if case .occurrence = command.candidate.current { mapsTaskErrors = true } else { mapsTaskErrors = false }
+        if case .collection = command.candidate.current { mapsTaskErrors = false } else { mapsTaskErrors = true }
         return try transaction(ref, mapsTaskErrors: mapsTaskErrors) { db in
             if let existing = try historyResult(ref, in: db) {
                 if case .alreadyCommitted(let receipt) = existing, receipt.output.command != command { return .rejected(.requestIdentityMismatch) }
@@ -121,6 +121,12 @@ final class CollectionLocalStore: Sendable {
             case .occurrence(let before, let request):
                 guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
                 return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.occurrence, in: db)
+            case .taskDescription(let before, let request):
+                guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
+                return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.taskDescription, in: db)
+            case .recordContent(let before, let request):
+                guard try store.recordAggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
+                return try confirm(store.commitNewRecord(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.recordContent, in: db)
             }
         }
     }
@@ -155,11 +161,17 @@ final class CollectionLocalStore: Sendable {
                     throw TaskPersistenceError.corruptRecord
                 }
                 value = .init(command: command, event: effect.event(.collection(saved)), output: .collection(saved.output))
-            case .occurrence:
+            case .occurrence, .taskDescription:
                 guard let saved = try TaskRequestRecord.read(ref, in: db, scope: scope), saved.commitID == commit else {
                     throw TaskPersistenceError.corruptRecord
                 }
-                value = .init(command: command, event: effect.event(.task(saved)), output: .occurrence(saved.output))
+                let output: BusinessHistoryOutput = command.candidate.current.document == nil ? .occurrence(saved.output) : .taskDescription(saved.output)
+                value = .init(command: command, event: effect.event(.task(saved)), output: output)
+            case .recordContent:
+                guard let saved = try RecordRequestRecord.read(ref, in: db, scope: scope), saved.commitID == commit else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                value = .init(command: command, event: effect.event(.record(saved)), output: .recordContent(saved.output))
             }
             return .alreadyCommitted(.init(request: ref, commit: commit, output: value))
         }
@@ -182,6 +194,7 @@ final class CollectionLocalStore: Sendable {
             } catch {
                 audit.invalidate()
                 if attempted || db.isInsideTransaction { return .indeterminate(reference) }
+                if error is HistoryReferenceFailure { return .rejected(.referenceUnavailable) }
                 if let error = error as? CollectionValidation {
                     switch error {
                     case .missingCollection, .deletedCollection, .staleRevision, .duplicateIdentity: return .rejected(.expectedStateMismatch)

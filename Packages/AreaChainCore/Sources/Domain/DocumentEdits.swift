@@ -66,9 +66,20 @@ extension ContentDocument {
             try identities.reserve(edit)
             candidate = try ContentDocument(owner: owner, revision: revision, blocks: candidate.applyingOne(edit))
         }
-        guard candidate.blocks != blocks else { return .noChange(self) }
+        return try replacingBlocks(candidate.blocks, context: context)
+    }
+
+    /// 恢复只由已核对的业务历史调度。使用原结构身份，内容版本由该次补偿发布。
+    package func restoringHistory(from source: ContentDocument, context: DocumentEditContext) throws -> DocumentMutation {
+        guard source.owner == owner, context.owner == owner else { throw DocumentValidation.ownerMismatch }
+        guard context.expectedRevision == revision else { throw DomainValidation.staleRevision }
+        return try replacingBlocks(source.blocks, context: context)
+    }
+
+    private func replacingBlocks(_ blocks: [ContentBlock], context: DocumentEditContext) throws -> DocumentMutation {
+        guard blocks != self.blocks else { return .noChange(self) }
         guard context.newRevision != revision else { throw DomainValidation.unchangedRevision }
-        let changed = try ContentDocument(owner: owner, revision: context.newRevision, blocks: candidate.blocks)
+        let changed = try ContentDocument(owner: owner, revision: context.newRevision, blocks: blocks)
         let before = Set(relations), after = Set(changed.relations)
         let delta = DocumentRelationChanges(inserted: changed.relations.filter { !before.contains($0) },
             removed: relations.filter { !after.contains($0) })

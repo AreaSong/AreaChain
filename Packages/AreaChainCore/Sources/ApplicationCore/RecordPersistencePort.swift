@@ -27,7 +27,9 @@ public struct RecordAggregateEdit: Equatable, Sendable {
     }
 }
 
-public enum LocalRecordMutation: Equatable, Sendable { case create(RecordAggregateSnapshot), edit(RecordAggregateEdit) }
+public enum LocalRecordMutation: Equatable, Sendable {
+    case create(RecordAggregateSnapshot), edit(RecordAggregateEdit), contentHistory(RecordContentHistoryEdit)
+}
 
 public struct LocalRecordRequest: Equatable, Sendable {
     public let reference: CommitRequestRef

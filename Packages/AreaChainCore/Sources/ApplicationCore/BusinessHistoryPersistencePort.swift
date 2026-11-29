@@ -2,7 +2,7 @@ import CoreContracts
 import Domain
 
 public enum BusinessEffectKind: String, Equatable, Sendable {
-    case task, taskState, record, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
+    case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
 }
@@ -36,14 +36,24 @@ public struct OccurrenceRevisionRef: Hashable, Sendable {
     public init(occurrence: OccurrenceRef, revision: ObjectRevision) { self.occurrence = occurrence; self.revision = revision }
 }
 
+public struct EditedDocumentRevisionRef: Hashable, Sendable {
+    public let metadata: ObjectRevisionRef
+    public let content: ContentVersionRef
+
+    public init(metadata: ObjectRevisionRef, content: ContentVersionRef) { self.metadata = metadata; self.content = content }
+}
+
 public enum BusinessHistoryTarget: Hashable, Sendable {
     case collection(ObjectRevisionRef)
     case occurrence(OccurrenceRevisionRef)
+    case taskDescription(OccurrenceRevisionRef, EditedDocumentRevisionRef)
+    case recordContent(EditedDocumentRevisionRef)
 
     public var object: ObjectRef {
         switch self {
         case .collection(let reference): reference.object
         case .occurrence(let reference): reference.occurrence.task
+        case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.object
         }
     }
 
@@ -51,6 +61,14 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
         switch self {
         case .collection(let reference): reference.revision
         case .occurrence(let reference): reference.revision
+        case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.revision
+        }
+    }
+
+    public var document: EditedDocumentRevisionRef? {
+        switch self {
+        case .taskDescription(_, let value), .recordContent(let value): value
+        case .occurrence, .collection: nil
         }
     }
 }
@@ -89,11 +107,13 @@ public struct BusinessHistoryCommand: Equatable, Sendable {
     public let direction: BusinessHistoryDirection
     public let candidate: BusinessHistoryCandidate
     public let newRevision: ObjectRevision
+    public let newContentRevision: ContentRevision?
     public let time: Instant
 
     public init(reference: CommitRequestRef, direction: BusinessHistoryDirection, candidate: BusinessHistoryCandidate,
-                newRevision: ObjectRevision, time: Instant) {
+                newRevision: ObjectRevision, newContentRevision: ContentRevision? = nil, time: Instant) {
         self.reference = reference; self.direction = direction; self.candidate = candidate; self.newRevision = newRevision; self.time = time
+        self.newContentRevision = newContentRevision
     }
 }
 
@@ -110,6 +130,8 @@ public struct BusinessHistoryApplied: Equatable, Sendable {
 public enum BusinessHistoryOutput: Equatable, Sendable {
     case collection(ManualCollectionSnapshot)
     case occurrence(TaskAggregateSnapshot)
+    case taskDescription(TaskAggregateSnapshot)
+    case recordContent(RecordAggregateSnapshot)
 }
 
 /// 普通合成库的同库提交历史。操作选择和当前修订由提交事务重新检查。

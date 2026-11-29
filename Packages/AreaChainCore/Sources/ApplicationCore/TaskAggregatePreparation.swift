@@ -17,7 +17,17 @@ package enum TaskAggregatePreparation {
                   value.occurrence.allowsSkipping == value.definition.allowsSkipping else { throw TaskAggregateError.invalidAggregate }
             _ = try TaskOccurrence(restoring: value.occurrence.snapshot)
             return .init(snapshot: value, changed: true)
-        case .edit(let edit): return try editing(edit, current: required(current, reference: edit.reference))
+        case .edit(let edit):
+            let current = try required(current, reference: edit.reference)
+            return try editing(title: edit.title, expected: edit.expectedDefinition, proposed: edit.newDefinition, current: current) {
+                guard edit.documentContext.owner == current.document.owner else { throw TaskAggregateError.invalidAggregate }
+                return try current.document.applying(edit.documentEdits, context: edit.documentContext)
+            }
+        case .descriptionHistory(let edit):
+            let current = try required(current, reference: edit.reference)
+            return try editing(title: edit.title, expected: edit.expectedDefinition, proposed: edit.newDefinition, current: current) {
+                try current.document.restoringHistory(from: edit.document.source, context: edit.document.context)
+            }
         case .state(let edit):
             let current = try required(current, reference: edit.reference)
             guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
@@ -50,15 +60,15 @@ package enum TaskAggregatePreparation {
         return current
     }
 
-    private static func editing(_ edit: TaskAggregateEdit, current: TaskAggregateSnapshot) throws -> PreparedLocalTaskChange {
-        guard current.definition.reference.revision == edit.expectedDefinition else { throw DomainValidation.staleRevision }
-        guard edit.documentContext.owner == current.document.owner else { throw TaskAggregateError.invalidAggregate }
-        let titleChanged = !current.definition.title.utf8.elementsEqual(edit.title.utf8)
-        if titleChanged && edit.newDefinition == edit.expectedDefinition { throw DomainValidation.unchangedRevision }
+    private static func editing(title: String, expected: ObjectRevision, proposed: ObjectRevision, current: TaskAggregateSnapshot,
+                                document: () throws -> DocumentMutation) throws -> PreparedLocalTaskChange {
+        guard current.definition.reference.revision == expected else { throw DomainValidation.staleRevision }
+        let titleChanged = !current.definition.title.utf8.elementsEqual(title.utf8)
+        if titleChanged && proposed == expected { throw DomainValidation.unchangedRevision }
         let definition = try TaskDefinition(reference: .init(object: current.definition.reference.object,
-            revision: titleChanged ? edit.newDefinition : edit.expectedDefinition), title: edit.title, kind: current.definition.kind,
+            revision: titleChanged ? proposed : expected), title: title, kind: current.definition.kind,
             availability: current.definition.availability, allowsSkipping: current.definition.allowsSkipping)
-        let document = try current.document.applying(edit.documentEdits, context: edit.documentContext)
+        let document = try document()
         let snapshot = try TaskAggregateSnapshot(definition: definition, occurrence: current.occurrence, document: document.document)
         if case .changed = document { return .init(snapshot: snapshot, changed: true) }
         return .init(snapshot: snapshot, changed: titleChanged)
@@ -73,6 +83,7 @@ extension LocalTaskMutation {
         case .state(let value): value.reference
         case .timing(let value): value.reference
         case .stateHistory(let value): value.reference
+        case .descriptionHistory(let value): value.reference
         }
     }
 }

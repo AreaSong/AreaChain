@@ -8,6 +8,8 @@ import TaskStoreCoding
 enum BusinessHistoryWrite {
     case collection(ManualCollectionSnapshot, LocalCollectionRequest)
     case occurrence(TaskAggregateSnapshot, LocalTaskRequest)
+    case taskDescription(TaskAggregateSnapshot, LocalTaskRequest)
+    case recordContent(RecordAggregateSnapshot, LocalRecordRequest)
 }
 
 /// 由事实重建当前分支。每个对象的当前物理头只从依次核验过的写入推进。
@@ -18,6 +20,7 @@ struct BusinessHistoryProjection {
     private var heads: [ObjectRef: ManualCollectionSnapshot] = [:]
     private var renames: [Int64: CollectionRequestRecord] = [:]
     private var tasks = OccurrenceBusinessHistory()
+    private var editorial = DocumentBusinessHistory()
 
     var count: Int { events.count }
     var snapshot: BusinessHistorySnapshot {
@@ -38,13 +41,24 @@ struct BusinessHistoryProjection {
 
     func validateOccurrences(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
         try tasks.validate(db, scope: scope, cancellation: cancellation)
+        try editorial.validateRecords(db, scope: scope, cancellation: cancellation)
     }
 
     func appendable(_ command: BusinessHistoryCommand) throws -> BusinessHistoryWrite {
         guard case .ready(let candidate) = available(command.direction), candidate == command.candidate else {
             throw CollectionValidation.staleRevision
         }
-        if case .occurrence(let reference) = candidate.current { return try tasks.prepare(command, target: reference) }
+        switch candidate.current {
+        case .occurrence(let reference):
+            guard command.newContentRevision == nil else { throw CollectionValidation.invalidMutation }
+            return try tasks.prepare(command, target: reference, lineage: editorial.lineage)
+        case .taskDescription(let occurrence, let target):
+            guard let actual = tasks.head(occurrence.occurrence) else { throw TaskPersistenceError.staleRevision }
+            return try editorial.prepareTask(command, occurrence: occurrence, target: target, actual: actual)
+        case .recordContent(let reference): return try editorial.prepareRecord(command, target: reference)
+        case .collection: break
+        }
+        guard command.newContentRevision == nil else { throw CollectionValidation.invalidMutation }
         guard case .collection(let reference) = candidate.current,
               let original = renames[candidate.source], let baseline = original.baseline,
               let current = heads[reference.object], current.reference == reference else {
@@ -80,7 +94,10 @@ struct BusinessHistoryProjection {
         }
         switch evidence {
         case .collection(let value): heads[value.output.reference.object] = value.output
-        case .task(let value): try tasks.observe(fact, task: value)
+        case .task(let value):
+            try editorial.observe(fact, task: value)
+            try tasks.observe(fact, task: value)
+        case .record(let value): try editorial.observe(fact, record: value)
         case nil: tasks.observePrimitive(fact)
         }
         events.append(event)
@@ -91,6 +108,12 @@ struct BusinessHistoryProjection {
         case (.collection(let current, let expected), .collection(let value)):
             guard value.request == expected, value.baseline == current, Self.isRename(value) else { throw TaskPersistenceError.corruptRecord }
         case (.occurrence(let current, let expected), .task(let value)):
+            guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
+        case (.taskDescription(let current, let expected), .task(let value)):
+            guard value.request == expected, value.baseline == current, value.output.occurrence == current.occurrence else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        case (.recordContent(let current, let expected), .record(let value)):
             guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
         default: throw TaskPersistenceError.corruptRecord
         }
@@ -107,6 +130,9 @@ struct BusinessHistoryProjection {
         let target: BusinessHistoryTarget
         if top.kind == .collectionRename, let object = top.object, let current = heads[object] { target = .collection(current.reference) }
         else if top.kind == .taskState, let occurrence = top.occurrence, let current = tasks.current(occurrence) { target = .occurrence(current) }
+        else if top.kind == .taskEdit, let occurrence = top.occurrence, let current = tasks.current(occurrence), let actual = tasks.head(occurrence) {
+            target = .taskDescription(current, DocumentBusinessHistory.reference(actual))
+        } else if top.kind == .recordEdit, let object = top.object, let current = editorial.record(object) { target = .recordContent(current) }
         else { return .blocked(top) }
         return .ready(.init(head: events.last?.id ?? 0, source: top.id, current: target))
     }

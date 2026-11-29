@@ -7,6 +7,7 @@ import TaskStoreCoding
 enum BusinessEffectEvidence {
     case collection(CollectionRequestRecord)
     case task(TaskRequestRecord)
+    case record(RecordRequestRecord)
 }
 
 struct BusinessEffectProofs {
@@ -71,13 +72,24 @@ struct BusinessEffectProofs {
             guard let row = try TaskRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit else {
                 throw TaskPersistenceError.corruptRecord
             }
-            if case .stateHistory = row.request.mutation {
+            if row.request.mutation.isHistoryEdit {
                 guard fact.command != nil, fact.occurrence == row.output.occurrence.reference else { throw TaskPersistenceError.corruptRecord }
             } else {
                 guard fact.kind == BusinessEffectLedger.taskKind(row), fact.command == nil, fact.object == nil,
                       fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
             }
             return .task(row)
+        }
+        if source.kind == .record {
+            guard let row = try RecordRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit,
+                  fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
+            if row.request.mutation.isHistoryEdit {
+                guard case .recordContent? = fact.command?.candidate.current else { throw TaskPersistenceError.corruptRecord }
+            } else {
+                guard fact.kind == BusinessEffectLedger.recordKind(row), fact.command == nil, fact.object == nil,
+                      fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
+            }
+            return .record(row)
         }
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
@@ -96,7 +108,12 @@ struct BusinessEffectProofs {
                 occurrence.occurrence.rawValue.uuidString, revision.uuidString]) != nil else {
                 throw TaskPersistenceError.corruptRecord
             }
-        } else if fact.occurrence != nil { throw TaskPersistenceError.corruptRecord }
+        } else {
+            guard fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
+            let field: ContentRevisionHistory.Kind = fact.kind == .primitiveDocumentCreate || fact.kind == .primitiveDocumentEdit
+                ? .document : .definition
+            try ContentRevisionHistory.require(field, object: object, revision: revision.uuidString, in: db)
+        }
     }
 
     private static func reference(_ row: Row, scope: LibraryScope) throws -> CommitRequestRef {

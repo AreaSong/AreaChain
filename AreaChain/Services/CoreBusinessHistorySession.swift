@@ -87,7 +87,8 @@ final class CoreBusinessHistorySession {
             return
         }
         let request = try BusinessHistoryCommand(reference: .init(library: workspace.library, invocation: .fresh(), request: .fresh()),
-            direction: direction, candidate: candidate, newRevision: .fresh(), time: Instant(Date()))
+            direction: direction, candidate: candidate, newRevision: .fresh(),
+            newContentRevision: candidate.current.document.map { _ in .fresh() }, time: Instant(Date()))
         pending = request
         pendingInput = command
         let result = try await Self.io { try port.commitBusinessHistory(request) }
@@ -118,7 +119,13 @@ final class CoreBusinessHistorySession {
         case .committed(let value), .alreadyCommitted(let value): receipt = value
         case .rejected(let reason):
             pending = nil; pendingInput = nil
-            report(reason == .expectedStateMismatch ? "core.history.conflict" : "core.history.failed", command: command)
+            let key: String
+            switch reason {
+            case .expectedStateMismatch: key = "core.history.conflict"
+            case .referenceUnavailable: key = "core.history.referenceUnavailable"
+            default: key = "core.history.failed"
+            }
+            report(key, command: command)
             return
         case .indeterminate, .noChange:
             report("core.history.uncertain", command: command)
@@ -128,7 +135,7 @@ final class CoreBusinessHistorySession {
         guard request.reference == reference, receipt.request == reference, pending == nil || pending == request, expected == nil || expected == request,
               event.request == request.reference, event.commit == receipt.commit, event.kind.rawValue == request.direction.rawValue,
               event.source == request.candidate.source, event.object == request.candidate.current.object,
-              event.id > 0, event.id - 1 == request.candidate.head, request.newRevision != request.candidate.current.revision,
+              event.id > 0, event.id - 1 == request.candidate.head,
               matches(value) else {
             report("core.history.uncertain", command: command)
             return
@@ -150,32 +157,50 @@ final class CoreBusinessHistorySession {
         case (.collection(let target), .collection(let collection)):
             return event.occurrence == nil && event.previousTitle != nil && event.title?.utf8.elementsEqual(collection.title.utf8) == true &&
                 !collection.isDeleted && collection.protection == .ordinary &&
-                collection.reference == .init(object: target.object, revision: request.newRevision)
+                collection.reference == .init(object: target.object, revision: request.newRevision) && collection.reference != target
         case (.occurrence(let target), .occurrence(let task)):
             guard let last = task.occurrence.facts.last, let restored = last.restoration else { return false }
             let visibleSource = snapshot?.events.first(where: { $0.id == request.candidate.source })?.request
             return task.occurrence.reference == target.occurrence && task.occurrence.revision == request.newRevision &&
+                task.occurrence.revision != target.revision &&
                 event.occurrence == target.occurrence && event.previousState == restored.expected.state && event.state == restored.restored.state &&
                 task.occurrence.state == restored.restored.state && event.title?.utf8.elementsEqual(task.definition.title.utf8) == true &&
                 restored.original.library == request.reference.library && (visibleSource.map { $0 == restored.original } ?? true) &&
                 last.command == .historyRestore && last.time.source == .user &&
                 last.time.occurredAt == .known(request.time) && last.time.recordedAt == request.time
+        case (.taskDescription(let execution, let target), .taskDescription(let task)):
+            return task.occurrence.reference == execution.occurrence && task.occurrence.revision == execution.revision &&
+                event.occurrence == execution.occurrence && event.title?.utf8.elementsEqual(task.definition.title.utf8) == true &&
+                matchesDocument(.init(metadata: task.definition.reference, content: task.document.version), target: target, request: request)
+        case (.recordContent(let target), .recordContent(let record)):
+            return event.occurrence == nil && record.metadata.protection == .ordinary && RecordMetadata.literalTitleEqual(event.title, record.metadata.title) &&
+                record.metadata.reference.revision == request.newRevision &&
+                matchesDocument(.init(metadata: record.metadata.reference, content: record.document.version), target: target, request: request)
         default: return false
         }
+    }
+
+    private func matchesDocument(_ actual: EditedDocumentRevisionRef, target: EditedDocumentRevisionRef, request: BusinessHistoryCommand) -> Bool {
+        guard let proposed = request.newContentRevision, actual.metadata.object == target.metadata.object,
+              actual.content.object == target.content.object, actual != target else { return false }
+        return (actual.metadata.revision == target.metadata.revision || actual.metadata.revision == request.newRevision) &&
+            (actual.content.contentRevision == target.content.contentRevision || actual.content.contentRevision == proposed)
     }
 
     private func allowsChange(_ target: BusinessHistoryTarget, in workspace: CoreWorkspaceSession) -> Bool {
         guard !workspace.pipeline.requiresSettlement else { return false }
         switch target {
         case .collection(let reference): return workspace.collections?.allowsHistoryChange(reference.object) != false
-        case .occurrence(let reference): return workspace.tasks.allowsHistoryChange(reference.occurrence)
+        case .occurrence(let reference), .taskDescription(let reference, _): return workspace.tasks.allowsHistoryChange(reference.occurrence)
+        case .recordContent(let reference): return workspace.records.allowsHistoryChange(reference.metadata.object)
         }
     }
 
     private func refreshCurrent(_ target: BusinessHistoryTarget) async -> Bool {
         switch target {
         case .collection(let reference): return await workspace?.collections?.refreshAfterHistory(reference.object) ?? true
-        case .occurrence(let reference): return workspace?.tasks.refreshAfterHistory(reference.occurrence) ?? false
+        case .occurrence(let reference), .taskDescription(let reference, _): return workspace?.tasks.refreshAfterHistory(reference.occurrence) ?? false
+        case .recordContent(let reference): return workspace?.records.refreshAfterHistory(reference.metadata.object) ?? false
         }
     }
 

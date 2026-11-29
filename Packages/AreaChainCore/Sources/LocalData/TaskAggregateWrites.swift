@@ -15,6 +15,7 @@ extension TemporaryTaskStore {
                 arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString])
             try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
                 arguments: definitionArguments(snapshot.definition))
+            try reserveDefinition(snapshot.definition, in: db)
             let occurrence = snapshot.occurrence
             try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
                 arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, occurrence.reference.occurrence.rawValue.uuidString,
@@ -25,6 +26,7 @@ extension TemporaryTaskStore {
                 VALUES (?, ?, 'taskDescription', 'task', ?, ?, ?)
                 """, arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, task.object.rawValue.uuidString,
                                   snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document)])
+            try reserveDocument(snapshot.document, in: db)
         }
     }
 
@@ -35,12 +37,14 @@ extension TemporaryTaskStore {
                 arguments: [snapshot.definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.definition),
                             task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.definition.reference.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+            try reserveDefinition(snapshot.definition, in: db)
         }
         if snapshot.document.revision != baseline.document.revision {
             try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
                 arguments: [snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document),
                             task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.document.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+            try reserveDocument(snapshot.document, in: db)
         }
         if snapshot.occurrence.revision != baseline.occurrence.revision {
             try writePrimitiveOccurrence(snapshot.occurrence, expected: baseline.occurrence.revision, in: db)
@@ -50,5 +54,14 @@ extension TemporaryTaskStore {
     private func definitionArguments(_ definition: TaskDefinition) throws -> StatementArguments {
         [definition.reference.object.library.rawValue.uuidString, definition.reference.object.object.rawValue.uuidString,
          definition.reference.revision.rawValue.uuidString, try TaskSnapshotCoding.encode(definition)]
+    }
+
+    func reserveDefinition(_ definition: TaskDefinition, in db: Database) throws {
+        try ContentRevisionHistory.reserve(.definition, object: definition.reference.object,
+            revision: definition.reference.revision.rawValue.uuidString, in: db)
+    }
+
+    func reserveDocument(_ document: ContentDocument, in db: Database) throws {
+        try ContentRevisionHistory.reserve(.document, object: document.owner.object, revision: document.revision.rawValue.uuidString, in: db)
     }
 }

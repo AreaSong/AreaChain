@@ -68,12 +68,12 @@ private struct StoredRecordRequest: Codable {
     let request: String
     let mutation: StoredRecordMutation
     init(_ value: LocalRecordRequest) {
-        format = 1; library = value.reference.library.rawValue.uuidString
-        invocation = value.reference.invocation.rawValue.uuidString; request = value.reference.request.rawValue.uuidString
         mutation = StoredRecordMutation(value.mutation)
+        format = mutation.requestFormat; library = value.reference.library.rawValue.uuidString
+        invocation = value.reference.invocation.rawValue.uuidString; request = value.reference.request.rawValue.uuidString
     }
     func value() throws -> LocalRecordRequest {
-        guard format == 1 else { throw TaskPersistenceError.corruptRecord }
+        guard format == mutation.requestFormat else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)),
             invocation: .init(rawValue: StoreCoding.uuid(invocation)), request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
     }
@@ -81,17 +81,39 @@ private struct StoredRecordRequest: Codable {
 
 private enum StoredRecordMutation: Codable {
     case create(StoredRecordAggregate), edit(StoredRecordEdit)
+    case contentHistory(StoredRecordHistory)
+
+    var requestFormat: Int {
+        if case .contentHistory = self { return 2 }
+        return 1
+    }
     init(_ value: LocalRecordMutation) {
         switch value {
         case .create(let value): self = .create(StoredRecordAggregate(value))
         case .edit(let value): self = .edit(StoredRecordEdit(value))
+        case .contentHistory(let value): self = .contentHistory(StoredRecordHistory(value))
         }
     }
     func value() throws -> LocalRecordMutation {
         switch self {
         case .create(let value): return try .create(value.value())
         case .edit(let value): return try .edit(value.value())
+        case .contentHistory(let value): return try .contentHistory(value.value())
         }
+    }
+}
+
+private struct StoredRecordHistory: Codable {
+    let metadata: StoredRecordMetadata
+    let expected: String
+    let document: StoredDocumentHistory
+
+    init(_ edit: RecordContentHistoryEdit) {
+        metadata = .init(edit.metadata); expected = edit.expectedRevision.rawValue.uuidString; document = .init(edit.document)
+    }
+
+    func value() throws -> RecordContentHistoryEdit {
+        try .init(metadata: metadata.value(), expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), document: document.value())
     }
 }
 

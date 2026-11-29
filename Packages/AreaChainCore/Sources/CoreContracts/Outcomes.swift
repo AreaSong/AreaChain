@@ -31,6 +31,7 @@ public enum CommitRejection: Equatable, Sendable {
     case invalidInput
     case scopeMismatch
     case expectedStateMismatch
+    case referenceUnavailable
     case requestIdentityMismatch
     case unavailable
 }

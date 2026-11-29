@@ -59,7 +59,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         try validatePrimitiveTask(definition, occurrence: occurrence)
         do {
-            try controlledWrite(changes: { _ in 6 }, verify: { db, _ in
+            try controlledWrite(changes: { _ in 7 }, verify: { db, _ in
                 guard try self.definition(definition.reference.object, in: db) == definition,
                       try self.occurrence(occurrence.reference, in: db) == occurrence else { throw TaskPersistenceError.corruptRecord }
                 try OccurrenceRevisionHistory.requireRecorded(occurrence, in: db)
@@ -72,7 +72,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         try validate(replacement.reference.object)
         guard replacement.reference.revision != expectedRevision else { throw DomainValidation.unchangedRevision }
         do {
-            try controlledWrite(changes: { _ in 3 }, verify: { db, _ in
+            try controlledWrite(changes: { _ in 4 }, verify: { db, _ in
                 guard try self.definition(replacement.reference.object, in: db) == replacement else { throw TaskPersistenceError.corruptRecord }
                 _ = try self.document(.init(object: replacement.reference.object, kind: .taskDescription), in: db)
             }) { db in
@@ -108,7 +108,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         guard document.owner.kind == .taskDescription else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(document.owner.object)
         do {
-            try controlledWrite(changes: { _ in 3 }, verify: { db, _ in
+            try controlledWrite(changes: { _ in 4 }, verify: { db, _ in
                 guard try self.document(document.owner, in: db) == document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
                 try insertPrimitiveDocument(document, in: db)
@@ -120,7 +120,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         guard context.owner.kind == .taskDescription else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(context.owner.object)
         do {
-            return try controlledWrite(changes: { if case .changed = $0 { 3 } else { 0 } }, verify: { db, result in
+            return try controlledWrite(changes: { if case .changed = $0 { 4 } else { 0 } }, verify: { db, result in
                 guard try self.document(context.owner, in: db) == result.document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
                 guard let current = try document(context.owner, in: db) else { throw ValidatedRejection(reason: .missingObject) }
@@ -259,7 +259,7 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         guard request.reference.library == scope.library, request.mutation.target.task.library == scope.library else {
             return .rejected(.scopeMismatch)
         }
-        if case .stateHistory = request.mutation { return .rejected(.invalidInput) }
+        if request.mutation.isHistoryEdit { return .rejected(.invalidInput) }
         let input = try TaskAggregateCoding.encode(request)
         // 聚合提交完整审计请求历史，不借用旧单对象固定行数的快速资格。
         return try ownedQueue.writeWithoutTransaction { db in
@@ -317,12 +317,12 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
         do { return try ownedQueue.read { db in
             try validateAggregateRead(db)
             if let kind = try LocalRequestLedger.kind(request, in: db), kind != .record { return .rejected(.requestIdentityMismatch) }
-            return try RecordRequestRecord.read(request, in: db, scope: scope)?.outcome
+            return try resolveOrdinaryRecord(request, in: db)
         } } catch { throw Self.mapped(error) }
     }
     public func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot> {
         guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
-        let input = try RecordSnapshotCoding.encode(request)
+        guard let input = try encodeOrdinaryRecordRequest(request) else { return .rejected(.invalidInput) }
         return try ownedQueue.writeWithoutTransaction { db in
             audit.invalidate()
             var result: CommitOutcome<RecordAggregateSnapshot>?

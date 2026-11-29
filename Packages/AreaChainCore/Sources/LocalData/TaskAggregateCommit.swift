@@ -8,12 +8,12 @@ import TaskStoreCoding
 extension TemporaryTaskStore {
     func resolveOrdinaryTask(_ reference: CommitRequestRef, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot>? {
         guard let record = try TaskRequestRecord.read(reference, in: db, scope: scope) else { return nil }
-        if case .stateHistory = record.request.mutation { return .rejected(.requestIdentityMismatch) }
+        if record.request.mutation.isHistoryEdit { return .rejected(.requestIdentityMismatch) }
         return record.outcome
     }
 
     func commitNew(_ request: LocalTaskRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
-        if case .stateHistory = request.mutation {
+        if request.mutation.isHistoryEdit {
             guard history?.reference == request.reference else { return .rejected(.invalidInput) }
         } else if history != nil { throw TaskPersistenceError.corruptRecord }
         let baseline: TaskAggregateSnapshot?
@@ -31,6 +31,9 @@ extension TemporaryTaskStore {
             guard baseline?.occurrence.reference == edit.reference else { throw TaskPersistenceError.staleRevision }
         } else { baseline = try aggregate(request.mutation.target, in: db) }
         let change = try TaskAggregatePreparation.apply(request.mutation, current: baseline)
+        if case .descriptionHistory = request.mutation, let baseline {
+            try validateRestoredReferences(from: baseline.document, to: change.snapshot.document, in: db)
+        }
         if change.changed { try writeAggregate(change.snapshot, replacing: baseline, in: db) }
         let record = TaskRequestRecord(request: request, baseline: baseline, change: change)
         try record.insert(in: db, history: history)

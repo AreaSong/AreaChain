@@ -59,13 +59,13 @@ struct RecordRequestRecord {
             RecordSnapshotCoding.encode(output) == RecordSnapshotCoding.encode(other.output) && commitID == other.commitID
     }
 
-    func insert(in db: Database) throws {
+    func insert(in db: Database, history: BusinessHistoryCommand? = nil) throws {
         let reference = request.reference
         try db.execute(sql: """
             INSERT INTO requests(library, invocation, request, kind, input, baseline, output, commit_id) VALUES (?, ?, ?, 'record', ?, ?, ?, ?)
             """, arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                               try RecordSnapshotCoding.encode(request), try baseline.map { try RecordSnapshotCoding.encode($0) },
                               try RecordSnapshotCoding.encode(output), commitID?.rawValue.uuidString])
-        try BusinessEffectLedger.recordRequest(reference, kind: .record, commit: commitID, in: db)
+        try BusinessEffectLedger.recordRecord(self, command: history, in: db)
     }
 }

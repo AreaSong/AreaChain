@@ -71,7 +71,9 @@ private struct StoredOccurrenceReference: Codable {
 private enum StoredTaskMutation: Codable {
     case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState), timing(StoredAggregateTiming)
     case stateHistory(StoredAggregateHistory)
+    case descriptionHistory(StoredDescriptionHistory)
     var requestFormat: Int {
+        if case .descriptionHistory = self { return 5 }
         if case .stateHistory = self { return 4 }
         if case .timing = self { return 2 }
         if case .state(let edit) = self, edit.completionTarget != nil { return 3 }
@@ -84,6 +86,7 @@ private enum StoredTaskMutation: Codable {
         case .state(let item): self = .state(StoredAggregateState(item))
         case .timing(let edit): self = .timing(StoredAggregateTiming(edit))
         case .stateHistory(let edit): self = .stateHistory(StoredAggregateHistory(edit))
+        case .descriptionHistory(let edit): self = .descriptionHistory(StoredDescriptionHistory(edit))
         }
     }
     func value() throws -> LocalTaskMutation {
@@ -93,7 +96,26 @@ private enum StoredTaskMutation: Codable {
         case .state(let item): return try .state(item.value())
         case .timing(let edit): return try .timing(edit.value())
         case .stateHistory(let edit): return try .stateHistory(edit.value())
+        case .descriptionHistory(let edit): return try .descriptionHistory(edit.value())
         }
+    }
+}
+
+private struct StoredDescriptionHistory: Codable {
+    let target: StoredOccurrenceReference
+    let expected: String
+    let proposed: String
+    let title: String
+    let document: StoredDocumentHistory
+
+    init(_ edit: TaskDescriptionHistoryEdit) {
+        target = .init(edit.reference); expected = edit.expectedDefinition.rawValue.uuidString
+        proposed = edit.newDefinition.rawValue.uuidString; title = edit.title; document = .init(edit.document)
+    }
+
+    func value() throws -> TaskDescriptionHistoryEdit {
+        try .init(reference: target.value(), expectedDefinition: .init(rawValue: StoreCoding.uuid(expected)),
+            newDefinition: .init(rawValue: StoreCoding.uuid(proposed)), title: title, document: document.value())
     }
 }
 

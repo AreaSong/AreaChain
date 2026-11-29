@@ -6,6 +6,11 @@ import GRDB
 import TaskStoreCoding
 
 extension TemporaryTaskStore {
+    func encodeOrdinaryRecordRequest(_ request: LocalRecordRequest) throws -> Data? {
+        guard !request.mutation.isHistoryEdit else { return nil }
+        return try RecordSnapshotCoding.encode(request)
+    }
+
     func writeRecord(_ value: RecordAggregateSnapshot, replacing old: RecordAggregateSnapshot?, in db: Database) throws {
         let reference = value.metadata.reference.object
         if let old {
@@ -18,6 +23,7 @@ extension TemporaryTaskStore {
                     arguments: [value.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(value.document),
                         reference.library.rawValue.uuidString, reference.object.rawValue.uuidString, old.document.revision.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+                try reserveDocument(value.document, in: db)
             }
         } else {
             try db.execute(sql: "INSERT INTO objects(library,object,kind) VALUES (?,?,'record')",
@@ -30,10 +36,21 @@ extension TemporaryTaskStore {
                 INSERT INTO documents(library,object,kind,object_kind,task,record,revision,payload) VALUES (?,?,'record','record',NULL,?,?,?)
                 """, arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString, reference.object.rawValue.uuidString,
                                   value.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(value.document)])
+            try reserveDocument(value.document, in: db)
         }
+        try ContentRevisionHistory.reserve(.record, object: reference, revision: value.metadata.reference.revision.rawValue.uuidString, in: db)
     }
 
-    func commitNewRecord(_ request: LocalRecordRequest, in db: Database) throws -> CommitOutcome<RecordAggregateSnapshot> {
+    func resolveOrdinaryRecord(_ reference: CommitRequestRef, in db: Database) throws -> CommitOutcome<RecordAggregateSnapshot>? {
+        guard let record = try RecordRequestRecord.read(reference, in: db, scope: scope) else { return nil }
+        if record.request.mutation.isHistoryEdit { return .rejected(.requestIdentityMismatch) }
+        return record.outcome
+    }
+
+    func commitNewRecord(_ request: LocalRecordRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws -> CommitOutcome<RecordAggregateSnapshot> {
+        if request.mutation.isHistoryEdit {
+            guard history?.reference == request.reference else { return .rejected(.invalidInput) }
+        } else if history != nil { throw TaskPersistenceError.corruptRecord }
         let baseline: RecordAggregateSnapshot?
         if case .create = request.mutation {
             if let kind = try objectKind(request.mutation.target, in: db) {
@@ -43,9 +60,10 @@ extension TemporaryTaskStore {
             baseline = nil
         } else { baseline = try recordAggregate(request.mutation.target, in: db) }
         let change = try RecordAggregatePreparation.apply(request.mutation, current: baseline)
+        if history != nil, let baseline { try validateRestoredReferences(from: baseline.document, to: change.snapshot.document, in: db) }
         if change.changed { try writeRecord(change.snapshot, replacing: baseline, in: db) }
         let record = RecordRequestRecord(request: request, baseline: baseline, change: change)
-        try record.insert(in: db)
+        try record.insert(in: db, history: history)
         guard let stored = try RecordRequestRecord.read(request.reference, in: db, scope: scope), try record.matches(stored),
               let saved = try recordAggregate(request.mutation.target, in: db),
               try RecordSnapshotCoding.encode(saved) == RecordSnapshotCoding.encode(change.snapshot) else { throw TaskPersistenceError.corruptRecord }

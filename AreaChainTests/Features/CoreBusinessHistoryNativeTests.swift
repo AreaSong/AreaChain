@@ -6,6 +6,49 @@ import Testing
 @Suite(.serialized) @MainActor
 struct CoreBusinessHistoryNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
+    func recordPageSaveAndWorkspaceKeysRestoreTheCompleteMetadataEdit(language: String) async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let item = try f.seedRecord("Original record", body: "Body preserved")
+        try #require(f.command(#"/record open "Original record""#))
+        let size = language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize
+        let window = WorkspacePanelWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+            backing: .buffered, defer: false)
+        let host = try CoreTaskNativeHost(data: f.task, language: language, scheme: language == "en" ? .light : .dark,
+            size: size, workspace: f.workspace, suppliedWindow: window)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        try writeRecordField("records.title.optional", text: "Edited record", using: host)
+        try writeRecordField("records.day", text: "2001-02-03", using: host)
+        window.sendEvent(try host.returnEvent())
+        try await SystemPageHost.settle(window)
+        let object = item.metadata.reference.object
+        let edited = try f.task.store.readRecord(object)
+        #expect(edited?.metadata.title == "Edited record" && edited?.metadata.day.year == 2001 && edited?.document == item.document)
+        let history = try #require(f.workspace.businessHistory)
+        try #require(window.makeFirstResponder(nil))
+        window.sendEvent(try shortcut(in: window, redo: false))
+        await history.work?.value
+        let restored = try f.task.store.readRecord(object)
+        #expect(restored?.metadata.title == item.metadata.title && restored?.metadata.day == item.metadata.day && restored?.document == item.document)
+        #expect(f.records.activeDraft?.baseline == restored)
+        let redo = try shortcut(in: window, redo: true)
+        #expect(window.performKeyEquivalent(with: redo))
+        await history.work?.value
+        let redone = try f.task.store.readRecord(object)
+        #expect(redone?.metadata.title == "Edited record" && redone?.metadata.day.year == 2001 && redone?.document == item.document)
+        #expect(history.snapshot?.events.map(\.kind) == [.redo, .undo, .recordEdit, .record])
+    }
+
+    private func writeRecordField(_ key: String.LocalizationValue, text: String, using host: CoreTaskNativeHost) throws {
+        let label = L10n.string(key, locale: host.locale)
+        let field = try #require(host.fields.first { $0.placeholderString == label })
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        enter(text, in: editor)
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
     func itemButtonAndWorkspaceKeysUseTheSameExecutionHistory(language: String) async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         let item = try f.seedTask("History item")

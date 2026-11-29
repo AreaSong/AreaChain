@@ -16,6 +16,7 @@ struct CoreResourcePresentation {
         case ContentSearchError.staleHit: "content.search.stale"
         case ResourceValidation.unsupportedProtection, CoreResourcePreviewError.protectedPDF: "resources.preview.protected"
         case ResourceValidation.corruptBytes, CoreResourcePreviewError.corrupt: "resources.preview.corrupt"
+        case ResourceValidation.missingBytes: "resources.preview.missingBytes"
         case ResourceValidation.versionUnavailable: "resources.preview.versionUnavailable"
         case CoreResourcePreviewError.invalidPage: "resources.preview.invalidPage"
         default: "resources.preview.unavailable"

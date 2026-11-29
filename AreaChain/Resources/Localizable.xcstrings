@@ -38715,6 +38715,23 @@
         }
       }
     },
+    "resources.preview.missingBytes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The resource is still referenced, but its managed file is missing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资源的受管文件缺失，原引用仍保留。"
+          }
+        }
+      }
+    },
     "resources.preview.next": {
       "localizations": {
         "en": {
@@ -73814,6 +73831,23 @@
         }
       }
     },
+    "core.history.effect.recordEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record edited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑记录"
+          }
+        }
+      }
+    },
     "core.history.effect.redo": {
       "extractionState": "manual",
       "localizations": {
@@ -73861,6 +73895,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "事项修改"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task description or title edited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑事项说明或标题"
           }
         }
       }
@@ -74099,6 +74150,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已重做业务修改。"
+          }
+        }
+      }
+    },
+    "core.history.referenceUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reference to restore is no longer available. Nothing was changed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要恢复的引用已不可用，未保存修改。"
           }
         }
       }

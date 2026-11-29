@@ -86,6 +86,7 @@ public enum LocalTaskMutation: Equatable, Sendable {
     case state(TaskAggregateStateEdit)
     case timing(TaskAggregateTimingEdit)
     case stateHistory(TaskAggregateHistoryEdit)
+    case descriptionHistory(TaskDescriptionHistoryEdit)
 }
 
 public struct TaskAggregateHistoryEdit: Equatable, Sendable {

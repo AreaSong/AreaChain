@@ -127,6 +127,34 @@ struct CoreBusinessHistoryTests {
         #expect(events.first?.occurrence == item.occurrence.reference)
     }
 
+    @Test func savedContentCommandsShareHistoryAndRecoverOriginalRecordRequest() async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let task = try f.seedTask("Task document"), record = try f.seedRecord("Record document", body: "Body", table: "Earlier cell")
+        try #require(f.command(#"/content block-add "Task document" --owner task --text "Later paragraph""#))
+        try #require(f.command(#"/content cell-set "Record document" --owner record --table-index 1 --row-index 1 --column-index 1 --text "Later cell""#))
+        let changed = try f.task.store.readRecord(record.metadata.reference.object)
+        let later = try #require(changed)
+        let port = BusinessHistoryFaultPort(store: f.task.store, loseFirstReply: true)
+        f.workspace.installBusinessHistory(port)
+        try await run("/undo", in: f.workspace)
+        let history = try #require(f.workspace.businessHistory), pending = try #require(history.pending)
+        f.task.session.commandDraft = "/undo"
+        f.workspace.invokeBusinessHistory(.resolve, reference: pending.reference)
+        await history.work?.value
+        let stored = try f.task.store.readRecord(record.metadata.reference.object)
+        let restored = try #require(stored)
+        #expect(restored.document.blocks == record.document.blocks && restored.document.version != record.document.version)
+        #expect(restored.metadata.day == record.metadata.day && f.task.session.commandDraft == "/undo" && port.requests == [pending])
+        try await run("/undo", in: f.workspace)
+        let prior = try f.task.store.readTask(task.occurrence.reference)
+        #expect(prior?.document.blocks == task.document.blocks && prior?.occurrence == task.occurrence)
+        try await run("/redo", in: f.workspace)
+        try await run("/redo", in: f.workspace)
+        let redone = try f.task.store.readRecord(record.metadata.reference.object)
+        #expect(redone?.document.blocks == later.document.blocks)
+        #expect(history.snapshot?.events.prefix(6).map(\.kind) == [.redo, .redo, .undo, .undo, .recordEdit, .taskEdit])
+    }
+
     private func run(_ source: String, in workspace: CoreWorkspaceSession) async throws {
         workspace.tasks.commandDraft = source
         try #require(workspace.tasks.submitCommand())
