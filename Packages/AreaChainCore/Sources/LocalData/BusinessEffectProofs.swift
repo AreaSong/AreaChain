@@ -35,6 +35,8 @@ struct BusinessEffectProofs {
             if kind == "ocr" {
                 guard try BusinessEffectLedger.isUserRevision(OCRSnapshotCoding.request(from: row["input"]).mutation) else { continue }
                 category = .ocrRevision
+            } else if kind == LocalRequestKind.ocrTaskDescription.rawValue {
+                category = .taskDefinitionEdit
             } else {
                 guard let known = BusinessEffectKind(rawValue: kind) else { throw TaskPersistenceError.corruptRecord }
                 category = known

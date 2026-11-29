@@ -21,7 +21,8 @@ enum CoreOCROutputOperation: String, CaseIterable {
 
 @MainActor enum CoreOCRTargetPreparation {
     static func prepare(_ operation: CoreOCROutputOperation, job: OCRJobSnapshot, title: String?, task: TaskAggregateSnapshot?,
-                        record: RecordAggregateSnapshot?, sectionTitles: [String]) throws -> OCRTargetRequest {
+                        record: RecordAggregateSnapshot?, sectionTitles: [String],
+                        taskDescription: TaskDefinitionContent? = nil) throws -> OCRTargetRequest {
         let library = job.definition.reference.library
         let request = CommitRequestRef(library: library, invocation: .fresh(), request: .fresh())
         switch operation {
@@ -53,6 +54,10 @@ enum CoreOCROutputOperation: String, CaseIterable {
             return .task(.init(reference: request, mutation: .create(try .init(definition: base.definition,
                 occurrence: base.occurrence, document: document))))
         case .appendTask:
+            if let taskDescription {
+                return .taskDescription(try OCRRecordPreparation.appendTaskDescription(job: job, reference: request, target: taskDescription,
+                    newContentRevision: .fresh(), sectionTitles: sectionTitles))
+            }
             guard let task else { throw CoreOCRSessionError.invalidInput }
             let edits = try OCRRecordPreparation.appendEdits(job: job, owner: task.definition.reference.object, sectionTitles: sectionTitles)
             let mutation = LocalTaskMutation.edit(.init(reference: task.occurrence.reference, title: task.definition.title,

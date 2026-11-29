@@ -4,6 +4,19 @@ import Foundation
 
 /// 明确新建时一次准备完整请求；调用者持久关联后重试同payload，不重新生成块/关系身份。
 public enum OCRRecordPreparation {
+    public static func appendTaskDescription(job: OCRJobSnapshot, reference: CommitRequestRef, target: TaskDefinitionContent,
+                                             newContentRevision: ContentRevision, sectionTitles: [String]) throws -> OCRTaskDescriptionAppend {
+        let metadata = target.definition.reference, document = target.document
+        guard job.definition.reference.library == reference.library, target.definition.kind == .repeating else {
+            throw OCRValidation.invalidTarget
+        }
+        let edits = try appendEdits(job: job, owner: metadata.object, sectionTitles: sectionTitles)
+        let request = TaskDefinitionRequest(reference: reference, edit: .init(expected: metadata, newRevision: metadata.revision,
+            documentContext: .init(owner: document.owner, expectedRevision: document.revision, newRevision: newContentRevision),
+            documentEdits: edits))
+        return try .init(request: request)
+    }
+
     public static func newRecord(job: OCRJobSnapshot, request: CommitRequestRef, metadata: RecordMetadata,
                                  documentRevision: ContentRevision, sectionTitles: [String]) throws -> LocalRecordRequest {
         guard request.library == job.definition.reference.library, metadata.reference.object.library == request.library else {

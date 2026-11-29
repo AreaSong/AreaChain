@@ -8,6 +8,7 @@ struct CoreOCROutputInput {
     var title: String?
     var targetName: String?
     var task: TaskAggregateSnapshot?
+    var taskDescription: TaskDefinitionContent?
     var record: RecordAggregateSnapshot?
     var request: CommitRequestRef?
     var expectedJob: OCRJobRef?
@@ -56,15 +57,17 @@ extension CoreOCROutputOperation {
             } else {
                 guard job.isComplete, ocr.outputs?.settled(job.bindings) == true else { throw CoreOCRSessionError.pending }
                 if ocr.drafts.contains(where: { $0.key.job == reference && $0.value.isDirty }) { throw CoreOCRSessionError.dirtyDraft }
-                let task = try input.task ?? readTask(input.targetName, workspace: workspace)
+                let resolved = try resolveTask(input, workspace: workspace)
                 let record = try input.record ?? readRecord(input.targetName, workspace: workspace)
-                try guardTargetDraft(task: task, record: record, workspace: workspace)
+                try guardTargetDraft(task: resolved.task?.definition.reference.object ?? resolved.description?.definition.reference.object,
+                    record: record, workspace: workspace)
+                if resolved.description != nil, ocr.outputs?.supportsTaskDescription != true { throw CoreOCRSessionError.invalidInput }
                 let titles = job.pages.map { page in
                     let name = workspace.referenceDisplayTitle(page.input.source.object) ?? L10n.string("content.untitled", locale: .current)
                     return name + " — " + L10n.format("ocr.sourcePage", locale: Locale(identifier: workspace.searchLocaleIdentifier), page.input.page)
                 }
-                let target = try CoreOCRTargetPreparation.prepare(operation, job: job, title: input.title, task: task,
-                    record: record, sectionTitles: titles)
+                let target = try CoreOCRTargetPreparation.prepare(operation, job: job, title: input.title, task: resolved.task,
+                    record: record, sectionTitles: titles, taskDescription: resolved.description)
                 try ocr.submitOutput(job: reference, target: target, command: command)
                 if input.expectedJob != nil && (operation == .newRecord || operation == .newTask) {
                     ocr.outputs?.rememberInput(job: reference, request: target.reference)
@@ -82,20 +85,34 @@ extension CoreOCROutputOperation {
         catch CoreOCRSessionError.dirtyDraft { return .init(success: false, messageKey: "core.tasks.unsaved") }
         catch { return .init(success: false, messageKey: "ocr.failed") }
     }
-    private func readTask(_ name: String?, workspace: CoreWorkspaceSession) throws -> TaskAggregateSnapshot? {
-        guard operation == .appendTask, let name, !name.isEmpty else { return nil }
-        return try workspace.tasks.readTarget(.name(name))
+    private func resolveTask(_ input: CoreOCROutputInput, workspace: CoreWorkspaceSession) throws
+        -> (task: TaskAggregateSnapshot?, description: TaskDefinitionContent?) {
+        guard operation == .appendTask else { return (nil, nil) }
+        if let target = input.taskDescription { return (nil, target) }
+        if let task = input.task { return (task, nil) }
+        guard let name = input.targetName, !name.isEmpty else { return (nil, nil) }
+        let tasks = workspace.tasks
+        if tasks.definitions.isAvailable {
+            let value = try tasks.definitions.read(.name(name), library: tasks.library)
+            if value.definition.kind == .repeating { return (nil, value) }
+            return (try legacyTask(value, tasks: tasks), nil)
+        }
+        return (try tasks.readTarget(.name(name)), nil)
+    }
+
+    private func legacyTask(_ observed: TaskDefinitionContent, tasks: CoreTaskSession) throws -> TaskAggregateSnapshot {
+        let task = try tasks.readTarget(.definition(observed.definition.reference.object))
+        guard task.sharedDefinitionContent == observed else { throw CoreOCRSessionError.invalidInput }
+        return task
     }
     private func readRecord(_ name: String?, workspace: CoreWorkspaceSession) throws -> RecordAggregateSnapshot? {
         guard operation == .appendRecord, let name, !name.isEmpty else { return nil }
         return try workspace.records.readTarget(.name(name))
     }
-    private func guardTargetDraft(task: TaskAggregateSnapshot?, record: RecordAggregateSnapshot?, workspace: CoreWorkspaceSession) throws {
+    private func guardTargetDraft(task: ObjectRef?, record: RecordAggregateSnapshot?, workspace: CoreWorkspaceSession) throws {
         if let record, workspace.records.isDirty(record.metadata.reference.object) { throw CoreOCRSessionError.dirtyDraft }
-        if let task, workspace.tasks.definitions.hasDirtyDraft(task.definition.reference.object) { throw CoreOCRSessionError.dirtyDraft }
-        if let task, workspace.tasks.pendingRequest.map({ OCRTargetRequest.task($0).coreTargetObject }) == task.definition.reference.object {
-            throw CoreOCRSessionError.pending
-        }
+        if let task, workspace.tasks.definitions.hasDirtyDraft(task) { throw CoreOCRSessionError.dirtyDraft }
+        if let task, workspace.tasks.hasPendingSharedContent(for: task) { throw CoreOCRSessionError.pending }
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
@@ -118,7 +135,15 @@ extension CoreOCROutputOperation {
                 guard let id = UUID(uuidString: text) else { throw CoreOCRSessionError.invalidInput }; requestID = id
             case ("target", .target(let word)):
                 if operation == .appendRecord { input.record = try workspace.records.commandTarget(word) }
-                else if operation == .appendTask { input.task = try workspace.tasks.documentCommandTarget(word) }
+                else if operation == .appendTask {
+                    let tasks = workspace.tasks
+                    if let shared = try tasks.sharedCommandTarget(word, allowsOccurrence: true) {
+                        if shared.definition.kind == .repeating { input.taskDescription = shared }
+                        else { input.task = try legacyTask(shared, tasks: tasks) }
+                    } else {
+                        input.task = try tasks.documentCommandTarget(word)
+                    }
+                }
                 else { throw CoreOCRSessionError.invalidInput }
             default: throw CoreOCRSessionError.invalidInput
             }

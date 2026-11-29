@@ -29,6 +29,8 @@ package enum OCRPreparation {
                 guard request.mutation.acceptsOCRTargetBinding, request.mutation.target.library == definition.reference.library else {
                     throw OCRValidation.invalidTarget
                 }
+            case .taskDescription(let append):
+                guard append.target.library == definition.reference.library else { throw OCRValidation.invalidTarget }
             }
         }
     }
@@ -60,6 +62,7 @@ package enum OCRPreparation {
                 if let old = bindings.first(where: { $0.request.reference == value.reference }) {
                     guard old.request == value else { throw OCRValidation.invalidTarget }; return (current, false)
                 }
+                if case .taskDescription(let append) = value { try append.validate(against: current) }
                 bindings.append(.init(sourceRevision: current.revision, request: value))
             }
             guard change.newRevision != current.revision else { throw DomainValidation.unchangedRevision }
@@ -92,6 +95,7 @@ extension OCRTargetRequest {
         switch self {
         case .task(let request): request.reference
         case .record(let request): request.reference
+        case .taskDescription(let append): append.reference
         }
     }
 }

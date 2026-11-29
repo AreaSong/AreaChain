@@ -23,6 +23,7 @@ final class CoreTaskDefinitionsSession {
 
     var isAvailable: Bool { port != nil }
     var hasPending: Bool { pending != nil }
+    func hasPending(for object: ObjectRef) -> Bool { pending?.request.edit.expected.object == object }
     var hasUnsubmittedContent: Bool { drafts.values.contains { $0.isDirty || $0.document.pending != nil } }
 
     func replace(_ port: any TaskAggregatePersistencePort) {

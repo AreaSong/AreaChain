@@ -119,17 +119,19 @@ private struct StoredOCRPage: Codable {
     func value() throws -> OCRPageSnapshot { try .init(input: input.value(), attempts: attempts.map { try $0.value() }, editedText: edited) }
 }
 private enum StoredOCRTarget: Codable {
-    case task(Data), record(Data)
+    case task(Data), record(Data), taskDescription(Data)
     init(_ value: OCRTargetRequest) throws {
         switch value {
         case .task(let request): self = .task(try TaskAggregateCoding.encode(request))
         case .record(let request): self = .record(try RecordSnapshotCoding.encode(request))
+        case .taskDescription(let append): self = .taskDescription(try TaskDefinitionCoding.encode(append.request))
         }
     }
     func value() throws -> OCRTargetRequest {
         switch self {
         case .task(let data): try .task(TaskAggregateCoding.request(from: data))
         case .record(let data): try .record(RecordSnapshotCoding.request(from: data))
+        case .taskDescription(let data): try .taskDescription(.init(request: TaskDefinitionCoding.request(from: data)))
         }
     }
 }

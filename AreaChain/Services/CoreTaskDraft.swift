@@ -158,6 +158,10 @@ struct CoreTaskActionInput {
 }
 
 extension CoreTaskSession {
+    func hasPendingSharedContent(for object: ObjectRef) -> Bool {
+        pendingRequest?.mutation.target.task == object || definitions.hasPending(for: object)
+    }
+
     var editableSharedDrafts: [ObjectRef: CoreTaskSharedDraft] {
         guard documentEditingAvailable else { return [:] }
         let attached = Set(editDrafts.keys.map(\.task))
@@ -243,10 +247,15 @@ extension CoreTaskSession {
     func refreshAfterDefinitionChange(_ object: ObjectRef) -> Bool {
         do {
             let content = try definitions.read(.definition(object), library: library)
-            definitions.drafts[object]?.refresh(content)
-            try refreshDefinitionDrafts(object)
-            try refresh()
+            try synchronizeSharedContent(content)
             return true
         } catch { return false }
+    }
+
+    func synchronizeSharedContent(_ content: TaskDefinitionContent) throws {
+        let object = content.definition.reference.object
+        definitions.drafts[object]?.refresh(content)
+        try refreshDefinitionDrafts(object)
+        try refresh()
     }
 }

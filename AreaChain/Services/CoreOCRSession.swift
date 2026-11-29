@@ -52,7 +52,7 @@ import Observation
         self.port = port; self.resources = resources; self.library = library; self.commandBuffer = commandBuffer; self.outputs = outputs
         self.copyText = copyText
     }
-    func retire() { isRetired = true }
+    func retire() { isRetired = true; outputs?.retire() }
 
     func copy(job: OCRJobRef, ordinal: Int) throws {
         guard !isRetired, !isCopying, let copyText else { throw CoreOCRSessionError.invalidInput }
@@ -242,6 +242,7 @@ import Observation
               outputs.settled(value.bindings), !drafts.contains(where: { $0.key.job == job && $0.value.isDirty }) else {
             throw CoreOCRSessionError.pending
         }
+        try outputs.validateSubmission(target)
         if let command { outputCommands[target.reference] = command }
         let sourceRevision = value.revision
         let binding = edit(value, .bindTarget(target))
@@ -253,7 +254,8 @@ import Observation
                 guard let saved = self.jobs[job]?.bindings.first(where: { $0.request.reference == target.reference }),
                       saved.sourceRevision == sourceRevision, saved.request == target else { throw CoreOCRSessionError.invalidInput }
                 self.messageKey = "ocr.output.checking"
-                let success = await outputs.recover(saved.request, retry: true)
+                let success = await outputs.recover(saved.request, attempt: .submitted, job: job)
+                guard !self.isRetired else { return }
                 self.messageKey = outputs.message(for: target.reference)
                 if success {
                     self.acknowledgeOutput(target.reference)
@@ -270,7 +272,8 @@ import Observation
         phase = .committing; messageKey = "ocr.output.checking"
         work = Task { [weak self] in
             guard let self else { return }; defer { self.finishWork() }
-            let success = await outputs.recover(target, retry: retry)
+            let success = await outputs.recover(target, attempt: retry ? .retry : .resolve, job: job)
+            guard !self.isRetired else { return }
             self.messageKey = outputs.message(for: request)
             if success {
                 self.acknowledgeOutput(request)

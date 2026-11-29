@@ -20,6 +20,16 @@ extension TemporaryTaskStore: TaskDefinitionContentPort {
     }
 }
 
+extension TemporaryTaskStore: OCRTaskDescriptionOutputPort {
+    public func commitOCRTaskDescription(job: OCRJobRef, request: CommitRequestRef) throws -> CommitOutcome<TaskDefinitionContent> {
+        try taskDefinitionStore.publish(job: job, reference: request)
+    }
+
+    public func resolveOCRTaskDescription(job: OCRJobRef, request: CommitRequestRef) throws -> CommitOutcome<TaskDefinitionContent>? {
+        try taskDefinitionStore.resolve(job: job, reference: request)
+    }
+}
+
 struct TaskDefinitionStore {
     let store: TemporaryTaskStore
     let queue: DatabaseQueue
@@ -51,24 +61,62 @@ struct TaskDefinitionStore {
         guard edit.restoring == nil, edit.documentContext.owner == .init(object: edit.expected.object, kind: .taskDescription) else {
             return .rejected(.invalidInput)
         }
-        return try queue.writeWithoutTransaction { db in
+        return try transact(ref) { db in
+            if try LocalRequestLedger.kind(ref, in: db) == .ocrTaskDescription { return .rejected(.requestIdentityMismatch) }
+            if let saved = try TaskDefinitionRequestRecord.read(ref, in: db, scope: store.scope) {
+                return saved.request == request && saved.request.edit.restoring == nil && !saved.isOCROutput
+                    ? saved.outcome : .rejected(.requestIdentityMismatch)
+            }
+            guard try LocalRequestLedger.kind(ref, in: db) == nil,
+                  try OCRStoreValidation.allowsCapture([ref], creating: [], in: db, scope: store.scope) else {
+                return .rejected(.requestIdentityMismatch)
+            }
+            return try store.commitTaskDefinitionNew(request, in: db)
+        }
+    }
+
+    func publish(job: OCRJobRef, reference: CommitRequestRef) throws -> CommitOutcome<TaskDefinitionContent> {
+        guard job.library == store.scope.library, reference.library == job.library else { return .rejected(.scopeMismatch) }
+        return try transact(reference) { db in
+            guard let claim = try OCRTaskDescriptionClaim.read(reference, in: db), claim.job == job else {
+                return .rejected(.requestIdentityMismatch)
+            }
+            let request = try claim.authorize(in: db, scope: store.scope)
+            if let saved = try TaskDefinitionRequestRecord.read(reference, in: db, scope: store.scope) {
+                guard saved.isOCROutput, saved.request == request else { throw TaskPersistenceError.corruptRecord }
+                return saved.outcome
+            }
+            return try store.commitTaskDefinitionNew(request, ocrClaim: claim, in: db)
+        }
+    }
+
+    func resolve(job: OCRJobRef, reference: CommitRequestRef) throws -> CommitOutcome<TaskDefinitionContent>? {
+        guard job.library == store.scope.library, reference.library == job.library else { return .rejected(.scopeMismatch) }
+        return try queue.read { db in
+            try store.validateAggregateRead(db)
+            guard let claim = try OCRTaskDescriptionClaim.read(reference, in: db), claim.job == job else {
+                return .rejected(.requestIdentityMismatch)
+            }
+            let request = try claim.authorize(in: db, scope: store.scope)
+            guard let saved = try TaskDefinitionRequestRecord.read(reference, in: db, scope: store.scope) else { return nil }
+            guard saved.isOCROutput, saved.request == request else { throw TaskPersistenceError.corruptRecord }
+            return saved.outcome
+        }
+    }
+
+    private func transact(_ ref: CommitRequestRef, _ apply: (Database) throws -> CommitOutcome<TaskDefinitionContent>) throws
+        -> CommitOutcome<TaskDefinitionContent> {
+        try queue.writeWithoutTransaction { db in
             audit.invalidate()
             var committing = false
             var outcome: CommitOutcome<TaskDefinitionContent>?
             do {
                 try db.inTransaction(.immediate) {
                     try store.validateAggregateRead(db)
-                    if let saved = try TaskDefinitionRequestRecord.read(ref, in: db, scope: store.scope) {
-                        outcome = saved.request == request && saved.request.edit.restoring == nil
-                            ? saved.outcome : .rejected(.requestIdentityMismatch)
-                        return .rollback
-                    }
-                    guard try LocalRequestLedger.kind(ref, in: db) == nil,
-                          try OCRStoreValidation.allowsCapture([ref], creating: [], in: db, scope: store.scope) else {
-                        outcome = .rejected(.requestIdentityMismatch)
-                        return .rollback
-                    }
-                    outcome = try store.commitTaskDefinitionNew(request, in: db)
+                    let result = try apply(db)
+                    outcome = result
+                    if case .rejected = result { return .rollback }
+                    if case .alreadyCommitted = result { return .rollback }
                     try store.validateAggregateRead(db)
                     committing = true
                     return .commit
@@ -87,8 +135,9 @@ struct TaskDefinitionStore {
         guard ref.library == store.scope.library else { return .rejected(.scopeMismatch) }
         return try queue.read { db in
             try store.validateAggregateRead(db)
+            if try LocalRequestLedger.kind(ref, in: db) == .ocrTaskDescription { return .rejected(.requestIdentityMismatch) }
             if let saved = try TaskDefinitionRequestRecord.read(ref, in: db, scope: store.scope) {
-                return saved.request.edit.restoring == nil ? saved.outcome : .rejected(.requestIdentityMismatch)
+                return saved.request.edit.restoring == nil && !saved.isOCROutput ? saved.outcome : .rejected(.requestIdentityMismatch)
             }
             return try LocalRequestLedger.kind(ref, in: db).map { _ in .rejected(.requestIdentityMismatch) }
         }
@@ -96,19 +145,25 @@ struct TaskDefinitionStore {
 }
 
 extension TemporaryTaskStore {
-    func commitTaskDefinitionNew(_ request: TaskDefinitionRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws
+    func commitTaskDefinitionNew(_ request: TaskDefinitionRequest, history: BusinessHistoryCommand? = nil,
+                                 ocrClaim: OCRTaskDescriptionClaim? = nil, in db: Database) throws
         -> CommitOutcome<TaskDefinitionContent> {
         guard (history == nil) == (request.edit.restoring == nil), history.map({ $0.reference == request.reference }) ?? true else {
             throw TaskPersistenceError.corruptRecord
         }
+        if let ocrClaim {
+            guard history == nil, try ocrClaim.authorize(in: db, scope: scope) == request else { throw TaskPersistenceError.corruptRecord }
+        }
         guard let current = try definitionContent(request.edit.expected.object, in: db) else { throw TaskPersistenceError.missingObject }
         let output = try TaskDefinitionPreparation.apply(request.edit, to: current)
         let commit = current == output ? nil : CommitID.fresh()
+        if ocrClaim != nil, commit == nil || current.definition != output.definition { throw TaskPersistenceError.corruptRecord }
         if commit != nil {
             if history != nil { try validateRestoredReferences(from: current.document, to: output.document, in: db) }
             try updateTaskDefinitionContent(output, baseline: current, in: db)
         }
-        try TaskDefinitionRequestRecord(request: request, baseline: current, output: output, commit: commit).insert(in: db, history: history)
+        try TaskDefinitionRequestRecord(request: request, baseline: current, output: output, commit: commit, isOCROutput: ocrClaim != nil)
+            .insert(in: db, history: history)
         guard try definitionContent(request.edit.expected.object, in: db) == output else { throw TaskPersistenceError.corruptRecord }
         if let commit { return .committed(.init(request: request.reference, commit: commit, output: output)) }
         return .noChange(.init(request: request.reference, output: output))

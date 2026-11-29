@@ -306,8 +306,11 @@ struct CoreResourceWorkspaceTests {
     let sourceRoot: URL
     init(ocr enabled: Bool = false, ocrPort: ((TemporaryTaskStore) -> any OCRPersistencePort)? = nil,
          ocrResources: ((TemporaryTaskStore) -> any ResourcePersistencePort)? = nil,
-         outputRecords: ((TemporaryTaskStore) -> any RecordPersistencePort)? = nil) throws {
+         outputRecords: ((TemporaryTaskStore) -> any RecordPersistencePort)? = nil,
+         outputTasks: ((TemporaryTaskStore) -> any TaskAggregatePersistencePort)? = nil) throws {
         task = try CoreTaskSessionFixture()
+        let tasks = outputTasks == nil ? task.session :
+            CoreTaskSession(port: task.store, library: task.library, commandBuffer: task.session.commandBuffer)
         sourceRoot = task.root.appendingPathComponent("ResourceSources")
         try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: false)
         records = try CoreRecordSession(port: task.store, library: task.library, commandBuffer: task.session.commandBuffer)
@@ -316,13 +319,13 @@ struct CoreResourceWorkspaceTests {
         resources = CoreResourceSession(port: resourcePort, library: task.library, commandBuffer: task.session.commandBuffer)
         ocr = enabled ? CoreOCRSession(port: ocrPort?(task.store) ?? task.store, resources: ocrResources?(task.store) ?? task.store,
             library: task.library, commandBuffer: task.session.commandBuffer,
-            outputs: CoreOCROutputs(tasks: task.port, records: outputRecords?(task.store) ?? task.store)) : nil
-        workspace = CoreWorkspaceSession(tasks: task.session, records: records, objects: task.store,
+            outputs: CoreOCROutputs(tasks: outputTasks?(task.store) ?? task.port, records: outputRecords?(task.store) ?? task.store)) : nil
+        workspace = CoreWorkspaceSession(tasks: tasks, records: records, objects: task.store,
             navigation: WorkspaceNavigation(boardSelection: BoardSelection()), searchPort: searchPort,
             resources: resources, resourceSourceReader: CoreResourceSourceReader(root: sourceRoot), ocr: ocr)
         workspace.navigation.selectedTab = .attachments
     }
-    func command(_ source: String) -> Bool { task.session.commandDraft = source; return task.session.submitCommand() }
+    func command(_ source: String) -> Bool { workspace.tasks.commandDraft = source; return workspace.tasks.submitCommand() }
     func file(_ filename: String, _ bytes: Data) throws -> URL {
         let url = sourceRoot.appendingPathComponent(filename); try bytes.write(to: url, options: .withoutOverwriting); return url
     }

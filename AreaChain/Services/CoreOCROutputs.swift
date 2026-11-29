@@ -5,13 +5,14 @@ import Foundation
 import Observation
 
 enum CoreOCROutputState: Equatable {
-    case checking, notRecorded, uncertain, rejected, completed(ObjectRef)
+    case checking, notRecorded, uncertain, rejected, dirtyDraft, completed(ObjectRef)
     var key: String {
         switch self {
         case .checking: "ocr.output.checking"
         case .notRecorded: "ocr.output.notRecorded"
         case .uncertain: "ocr.output.uncertain"
         case .rejected: "core.tasks.conflict"
+        case .dirtyDraft: "core.tasks.unsaved"
         case .completed: "ocr.output.saved"
         }
     }
@@ -23,18 +24,28 @@ enum CoreOCROutputState: Equatable {
     }
 }
 
+enum CoreOCROutputAttempt { case submitted, resolve, retry }
+
 /// 只提交作业中已持久绑定的完整请求；核对/重试从不重新生成正文、目标ID或CAS。
 @MainActor @Observable final class CoreOCROutputs {
     private var tasks: any TaskAggregatePersistencePort
     private var records: any RecordPersistencePort
+    private var generation = UUID()
+    private var retired = false
     private(set) var states: [CommitRequestRef: CoreOCROutputState] = [:]
     private var inputDrafts: [OCRJobRef: CoreOCROutputDraft] = [:]
     private var submittedInputs: [CommitRequestRef: CoreOCROutputInputSubmission] = [:]
     private(set) var refreshFailures: Set<CommitRequestRef> = []
     @ObservationIgnored var onTaskSaved: ((TaskAggregateSnapshot) throws -> Void)?
     @ObservationIgnored var onRecordSaved: ((RecordAggregateSnapshot) throws -> Void)?
+    @ObservationIgnored var onTaskDescriptionSaved: ((TaskDefinitionContent) throws -> Void)?
+    @ObservationIgnored var allowsTaskContentWrite: ((ObjectRef) -> Bool)?
     init(tasks: any TaskAggregatePersistencePort, records: any RecordPersistencePort) { self.tasks = tasks; self.records = records }
-    func replace(tasks: any TaskAggregatePersistencePort, records: any RecordPersistencePort) { self.tasks = tasks; self.records = records }
+    func replace(tasks: any TaskAggregatePersistencePort, records: any RecordPersistencePort) {
+        self.tasks = tasks; self.records = records; generation = UUID()
+    }
+    func retire() { retired = true; generation = UUID() }
+    var supportsTaskDescription: Bool { !retired && tasks is any OCRTaskDescriptionOutputPort && tasks is any TaskDefinitionContentPort }
     func settled(_ bindings: [OCRTargetBinding]) -> Bool { bindings.allSatisfy { states[$0.request.reference]?.isSettled == true } }
 
     func draft(job: OCRJobRef) -> CoreOCROutputDraft {
@@ -63,8 +74,15 @@ enum CoreOCROutputState: Equatable {
         refreshFailures.contains(request) ? "core.tasks.savedRefreshFailed" : states[request]?.key ?? "ocr.output.unverified"
     }
 
-    @discardableResult func recover(_ target: OCRTargetRequest, retry: Bool) async -> Bool {
-        let reference = target.reference
+    func validateSubmission(_ target: OCRTargetRequest) throws {
+        guard case .taskDescription(let append) = target else { return }
+        guard supportsTaskDescription else { throw CoreOCRSessionError.invalidInput }
+        guard allowsTaskContentWrite?(append.target) != false else { throw CoreOCRSessionError.dirtyDraft }
+    }
+
+    @discardableResult func recover(_ target: OCRTargetRequest, attempt: CoreOCROutputAttempt, job: OCRJobRef) async -> Bool {
+        guard !retired else { return false }
+        let reference = target.reference, generation = self.generation
         states[reference] = .checking
         do {
             switch target {
@@ -74,7 +92,13 @@ enum CoreOCROutputState: Equatable {
                 let found = try await Self.io { try port.resolve(request.reference) }
                 let result: CommitOutcome<TaskAggregateSnapshot>?
                 if let found { result = found }
-                else if retry { result = try await Self.io { try port.commit(request) } }
+                else if attempt != .resolve {
+                    if attempt == .retry, case .edit = request.mutation, allowsTaskContentWrite?(request.mutation.target.task) == false {
+                        states[reference] = .dirtyDraft
+                        return false
+                    }
+                    result = try await Self.io { try port.commit(request) }
+                }
                 else { result = nil }
                 guard let result else { states[reference] = .notRecorded; return false }
                 guard let output = try accepted(result, request: reference) else { return false }
@@ -92,7 +116,7 @@ enum CoreOCROutputState: Equatable {
                 let found = try await Self.io { try port.resolveRecord(request.reference) }
                 let result: CommitOutcome<RecordAggregateSnapshot>?
                 if let found { result = found }
-                else if retry { result = try await Self.io { try port.commitRecord(request) } }
+                else if attempt != .resolve { result = try await Self.io { try port.commitRecord(request) } }
                 else { result = nil }
                 guard let result else { states[reference] = .notRecorded; return false }
                 guard let output = try accepted(result, request: reference) else { return false }
@@ -104,9 +128,48 @@ enum CoreOCROutputState: Equatable {
                     try onRecordSaved?(latest); refreshFailures.remove(reference)
                 } catch { refreshFailures.insert(reference) }
 
+            case .taskDescription(let append):
+                return try await recoverDescription(append, job: job, attempt: attempt)
             }
             return true
-        } catch { states[reference] = .uncertain; return false }
+        } catch {
+            if generation == self.generation, !Task.isCancelled { states[reference] = .uncertain }
+            return false
+        }
+    }
+
+    private func recoverDescription(_ append: OCRTaskDescriptionAppend, job: OCRJobRef, attempt: CoreOCROutputAttempt) async throws -> Bool {
+        guard let port = tasks as? any OCRTaskDescriptionOutputPort, let definitions = tasks as? any TaskDefinitionContentPort,
+              job.library == append.reference.library else { throw CoreOCRSessionError.invalidInput }
+        let reference = append.reference, generation = self.generation
+        let found = try await Self.io { try port.resolveOCRTaskDescription(job: job, request: reference) }
+        guard generation == self.generation, !Task.isCancelled else { return false }
+        let result: CommitOutcome<TaskDefinitionContent>
+        if let found { result = found }
+        else if attempt == .resolve { states[reference] = .notRecorded; return false }
+        else {
+            if attempt == .retry, allowsTaskContentWrite?(append.target) == false {
+                states[reference] = .dirtyDraft
+                return false
+            }
+            result = try await Self.io { try port.commitOCRTaskDescription(job: job, request: reference) }
+        }
+        guard generation == self.generation, !Task.isCancelled else { return false }
+        if case .noChange = result { throw CoreOCRSessionError.invalidInput }
+        guard let output = try accepted(result, request: reference) else { return false }
+        guard append.confirms(output) else { throw CoreOCRSessionError.invalidInput }
+        states[reference] = .completed(append.target)
+        do {
+            let latest = try await Self.io { try definitions.readTaskDefinitionContent(.definition(append.target)) }
+            guard generation == self.generation, !Task.isCancelled else { return false }
+            guard latest.definition.reference.object == append.target else { throw CoreOCRSessionError.invalidInput }
+            try onTaskDescriptionSaved?(latest)
+            refreshFailures.remove(reference)
+        } catch {
+            guard generation == self.generation, !Task.isCancelled else { return false }
+            refreshFailures.insert(reference)
+        }
+        return true
     }
 
     private func accepted<Value: Equatable & Sendable>(_ result: CommitOutcome<Value>, request: CommitRequestRef) throws -> Value? {
@@ -133,6 +196,7 @@ extension OCRTargetRequest {
     var coreTargetObject: ObjectRef {
         switch self {
         case .task: return coreTaskReference!.task
+        case .taskDescription(let append): return append.target
         case .record(let request):
             switch request.mutation {
             case .create(let value): return value.metadata.reference.object

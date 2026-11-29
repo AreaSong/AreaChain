@@ -2,6 +2,7 @@ import AppKit
 import ApplicationCore
 import CoreContracts
 import Domain
+import LocalData
 import SwiftUI
 import Testing
 @testable import AreaChain
@@ -45,6 +46,36 @@ struct CoreOCRNativeRenderingTests {
 
 @Suite(.serialized) @MainActor
 struct CoreOCRNativeInputTests {
+    @Test(arguments: ["en", "zh-Hans"])
+    func originalPanelAppendsCorrectedTextToARepeatDefinitionByName(language: String) async throws {
+        let data = try await CoreOCRNativeData(restored: false, withBinding: false, outputTasks: { $0 }); defer { data.close() }
+        let job = try #require(data.ocr.activeJob)
+        try data.ocr.draft(job: job.definition.reference, ordinal: 0).text = "Corrected in the existing panel"
+        try data.ocr.saveCorrection(job: job.definition.reference, ordinal: 0)
+        await data.ocr.work?.value
+        let create = "/task create \"Repeat output\" --body Existing"
+            + " --repeat daily --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day"
+        try #require(data.fixture.command(create))
+        let host = try CoreTaskNativeHost(data: data.fixture.task, language: language, workspace: data.workspace); defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        try await SystemPageHost.settle(host.window)
+        let field = try #require(host.fields.first { $0.placeholderString == L10n.string("ocr.output.targetName", locale: host.locale) })
+        try await SettingsButtonTestSupport.reveal(field, in: host.window)
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        editor.insertText("Repeat output", replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        try await SystemPageHost.settle(host.window)
+        let button = try SettingsButtonTestSupport.button("ocr.action.append-task", locale: language, in: host.window)
+        let press = NSSelectorFromString("accessibilityPerformPress")
+        try #require(button.responds(to: press))
+        _ = button.perform(press)
+        await data.ocr.work?.value
+        let after = try data.fixture.task.store.readTaskDefinitionContent(.name("Repeat output"))
+        #expect(after.document.blocks.first?.content == .paragraph("Existing"))
+        #expect(after.document.blocks.contains { $0.content == .paragraph("Corrected in the existing panel") })
+        #expect(after.document.relations.map(\.target) == job.pages.map { .fixed($0.input.source) })
+    }
+
     @Test func correctionProtectsMarkedTextAndNativeUndoRedoBeforeAnExplicitSave() async throws {
         let data = try await CoreOCRNativeData(restored: false, withBinding: false); defer { data.close() }
         let job = try #require(data.ocr.activeJob)
@@ -84,8 +115,8 @@ struct CoreOCRNativeInputTests {
     let fixture: CoreResourceWorkspaceFixture
     let workspace: CoreWorkspaceSession
     let ocr: CoreOCRSession
-    init(restored: Bool, withBinding: Bool) async throws {
-        fixture = try CoreResourceWorkspaceFixture(ocr: true)
+    init(restored: Bool, withBinding: Bool, outputTasks: ((TemporaryTaskStore) -> any TaskAggregatePersistencePort)? = nil) async throws {
+        fixture = try CoreResourceWorkspaceFixture(ocr: true, outputTasks: outputTasks)
         let original = try #require(fixture.ocr)
         let source = try await fixture.importFile(try fixture.file("native-ocr.png", CoreOCRAdapterFixture.png(
             CoreOCRAdapterFixture.image(["NATIVE OCR RESULT", "原生识别文本"]))), name: "Owned source / 自生成来源")

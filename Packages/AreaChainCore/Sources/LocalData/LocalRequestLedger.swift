@@ -8,6 +8,7 @@ import Foundation
 enum LocalRequestKind: String {
     case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag
     case taskCapture, captureChild, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
+    case ocrTaskDescription
 }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
@@ -22,6 +23,7 @@ enum LocalRequestLedger {
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         if let kind = try TaskCaptureRows.kind(reference, in: db) { return kind }
         if try PipelineRunRecord.isReserved(reference, in: db) { return .pipelineTask }
+        if try OCRTaskDescriptionClaim.read(reference, in: db) != nil { return .ocrTaskDescription }
         if let recorded = try recordedKind(reference, in: db) { return recorded }
         if let pending = try preparedKind(reference, in: db) { return pending }
         if try BookmarkOfflineRows.jobReserved(reference, in: db) { return .bookmarkOffline }
@@ -29,6 +31,9 @@ enum LocalRequestLedger {
         return nil
     }
     static func reservedBeforeCapture(_ reference: CommitRequestRef, in db: Database) throws -> Bool {
+        try OCRTaskDescriptionClaim.read(reference, in: db) != nil || hasOtherPreparedReservation(reference, in: db)
+    }
+    static func hasOtherPreparedReservation(_ reference: CommitRequestRef, in db: Database) throws -> Bool {
         try PipelineRunRecord.isReserved(reference, in: db) || hasPreparedOrigin(reference, in: db) ||
             BookmarkOfflineRows.jobReserved(reference, in: db) || BookmarkOfflineRows.assetReserved(reference, in: db)
     }
@@ -177,7 +182,7 @@ enum LocalRequestLedger {
                 _ = try TaskRecurrenceRows.creation(row, in: db, scope: scope)
             case "taskRecurrenceChange":
                 _ = try TaskRecurrenceRows.change(row, scope: scope)
-            case "taskDefinitionEdit":
+            case "taskDefinitionEdit", "ocrTaskDescription":
                 let record = try TaskDefinitionRequestRecord(row, scope: scope)
                 try record.validateRoots(in: db)
                 if record.commit == nil, record.request.edit.restoring != nil { throw TaskPersistenceError.corruptRecord }

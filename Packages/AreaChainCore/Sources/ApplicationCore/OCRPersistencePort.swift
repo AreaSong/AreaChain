@@ -2,7 +2,11 @@ import CoreContracts
 import Domain
 
 /// 只保存原始目标写入请求，不执行默认目标组织，也不授予写入资格。
-public enum OCRTargetRequest: Equatable, Sendable { case task(LocalTaskRequest), record(LocalRecordRequest) }
+public enum OCRTargetRequest: Equatable, Sendable {
+    case task(LocalTaskRequest)
+    case record(LocalRecordRequest)
+    case taskDescription(OCRTaskDescriptionAppend)
+}
 public struct OCRTargetBinding: Equatable, Sendable {
     public let sourceRevision: ObjectRevision
     public let request: OCRTargetRequest

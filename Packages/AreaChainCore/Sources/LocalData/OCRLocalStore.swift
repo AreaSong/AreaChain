@@ -80,15 +80,23 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
     }
     private func commitNew(_ request: LocalOCRRequest, in db: Database) throws -> CommitOutcome<OCRJobSnapshot> {
         let reference = request.mutation.job, baseline = try job(reference, in: db)
+        var reservation: (target: CommitRequestRef, source: CommitRequestRef)?
         if case .edit(let change) = request.mutation, case .bindTarget(let target) = change.edit {
             guard target.reference != request.reference else { throw OCRValidation.invalidTarget }
             try validateBinding(target, in: db)
+            if case .taskDescription(let append) = target {
+                try OCRTaskDescriptionClaim.validateInitialTarget(append, in: db)
+                reservation = try (append.reference, OCRTaskDescriptionClaim.source(of: reference, in: db))
+            }
         }
         let change = try OCRPreparation.apply(request.mutation, current: baseline)
         try OCRStoreValidation.validateSources(change.snapshot.definition, in: db, scope: scope)
         let record = OCRRequestRecord(request: request, baseline: baseline, change: change)
         if change.changed { try write(change.snapshot, old: baseline, request: request.reference, in: db) }
         try record.insert(in: db)
+        if let reservation {
+            try OCRTaskDescriptionClaim.insert(reservation.target, parent: request, source: reservation.source, in: db)
+        }
         guard let saved = try job(reference, in: db), let savedRecord = try OCRRequestRecord.read(request.reference, in: db, scope: scope),
               try record.matches(savedRecord), try OCRSnapshotCoding.encode(saved) == OCRSnapshotCoding.encode(change.snapshot) else {
             throw TaskPersistenceError.corruptRecord
@@ -97,6 +105,13 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
         return record.outcome
     }
     private func validateBinding(_ target: OCRTargetRequest, in db: Database) throws {
+        if case .taskDescription = target {
+            guard try LocalRequestLedger.kind(target.reference, in: db) == nil,
+                  try OCRStoreValidation.allowsCapture([target.reference], creating: [], in: db, scope: scope) else {
+                throw OCRValidation.invalidTarget
+            }
+            return
+        }
         guard let kind = try LocalRequestLedger.kind(target.reference, in: db) else { return }
         switch target {
         case .task(let request):
@@ -105,6 +120,7 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
         case .record(let request):
             guard kind == .record, let saved = try RecordRequestRecord.read(request.reference, in: db, scope: scope),
                   try RecordSnapshotCoding.encode(saved.request) == RecordSnapshotCoding.encode(request) else { throw OCRValidation.invalidTarget }
+        case .taskDescription: throw TaskPersistenceError.corruptRecord
         }
     }
     private func write(_ value: OCRJobSnapshot, old: OCRJobSnapshot?, request: CommitRequestRef, in db: Database) throws {

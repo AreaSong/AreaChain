@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 32
+    static let format = 33
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -82,7 +82,7 @@ enum TaskStoreSchema {
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
             kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag'
-                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit')),
+                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -168,7 +168,7 @@ enum TaskStoreSchema {
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
     ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
-        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema
+        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema + [OCRTaskDescriptionClaim.schema]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -201,6 +201,7 @@ enum TaskStoreSchema {
         .union(CollectionParentRows.tables)
         .union(TaskCaptureRows.tables)
         .union(TaskRecurrenceRows.tables)
+        .union([OCRTaskDescriptionClaim.table])
         .union(["business_effects", "issued_content_revisions", "pipeline_runs", "pipeline_run_steps", "tags", "tag_memberships"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {

@@ -24,6 +24,7 @@ struct CoreOCROutputProjection: Identifiable {
             case .edit(let value): value.title
             case .state, .timing, .stateHistory, .descriptionHistory, .priority, .priorityHistory, .reminders, .remindersHistory, .scheduleHistory: nil
             }
+        case .taskDescription: nil
         }
     }
     var operationKey: String {
@@ -41,6 +42,7 @@ struct CoreOCROutputProjection: Identifiable {
             case .timing, .stateHistory, .descriptionHistory, .priority, .priorityHistory, .reminders, .remindersHistory, .scheduleHistory:
                 "ocr.output.unverified"
             }
+        case .taskDescription: "ocr.action.append-task"
         }
     }
 }

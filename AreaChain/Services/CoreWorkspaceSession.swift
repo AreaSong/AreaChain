@@ -128,6 +128,11 @@ final class CoreWorkspaceSession {
             }
             ocr.outputs?.onTaskSaved = { [weak tasks] in tasks?.synchronizeCleanDraft($0) }
             ocr.outputs?.onRecordSaved = { [weak records] in try records?.synchronizeCleanDraft($0) }
+            ocr.outputs?.onTaskDescriptionSaved = { [weak tasks] in try tasks?.synchronizeSharedContent($0) }
+            ocr.outputs?.allowsTaskContentWrite = { [weak tasks] object in
+                guard let tasks, tasks.documentEditingAvailable else { return false }
+                return !tasks.definitions.hasDirtyDraft(object) && !tasks.hasPendingSharedContent(for: object)
+            }
         }
         installTags(objects as? any TagPersistencePort)
         if let searchPort {
