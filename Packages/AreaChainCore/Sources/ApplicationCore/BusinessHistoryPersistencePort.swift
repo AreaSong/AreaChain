@@ -7,6 +7,7 @@ public enum BusinessEffectKind: String, Equatable, Sendable {
     case bookmarkOffline, undo, redo
     case tag, taskPriority, taskReminders, taskSchedule, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
     case taskDerivedReminders
+    case recordRecycle, recordRestore
 }
 
 public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {

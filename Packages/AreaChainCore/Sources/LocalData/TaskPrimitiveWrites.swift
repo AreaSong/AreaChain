@@ -34,6 +34,7 @@ extension TemporaryTaskStore {
             revision: definition.reference.revision.rawValue.uuidString, in: db)
     }
     func insertPrimitiveDocument(_ document: ContentDocument, in db: Database) throws {
+        try validateNewRecordReferences(from: nil, to: document, in: db)
                 let owner = document.owner
                 try validateDocumentOwner(owner, in: db)
                 try db.execute(sql: """
@@ -69,10 +70,11 @@ extension TemporaryTaskStore {
                 occurrence: reference.occurrence, in: db)
         }
     }
-    func writePrimitiveDocument(_ document: ContentDocument, expected: ContentRevision, in db: Database) throws {
+    func writePrimitiveDocument(_ document: ContentDocument, replacing old: ContentDocument, in db: Database) throws {
+        try validateNewRecordReferences(from: old, to: document, in: db)
                 try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
                     arguments: [document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document),
-                        scope.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString, expected.rawValue.uuidString])
+                        scope.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString, old.revision.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
         try reserveDocument(document, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDocumentEdit, object: document.owner.object,

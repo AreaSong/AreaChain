@@ -169,7 +169,9 @@ extension CoreWorkspaceSession {
 
     private func beginReferencePicker(_ editor: CoreDocumentEditorSession, replacing: BodyBlockID?) {
         guard canPresentReferencePicker(editor) else { return }
+        let recordsRead = records.refreshReferenceCandidates()
         referencePicker = .init(editorID: editor.id, replacing: replacing)
+        if !recordsRead { tasks.reportFeedback("records.list.refreshNeeded") }
     }
 
     private func canPresentReferencePicker(_ editor: CoreDocumentEditorSession) -> Bool {

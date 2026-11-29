@@ -14,7 +14,7 @@ extension TemporaryTaskStore {
             }
             return .init(owner: document.owner, title: task.title, document: document)
         case "record":
-            guard let record = try recordAggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            guard let record = try activeRecordAggregate(reference, in: db) else { return nil }
             return .init(owner: record.document.owner, title: record.metadata.title, document: record.document)
         case nil, "resource", "collection", "bookmark", "tag": return nil
         default: throw TaskPersistenceError.corruptRecord
@@ -54,9 +54,12 @@ extension TemporaryTaskStore {
     }
 
     func currentBacklinks(to reference: ObjectRef, in db: Database) throws -> [RelationRef] {
+        if try recordIsRecycled(reference, in: db) { throw DocumentObjectReadError.missingObject }
         var result: [RelationRef] = []
-        let cursor = try Row.fetchCursor(db, sql: "SELECT payload FROM documents WHERE library=? ORDER BY object",
-                                        arguments: [scope.library.rawValue.uuidString])
+        let cursor = try Row.fetchCursor(db, sql: """
+            SELECT d.payload FROM documents d LEFT JOIN records r ON r.library=d.library AND r.object=d.object
+            WHERE d.library=? AND (d.kind!='record' OR r.recycled=0) ORDER BY d.object
+            """, arguments: [scope.library.rawValue.uuidString])
         while let row = try cursor.next() {
             let document = try TaskSnapshotCoding.document(from: row["payload"])
             result += document.relations.filter { $0.target.object == reference }

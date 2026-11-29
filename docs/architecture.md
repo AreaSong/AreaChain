@@ -130,6 +130,8 @@ UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时
 
 正文继续共用 ContentDocument/DocumentEdit。replaceReference 显式换目标并保 BlockID、RelationID/source；块移动和基础表格保原定位，编辑不能扁平覆盖引用或表格。[DocumentObjectPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/DocumentObjectPersistencePort.swift) 只读定位对象/块/格；current 读当前正文，fixed 仅当前版本确实匹配才可读，否则 versionUnavailable，不从请求历史补版本或回退最新。缺位置不跳邻块，反链只扫描当前 documents 的实际出现关系，不把请求历史计入；RelationRef.target 仍只保存对象及 current/fixed，目标块/格位置不是新增持久引用字段。365包例与 Probe 实际回执核对证据见[记录单元](redesign.md#记录聚合与共用正文包证据)。事项与记录的原生消费者现复用下述同一编辑会话/组件；包证据与本机QA分别解释，不代表生产替换。
 
+在普通记录生命周期中，[RecordRecyclingPort](../Packages/AreaChainCore/Sources/ApplicationCore/RecordPersistencePort.swift) 单独提供已回收记录和带作用范围的游标读取。回收、恢复仍为 `commitRecord` 的新变体。schema36 的活动投影校验回收列与元数据一致。写入使用所见元数据修订，保留正文版本、创建时间、引用和原关系。普通名称/日期/搜索/反链和引用选择只读活动记录。显式回收只读预览保留原正文，但不会提供编辑资格。固定记录引用只有当前正文版本可用，新增或改向时在事务内复核；已经存在的关系可在目标不可读时保留，资源的独立固定版本不受此规则影响。详见[记录回收与恢复](redesign.md#普通记录的回收与恢复)。
+
 ### 基础表格 CSV 交换
 
 [DocumentTableCSV](../Packages/AreaChainCore/Sources/Domain/DocumentTableCSV.swift) 往返矩形 UTF-8 文字格。接受可选文件 BOM、CRLF 或 LF 行分隔，保留引号内原换行、空格、空末格及 Unicode 字面值。首行作为正文格，任何公式样式文字都保留原值。坏引号、非法 UTF-8、空文件或非矩形整份拒绝。本次双向处理上限为 1 MiB、1,000 行、128 列及 32,768 格。写出预算包含所有分隔符和引号转义。独立资源与现有表格容量继续沿其原契约。

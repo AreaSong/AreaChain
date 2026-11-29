@@ -190,10 +190,13 @@ struct CoreRecordWorkspaceTests {
         #expect(entries.count == 3)
         #expect(entries.allSatisfy { $0.synopsis.contains("--owner <task|record>") })
         let recordEntries = CoreCommandCatalog.entries(registry: workspace.registry, locale: Locale(identifier: "zh-Hans"), input: "/记录")
-        #expect(recordEntries.count == 11)
-        #expect(recordEntries.first { $0.id == "record.list" }?.synopsis == "/记录 列表 [--day <text>]")
+        #expect(Set(recordEntries.map(\.id)) == Set(CoreRecordOperation.allCases.map(\.rawValue)))
+        #expect(recordEntries.first { $0.id == "record.recycle" }?.synopsis == "/记录 回收 <target>")
+        #expect(recordEntries.first { $0.id == "record.restore" }?.synopsis == "/记录 恢复 <target>")
+        #expect(recordEntries.first { $0.id == "record.inspect-recycled" }?.synopsis == "/记录 检查回收记录 <target>")
+        #expect(recordEntries.first { $0.id == "record.list" }?.synopsis == "/记录 列表 [--day <text>] [--recycled <true|false>]")
         let englishList = CoreCommandCatalog.entries(registry: workspace.registry, locale: Locale(identifier: "en"), input: "/record list")
-        #expect(englishList.map(\.synopsis) == ["/record list [--day <text>]"])
+        #expect(englishList.map(\.synopsis) == ["/record list [--day <text>] [--recycled <true|false>]"])
         #expect(recordEntries.first { $0.id == "record.refresh" }?.synopsis == "/记录 刷新 [--scope <records|references>]")
         #expect(recordEntries.first { $0.id == "record.more" }?.synopsis == "/记录 更多 [--scope <records|references>]")
         #expect(command("/", workspace))
@@ -364,12 +367,20 @@ final class CoreRecordAcknowledgementPort: RecordPersistencePort, @unchecked Sen
     private var losesReply = false
     private var recorded: [LocalRecordRequest] = []
     private var nextTargetRead: (() throws -> Void)?
+    private var nextCurrentRead: (() throws -> Void)?
     private var dayListFails = false
     var requests: [LocalRecordRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func loseNextReply() { lock.lock(); losesReply = true; lock.unlock() }
     func failNextDayList() { lock.lock(); dayListFails = true; lock.unlock() }
-    func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? { try store.readRecord(reference) }
+    func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? {
+        lock.lock(); let action = nextCurrentRead; nextCurrentRead = nil; lock.unlock()
+        try action?()
+        return try store.readRecord(reference)
+    }
+    func afterNextCurrentRead(_ action: @escaping () throws -> Void) {
+        lock.lock(); defer { lock.unlock() }; nextCurrentRead = action
+    }
     func afterNextTargetRead(_ action: @escaping () throws -> Void) {
         lock.lock(); defer { lock.unlock() }; nextTargetRead = action
     }

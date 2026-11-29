@@ -53,14 +53,14 @@ extension LocalRecordMutation {
     package var isHistoryEdit: Bool {
         switch self {
         case .contentHistory: true
-        case .create, .edit: false
+        case .create, .edit, .setRecycled: false
         }
     }
 
     public var acceptsOCRTargetBinding: Bool {
         switch self {
         case .create, .edit: true
-        case .contentHistory: false
+        case .contentHistory, .setRecycled: false
         }
     }
 }

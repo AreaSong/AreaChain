@@ -84,6 +84,7 @@ extension TemporaryTaskStore {
     }
 
     func aggregateRejection(_ error: Error) -> CommitRejection? {
+        if error is RecordReferenceFailure { return .referenceUnavailable }
         if let error = error as? TaskPersistenceError {
             switch error {
             case .missingObject, .staleRevision, .duplicateIdentity: return .expectedStateMismatch

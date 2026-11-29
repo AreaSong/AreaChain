@@ -20,13 +20,20 @@ struct CoreRecordsPage: View {
     private var editor: CoreDocumentEditorSession { records.activeDraft?.document ?? records.creator.document }
     private var isDirty: Bool { records.activeDraft?.isDirty ?? records.creator.isDirty }
 
+    private var showsEditor: Bool {
+        records.recycling.mode == .active && (records.activeDraft != nil || !records.isCreatorHeld)
+    }
+
     var body: some View {
         DaybookPage(title: "window.diary", systemImage: "note.text", minWidth: 480, minHeight: 480) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                    editorHeader
-                    metadata
-                    if let object = records.editing { workspace.tagControls(for: object, kind: .record) }
+                    if records.recycling.isAvailable { scopeControls }
+                    if showsEditor {
+                        editorHeader
+                        metadata
+                        if let object = records.editing { workspace.tagControls(for: object, kind: .record) }
+                    }
                     if workspace.tasks.messageKey != "records.list.refreshNeeded" {
                         Text(verbatim: workspace.tasks.feedbackText(locale: locale))
                             .font(DaybookType.caption)
@@ -34,7 +41,8 @@ struct CoreRecordsPage: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("records.feedback")
                     }
-                    documentEditor
+                    if showsEditor { documentEditor }
+                    retainedDrafts
                     pendingRequests
                     DaybookDivider()
                     recordList
@@ -53,6 +61,44 @@ struct CoreRecordsPage: View {
         }
         .onChange(of: records.listDay, initial: true) { _, day in
             listDayText = day.map(CoreRecordDates.key) ?? ""
+        }
+    }
+
+    private var retainedDrafts: some View {
+        ForEach(records.recycling.heldDrafts.sorted(by: { $0.object.rawValue.uuidString < $1.object.rawValue.uuidString }), id: \.self) { object in
+            if let draft = records.retainedDrafts(object) {
+                let ticket = CoreRecordRetainedDraftTicket(editor: draft.document.id, generation: draft.generation,
+                    port: records.documentPortGeneration)
+                let navigation = workspace.navigation.tabGeneration
+                VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                    Text("records.draft.retained").font(DaybookType.body)
+                    Text(verbatim: draft.title).font(DaybookType.body)
+                    Text(verbatim: draft.day).font(DaybookType.caption)
+                    CoreDocumentEditor(editor: draft.document, actions: workspace.documentActions(draft.document, save: {}, discard: {}),
+                        readOnly: true, allowsLocationOpen: false, showsBlockControls: false)
+                    Button("content.draft.discard") {
+                        guard navigation == workspace.navigation.tabGeneration else { return }
+                        workspace.invokeRecord(.draftDiscard, input: .init(target: object, retainedDraft: ticket))
+                    }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    .accessibilityIdentifier("records.retained-draft.discard")
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("records.retained-draft")
+            }
+        }
+    }
+
+    private var scopeControls: some View {
+        HStack(spacing: DaybookSpacing.sm) {
+            Button("records.list.active") { workspace.invokeRecord(.list) }
+                .buttonStyle(DaybookButtonStyle(records.recycling.mode == .active ? .active : .quiet, size: .compact))
+                .accessibilityIdentifier("records.mode.active")
+                .accessibilityAddTraits(records.recycling.mode == .active ? [.isSelected] : [])
+            Button("records.list.recycled") { workspace.invokeRecord(.list, input: .init(recycled: true)) }
+                .buttonStyle(DaybookButtonStyle(records.recycling.mode == .recycled ? .active : .quiet, size: .compact))
+                .accessibilityIdentifier("records.mode.recycled")
+                .accessibilityAddTraits(records.recycling.mode == .recycled ? [.isSelected] : [])
         }
     }
 
@@ -165,7 +211,7 @@ struct CoreRecordsPage: View {
     private var recordList: some View {
         LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             DaybookSectionHeader(title: "records.list", icon: "note.text")
-            recordDayFilter
+            if records.recycling.mode == .active { recordDayFilter }
             if records.messageKey == "records.list.refreshNeeded" {
                 Text("records.list.refreshNeeded")
                     .font(DaybookType.caption)
@@ -180,7 +226,7 @@ struct CoreRecordsPage: View {
             ForEach(records.visibleItems, id: \.metadata.reference.object) { value in
                 recordRow(value)
             }
-            if records.listHasMore {
+            if records.recycling.mode == .recycled ? records.recycling.next != nil : records.listHasMore {
                 Button("core.task.more") { workspace.invokeRecord(.more) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                     .accessibilityIdentifier("records.more")
@@ -190,6 +236,7 @@ struct CoreRecordsPage: View {
     }
 
     private var listEmptyTitle: LocalizedStringKey {
+        if records.recycling.mode == .recycled { return "records.recycled.empty" }
         if !records.listItems.isEmpty { return "records.list.searchEmpty" }
         return records.listDay == nil ? "records.list.empty" : "records.list.dayEmpty"
     }
@@ -233,29 +280,45 @@ struct CoreRecordsPage: View {
 
     private func recordRow(_ value: RecordAggregateSnapshot) -> some View {
         let object = value.metadata.reference.object
-        let selected = records.editing == object
-        return Button {
-            workspace.invokeRecord(.open, input: .init(target: object))
-        } label: {
-            HStack(alignment: .top, spacing: DaybookSpacing.sm) {
-                Image(systemName: "note.text").accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-                    Text(CoreRecordSession.displayTitle(value)).font(DaybookType.body).lineLimit(2)
-                    Text(CoreRecordDates.key(value.metadata.day))
-                        .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-                    if records.drafts[object]?.isDirty == true {
-                        Text("records.editor.unsaved").font(DaybookType.caption)
+        let archived = value.metadata.isRecycled
+        let selected = !archived && records.editing == object
+        let input = CoreRecordActionInput(target: object, snapshot: value, generation: records.recycling.generation,
+            portGeneration: records.documentPortGeneration)
+        let tab = workspace.navigation.tabGeneration
+        return HStack(spacing: DaybookSpacing.sm) {
+            Button {
+                guard workspace.navigation.tabGeneration == tab else { return }
+                workspace.invokeRecord(archived ? .inspectRecycled : .open, input: input)
+            } label: {
+                HStack(alignment: .top, spacing: DaybookSpacing.sm) {
+                    Image(systemName: "note.text").accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                        Text(CoreRecordSession.displayTitle(value)).font(DaybookType.body).lineLimit(2)
+                        Text(CoreRecordDates.key(value.metadata.day))
+                            .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                        if records.drafts[object]?.isDirty == true {
+                            Text("records.editor.unsaved").font(DaybookType.caption)
+                        }
                     }
+                    Spacer(minLength: DaybookSpacing.sm)
+                    if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                 }
-                Spacer(minLength: DaybookSpacing.sm)
-                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(DaybookSpacing.sm)
+                .daybookSurface(.row, isSelected: selected)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(DaybookSpacing.sm)
-            .daybookSurface(.row, isSelected: selected)
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .accessibilityAddTraits(selected ? [.isSelected] : [])
+            .accessibilityIdentifier(archived ? "records.recycled.inspect" : "records.active.open")
+            if records.recycling.isAvailable {
+                Button(archived ? "records.action.restore" : "records.action.recycle") {
+                    guard workspace.navigation.tabGeneration == tab else { return }
+                    workspace.invokeRecord(archived ? .restore : .recycle, input: input)
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                .accessibilityIdentifier(archived ? "records.recycled.restore" : "records.active.recycle")
+            }
         }
-        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private func pendingTitle(_ object: ObjectRef) -> String {

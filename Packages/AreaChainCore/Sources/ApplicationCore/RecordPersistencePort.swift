@@ -29,6 +29,18 @@ public struct RecordAggregateEdit: Equatable, Sendable {
 
 public enum LocalRecordMutation: Equatable, Sendable {
     case create(RecordAggregateSnapshot), edit(RecordAggregateEdit), contentHistory(RecordContentHistoryEdit)
+    case setRecycled(RecordStatusEdit)
+}
+
+public struct RecordStatusEdit: Equatable, Sendable {
+    public let expected: ObjectRevisionRef
+    public let newRevision: ObjectRevision
+    public let modifiedAt: Instant
+    public let recycled: Bool
+
+    public init(expected: ObjectRevisionRef, newRevision: ObjectRevision, modifiedAt: Instant, recycled: Bool) {
+        self.expected = expected; self.newRevision = newRevision; self.modifiedAt = modifiedAt; self.recycled = recycled
+    }
 }
 
 public struct LocalRecordRequest: Equatable, Sendable {
@@ -82,4 +94,24 @@ public protocol RecordPersistencePort: Sendable {
     func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor?) throws -> RecordDayPage
     func commitRecord(_ request: LocalRecordRequest) throws -> CommitOutcome<RecordAggregateSnapshot>
     func resolveRecord(_ request: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>?
+}
+
+public struct RecycledRecordCursor: Equatable, Sendable {
+    package let after: RecordListCursor
+    package let stamp: ListReadStamp
+
+    package init(after: RecordListCursor, stamp: ListReadStamp) { self.after = after; self.stamp = stamp }
+}
+
+public struct RecycledRecordPage: Equatable, Sendable {
+    public let items: [RecordAggregateSnapshot]
+    public let next: RecycledRecordCursor?
+
+    package init(items: [RecordAggregateSnapshot], next: RecycledRecordCursor?) { self.items = items; self.next = next }
+}
+
+/// 回收范围仅供显式检查和恢复选择。普通记录端口始终读取活动内容。
+public protocol RecordRecyclingPort: Sendable {
+    func readRecycledRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot
+    func listRecycledRecords(limit: Int, after: RecycledRecordCursor?) throws -> RecycledRecordPage
 }

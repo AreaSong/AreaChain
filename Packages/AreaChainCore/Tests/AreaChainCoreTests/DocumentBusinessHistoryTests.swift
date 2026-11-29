@@ -68,18 +68,31 @@ final class DocumentBusinessHistoryTests: XCTestCase {
     func testRecycledBookmarkAndUnavailableFinalSelfVersionStopBeforeWriting() throws {
         for selfFixed in [false, true] {
             let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
-            let object = DomainExamples.numberedObject(80), next = ContentRevision.fresh()
-            let target: ContentReference = selfFixed ? .fixed(.init(object: object, contentRevision: next)) : .current(try recycleBookmark(store))
+            let object = DomainExamples.numberedObject(80), initialRevision = ContentRevision.fresh()
+            let target: ContentReference = selfFixed ? .fixed(.init(object: object, contentRevision: initialRevision)) :
+                .current(try recycleBookmark(store))
             let reference = try referenceBlock(owner: object, target: target, kind: .object)
-            let record = try seedRecord(store, object: object, blocks: [DocumentExamples.paragraph(0, "Retained body"), reference])
-            let changed = try editRecord(record, title: nil, day: record.metadata.day, edits: [.remove(reference.id)], revision: next, in: store)
-            let before = try store.readBusinessHistory(), candidate = try command(.undo, store)
+            let record = try seedRecord(store, object: object, blocks: [DocumentExamples.paragraph(0, "Retained body"), reference],
+                revision: initialRevision)
             if selfFixed { XCTAssertNoThrow(try store.readContentObject(target, position: .object)) }
+            let changed = try editRecord(record, title: nil, day: record.metadata.day, edits: [.remove(reference.id)], in: store)
+            let before = try store.readBusinessHistory(), candidate = try command(.undo, store)
+            if selfFixed { try assertSelfReferenceChecksTheFinalVersion(changed.document, in: store) }
             XCTAssertEqual(try store.commitBusinessHistory(candidate), .rejected(.referenceUnavailable))
             XCTAssertEqual(try store.readRecord(object), changed)
             XCTAssertEqual(try store.readBusinessHistory(), before)
             XCTAssertNil(try store.resolveBusinessHistory(candidate.reference))
         }
+    }
+
+    private func assertSelfReferenceChecksTheFinalVersion(_ current: ContentDocument, in store: TemporaryTaskStore) throws {
+        let fixed = ContentReference.fixed(current.version)
+        XCTAssertNoThrow(try store.readContentObject(fixed, position: .object))
+        let reference = try referenceBlock(owner: current.owner.object, target: fixed, kind: .object)
+        let result = try ContentDocument(owner: current.owner, revision: .fresh(), blocks: current.blocks + [reference])
+        XCTAssertThrowsError(try store.queue.read { db in
+            try store.validateRestoredReferences(from: current, to: result, in: db)
+        }) { XCTAssertTrue($0 is HistoryReferenceFailure) }
     }
 
     func testPrimitiveAndAggregateCannotReissueOldContentOrDefinitionRevisions() throws {
@@ -198,9 +211,10 @@ final class DocumentBusinessHistoryTests: XCTestCase {
         return try .init(id: id, content: .reference(kind: kind, relation: relation))
     }
 
-    private func seedRecord(_ store: TemporaryTaskStore, object: ObjectRef, blocks: [ContentBlock]) throws -> RecordAggregateSnapshot {
+    private func seedRecord(_ store: TemporaryTaskStore, object: ObjectRef, blocks: [ContentBlock],
+                            revision: ContentRevision = .fresh()) throws -> RecordAggregateSnapshot {
         let metadata = try RecordPersistenceExamples.metadata(object, title: nil)
-        let document = try ContentDocument(owner: .init(object: object, kind: .record), revision: .fresh(), blocks: blocks)
+        let document = try ContentDocument(owner: .init(object: object, kind: .record), revision: revision, blocks: blocks)
         let value = try RecordAggregateSnapshot(metadata: metadata, document: document)
         return try RecordPersistenceExamples.output(store.commitRecord(.init(reference: ref(), mutation: .create(value))))
     }

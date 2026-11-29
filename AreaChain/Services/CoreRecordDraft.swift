@@ -4,17 +4,25 @@ import Domain
 import Foundation
 import Observation
 
+struct CoreRecordDraftGeneration: Equatable {
+    let fields: UUID
+    let body: UUID
+}
+
 @MainActor @Observable
 final class CoreRecordCreateDraft {
     let id = UUID()
-    var title = ""
-    var dayText = ""
+    private var fieldGeneration = UUID()
+    var title = "" { didSet { fieldGeneration = UUID() } }
+    var dayText = "" { didSet { fieldGeneration = UUID() } }
     let document: CoreDocumentEditorSession
 
     init(library: LibraryID) throws {
         document = CoreDocumentEditorSession(try ContentDocument(owner: .init(
             object: .init(library: library, object: .fresh()), kind: .record), revision: .fresh(), blocks: []))
     }
+
+    var generation: CoreRecordDraftGeneration { .init(fields: fieldGeneration, body: document.editGeneration) }
 
     var isDirty: Bool { !title.isEmpty || !dayText.isEmpty || document.isDirty }
 }
@@ -23,8 +31,9 @@ final class CoreRecordCreateDraft {
 final class CoreRecordEditDraft {
     let id = UUID()
     private(set) var baseline: RecordAggregateSnapshot
-    var title: String
-    var dayText: String
+    private var fieldGeneration = UUID()
+    var title: String { didSet { fieldGeneration = UUID() } }
+    var dayText: String { didSet { fieldGeneration = UUID() } }
     let document: CoreDocumentEditorSession
 
     init(_ value: RecordAggregateSnapshot, document existing: CoreDocumentEditorSession? = nil) throws {
@@ -32,6 +41,8 @@ final class CoreRecordEditDraft {
         baseline = value; title = value.metadata.title ?? ""; dayText = CoreRecordDates.key(value.metadata.day)
         document = existing ?? CoreDocumentEditorSession(value.document)
     }
+
+    var generation: CoreRecordDraftGeneration { .init(fields: fieldGeneration, body: document.editGeneration) }
 
     var isDirty: Bool {
         !title.utf8.elementsEqual((baseline.metadata.title ?? "").utf8) ||

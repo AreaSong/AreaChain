@@ -13,7 +13,8 @@ enum RecordStoreValidation {
               row["object"] as String == value.reference.object.object.rawValue.uuidString,
               row["revision"] as String == value.reference.revision.rawValue.uuidString,
               row["kind"] as String == "record",
-              row["created_at"] as Double == value.createdAt.value.timeIntervalSinceReferenceDate else {
+              row["created_at"] as Double == value.createdAt.value.timeIntervalSinceReferenceDate,
+              row["recycled"] as Bool == value.isRecycled else {
             throw TaskPersistenceError.corruptRecord
         }
         guard value.protection == .ordinary else { throw RecordValidation.unsupportedProtection }

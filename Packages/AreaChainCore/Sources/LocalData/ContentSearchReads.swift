@@ -26,8 +26,9 @@ extension TemporaryTaskStore {
                 SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c ON c.library=o.library AND c.object=o.object
                 LEFT JOIN bookmarks b ON b.library=o.library AND b.object=o.object
                 LEFT JOIN tags t ON t.library=o.library AND t.object=o.object
+                LEFT JOIN records r ON r.library=o.library AND r.object=o.object
                 WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0)
-                  AND (o.kind!='tag' OR t.recycled=0)
+                  AND (o.kind!='tag' OR t.recycled=0) AND (o.kind!='record' OR r.recycled=0)
                 ORDER BY o.object
                 """,
                                             arguments: [scope.library.rawValue.uuidString])
@@ -59,7 +60,9 @@ extension TemporaryTaskStore {
         guard try objectKind(object, in: db) == member.kind.rawValue else { return nil }
         switch member.kind {
         case .task: return try definition(object, in: db).map { ($0.reference, $0.title) }
-        case .record: return try recordMetadata(object, in: db).map { ($0.reference, $0.title) }
+        case .record:
+            guard let value = try recordMetadata(object, in: db), !value.isRecycled else { return nil }
+            return (value.reference, value.title)
         case .resource:
             guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resources WHERE library=? AND object=?",
                 arguments: TagRows.objectKey(object)) else { throw TaskPersistenceError.corruptRecord }
@@ -126,7 +129,7 @@ extension TemporaryTaskStore {
             return try .init(revision: value.reference, kind: .task, title: value.title,
                              document: document(.init(object: reference, kind: .taskDescription), in: db))
         case "record":
-            guard let value = try recordAggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            guard let value = try activeRecordAggregate(reference, in: db) else { throw ContentSearchError.staleHit }
             return .init(revision: value.metadata.reference, kind: .record, title: value.metadata.title, document: value.document)
         case "resource":
             guard let value = try resource(reference, in: db) else { throw TaskPersistenceError.corruptRecord }

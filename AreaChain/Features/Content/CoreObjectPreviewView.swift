@@ -42,6 +42,7 @@ struct CoreObjectPreviewView: View {
                     .accessibilityIdentifier("content.preview.feedback")
                 ScrollView {
                     VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                        if preview.isRecycledRecord { Text("records.recycled.preview").font(DaybookType.caption) }
                         CoreDocumentEditor(editor: preview.document, actions: previewActions(preview), readOnly: true)
                             .id(BodyLocation.Position.object)
                         backlinkList

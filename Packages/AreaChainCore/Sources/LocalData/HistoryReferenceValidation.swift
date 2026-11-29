@@ -4,8 +4,28 @@ import Domain
 import GRDB
 
 enum HistoryReferenceFailure: Error { case unavailable }
+enum RecordReferenceFailure: Error { case unavailable }
 
 extension TemporaryTaskStore {
+    func recordIsRecycled(_ object: ObjectRef, in db: Database) throws -> Bool {
+        try Bool.fetchOne(db, sql: "SELECT recycled FROM records WHERE library=? AND object=?",
+            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) == true
+    }
+
+    func validateNewRecordReferences(from old: ContentDocument?, to updated: ContentDocument, in db: Database) throws {
+        let prior = Set(old?.relations ?? [])
+        for relation in updated.relations where !prior.contains(relation) {
+            let target = relation.target.object
+            let isSelf = target == updated.owner.object && updated.owner.kind == .record
+            guard try isSelf || objectKind(target, in: db) == "record" else { continue }
+            guard try !recordIsRecycled(target, in: db) else { throw RecordReferenceFailure.unavailable }
+            if case .fixed(let version) = relation.target {
+                let actual = try isSelf ? updated.version : document(.init(object: target, kind: .record), in: db)?.version
+                guard actual == version else { throw RecordReferenceFailure.unavailable }
+            }
+        }
+    }
+
     /// 已有的原关系保持可见。只在事务内校验本次补回或改向的关系，资源字节继续由打开入口读取。
     func validateRestoredReferences(from old: ContentDocument, to restored: ContentDocument, in db: Database) throws {
         let prior = Dictionary(uniqueKeysWithValues: old.blocks.map { ($0.id, $0) })
@@ -34,7 +54,7 @@ extension TemporaryTaskStore {
         }
         guard kind == "record" || kind == "task" else { return false }
         if kind == "record" {
-            guard try recordAggregate(object, in: db)?.metadata.protection == .ordinary else { return false }
+            guard try activeRecordAggregate(object, in: db)?.metadata.protection == .ordinary else { return false }
         } else if try definition(object, in: db) == nil { return false }
         let current = object == after.owner.object ? after : try document(.init(object: object, kind: kind == "task" ? .taskDescription : .record), in: db)
         guard let current else { return false }

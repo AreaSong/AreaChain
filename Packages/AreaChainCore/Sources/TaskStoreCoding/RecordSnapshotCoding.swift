@@ -38,19 +38,21 @@ private struct StoredRecordMetadata: Codable {
     let created: Double
     let modified: Double
     let protection: String
+    let recycled: Bool?
     init(_ value: RecordMetadata) {
         format = 1; library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
         revision = value.reference.revision.rawValue.uuidString; title = value.title
         year = value.day.year; month = value.day.month; day = value.day.day
         created = value.createdAt.value.timeIntervalSinceReferenceDate; modified = value.modifiedAt.value.timeIntervalSinceReferenceDate
         protection = value.protection.rawValue
+        recycled = value.isRecycled ? true : nil
     }
     func value() throws -> RecordMetadata {
         guard format == 1, let protection = RecordProtection(rawValue: protection) else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(object: StoreCoding.object(library: library, object: object),
             revision: .init(rawValue: StoreCoding.uuid(revision))), title: title, day: CivilDate(year: year, month: month, day: day),
             createdAt: Instant(Date(timeIntervalSinceReferenceDate: created)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)),
-            protection: protection)
+            protection: protection, isRecycled: recycled ?? false)
     }
 }
 
@@ -82,9 +84,11 @@ private struct StoredRecordRequest: Codable {
 private enum StoredRecordMutation: Codable {
     case create(StoredRecordAggregate), edit(StoredRecordEdit)
     case contentHistory(StoredRecordHistory)
+    case setRecycled(StoredRecordLifecycle)
 
     var requestFormat: Int {
         if case .contentHistory = self { return 2 }
+        if case .setRecycled = self { return 3 }
         return 1
     }
     init(_ value: LocalRecordMutation) {
@@ -92,6 +96,7 @@ private enum StoredRecordMutation: Codable {
         case .create(let value): self = .create(StoredRecordAggregate(value))
         case .edit(let value): self = .edit(StoredRecordEdit(value))
         case .contentHistory(let value): self = .contentHistory(StoredRecordHistory(value))
+        case .setRecycled(let value): self = .setRecycled(StoredRecordLifecycle(value))
         }
     }
     func value() throws -> LocalRecordMutation {
@@ -99,10 +104,28 @@ private enum StoredRecordMutation: Codable {
         case .create(let value): return try .create(value.value())
         case .edit(let value): return try .edit(value.value())
         case .contentHistory(let value): return try .contentHistory(value.value())
+        case .setRecycled(let value): return try .setRecycled(value.value())
         }
     }
 }
 
+private struct StoredRecordLifecycle: Codable {
+    let library: String, object: String, expected: String, proposed: String
+    let modified: Double
+    let recycled: Bool
+
+    init(_ edit: RecordStatusEdit) {
+        let target = edit.expected.object
+        library = target.library.rawValue.uuidString; object = target.object.rawValue.uuidString
+        expected = edit.expected.revision.rawValue.uuidString; proposed = edit.newRevision.rawValue.uuidString
+        modified = edit.modifiedAt.value.timeIntervalSinceReferenceDate; recycled = edit.recycled
+    }
+
+    func value() throws -> RecordStatusEdit {
+        try .init(expected: .init(object: StoreCoding.object(library: library, object: object), revision: .init(validating: expected)),
+            newRevision: .init(validating: proposed), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled)
+    }
+}
 private struct StoredRecordHistory: Codable {
     let metadata: StoredRecordMetadata
     let expected: String

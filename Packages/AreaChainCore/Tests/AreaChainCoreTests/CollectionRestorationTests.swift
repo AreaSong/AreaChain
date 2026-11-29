@@ -167,6 +167,7 @@ final class CollectionRestorationTests: XCTestCase {
                     !$0.contains("CREATE TABLE ocr_task_description_targets")
             }.map {
                 $0.replacingOccurrences(of: " capture_parent TEXT,", with: "")
+                    .replacingOccurrences(of: "\n    recycled INTEGER NOT NULL DEFAULT 0 CHECK(typeof(recycled)='integer' AND recycled IN (0,1)),", with: "")
                     .replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
                     .replacingOccurrences(of: ", 'collectionParent'", with: "").replacingOccurrences(of: ", 'tag'", with: "")
                     .replacingOccurrences(of: ",'collectionParent','tag'", with: "")

@@ -16,7 +16,7 @@ struct CoreOCROutputProjection: Identifiable {
             switch request.mutation {
             case .create(let value): value.metadata.title
             case .edit(let value): value.metadata.title
-            case .contentHistory: nil
+            case .contentHistory, .setRecycled: nil
             }
         case .task(let request):
             switch request.mutation {
@@ -33,7 +33,7 @@ struct CoreOCROutputProjection: Identifiable {
             switch request.mutation {
             case .create: "ocr.action.new-record"
             case .edit: "ocr.action.append-record"
-            case .contentHistory: "ocr.output.unverified"
+            case .contentHistory, .setRecycled: "ocr.output.unverified"
             }
         case .task(let request):
             switch request.mutation {

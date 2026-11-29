@@ -33,6 +33,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var taskCaptureStore: TaskCaptureStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var taskRecurrenceStore: TaskRecurrenceStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var taskDefinitionStore: TaskDefinitionStore { .init(store: self, queue: ownedQueue, audit: audit) }
+    var recordRecyclingStore: RecordRecyclingStore { .init(store: self, queue: ownedQueue) }
     var tagStore: TagStore { .init(store: self, queue: ownedQueue, audit: audit) }
     convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                      busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
@@ -132,12 +133,13 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let mutation = try current.applying(edits, context: context)
                 guard case .changed(let changed) = mutation else { return mutation }
-                try writePrimitiveDocument(changed.document, expected: context.expectedRevision, in: db)
+                try writePrimitiveDocument(changed.document, replacing: current, in: db)
                 return mutation
             }
         } catch { throw documentError(error) }
     }
     private func documentError(_ error: Error) -> Error {
+        if error is RecordReferenceFailure { return DocumentPersistenceError.invalidDocument }
         if Self.mapped(error) as? TaskPersistenceError == .invalidOccurrence { return DocumentPersistenceError.invalidDocument }
         return Self.mapped(error)
     }
@@ -164,6 +166,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         do { return try ownedQueue.read { db in
             try WriteAuditStamp.validateNamespace(db)
             try TaskStoreSchema.validateRootKeys(db, scope: scope)
+            if owner.kind == .record { return try activeRecordAggregate(owner.object, in: db)?.document }
             return try document(owner, in: db)
         } }
         catch { throw Self.mapped(error) }
@@ -293,7 +296,7 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
     public func readRecord(_ reference: ObjectRef) throws -> RecordAggregateSnapshot? {
         try validate(reference)
         do { return try ownedQueue.read { db in
-            try validateAggregateRead(db); return try recordAggregate(reference, in: db)
+            try validateAggregateRead(db); return try activeRecordAggregate(reference, in: db)
         } } catch { throw Self.mapped(error) }
     }
     public func readRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot {

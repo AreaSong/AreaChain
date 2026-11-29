@@ -124,7 +124,7 @@ struct BusinessEffectRecord {
         }
         if case .record(let record)? = evidence {
             let title = record.output.metadata.title, previous = record.baseline?.metadata.title
-            let show = kind == .recordEdit || command != nil
+            let show = kind == .recordEdit || kind == .recordRecycle || kind == .recordRestore || command != nil
             return .init(id: id, kind: kind, request: request, commit: commit, object: record.output.metadata.reference.object,
                 source: command?.candidate.source,
                 previousTitle: show && !RecordMetadata.literalTitleEqual(previous, title) ? previous : nil, title: show ? title : nil)

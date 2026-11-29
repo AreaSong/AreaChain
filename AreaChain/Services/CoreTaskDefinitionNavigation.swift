@@ -76,19 +76,19 @@ extension CoreWorkspaceSession {
         return object
     }
     func owns(_ editor: CoreDocumentEditorSession) -> Bool {
-        tasks.documentEditingAvailable && (records.creator.document === editor || records.drafts.values.contains { $0.document === editor } ||
+        tasks.documentEditingAvailable && (records.writableDocuments.contains { $0 === editor } ||
             tasks.editableSharedDrafts.values.contains { $0.document === editor })
     }
 
     func editor(_ id: UUID) -> CoreDocumentEditorSession? {
         guard tasks.documentEditingAvailable else { return nil }
-        if records.creator.document.id == id { return records.creator.document }
-        return records.drafts.values.map(\.document).first { $0.id == id } ??
+        return records.writableDocuments.first { $0.id == id } ??
             tasks.editableSharedDrafts.values.map(\.document).first { $0.id == id }
     }
 
     func retireDocumentAccess() {
         tasks.retireDocumentEditing()
+        records.recycling.retire()
         referencePicker = nil
         savedDefinitionSearchReturn = nil
     }

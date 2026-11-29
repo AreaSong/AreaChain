@@ -190,7 +190,7 @@ extension CoreWorkspaceSession {
             guard case .core(let source, let command) = submission, source === buffer, buffer.matches(command) else { return true }
         }
         if tasks.hasPendingWrite || tasks.hasUnsubmittedDraft || records.hasPendingRequests ||
-            records.creator.isDirty || records.drafts.values.contains(where: \.isDirty) { return true }
+            records.hasUnsubmittedDrafts { return true }
         if tableImport.work != nil || pipeline.requiresSettlement || businessHistory?.isBusy == true || collections?.canClose == false ||
             tags?.canClose == false ||
             bookmarks?.closeIssue != nil || clipboard?.canClose == false || resourceWork != nil || resourceDelivery?.canClose == false { return true }

@@ -97,6 +97,7 @@
 
 - `task create/edit/open/complete/reopen`、刷新/分页/重连/核对/同请求重试及 `draft-save/draft-discard`；`record create/edit/open/refresh/more/resolve/retry/draft-save/draft-discard/draft-new`，均有中英文路径。
 - `/record list --day YYYY-MM-DD` 或 `/记录 列表 --day YYYY-MM-DD` 在原记录页按已保存的归属日显示，`/record list` 回到全部。原 `refresh`、`more` 默认为记录页，显式 `--scope references` 刷新或继续引用选择器的全部记录结果。
+- 装配记录回收端口后，`/record list --recycled` 或 `/记录 列表 --recycled` 切到同一页的已回收范围。 `record recycle`、`record restore`、`record inspect-recycled` 的中文路径为「回收」「恢复」「检查回收记录」，接受明确记录名或对象引用。恢复和检查从墓碑范围消歧；检查只读。回收前有该记录未保存输入或待定写入时停止。原请求核对照常进行；已隔离的本机草稿可用 `record draft-discard` 明确放弃。
 - `content block-add/text-set/block-remove/block-move/checklist/table-add/cell-set/row-add/row-remove/row-move/column-add/column-remove/column-move/reference-add/reference-change/draft-undo/draft-redo` 共用 CoreDocumentOperations；`--owner task|record` 明确消费者，`--draft` 只修改本机草稿，省略时直接提交持久操作。undo/redo 只对草稿开放。
 - 表格命令接受 [从 1 开始的表格、行和列序号](usage.md#隔离-qa-中的基础表格)，也保留原块/行/列 ID 参数。每个目标或插入位置只能指定一种定位方式；同份已读正文或显式草稿把所有序号一次解析为稳定 ID。正文修订冲突沿原提交检测，核对或重试沿原请求。
 - `content open/backlinks` 接对象和可选版本/块/格参数，`content close` 与预览返回按钮同入口；固定版本或确切位置不可得就拒绝，不回退最新/邻块。任务定义多执行不能任取执行。

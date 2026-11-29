@@ -22,6 +22,11 @@ extension TemporaryTaskStore {
         return try recordAggregate(metadata, in: db)
     }
 
+    func activeRecordAggregate(_ reference: ObjectRef, in db: Database) throws -> RecordAggregateSnapshot? {
+        guard let metadata = try recordMetadata(reference, in: db), !metadata.isRecycled else { return nil }
+        return try recordAggregate(metadata, in: db)
+    }
+
     private func recordAggregate(_ metadata: RecordMetadata, in db: Database) throws -> RecordAggregateSnapshot {
         let reference = metadata.reference.object
         guard let document = try document(.init(object: reference, kind: .record), in: db) else {
@@ -30,14 +35,17 @@ extension TemporaryTaskStore {
         return try .init(metadata: metadata, document: document)
     }
 
-    func recordTarget(_ lookup: RecordTargetLookup, in db: Database) throws -> RecordAggregateSnapshot {
+    func recordTarget(_ lookup: RecordTargetLookup, recycled: Bool = false, in db: Database) throws -> RecordAggregateSnapshot {
         switch lookup {
         case .reference(let reference):
             try validate(reference)
-            guard let value = try recordAggregate(reference, in: db) else { throw TaskTargetLookupError.missingTarget }; return value
+            guard let metadata = try recordMetadata(reference, in: db), metadata.isRecycled == recycled else {
+                throw TaskTargetLookupError.missingTarget
+            }
+            return try recordAggregate(metadata, in: db)
         case .name(let name):
-            let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM records WHERE library=? ORDER BY object",
-                                            arguments: [scope.library.rawValue.uuidString])
+            let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM records WHERE library=? AND recycled=? ORDER BY object",
+                                            arguments: [scope.library.rawValue.uuidString, recycled])
             var found: RecordMetadata?
             while let row = try cursor.next() {
                 let metadata = try RecordStoreValidation.metadata(row, scope: scope)
@@ -45,22 +53,20 @@ extension TemporaryTaskStore {
                     guard found == nil else { throw TaskTargetLookupError.ambiguousName }; found = metadata
                 }
             }
-            guard let found, let result = try recordAggregate(found.reference.object, in: db) else {
-                throw TaskTargetLookupError.missingTarget
-            }
-            return result
+            guard let found else { throw TaskTargetLookupError.missingTarget }
+            return try recordAggregate(found, in: db)
         }
     }
 
-    func recordPage(limit: Int, after: RecordListCursor?, in db: Database) throws -> RecordPage {
+    func recordPage(limit: Int, after: RecordListCursor?, recycled: Bool = false, in db: Database) throws -> RecordPage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
         if let after { try validate(after.object) }
-        var (sql, arguments) = recordOrdering(after: after)
+        var (sql, arguments) = recordOrdering(after: after, recycled: recycled)
         sql += " LIMIT ?"; arguments += [limit + 1]
         let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
         let items = try rows.prefix(limit).map { row -> RecordAggregateSnapshot in
             let metadata = try RecordStoreValidation.metadata(row, scope: scope)
-            guard let value = try recordAggregate(metadata.reference.object, in: db) else { throw TaskPersistenceError.corruptRecord }; return value
+            return try recordAggregate(metadata, in: db)
         }
         let next = rows.count > limit ? items.last.map { recordCursor($0.metadata) } : nil
         return .init(items: items, next: next)
@@ -100,9 +106,9 @@ extension TemporaryTaskStore {
         .init(createdAt: metadata.createdAt, object: metadata.reference.object)
     }
 
-    private func recordOrdering(after: RecordListCursor?) -> (String, StatementArguments) {
-        var sql = "SELECT * FROM records WHERE library=?"
-        var arguments: StatementArguments = [scope.library.rawValue.uuidString]
+    private func recordOrdering(after: RecordListCursor?, recycled: Bool = false) -> (String, StatementArguments) {
+        var sql = "SELECT * FROM records WHERE library=? AND recycled=?"
+        var arguments: StatementArguments = [scope.library.rawValue.uuidString, recycled]
         if let after {
             sql += " AND (created_at < ? OR (created_at = ? AND object > ?))"
             let instant = after.createdAt.value.timeIntervalSinceReferenceDate

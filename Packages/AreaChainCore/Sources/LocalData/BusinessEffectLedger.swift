@@ -71,6 +71,7 @@ enum BusinessEffectLedger {
 
     static func recordKind(_ record: RecordRequestRecord) -> BusinessEffectKind {
         if case .edit = record.request.mutation { return .recordEdit }
+        if case .setRecycled(let edit) = record.request.mutation { return edit.recycled ? .recordRecycle : .recordRestore }
         return .record
     }
 

@@ -202,6 +202,7 @@ extension OCRTargetRequest {
             case .create(let value): return value.metadata.reference.object
             case .edit(let value): return value.metadata.reference.object
             case .contentHistory(let value): return value.metadata.reference.object
+            case .setRecycled(let value): return value.expected.object
             }
         }
     }

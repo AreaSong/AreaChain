@@ -265,6 +265,12 @@ final class CollectionLocalStore: Sendable {
         let baseline = try CollectionStoreValidation.read(object, in: db, scope: scope)
         let change = try CollectionPreparation.apply(request.mutation, current: baseline)
         try CollectionStoreValidation.validateTargets(change.snapshot, in: db, scope: scope)
+        let prior = Dictionary(uniqueKeysWithValues: (baseline?.members ?? []).map { ($0.id, $0.target) })
+        for member in change.snapshot.members where prior[member.id] != member.target {
+            if case .record(let target) = member.target, try store.recordIsRecycled(target, in: db) {
+                throw CollectionValidation.invalidMutation
+            }
+        }
         if change.changed {
             // 已发布修订再次成为当前值会让过期的预期修订重新匹配。
             guard try !CollectionRequestRecord.hasCommittedRevision(change.snapshot.reference, in: db) else {

@@ -12,10 +12,14 @@ extension TemporaryTaskStore {
     }
 
     func writeRecord(_ value: RecordAggregateSnapshot, replacing old: RecordAggregateSnapshot?, in db: Database) throws {
+        if old?.document != value.document {
+            try validateNewRecordReferences(from: old?.document, to: value.document, in: db)
+        }
         let reference = value.metadata.reference.object
         if let old {
-            try db.execute(sql: "UPDATE records SET revision=?,payload=? WHERE library=? AND object=? AND revision=?",
+            try db.execute(sql: "UPDATE records SET revision=?,payload=?,recycled=? WHERE library=? AND object=? AND revision=?",
                 arguments: [value.metadata.reference.revision.rawValue.uuidString, RecordSnapshotCoding.encode(value.metadata),
+                    value.metadata.isRecycled,
                     reference.library.rawValue.uuidString, reference.object.rawValue.uuidString, old.metadata.reference.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
             if old.document.revision != value.document.revision {
@@ -28,10 +32,10 @@ extension TemporaryTaskStore {
         } else {
             try db.execute(sql: "INSERT INTO objects(library,object,kind) VALUES (?,?,'record')",
                 arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString])
-            try db.execute(sql: "INSERT INTO records(library,object,revision,created_at,payload) VALUES (?,?,?,?,?)",
+            try db.execute(sql: "INSERT INTO records(library,object,revision,created_at,payload,recycled) VALUES (?,?,?,?,?,?)",
                 arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString,
                     value.metadata.reference.revision.rawValue.uuidString, value.metadata.createdAt.value.timeIntervalSinceReferenceDate,
-                    RecordSnapshotCoding.encode(value.metadata)])
+                    RecordSnapshotCoding.encode(value.metadata), value.metadata.isRecycled])
             try db.execute(sql: """
                 INSERT INTO documents(library,object,kind,object_kind,task,record,revision,payload) VALUES (?,?,'record','record',NULL,?,?,?)
                 """, arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString, reference.object.rawValue.uuidString,

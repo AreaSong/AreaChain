@@ -34,6 +34,7 @@ extension TemporaryTaskStore {
     }
 
     func insertTaskDocument(_ document: ContentDocument, in db: Database) throws {
+        try validateNewRecordReferences(from: nil, to: document, in: db)
         let task = document.owner.object
         try db.execute(sql: """
             INSERT INTO documents(library, object, kind, object_kind, task, revision, payload)
@@ -60,6 +61,7 @@ extension TemporaryTaskStore {
             try reserveDefinition(snapshot.definition, in: db)
         }
         if snapshot.document.revision != baseline.document.revision {
+            try validateNewRecordReferences(from: baseline.document, to: snapshot.document, in: db)
             try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
                 arguments: [snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document),
                             task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.document.revision.rawValue.uuidString])

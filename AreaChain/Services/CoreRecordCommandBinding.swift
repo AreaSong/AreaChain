@@ -3,6 +3,14 @@ import CoreContracts
 import Domain
 
 extension CoreRecordSession {
+    func commandRecycledTarget(_ word: CommandWord) throws -> RecordAggregateSnapshot {
+        switch try CommandTargetResolver.classify(word, in: .init(library: library)) {
+        case .lookup(.definition(let object)): return try recycling.read(.reference(object))
+        case .lookup(.name(let name)): return try recycling.read(.name(name))
+        default: throw CoreRecordFailure.invalidInput
+        }
+    }
+
     /// 恢复定位原请求，不要求创建对象已落库；禁止用同名对象替代未知结果的明确身份。
     func commandPendingTarget(_ word: CommandWord) throws -> ObjectRef {
         let object: ObjectRef

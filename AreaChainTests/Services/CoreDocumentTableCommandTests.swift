@@ -175,7 +175,7 @@ struct CoreDocumentTableCommandTests {
     }
 
     @Test(arguments: ["task", "record"], TableCommandRecovery.allCases)
-    func recoveryReadFailureKeepsTheEditorAndReportsTheConfirmedSave(owner: String, recovery: TableCommandRecovery) throws {
+    func recoveryReadFailureReportsTheConfirmedSaveWithoutInventingCurrentRecordAccess(owner: String, recovery: TableCommandRecovery) throws {
         let f = try TableCommandFixture(owner); defer { f.close() }
         try f.prepareTables()
         let input = try f.loseReplyAndReorder()
@@ -183,7 +183,7 @@ struct CoreDocumentTableCommandTests {
         let opened = try f.openEditor()
         try #require(opened.document == current)
         f.tasks.commandDraft = input
-        f.afterNextRead { throw TaskPersistenceError.unavailable }
+        f.afterNextCurrentRead { throw TaskPersistenceError.unavailable }
         let recovered = try f.recover(recovery)
         try #require(recovered)
         #expect(f.tasks.messageKey == "core.tasks.savedRefreshFailed")
@@ -191,7 +191,11 @@ struct CoreDocumentTableCommandTests {
         #expect(f.tasks.feedbackText(locale: .init(identifier: "zh-Hans")) == "已保存。自动刷新失败。")
         #expect(!f.tasks.hasPendingWrite && !f.records.hasPendingRequests)
         #expect(f.tasks.commandDraft == input)
-        #expect(f.activeEditor === opened && opened.document == current)
+        if owner == "record" {
+            #expect(f.activeEditor == nil && !f.workspace.owns(opened))
+            #expect(f.records.recycling.heldDrafts.isEmpty)
+        } else { #expect(f.activeEditor === opened) }
+        #expect(opened.document == current)
         let latest = try f.stored()
         #expect(latest == current)
     }
@@ -206,10 +210,15 @@ struct CoreDocumentTableCommandTests {
         try #require(opened.document == current)
         try f.run("cell-set", "--table-index 2 --row-index 1 --column-index 1 --text draft-only --draft")
         let draft = opened.document
-        f.afterNextRead { Issue.record("脏稿恢复无需读取现时正文") }
+        var checkedRecordEligibility = false
+        f.afterNextCurrentRead {
+            if owner == "record" { checkedRecordEligibility = true }
+            else { Issue.record("事项的脏稿恢复不读取新正文") }
+        }
         let recovered = try f.recover(recovery)
         try #require(recovered)
         #expect(f.tasks.messageKey == "core.tasks.saved")
+        #expect(checkedRecordEligibility == (owner == "record"))
         #expect(f.activeEditor === opened && opened.isDirty && opened.document == draft && opened.baseline == current)
         let latest = try f.stored()
         #expect(latest == current)
@@ -347,6 +356,11 @@ enum TableCommandRecovery: CaseIterable { case resolve, retry }
     func afterNextRead(_ action: @escaping () throws -> Void) {
         if owner == "task" { taskPort.afterNextTargetRead(action) }
         else { recordPort.afterNextTargetRead(action) }
+    }
+
+    func afterNextCurrentRead(_ action: @escaping () throws -> Void) {
+        if owner == "task" { taskPort.afterNextTargetRead(action) }
+        else { recordPort.afterNextCurrentRead(action) }
     }
 
     func loseReplyAndReorder(noChange: Bool = false) throws -> String {

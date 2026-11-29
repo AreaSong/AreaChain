@@ -70,7 +70,7 @@ struct CoreReferencePickerView: View {
             }
             ForEach(workspace.records.items, id: \.metadata.reference.object) { item in
                 candidate(item.metadata.reference.object, title: CoreRecordSession.displayTitle(item),
-                    subtitle: CoreRecordDates.key(item.metadata.day), icon: "note.text")
+                    subtitle: CoreRecordDates.key(item.metadata.day), icon: "note.text", expected: item.document.version)
             }
             if workspace.records.next != nil {
                 Button("core.task.more") { workspace.invokeRecord(.more, input: .init(listScope: .references)) }

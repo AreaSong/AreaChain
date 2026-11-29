@@ -9,9 +9,11 @@ final class CoreObjectPreview {
     let object: ObjectDocumentSnapshot
     let document: CoreDocumentEditorSession
     let definition: ObjectRevisionRef?
-    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil) {
+    let isRecycledRecord: Bool
+    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil, isRecycledRecord: Bool = false) {
         object = value.object; document = CoreDocumentEditorSession(value.object.document)
         self.definition = definition
+        self.isRecycledRecord = isRecycledRecord
         document.location = value.location.position
     }
 }
@@ -86,6 +88,10 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .diary
         }))
+        records.onInspectRecycled = { [weak self] in self?.presentRecycledRecord($0) }
+        records.onLifecycleRead = { [weak self] object, active in
+            if let self, let preview, preview.object.owner.object == object, preview.isRecycledRecord == active { dismissPreview() }
+        }
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
@@ -145,12 +151,6 @@ final class CoreWorkspaceSession {
             self?.dismissPreview(); self?.navigation.selectedTab = .allItems
         }
         tasks.commandRouter = { [weak self] source in self?.submit(source) ?? false }
-    }
-    @discardableResult func invokeRecord(_ operation: CoreRecordOperation, input: CoreRecordActionInput = .init()) -> Bool {
-        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreRecordAction else { return false }
-        let result = action.invoke(input)
-        tasks.reportFeedback(result.messageKey)
-        return result.success
     }
     private func installSearch(_ port: any ContentSearchPort) {
         let search = CoreSearchSession(port: port, objects: objects, library: library)
@@ -235,6 +235,7 @@ final class CoreWorkspaceSession {
         if owner == "task" { return try tasks.documentDraftTarget(word).document }
         guard owner == "record" else { throw CoreContentFailure.invalidTarget }
         let object = try records.commandDraftTarget(word)
+        guard tasks.documentEditingAvailable, !records.recycling.heldDrafts.contains(object) else { throw CoreContentFailure.invalidTarget }
         if object == records.creator.document.baseline.owner.object { return records.creator.document }
         guard let draft = records.drafts[object] else { throw CoreContentFailure.invalidTarget }
         return draft.document
@@ -319,6 +320,16 @@ final class CoreWorkspaceSession {
             navigation.selectedTab = value.object.owner.kind == .record ? .diary : .allItems
             tasks.reportFeedback("content.location.opened"); return true
         } catch { tasks.reportFeedback("content.reference.unavailable"); return false }
+    }
+
+    private func presentRecycledRecord(_ value: RecordAggregateSnapshot) {
+        guard tasks.documentEditingAvailable, records.recycling.mode == .recycled else { return }
+        search?.enterCommand(); dismissPreview()
+        let document = value.document, object = value.metadata.reference.object
+        let projection = ObjectDocumentSnapshot(owner: document.owner, title: value.metadata.title, document: document)
+        preview = CoreObjectPreview(.init(object: projection, location: .init(owner: object, position: .object)), isRecycledRecord: true)
+        previewReturnTab = .diary
+        navigation.selectedTab = .diary
     }
 
     func invokePreviewClose() {

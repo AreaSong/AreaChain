@@ -107,6 +107,50 @@ struct CoreRecordRecoveryCommandTests {
         #expect(try fixture.store.readRecord(object)?.metadata.title == "Later title")
     }
 
+    @Test(arguments: ["none", "changed", "retyped"])
+    func confirmedEditAfterAnotherConnectionRecyclesTheRecordKeepsOnlyActualLaterDraft(later: String) throws {
+        let fixture = try RecordRecoveryFixture(); defer { fixture.close() }
+        let object = try fixture.seed("Original")
+        try #require(fixture.records.open(object))
+        let draft = try #require(fixture.records.activeDraft)
+        let baseline = draft.baseline
+        let block = try #require(baseline.document.blocks.first)
+        try draft.document.stage(.replaceText(block.id, "Submitted body"))
+        fixture.port.next = .writtenWithoutReply
+        #expect(!fixture.records.save(draft))
+        if later == "changed" {
+            draft.title = "Later title"
+            try draft.document.stage(.replaceText(block.id, "Later body"))
+        } else if later == "retyped" { draft.title = "Original" }
+        let saved = try #require(try fixture.store.readRecord(object))
+        try fixture.recycleFromAnotherConnection(saved)
+        fixture.buffer.text = "Exact later command text"
+        #expect(fixture.records.resolve(object))
+        #expect(fixture.records.messageKey == "records.saved.inactive")
+        #expect(fixture.records.pendingReferences.isEmpty && fixture.records.editing == nil)
+        #expect(fixture.buffer.text == "Exact later command text")
+        #expect(fixture.records.items.isEmpty && !fixture.records.writableDocuments.contains { $0 === draft.document })
+        let tombstone = try fixture.store.readRecycledRecordTarget(.reference(object))
+        #expect(tombstone.document == saved.document)
+        if later != "none" {
+            #expect(fixture.records.recycling.heldDrafts == [object])
+            #expect(fixture.records.drafts[object] === draft && draft.baseline == baseline)
+            #expect(draft.title == (later == "changed" ? "Later title" : "Original") && draft.document.pending == nil)
+            #expect(try draft.document.text(at: .block(block.id)) == (later == "changed" ? "Later body" : "Submitted body"))
+            #expect(!fixture.records.save(draft) && !fixture.records.prepareToClose())
+            #expect(!fixture.invoke(.draftDiscard, object: object).success)
+            #expect(try fixture.command("/record restore " + fixture.reference(object)).success)
+            #expect(try fixture.store.readRecord(object)?.document == saved.document)
+            #expect(fixture.records.recycling.heldDrafts == [object] && fixture.records.drafts[object] === draft)
+            #expect(!fixture.records.open(object) && !fixture.records.prepareToClose())
+            #expect(try fixture.command("/record draft-discard " + fixture.reference(object)).success)
+            #expect(fixture.records.open(object))
+        } else {
+            #expect(fixture.records.recycling.heldDrafts.isEmpty && fixture.records.drafts[object] == nil)
+        }
+        #expect(fixture.records.prepareToClose())
+    }
+
     @Test func oldAcknowledgementCannotClearSameTextRetypedForAnotherCurrentObject() throws {
         let fixture = try RecordRecoveryFixture(); defer { fixture.close() }
         let a = try fixture.seed("A"), b = try fixture.seed("B")
@@ -169,6 +213,11 @@ struct CoreRecordRecoveryCommandTests {
         return try action.performCommand(step, source: source)
     }
 
+    func invoke(_ operation: CoreRecordOperation, object: ObjectRef) -> CoreCommandResult {
+        let action = actions.compactMap { $0 as? CoreRecordAction }.first { $0.operation == operation }
+        return action?.invoke(.init(target: object)) ?? .init(success: false, messageKey: "test.missing")
+    }
+
     func seed(_ title: String) throws -> ObjectRef {
         let before = Set(try store.listRecords(limit: 100).items.map { $0.metadata.reference.object })
         #expect(try command("/record create \"initial body\" --title \"\(title)\"").success)
@@ -176,11 +225,21 @@ struct CoreRecordRecoveryCommandTests {
         return try #require(created).metadata.reference.object
     }
 
+    func recycleFromAnotherConnection(_ record: RecordAggregateSnapshot) throws {
+        let peer = try TemporaryTaskStore(temporaryRoot: existing.root, scope: .init(library: existing.library))
+        defer { try? peer.close() }
+        let edit = RecordStatusEdit(expected: record.metadata.reference, newRevision: .fresh(),
+            modifiedAt: record.metadata.modifiedAt, recycled: true)
+        guard case .committed = try peer.commitRecord(.init(reference: existing.request(), mutation: .setRecycled(edit))) else {
+            throw CoreRecordFailure.rejected
+        }
+    }
+
     func reference(_ object: ObjectRef) -> String { "id:\(object.library.rawValue.uuidString)/\(object.object.rawValue.uuidString)" }
     func close() { existing.close() }
 }
 
-private final class RecordRecoveryFaultPort: RecordPersistencePort, @unchecked Sendable {
+private final class RecordRecoveryFaultPort: RecordPersistencePort, RecordRecyclingPort, @unchecked Sendable {
     enum Mode { case normal, notWritten, writtenWithoutReply }
     private let store: TemporaryTaskStore
     private let lock = NSRecursiveLock()
@@ -204,6 +263,12 @@ private final class RecordRecoveryFaultPort: RecordPersistencePort, @unchecked S
     func listRecords(limit: Int, after: RecordListCursor?) throws -> RecordPage { try store.listRecords(limit: limit, after: after) }
     func listRecords(on day: CivilDate, limit: Int, after: RecordDayListCursor?) throws -> RecordDayPage {
         try store.listRecords(on: day, limit: limit, after: after)
+    }
+    func readRecycledRecordTarget(_ lookup: RecordTargetLookup) throws -> RecordAggregateSnapshot {
+        try store.readRecycledRecordTarget(lookup)
+    }
+    func listRecycledRecords(limit: Int, after: RecycledRecordCursor?) throws -> RecycledRecordPage {
+        try store.listRecycledRecords(limit: limit, after: after)
     }
     func resolveRecord(_ reference: CommitRequestRef) throws -> CommitOutcome<RecordAggregateSnapshot>? {
         lock.lock(); resolved.append(reference); lock.unlock()

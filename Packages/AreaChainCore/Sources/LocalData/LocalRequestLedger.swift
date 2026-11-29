@@ -56,6 +56,10 @@ enum LocalRequestLedger {
     }
     static func acceptsRecord(_ request: LocalRecordRequest, in db: Database) throws -> Bool {
         if let kind = try kind(request.reference, in: db), kind != .record { return false }
+        if case .setRecycled = request.mutation,
+           try !OCRStoreValidation.allowsCapture([request.reference], creating: [], in: db, scope: .init(library: request.reference.library)) {
+            return false
+        }
         if case .create(let value) = request.mutation,
            try FileImportBatchJournal.reserves(value.metadata.reference.object, in: db) { return false }
         let encoded = try RecordSnapshotCoding.encode(request)
