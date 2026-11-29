@@ -266,7 +266,7 @@ extension CoreWorkspaceSession {
 
     func currentTagMember(_ kind: TagMemberKind) -> ObjectRef? {
         switch kind {
-        case .task: navigation.selectedTab == .allItems ? tasks.editing?.task : nil
+        case .task: navigation.selectedTab == .allItems ? tasks.activeSharedDraft?.object : nil
         case .record: navigation.selectedTab == .diary ? records.editing : nil
         case .resource: navigation.selectedTab == .attachments ? resources?.editing : nil
         case .bookmark: navigation.selectedTab == .bookmarks ? bookmarks?.editing : nil

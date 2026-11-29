@@ -7,7 +7,7 @@ import Foundation
 
 enum LocalRequestKind: String {
     case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag
-    case taskCapture, captureChild, taskRecurrence, taskRecurrenceChange
+    case taskCapture, captureChild, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
 }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
@@ -177,6 +177,10 @@ enum LocalRequestLedger {
                 _ = try TaskRecurrenceRows.creation(row, in: db, scope: scope)
             case "taskRecurrenceChange":
                 _ = try TaskRecurrenceRows.change(row, scope: scope)
+            case "taskDefinitionEdit":
+                let record = try TaskDefinitionRequestRecord(row, scope: scope)
+                try record.validateRoots(in: db)
+                if record.commit == nil, record.request.edit.restoring != nil { throw TaskPersistenceError.corruptRecord }
             default: throw TaskPersistenceError.corruptRecord
             }
         }

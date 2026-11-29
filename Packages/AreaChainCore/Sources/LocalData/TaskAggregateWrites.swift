@@ -44,6 +44,13 @@ extension TemporaryTaskStore {
     }
 
     private func updateAggregate(_ snapshot: TaskAggregateSnapshot, baseline: TaskAggregateSnapshot, in db: Database) throws {
+        try updateTaskDefinitionContent(.init(snapshot), baseline: .init(baseline), in: db)
+        if snapshot.occurrence.revision != baseline.occurrence.revision {
+            try writePrimitiveOccurrence(snapshot.occurrence, expected: baseline.occurrence.revision, in: db)
+        }
+    }
+
+    func updateTaskDefinitionContent(_ snapshot: TaskDefinitionContent, baseline: TaskDefinitionContent, in db: Database) throws {
         let task = snapshot.definition.reference.object
         if snapshot.definition.reference.revision != baseline.definition.reference.revision {
             try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
@@ -58,9 +65,6 @@ extension TemporaryTaskStore {
                             task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.document.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
             try reserveDocument(snapshot.document, in: db)
-        }
-        if snapshot.occurrence.revision != baseline.occurrence.revision {
-            try writePrimitiveOccurrence(snapshot.occurrence, expected: baseline.occurrence.revision, in: db)
         }
     }
 

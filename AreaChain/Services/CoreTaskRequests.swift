@@ -141,9 +141,7 @@ extension CoreTaskSession {
     }
 
     func allowsPriorityHistory(_ object: ObjectRef) -> Bool {
-        !hasPendingWrite && !editDrafts.values.contains {
-            $0.baseline.definition.reference.object == object && ($0.isDirty || $0.document.pending != nil)
-        }
+        !hasPendingWrite && !definitions.hasDirtyDraft(object)
     }
 
 }
@@ -155,6 +153,40 @@ extension TaskPriority {
         case .important: "quadrant.i"
         case .urgent: "quadrant.u"
         case .unmarked: "quadrant.rest"
+        }
+    }
+}
+
+extension CoreTaskSession {
+    func completePipelineMatch(_ hit: ContentSearchHit, context: CorePipelineContext) throws -> CoreTaskWriteConfirmation {
+        guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+        guard hit.kind == .task, hit.object.object.library == library, let document = hit.documentVersion else {
+            throw CorePipelineFailure.staleMatch
+        }
+        let item: TaskAggregateSnapshot
+        do { item = try readTarget(.definition(hit.object.object)) }
+        catch is TaskTargetLookupError { throw CorePipelineFailure.staleMatch }
+        guard item.definition.reference == hit.object, item.document.version == document else { throw CorePipelineFailure.staleMatch }
+        try Task.checkCancellation()
+        let completion = CoreTaskPipelineCompletion(request: .init(library: library, invocation: context.id, request: .fresh()),
+            time: context.time, target: .init(definition: hit.object.revision, document: document.contentRevision))
+        do { return try write(.complete, input: .init(target: item.occurrence.reference), item: item, completion: completion) }
+        catch {
+            if pipelineRequest == completion.request { throw CorePipelineFailure.unknown(completion.request) }
+            throw error
+        }
+    }
+
+    func resumePipelineWrite(_ reference: CommitRequestRef, retry: Bool) throws -> CoreTaskWriteConfirmation? {
+        guard pipelineRequest == reference, let request = pendingRequest, request.reference == reference else {
+            throw CorePipelineFailure.unknown(reference)
+        }
+        do {
+            if let outcome = try port.resolve(reference) { return try accept(outcome, recovering: true) }
+            return retry ? try accept(port.commit(request), recovering: true) : nil
+        } catch {
+            if pipelineRequest == reference { throw CorePipelineFailure.unknown(reference) }
+            throw error
         }
     }
 }

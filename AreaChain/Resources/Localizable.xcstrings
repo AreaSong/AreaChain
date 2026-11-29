@@ -26199,6 +26199,57 @@
         }
       }
     },
+    "core.task.definition.backToSearch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回搜索结果"
+          }
+        }
+      }
+    },
+    "core.task.definition.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit shared task content"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑事项共有内容"
+          }
+        }
+      }
+    },
+    "core.task.definition.shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared task content"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "事项共有内容"
+          }
+        }
+      }
+    },
     "core.task.edit": {
       "extractionState": "manual",
       "localizations": {
@@ -75130,6 +75181,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "事项修改"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskDefinitionEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit shared task content"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑事项共有内容"
           }
         }
       }

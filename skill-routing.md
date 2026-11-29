@@ -124,6 +124,7 @@
 - 普通一次性事项父子复用 TaskHierarchy 与统一请求账本。定义归属单独修订，直接子页从存储读取，原请求重试只核历史后刷新现值。普通完成仍仅修改其执行，见[父子归属](docs/architecture.md#一次性事项父子归属)。
 - 显式一次性事项计划日复用 CivilDate、执行计划与记录分页的连接读观察。使用冻结的指定时区解释，核对整页、跨连接游标失效及原引用选择器全库候选。时区转移、跳日和历史回拨由纯值样例与实际 SDK 分开记录。见[计划日查询](docs/architecture.md#一次性事项的显式计划日查询)。
 - 重复事项的日期范围同样使用 CivilDate、执行计划和连接读观察。先合并已保护执行，再按实际计划覆盖筛选，未决计划另列，关库重开可用原请求读回事实。由原事项动作明确选定执行，持久层复核原槽、规则应用代次和真实物理基线，在原事务写入。见[重复事项接续](docs/redesign.md#重复事项与有界计划范围接续状态)。
+- 重复事项无执行时，使用 [TaskDefinitionContentPort](Packages/AreaChainCore/Sources/ApplicationCore/TaskDefinitionContentPort.swift) 读取定义和共有正文。沿同一事项编辑器、请求账本和历史提交。执行专有操作仍按真实执行资格；固定引用按原版本读取。见[共有内容接续](docs/redesign.md#重复事项的共有内容与执行入口)。
 - 记录聚合复用 ContentDocument/DocumentEdit，不建第二正文模型；元数据标题可空、必有CivilDate、创建/修改Instant，日期时间在prepare冻结，noChange/重放不推进修改时刻。schema17 沿用 records 与统一 requests 同事务，task/record跨kind同身份须mismatch（resolve不可伪装nil）；引用替换保Block/RelationID，定位只用current/当前可得fixed版本，反链只计当前正文不计请求历史。普通范围拒private旧/新值，CoreData2不支持新端口；边界见[架构](docs/architecture.md#记录聚合与共用结构化正文)。
 
 - 资源复用ObjectRef/ContentVersionRef/RelationRef及全局requests，不把旧AttachmentItem路径当独立资源。ResourcePort受管stage先分块验证/sync，再同事务登记metadata/不可变版本/结果；同bytes新对象共blob，重放先原结果，缺blob逐资源不可用与DB历史损坏分开。64MiB仅inline预算，stream支持更大文件；来源冻结由宿主证据核对，hash不是权限。readContentObject/search使用真实ResourceRead/版本，不能造Doc或把nil inline当空文件；唯一定点CryptoKit/Darwin许可见[项目规则](AGENTS.md)。398/391包与脚本不代替App全链、父回收/清理/私密/云/性能验收，见[资源边界](docs/architecture.md#普通合成资源与受管字节)。

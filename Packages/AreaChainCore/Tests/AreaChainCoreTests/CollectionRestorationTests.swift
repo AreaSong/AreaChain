@@ -169,7 +169,7 @@ final class CollectionRestorationTests: XCTestCase {
                     .replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
                     .replacingOccurrences(of: ", 'collectionParent'", with: "").replacingOccurrences(of: ", 'tag'", with: "")
                     .replacingOccurrences(of: ",'collectionParent','tag'", with: "")
-                    .replacingOccurrences(of: ",'taskRecurrence','taskRecurrenceChange'", with: "")
+                    .replacingOccurrences(of: ",'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit'", with: "")
             }
             for sql in [oldScope] + oldTables { try db.execute(sql: sql) }
             try db.execute(sql: "PRAGMA user_version=\(format)")

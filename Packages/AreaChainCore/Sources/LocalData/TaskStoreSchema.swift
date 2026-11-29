@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 31
+    static let format = 32
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -82,7 +82,7 @@ enum TaskStoreSchema {
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
             kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag'
-                ,'taskRecurrence','taskRecurrenceChange')),
+                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,

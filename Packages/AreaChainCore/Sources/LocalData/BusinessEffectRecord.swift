@@ -61,6 +61,9 @@ struct BusinessEffectRecord {
                                occurrenceRevision: UUID?, content: UUID?, kind: String?) throws -> BusinessHistoryTarget {
         let ref = ObjectRevisionRef(object: object, revision: metadata)
         if let kind {
+            if kind == "taskDefinition", occurrence == nil, occurrenceRevision == nil, let content {
+                return .taskDefinition(.init(metadata: ref, content: .init(object: object, contentRevision: .init(rawValue: content))))
+            }
             guard occurrenceRevision == nil, content == nil else { throw TaskPersistenceError.corruptRecord }
             if kind == "taskPriority", occurrence == nil { return .taskPriority(ref) }
             if kind == "taskReminders", let occurrence { return .taskReminders(.init(occurrence: occurrence, revision: metadata)) }
@@ -80,6 +83,13 @@ struct BusinessEffectRecord {
     }
 
     func event(_ evidence: BusinessEffectEvidence? = nil) -> BusinessHistoryEvent {
+        if case .taskDefinition(let record)? = evidence {
+            let before = record.baseline.definition, after = record.output.definition
+            let changesPriority = before.priority != after.priority
+            return .init(id: id, kind: kind, request: request, commit: commit, object: after.reference.object,
+                source: command?.candidate.source, previousTitle: before.title.utf8.elementsEqual(after.title.utf8) ? nil : before.title,
+                title: after.title, previousPriority: changesPriority ? before.priority : nil, priority: changesPriority ? after.priority : nil)
+        }
         if case .tag(let record)? = evidence {
             let value = record.output
             let before: String?

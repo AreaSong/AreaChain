@@ -7,6 +7,8 @@ import TaskStoreCoding
 enum BusinessEffectEvidence {
     case collection(CollectionRequestRecord)
     case task(TaskRequestRecord)
+    case taskDefinition(TaskDefinitionRequestRecord)
+    case recurringDefinition(TaskDefinitionContent)
     case record(RecordRequestRecord)
     case tag(TagRequestRecord)
 }
@@ -96,15 +98,42 @@ struct BusinessEffectProofs {
             }
             return .record(row)
         }
+        if source.kind == .taskDefinitionEdit {
+            return try .taskDefinition(readDefinition(fact, request: request, in: db, scope: scope))
+        }
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
-        if source.kind == .tag {
+        return try readDefinitionSources(fact, request: request, in: db, scope: scope)
+    }
+
+    private func readDefinitionSources(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)
+        throws -> BusinessEffectEvidence? {
+        if fact.kind == .tag {
             guard let record = try TagRequestRecord.read(request, in: db, scope: scope), record.commit == fact.commit else {
                 throw TaskPersistenceError.corruptRecord
             }
             return .tag(record)
         }
+        if fact.kind == .taskRecurrence {
+            guard let row = try TaskRecurrenceRows.request(request, in: db) else { throw TaskPersistenceError.corruptRecord }
+            let created = try TaskRecurrenceRows.creation(row, in: db, scope: scope)
+            return try .recurringDefinition(.init(definition: created.output.definition, document: created.output.document))
+        }
         return nil
+    }
+
+    private func readDefinition(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope) throws
+        -> TaskDefinitionRequestRecord {
+        guard let record = try TaskDefinitionRequestRecord.read(request, in: db, scope: scope), record.commit == fact.commit,
+              fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
+        if record.request.edit.restoring != nil {
+            guard case .taskDefinition? = fact.command?.candidate.current else { throw TaskPersistenceError.corruptRecord }
+        } else {
+            guard fact.kind == .taskDefinitionEdit, fact.command == nil, fact.object == nil, fact.revision == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        }
+        return record
     }
 
     private func validatePrimitive(_ fact: BusinessEffectRecord, in db: Database) throws {

@@ -40,14 +40,18 @@ enum CoreObjectOperation: String, CaseIterable {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .diary, recordsUndo: false)
     }
     func invokeClose() -> CoreCommandResult {
-        guard let workspace, operation == .close, workspace.hasPreview || workspace.canReturnFromTagSearch || workspace.ocr?.phase == .reading ||
-                workspace.ocr?.completedReadOperation != nil else {
+        guard let workspace, operation == .close, workspace.hasPreview || workspace.canReturnFromTagSearch ||
+                workspace.definitionSearchReturn != nil || workspace.ocr?.phase == .reading || workspace.ocr?.completedReadOperation != nil else {
             return .init(success: false, messageKey: "core.tasks.invalid")
         }
         let fromSearch = workspace.previewSearchQuery != nil
+        let definitionQuery = workspace.definitionSearchReturn?.query
         workspace.dismissPreview()
+        if definitionQuery != nil { workspace.savedDefinitionSearchReturn = nil }
         workspace.tags?.searchReturn = nil
-        if fromSearch { workspace.search?.revealResults() }
+        if let definitionQuery {
+            workspace.search?.search(definitionQuery.text, localeIdentifier: definitionQuery.localeIdentifier, immediately: true)
+        } else if fromSearch { workspace.search?.revealResults() }
         return .init(success: true, messageKey: "core.tasks.ready")
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {

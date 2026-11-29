@@ -39,7 +39,21 @@ extension CoreTaskSession {
                 }
                 guard key == "target" else { throw CoreTaskFailure.invalidInput }
                 if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
-                    input.target = try documentDraftTarget(word).baseline.occurrence.reference
+                    let draft = try documentDraftTarget(word)
+                    if draft.baseline.definition.kind == .repeating || definitionEditing == draft.object {
+                        input.definitionDraft = draft.object
+                    } else {
+                        let executions = editDrafts.filter { $0.value.shared === draft }.keys
+                        if let editing, executions.contains(editing) { input.target = editing }
+                        else if executions.count == 1 { input.target = executions.first }
+                        else { throw CoreTaskFailure.invalidInput }
+                    }
+                    continue
+                }
+                if let operation = CoreTaskOperation(rawValue: step.registration.contract.id),
+                   [.open, .edit, .priority].contains(operation),
+                   let definition = try sharedCommandTarget(word, allowsOccurrence: operation != .open) {
+                    input.definitionContent = definition
                     continue
                 }
                 if [CoreTaskOperation.complete, .schedule, .fixRepeat].contains(where: { $0.rawValue == step.registration.contract.id }),
@@ -58,18 +72,39 @@ extension CoreTaskSession {
         return input
     }
 
-    func documentDraftTarget(_ word: CommandWord) throws -> CoreTaskEditDraft {
+    func documentDraftTarget(_ word: CommandWord) throws -> CoreTaskSharedDraft {
+        guard documentEditingAvailable else { throw CoreTaskFailure.invalidInput }
         let selection = try CommandTargetResolver.classify(word, in: .init(library: library))
-        let matches: [CoreTaskEditDraft]
+        let matches: [CoreTaskSharedDraft]
         switch selection {
-        case .current: matches = activeEditDraft.map { [$0] } ?? []
+        case .current: matches = activeSharedDraft.map { [$0] } ?? []
         case .selected: throw CoreTaskFailure.invalidInput
-        case .lookup(.occurrence(let ref)): matches = editDrafts[ref].map { [$0] } ?? []
-        case .lookup(.definition(let ref)): matches = editDrafts.values.filter { $0.baseline.definition.reference.object == ref }
-        case .lookup(.name(let title)): matches = editDrafts.values.filter { $0.title == title || $0.baseline.definition.title == title }
+        case .lookup(.occurrence(let ref)): matches = editDrafts[ref].map { [$0.shared] } ?? []
+        case .lookup(.definition(let ref)): matches = editableSharedDrafts[ref].map { [$0] } ?? []
+        case .lookup(.name(let title)):
+            matches = editableSharedDrafts.values.filter { $0.title == title || $0.baseline.definition.title == title }
         }
         guard matches.count == 1, let draft = matches.first else { throw CoreTaskFailure.invalidInput }
         return draft
+    }
+
+    func sharedCommandTarget(_ word: CommandWord, allowsOccurrence: Bool) throws -> TaskDefinitionContent? {
+        guard definitions.isAvailable else { return nil }
+        switch try CommandTargetResolver.classify(word, in: .init(library: library)) {
+        case .current:
+            if let object = definitionEditing ?? activeEditDraft.flatMap({ $0.baseline.definition.kind == .repeating ? $0.shared.object : nil }) {
+                return try definitions.read(.definition(object), library: library)
+            }
+            return nil
+        case .selected: return nil
+        case .lookup(.occurrence(let reference)):
+            guard allowsOccurrence else { return nil }
+            let content = try definitions.read(.occurrence(reference), library: library)
+            return content.definition.kind == .repeating ? content : nil
+        case .lookup(let lookup):
+            let content = try definitions.read(lookup, library: library)
+            return content.definition.kind == .repeating ? content : nil
+        }
     }
 
     private func currentTargetContext() -> CommandTargetContext {

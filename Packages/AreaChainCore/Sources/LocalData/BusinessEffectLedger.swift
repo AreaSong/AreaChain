@@ -11,7 +11,7 @@ enum BusinessEffectLedger {
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
             object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
             expected_occurrence_revision TEXT, expected_content TEXT, content_revision TEXT,
-            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN ('taskPriority','taskReminders','taskSchedule')),
+            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN ('taskPriority','taskReminders','taskSchedule','taskDefinition')),
             UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """
@@ -72,6 +72,17 @@ enum BusinessEffectLedger {
         return .record
     }
 
+    static func recordTaskDefinition(_ record: TaskDefinitionRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
+        let ref = record.request.reference
+        if record.request.edit.restoring != nil {
+            guard let command, let commit = record.commit else { throw TaskPersistenceError.corruptRecord }
+            try recordControl(command, request: ref, commit: commit, in: db)
+        } else {
+            guard command == nil else { throw TaskPersistenceError.corruptRecord }
+            try recordRequest(ref, kind: .taskDefinitionEdit, commit: record.commit, in: db)
+        }
+    }
+
     private static func recordControl(_ command: BusinessHistoryCommand, request: CommitRequestRef, commit: CommitID, in db: Database) throws {
         guard command.reference == request else { throw TaskPersistenceError.corruptRecord }
         let target = command.candidate.current
@@ -80,6 +91,7 @@ enum BusinessEffectLedger {
         switch target {
         case .occurrence(let ref), .taskDescription(let ref, _): occurrence = ref; targetKind = nil
         case .recordContent, .collection: occurrence = nil; targetKind = nil
+        case .taskDefinition: occurrence = nil; targetKind = "taskDefinition"
         case .taskPriority: occurrence = nil; targetKind = "taskPriority"
         case .taskReminders(let ref): occurrence = ref; targetKind = "taskReminders"
         case .taskSchedule(let ref): occurrence = ref; targetKind = "taskSchedule"

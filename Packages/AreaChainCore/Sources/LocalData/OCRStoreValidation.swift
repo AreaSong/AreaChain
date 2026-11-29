@@ -59,7 +59,8 @@ enum OCRStoreValidation {
             for binding in value.bindings {
                 let reference = binding.request.reference
                 let kind = try LocalRequestLedger.recordedKind(reference, in: db)
-                guard try TaskCaptureRows.kind(reference, in: db) == nil, kind != .taskRecurrence, kind != .taskRecurrenceChange else {
+                guard try TaskCaptureRows.kind(reference, in: db) == nil, kind != .taskRecurrence, kind != .taskRecurrenceChange,
+                      kind != .taskDefinitionEdit else {
                     throw TaskPersistenceError.corruptRecord
                 }
             }

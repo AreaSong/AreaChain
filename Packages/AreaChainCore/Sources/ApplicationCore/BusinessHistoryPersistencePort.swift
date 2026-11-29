@@ -5,7 +5,7 @@ public enum BusinessEffectKind: String, Equatable, Sendable {
     case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
-    case tag, taskPriority, taskReminders, taskSchedule, taskRecurrence, taskRecurrenceChange
+    case tag, taskPriority, taskReminders, taskSchedule, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
 }
 
 public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
@@ -63,13 +63,14 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     case taskSchedule(OccurrenceRevisionRef)
     case taskDescription(OccurrenceRevisionRef, EditedDocumentRevisionRef)
     case taskPriority(ObjectRevisionRef)
+    case taskDefinition(EditedDocumentRevisionRef)
     case recordContent(EditedDocumentRevisionRef)
 
     public var object: ObjectRef {
         switch self {
         case .collection(let reference), .taskPriority(let reference): reference.object
         case .occurrence(let reference), .taskReminders(let reference), .taskSchedule(let reference): reference.occurrence.task
-        case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.object
+        case .taskDescription(_, let reference), .taskDefinition(let reference), .recordContent(let reference): reference.metadata.object
         }
     }
 
@@ -77,13 +78,13 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
         switch self {
         case .collection(let reference), .taskPriority(let reference): reference.revision
         case .occurrence(let reference), .taskReminders(let reference), .taskSchedule(let reference): reference.revision
-        case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.revision
+        case .taskDescription(_, let reference), .taskDefinition(let reference), .recordContent(let reference): reference.metadata.revision
         }
     }
 
     public var document: EditedDocumentRevisionRef? {
         switch self {
-        case .taskDescription(_, let value), .recordContent(let value): value
+        case .taskDescription(_, let value), .taskDefinition(let value), .recordContent(let value): value
         case .occurrence, .collection, .taskPriority, .taskReminders, .taskSchedule: nil
         }
     }
@@ -150,6 +151,7 @@ public enum BusinessHistoryOutput: Equatable, Sendable {
     case taskSchedule(TaskAggregateSnapshot)
     case taskDescription(TaskAggregateSnapshot)
     case taskPriority(TaskAggregateSnapshot)
+    case taskDefinition(TaskDefinitionContent)
     case recordContent(RecordAggregateSnapshot)
 }
 

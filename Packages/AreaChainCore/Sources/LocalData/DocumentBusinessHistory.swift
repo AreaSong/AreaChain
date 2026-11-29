@@ -40,10 +40,18 @@ struct DocumentBusinessHistory {
     private var priorities: [Int64: TaskRequestRecord] = [:]
     private var recordEdits: [Int64: RecordRequestRecord] = [:]
     private var records: [ObjectRef: RecordAggregateSnapshot] = [:]
+    private var definitions: [ObjectRef: TaskDefinitionContent] = [:]
+    private var definitionEdits: [Int64: TaskDefinitionRequestRecord] = [:]
+    private var definitionWrites: Set<ObjectRef> = []
 
     func record(_ object: ObjectRef) -> EditedDocumentRevisionRef? { records[object].map { Self.reference($0) } }
 
     mutating func observe(_ fact: BusinessEffectRecord, task: TaskRequestRecord) throws {
+        let object = task.output.definition.reference.object
+        if let known = definitions[object] {
+            guard task.baseline.map(TaskDefinitionContent.init) == known else { throw TaskPersistenceError.corruptRecord }
+        }
+        definitions[object] = .init(task.output)
         if fact.kind == .taskEdit {
             guard task.baseline != nil else { throw TaskPersistenceError.corruptRecord }
             taskEdits[fact.id] = task
@@ -64,6 +72,48 @@ struct DocumentBusinessHistory {
             let source = command.direction == .undo ? before : original.output
             lineage.linkMetadata(task.output.definition.reference, to: source.definition.reference)
         }
+    }
+
+    mutating func observeCreation(_ content: TaskDefinitionContent) throws {
+        guard definitions.updateValue(content, forKey: content.definition.reference.object) == nil else {
+            throw TaskPersistenceError.corruptRecord
+        }
+    }
+
+    mutating func observePrimitive(_ fact: BusinessEffectRecord) {
+        guard fact.request == nil, fact.occurrence == nil, let object = fact.object else { return }
+        definitions.removeValue(forKey: object)
+        definitionWrites.remove(object)
+    }
+
+    mutating func observe(_ fact: BusinessEffectRecord, definition record: TaskDefinitionRequestRecord) throws {
+        let object = record.output.definition.reference.object
+        if let known = definitions[object], record.baseline != known { throw TaskPersistenceError.corruptRecord }
+        if let command = fact.command {
+            guard let original = definitionEdits[command.candidate.source] else { throw TaskPersistenceError.corruptRecord }
+            let source = command.direction == .undo ? original.baseline : original.output
+            try lineage.link(Self.reference(record.output), to: Self.reference(source), prior: Self.reference(record.baseline))
+        } else {
+            definitionEdits[fact.id] = record
+        }
+        definitions[object] = record.output
+        definitionWrites.insert(object)
+    }
+
+    func definition(_ object: ObjectRef) -> EditedDocumentRevisionRef? { definitions[object].map { Self.reference($0) } }
+
+    func prepareDefinition(_ command: BusinessHistoryCommand, target: EditedDocumentRevisionRef) throws -> BusinessHistoryWrite {
+        guard let original = definitionEdits[command.candidate.source], let current = definitions[target.metadata.object],
+              let revision = command.newContentRevision, Self.reference(current) == target else { throw TaskPersistenceError.staleRevision }
+        let expected = command.direction == .undo ? original.output : original.baseline
+        let desired = command.direction == .undo ? original.baseline : original.output
+        guard lineage.matches(target, Self.reference(expected)), Self.sameDefinition(current.definition, expected.definition),
+              current.document.blocks == expected.document.blocks else { throw TaskPersistenceError.staleRevision }
+        let edit = TaskDefinitionEdit(expected: target.metadata, newRevision: command.newRevision,
+            title: desired.definition.title, priority: desired.definition.priority,
+            documentContext: .init(owner: current.document.owner, expectedRevision: current.document.revision, newRevision: revision),
+            documentEdits: [], restoring: desired.document)
+        return .taskDefinition(current, .init(reference: command.reference, edit: edit))
     }
 
     func priorityOccurrence(_ source: Int64) -> OccurrenceRef? { priorities[source]?.output.occurrence.reference }
@@ -156,6 +206,23 @@ struct DocumentBusinessHistory {
 
     static func reference(_ value: TaskAggregateSnapshot) -> EditedDocumentRevisionRef {
         .init(metadata: value.definition.reference, content: value.document.version)
+    }
+
+    static func reference(_ value: TaskDefinitionContent) -> EditedDocumentRevisionRef {
+        .init(metadata: value.definition.reference, content: value.document.version)
+    }
+
+    func validateDefinitions(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
+        for object in definitionWrites {
+            try cancellation?.check()
+            let keys: StatementArguments = [scope.library.rawValue.uuidString, object.object.rawValue.uuidString]
+            guard let expected = definitions[object], let row = try Row.fetchOne(db, sql: """
+                SELECT t.payload AS definition,d.payload AS document FROM tasks t JOIN documents d ON d.library=t.library AND d.object=t.object
+                WHERE t.library=? AND t.object=?
+                """, arguments: keys),
+                try TaskDefinitionContent(definition: TaskSnapshotCoding.definition(from: row["definition"]),
+                    document: TaskSnapshotCoding.document(from: row["document"])) == expected else { throw TaskPersistenceError.corruptRecord }
+        }
     }
 
     static func reference(_ value: RecordAggregateSnapshot) -> EditedDocumentRevisionRef {

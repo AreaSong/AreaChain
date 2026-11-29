@@ -12,6 +12,7 @@ enum BusinessHistoryWrite {
     case taskSchedule(TaskAggregateSnapshot, LocalTaskRequest)
     case taskDescription(TaskAggregateSnapshot, LocalTaskRequest)
     case taskPriority(TaskAggregateSnapshot, LocalTaskRequest)
+    case taskDefinition(TaskDefinitionContent, TaskDefinitionRequest)
     case recordContent(RecordAggregateSnapshot, LocalRecordRequest)
 }
 
@@ -45,6 +46,7 @@ struct BusinessHistoryProjection {
     func validateOccurrences(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
         try tasks.validate(db, scope: scope, cancellation: cancellation)
         try editorial.validateRecords(db, scope: scope, cancellation: cancellation)
+        try editorial.validateDefinitions(db, scope: scope, cancellation: cancellation)
     }
 
     func appendable(_ command: BusinessHistoryCommand) throws -> BusinessHistoryWrite {
@@ -69,6 +71,7 @@ struct BusinessHistoryProjection {
                 throw TaskPersistenceError.staleRevision
             }
             return try editorial.preparePriority(command, target: reference, actual: actual)
+        case .taskDefinition(let reference): return try editorial.prepareDefinition(command, target: reference)
         case .recordContent(let reference): return try editorial.prepareRecord(command, target: reference)
         case .collection: break
         }
@@ -111,9 +114,15 @@ struct BusinessHistoryProjection {
         case .task(let value):
             try editorial.observe(fact, task: value)
             try tasks.observe(fact, task: value)
+        case .taskDefinition(let value):
+            try editorial.observe(fact, definition: value)
+            try tasks.updateSharedContent(from: value.baseline, to: value.output)
+        case .recurringDefinition(let value): try editorial.observeCreation(value)
         case .record(let value): try editorial.observe(fact, record: value)
         case .tag: break
-        case nil: tasks.observePrimitive(fact)
+        case nil:
+            tasks.observePrimitive(fact)
+            editorial.observePrimitive(fact)
         }
         events.append(event)
     }
@@ -133,6 +142,8 @@ struct BusinessHistoryProjection {
         case (.taskPriority(let current, let expected), .task(let value)):
             guard value.request == expected, value.baseline == current, value.output.occurrence == current.occurrence,
                   value.output.document == current.document else { throw TaskPersistenceError.corruptRecord }
+        case (.taskDefinition(let current, let expected), .taskDefinition(let value)):
+            guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
         case (.recordContent(let current, let expected), .record(let value)):
             guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
         default: throw TaskPersistenceError.corruptRecord
@@ -158,6 +169,8 @@ struct BusinessHistoryProjection {
             target = .taskDescription(current, DocumentBusinessHistory.reference(actual))
         } else if top.kind == .taskPriority, let occurrence = editorial.priorityOccurrence(top.id), let actual = tasks.head(occurrence) {
             target = .taskPriority(actual.definition.reference)
+        } else if top.kind == .taskDefinitionEdit, let object = top.object, let current = editorial.definition(object) {
+            target = .taskDefinition(current)
         } else if top.kind == .recordEdit, let object = top.object, let current = editorial.record(object) { target = .recordContent(current) }
         else { return .blocked(top) }
         return .ready(.init(head: events.last?.id ?? 0, source: top.id, current: target))

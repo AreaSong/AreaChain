@@ -186,6 +186,10 @@ final class CoreBusinessHistorySession {
         case (.taskSchedule(let target), .taskSchedule(let task)):
             return matchesTimingChange(value, target: target, task: task, fields: (\.previousSchedule, \.schedule),
                                        actual: task.occurrence.timing.schedule)
+        case (.taskDefinition(let target), .taskDefinition(let content)):
+            return event.occurrence == nil && event.title?.utf8.elementsEqual(content.definition.title.utf8) == true &&
+                (event.priority.map { $0 == content.definition.priority } ?? true) &&
+                matchesDocument(.init(metadata: content.definition.reference, content: content.document.version), target: target, request: request)
         case (.recordContent(let target), .recordContent(let record)):
             return event.occurrence == nil && record.metadata.protection == .ordinary && RecordMetadata.literalTitleEqual(event.title, record.metadata.title) &&
                 record.metadata.reference.revision == request.newRevision &&
@@ -224,6 +228,7 @@ final class CoreBusinessHistorySession {
              .taskDescription(let reference, _):
             return workspace.tasks.allowsHistoryChange(reference.occurrence)
         case .taskPriority(let reference): return workspace.tasks.allowsPriorityHistory(reference.object)
+        case .taskDefinition(let reference): return workspace.tasks.allowsPriorityHistory(reference.metadata.object)
         case .recordContent(let reference): return workspace.records.allowsHistoryChange(reference.metadata.object)
         }
     }
@@ -235,6 +240,7 @@ final class CoreBusinessHistorySession {
              .taskDescription(let reference, _):
             return workspace?.tasks.refreshAfterHistory(reference.occurrence) ?? false
         case .taskPriority: return occurrence.map { workspace?.tasks.refreshAfterHistory($0, allExecutionDrafts: true) ?? false } ?? false
+        case .taskDefinition(let reference): return workspace?.tasks.refreshAfterDefinitionChange(reference.metadata.object) ?? false
         case .recordContent(let reference): return workspace?.records.refreshAfterHistory(reference.metadata.object) ?? false
         }
     }

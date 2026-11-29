@@ -4,11 +4,14 @@ import Domain
 import Foundation
 
 @MainActor enum CoreDocumentCommandTarget {
-    case draft(CoreDocumentEditorSession), task(TaskAggregateSnapshot), record(RecordAggregateSnapshot)
+    case draft(CoreDocumentEditorSession), task(TaskAggregateSnapshot), taskDefinition(TaskDefinitionContent), record(RecordAggregateSnapshot)
 
     init(_ input: CoreDocumentCommandInput, workspace: CoreWorkspaceSession) throws {
         if input.draft { self = .draft(try workspace.draftEditor(input.target, owner: input.owner)) }
-        else if input.owner == "task" { self = .task(try workspace.tasks.documentCommandTarget(input.target)) }
+        else if input.owner == "task" {
+            if let content = try workspace.tasks.sharedCommandTarget(input.target, allowsOccurrence: true) { self = .taskDefinition(content) }
+            else { self = .task(try workspace.tasks.documentCommandTarget(input.target)) }
+        }
         else { self = .record(try workspace.records.commandTarget(input.target)) }
     }
 
@@ -16,6 +19,7 @@ import Foundation
         switch self {
         case .draft(let editor): editor.document
         case .task(let value): value.document
+        case .taskDefinition(let value): value.document
         case .record(let value): value.document
         }
     }
@@ -45,7 +49,10 @@ import Foundation
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw CoreContentFailure.invalidTarget }
+        guard let workspace, workspace.tasks.documentEditingAvailable, workspace.registry.action(for: id) === self,
+              step.registration == registration else {
+            throw CoreContentFailure.invalidTarget
+        }
         let input = try CoreDocumentCommandInput(step)
         let buffer = workspace.tasks.commandBuffer, submitted = buffer.capture(source)
         let changesReference = kind == .insertReference || kind == .replaceReference
@@ -87,6 +94,14 @@ import Foundation
             let submission = try editor.prepareSubmission()
             let success = workspace.tasks.invoke(.edit, input: .init(fields: ["title": task.definition.title],
                 target: task.occurrence.reference, snapshot: task, documentSubmission: submission,
+                origin: .command(source: command.source, submission: command)))
+            return .init(success: success, messageKey: workspace.tasks.messageKey)
+        case .taskDefinition(let content):
+            guard let command, ![.undoDraft, .redoDraft].contains(kind) else { throw CoreContentFailure.invalidTarget }
+            let editor = CoreDocumentEditorSession(content.document)
+            try CoreDocumentOperations.apply(operation, to: editor)
+            let submission = try editor.prepareSubmission()
+            let success = workspace.tasks.invoke(.edit, input: .init(definitionContent: content, documentSubmission: submission,
                 origin: .command(source: command.source, submission: command)))
             return .init(success: success, messageKey: workspace.tasks.messageKey)
         case .record(let record):

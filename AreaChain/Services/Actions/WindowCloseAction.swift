@@ -189,8 +189,7 @@ extension CoreWorkspaceSession {
         if !buffer.text.isEmpty {
             guard case .core(let source, let command) = submission, source === buffer, buffer.matches(command) else { return true }
         }
-        if tasks.hasPendingWrite || !tasks.createTitle.isEmpty || !tasks.createBody.isEmpty ||
-            tasks.editDrafts.values.contains(where: { $0.isDirty || $0.reminderDraft.isDirty || $0.document.pending != nil }) || records.hasPendingRequests ||
+        if tasks.hasPendingWrite || tasks.hasUnsubmittedDraft || records.hasPendingRequests ||
             records.creator.isDirty || records.drafts.values.contains(where: \.isDirty) { return true }
         if tableImport.work != nil || pipeline.requiresSettlement || businessHistory?.isBusy == true || collections?.canClose == false ||
             tags?.canClose == false ||

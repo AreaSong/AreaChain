@@ -9,8 +9,9 @@ enum CoreTaskListScope: String, CaseIterable { case tasks, references }
 /// 原生入口的唯一事项会话；仅在确定提交结果后刷新投影，不把异常当空列表。
 @MainActor @Observable
 final class CoreTaskSession {
-    private var port: any TaskAggregatePersistencePort { didSet { documentPortGeneration = UUID() } }
+    private(set) var port: any TaskAggregatePersistencePort { didSet { documentPortGeneration = UUID() } }
     private(set) var documentPortGeneration = UUID()
+    private(set) var documentEditingAvailable = true
     private var reconnect: (() throws -> any TaskAggregatePersistencePort)?
     let library: LibraryID
     private(set) var items: [TaskAggregateSnapshot] = []
@@ -22,14 +23,16 @@ final class CoreTaskSession {
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     let recurrence: CoreTaskRecurrenceSession
-    var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending }
+    let definitions: CoreTaskDefinitionsSession
+    var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending || definitions.hasPending }
     var hasStandalonePendingWrite: Bool { hasPendingWrite && pipelineRequest == nil }
     private var pendingOrigin: CoreTaskDraftOrigin?
     private var pendingCommand: CoreCommandSubmission?
     private var pendingOccurrenceEffect: OccurrenceMutation?
-    private var pipelineRequest: CommitRequestRef?
+    private(set) var pipelineRequest: CommitRequestRef?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
     private(set) var editing: OccurrenceRef? { didSet { if editing != oldValue { editorSelectionGeneration = UUID() } } }
+    private(set) var definitionEditing: ObjectRef? { didSet { if definitionEditing != oldValue { editorSelectionGeneration = UUID() } } }
     private(set) var editorSelectionGeneration = UUID()
     private var feedback = (key: "core.tasks.ready", arguments: [String](), fromCommand: false)
     private(set) var messageKey: String {
@@ -55,6 +58,7 @@ final class CoreTaskSession {
         registry = ActionRegistry(historyStore: appHistory ?? .inMemory(), registerBuiltins: false)
         taskParents = .init(port: taskParentPort ?? (port as? any TaskParentPersistencePort))
         recurrence = .init(library: library, port: port)
+        definitions = .init(port)
         registry.register(StandardActionCatalog.coreTaskActions(session: self))
     }
 
@@ -64,6 +68,12 @@ final class CoreTaskSession {
     }
 
     var activeEditDraft: CoreTaskEditDraft? { editing.flatMap { editDrafts[$0] } }
+    var activeSharedDraft: CoreTaskSharedDraft? { definitionEditing.flatMap { definitions.drafts[$0] } ?? activeEditDraft?.shared }
+
+    func retireDocumentEditing() {
+        documentEditingAvailable = false
+        documentPortGeneration = UUID()
+    }
 
     func installReconnect(_ reconnect: @escaping () throws -> any TaskAggregatePersistencePort) { self.reconnect = reconnect }
     func reportFeedback(_ key: String) { messageKey = key }
@@ -94,20 +104,42 @@ final class CoreTaskSession {
 
     func beginEditing(_ item: TaskAggregateSnapshot) {
         let reference = item.occurrence.reference
+        let shared = definitions.draft(item.sharedDefinitionContent)
         if let draft = editDrafts[reference] {
             if !draft.isDirty, draft.document.pending == nil, draft.baseline != item {
-                editDrafts[reference] = CoreTaskEditDraft(item, reminderDraft: draft.reminderDraft)
+                editDrafts[reference] = CoreTaskEditDraft(item, reminderDraft: draft.reminderDraft, shared: shared)
             }
-        } else { editDrafts[reference] = CoreTaskEditDraft(item) }
+        } else { editDrafts[reference] = CoreTaskEditDraft(item, shared: shared) }
+        definitionEditing = nil
         editing = reference
         taskParents.refresh(reference.task, session: self)
     }
 
+    func beginDefinitionEditing(_ content: TaskDefinitionContent) {
+        _ = definitions.draft(content)
+        editing = nil
+        definitionEditing = content.definition.reference.object
+        taskParents.clear()
+    }
+
+    func discardDefinitionDraft(_ object: ObjectRef) {
+        definitions.drafts[object]?.discardContent()
+        if definitionEditing == object { definitionEditing = nil }
+    }
+
     func cancelEditing() {
+        guard !definitions.hasPending else { messageKey = "core.tasks.uncertain"; return }
+        if let definitionEditing {
+            discardDefinitionDraft(definitionEditing)
+            return
+        }
         if pendingOrigin?.ownsDraft(editing) == true {
             messageKey = "core.tasks.uncertain"; return
         }
-        if let editing { editDrafts.removeValue(forKey: editing) }
+        if let editing {
+            discardDefinitionDraft(editing.task)
+            editDrafts.removeValue(forKey: editing)
+        }
         editing = nil
         taskParents.clear()
     }
@@ -182,21 +214,19 @@ final class CoreTaskSession {
 
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
-        case .open:
-            guard let item = input.snapshot else { throw CoreTaskFailure.invalidInput }
-            let current: TaskAggregateSnapshot
-            if case .command = input.origin { current = item }
-            else { current = try readTarget(.occurrence(item.occurrence.reference)) }
-            guard input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true else { throw CoreTaskFailure.invalidInput }
-            beginEditing(current); revealTasks?()
+        case .open: try openTaskEditor(input)
         case .draftSave:
-            guard let ref = input.target, let draft = editDrafts[ref] else { throw CoreTaskFailure.invalidInput }
-            let command: CoreCommandSubmission?
-            if case .command(_, let submitted) = input.origin { command = submitted } else { command = nil }
-            guard save(draft, command: command) else { throw CoreTaskFailure.reportedFailure }
+            try saveTaskEditor(input)
+            if input.definitionDraft != nil { return }
         case .draftDiscard:
+            guard documentEditingAvailable, !definitions.hasPending else { throw CoreTaskFailure.unresolvedRequest }
+            if let object = input.definitionDraft {
+                guard !hasPendingWrite, editableSharedDrafts[object] != nil else { throw CoreTaskFailure.invalidInput }
+                discardDefinitionDraft(object); break
+            }
             guard let ref = input.target, editDrafts[ref] != nil else { throw CoreTaskFailure.invalidInput }
             if pendingOrigin?.ownsDraft(ref) == true { throw CoreTaskFailure.unresolvedRequest }
+            discardDefinitionDraft(ref.task)
             editDrafts.removeValue(forKey: ref)
             if editing == ref {
                 editing = nil
@@ -212,7 +242,7 @@ final class CoreTaskSession {
         case .refresh: try refresh(scope: input.listScope)
         case .more: try loadMore(scope: input.listScope)
         case .reconnect:
-            guard pipelineRequest == nil, !recurrence.hasPending, !hasPendingReminder, blocksReconnect?() != true else {
+            guard pipelineRequest == nil, !recurrence.hasPending, !definitions.hasPending, !hasPendingReminder, blocksReconnect?() != true else {
                 throw CorePipelineFailure.sessionChanged
             }
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
@@ -220,14 +250,17 @@ final class CoreTaskSession {
             try taskParents.replacePort(from: replacement)
             port = replacement
             recurrence.replace(replacement)
+            definitions.replace(replacement)
             registry.register(StandardActionCatalog.coreTaskActions(session: self))
             try refresh()
         case .resolve:
             guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
-            if recurrence.hasPending { try recurrence.recover(retry: false, session: self) }
+            if definitions.hasPending { try definitions.recover(retry: false, session: self) }
+            else if recurrence.hasPending { try recurrence.recover(retry: false, session: self) }
             else if taskParents.pending != nil { try taskParents.resolve(session: self) } else { try resolve() }
         case .retry:
             guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
+            if definitions.hasPending { try definitions.recover(retry: true, session: self); finishCommand(input.origin); return }
             if recurrence.hasPending { try recurrence.recover(retry: true, session: self); finishCommand(input.origin); return }
             if taskParents.pending != nil {
                 try taskParents.retry(session: self); finishCommand(input.origin); return
@@ -253,6 +286,10 @@ final class CoreTaskSession {
 
     private func executeWrite(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+        if input.definitionContent != nil {
+            guard operation == .edit || operation == .priority else { throw CoreTaskFailure.invalidInput }
+            try definitions.write(input, session: self); return
+        }
         if operation == .create, input.fields["repeat"] != nil { try recurrence.create(input, session: self); return }
         if let selected = input.recurrenceTarget, selected != recurrence.selection(selected.reference) {
             throw TaskPlanDayQueryError.staleCursor
@@ -267,16 +304,13 @@ final class CoreTaskSession {
         } else if item == nil, input.recurrenceTarget == nil, let reference = input.target {
             item = try readTarget(.occurrence(reference))
         }
-        if blocksDirtyDraft(operation, input: input), let item,
-           editDrafts.values.contains(where: {
-               $0.baseline.definition.reference.object == item.definition.reference.object && ($0.isDirty || $0.document.pending != nil)
-           }) {
+        if blocksDirtyDraft(operation, input: input), let item, definitions.hasDirtyDraft(item.definition.reference.object) {
             throw CoreContentFailure.dirtyDraft
         }
         _ = try write(operation, input: input, item: item)
     }
 
-    private func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
+    func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
                        completion: CoreTaskPipelineCompletion? = nil) throws -> CoreTaskWriteConfirmation {
         let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item, library: library,
             document: input.documentSubmission, completion: completion, reminders: input.reminders, recurrence: input.recurrenceTarget)
@@ -292,38 +326,6 @@ final class CoreTaskSession {
         pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
         pipelineRequest = completion?.request
         return try accept(port.commit(request))
-    }
-
-    func completePipelineMatch(_ hit: ContentSearchHit, context: CorePipelineContext) throws -> CoreTaskWriteConfirmation {
-        guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
-        guard hit.kind == .task, hit.object.object.library == library, let document = hit.documentVersion else {
-            throw CorePipelineFailure.staleMatch
-        }
-        let item: TaskAggregateSnapshot
-        do { item = try readTarget(.definition(hit.object.object)) }
-        catch is TaskTargetLookupError { throw CorePipelineFailure.staleMatch }
-        guard item.definition.reference == hit.object, item.document.version == document else { throw CorePipelineFailure.staleMatch }
-        try Task.checkCancellation()
-        let completion = CoreTaskPipelineCompletion(request: .init(library: library, invocation: context.id, request: .fresh()),
-            time: context.time, target: .init(definition: hit.object.revision, document: document.contentRevision))
-        do { return try write(.complete, input: .init(target: item.occurrence.reference), item: item, completion: completion) }
-        catch {
-            if pipelineRequest == completion.request { throw CorePipelineFailure.unknown(completion.request) }
-            throw error
-        }
-    }
-
-    func resumePipelineWrite(_ reference: CommitRequestRef, retry: Bool) throws -> CoreTaskWriteConfirmation? {
-        guard pipelineRequest == reference, let request = pendingRequest, request.reference == reference else {
-            throw CorePipelineFailure.unknown(reference)
-        }
-        do {
-            if let outcome = try port.resolve(reference) { return try accept(outcome, recovering: true) }
-            return retry ? try accept(port.commit(request), recovering: true) : nil
-        } catch {
-            if pipelineRequest == reference { throw CorePipelineFailure.unknown(reference) }
-            throw error
-        }
     }
 
     private func blocksDirtyDraft(_ operation: CoreTaskOperation, input: CoreTaskActionInput) -> Bool {
@@ -349,6 +351,7 @@ final class CoreTaskSession {
     }
 
     func refresh(scope: CoreTaskListScope = .tasks) throws {
+        if scope == .references, definitions.isAvailable { try definitions.load(more: false, library: library) }
         if scope == .tasks, let current = recurrence.range { try recurrence.list(current.query) }
         else if scope == .tasks, let query = planDayQuery { try setPlanDayList(query) }
         else { try refreshAll() }
@@ -370,20 +373,8 @@ final class CoreTaskSession {
         planDayList = (query, page.items, page.next)
     }
 
-    func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil,
-                        durablePipelineCommand: CoreCommandSubmission? = nil) -> Bool {
-        guard !hasPendingWrite else { messageKey = "core.tasks.uncertain"; return false }
-        let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let submittingClose = libraryCloseCommand.map { commandBuffer.matches($0) && OrdinaryLibraryOperation.isCloseCommand($0.source) } == true
-        guard createTitle.isEmpty, createBody.isEmpty, !editDrafts.values.contains(where: { $0.isDirty || $0.reminderDraft.isDirty }),
-              !command.hasPrefix("/") || command == "/" || submittingClose || durablePipelineCommand.map(commandBuffer.matches) == true ||
-                durableImageCommand?.matches(commandBuffer, library: library) == true else {
-            messageKey = "core.tasks.unsaved"; return false
-        }
-        return true
-    }
-
     private func loadMore(scope: CoreTaskListScope) throws {
+        if scope == .references, definitions.isAvailable { try definitions.load(more: true, library: library); return }
         if scope == .tasks, recurrence.range != nil { try recurrence.more(); reportListRefresh(); return }
         if scope == .tasks, let current = planDayList {
             guard let after = current.next else { return }
@@ -405,7 +396,7 @@ final class CoreTaskSession {
         try accept(result, recovering: true)
     }
 
-    @discardableResult private func accept(_ outcome: CommitOutcome<TaskAggregateSnapshot>, recovering: Bool = false) throws -> CoreTaskWriteConfirmation {
+    @discardableResult func accept(_ outcome: CommitOutcome<TaskAggregateSnapshot>, recovering: Bool = false) throws -> CoreTaskWriteConfirmation {
         let output: TaskAggregateSnapshot
         let reference: CommitRequestRef
         let changed: Bool
@@ -482,8 +473,9 @@ final class CoreTaskSession {
 
     func synchronizeCleanDraft(_ output: TaskAggregateSnapshot) {
         let reference = output.occurrence.reference
+        definitions.drafts[reference.task]?.refresh(output.sharedDefinitionContent)
         if let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != output {
-            editDrafts[reference] = CoreTaskEditDraft(output, reminderDraft: draft.reminderDraft)
+            editDrafts[reference] = CoreTaskEditDraft(output, reminderDraft: draft.reminderDraft, shared: draft.shared)
         }
     }
 

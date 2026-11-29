@@ -6,6 +6,7 @@ public struct TaskAggregateSnapshot: Equatable, Sendable {
     public let definition: TaskDefinition
     public let occurrence: TaskOccurrence
     public let document: ContentDocument
+    public var sharedDefinitionContent: TaskDefinitionContent { .init(self) }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.definition == rhs.definition && lhs.definition.title.utf8.elementsEqual(rhs.definition.title.utf8) &&

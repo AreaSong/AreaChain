@@ -28,8 +28,9 @@ struct CoreTaskRecurrenceNativeTests {
         await host.session.work?.value
         let workspace = try #require(host.session.workspace)
         let create = language == "en" ? "/task create" : "/事项 新建"
-        try await enter(create + " Native --repeat weekly --repeat-weekdays mon,wed,fri --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day",
-                        in: window, locale: prefs.resolvedLocale)
+        let rule = " --repeat weekly --repeat-weekdays mon,wed,fri --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day"
+        try await enter(create + " Native --body Needle" + rule, in: window, locale: prefs.resolvedLocale)
+        try await editSharedContent(in: workspace, window: window, locale: prefs.resolvedLocale)
         let list = language == "en" ? "/task list" : "/事项 列表"
         try await enter(list + " --plan-from 2026-03-02 --plan-through 2026-03-06 --zone UTC", in: window, locale: prefs.resolvedLocale)
         try await SystemPageHost.settle(window)
@@ -46,6 +47,35 @@ struct CoreTaskRecurrenceNativeTests {
             return false
         }.count == 1)
         try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host.session))
+    }
+
+    private func editSharedContent(in workspace: CoreWorkspaceSession, window: NSWindow, locale: Locale) async throws {
+        let search = try #require(workspace.search)
+        try await enter("/search query Needle", in: window, locale: locale)
+        await search.pendingOperation?.value
+        let object = try #require(search.items.first?.object.object)
+        try await enter("/search open id:\(object.library.rawValue.uuidString)/\(object.object.rawValue.uuidString)", in: window, locale: locale)
+        await search.pendingOperation?.value
+        try await SystemPageHost.settle(window)
+        let title = L10n.string("core.task.definition.edit", locale: locale)
+        let edit = try #require(SettingsButtonTestSupport.buttons(in: window).first {
+            SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == "core.task.definition.edit"
+                || SettingsButtonTestSupport.value($0, "accessibilityLabel") as? String == title
+                || SettingsButtonTestSupport.value($0, "accessibilityTitle") as? String == title
+        })
+        try await SettingsButtonTestSupport.reveal(edit, in: window)
+        try await SettingsButtonTestSupport.click(edit, in: window)
+        try await SystemPageHost.settle(window)
+        let draft = try #require(workspace.tasks.activeSharedDraft)
+        #expect(workspace.tasks.activeEditDraft == nil && draft.object == object)
+        let input = try #require(SettingsButtonTestSupport.elements(window.contentView).compactMap { $0 as? DaybookAppKitTextField }
+            .first { $0.stringValue == "Native" })
+        try #require(window.makeFirstResponder(input))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText("Edited shared", replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        try await SettingsButtonTestSupport.key(36, in: window)
+        let saved = try workspace.tasks.definitions.read(.definition(object), library: workspace.library)
+        #expect(saved.definition.title == "Edited shared" && !draft.isDirty)
     }
 
     private func completeButton(in window: NSWindow, locale: Locale) async throws -> NSObject {

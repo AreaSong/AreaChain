@@ -43,17 +43,29 @@ extension CoreWorkspaceSession {
             try openTaggedCollection(tag, member: verified, run: run, command: command)
             return .init(success: true, messageKey: "collections.processing")
         }
-        try openTaggedObject(verified)
+        try openTaggedObject(verified, tag: tag)
         rememberTagReturn(tag.reference.object, member: member, id: run)
         acknowledgeTagNavigation(command)
         return .init(success: true, messageKey: "core.tags.ready")
     }
 
-    private func openTaggedObject(_ value: TagMember) throws {
+    private func openTaggedObject(_ value: TagMember, tag: LibraryTag) throws {
         let member = value.relationship.member
         switch member.kind {
         case .task:
             do {
+                if tasks.definitions.isAvailable {
+                    let content = try tasks.definitions.read(.definition(member.object), library: library)
+                    guard content.definition.reference == value.object else { throw LibraryTagError.staleRevision }
+                    if content.definition.kind == .repeating {
+                        guard try tags?.port.readTaggedMember(tag.reference, member: member) == value,
+                              tasks.invoke(.open, input: .init(expectedDefinition: value.object, definitionContent: content)) else {
+                            throw LibraryTagError.staleRevision
+                        }
+                        dismissPreview(); navigation.selectedTab = .allItems
+                        return
+                    }
+                }
                 let item = try tasks.readTarget(.definition(member.object))
                 guard item.definition.reference == value.object,
                       tasks.invoke(.open, input: .init(snapshot: item, expectedDefinition: value.object)) else {

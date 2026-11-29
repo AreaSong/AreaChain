@@ -80,15 +80,17 @@ struct OccurrenceBusinessHistory {
         switch task.request.mutation {
         case .edit, .descriptionHistory, .priority, .priorityHistory:
             guard let before = task.baseline else { throw TaskPersistenceError.corruptRecord }
-            for (key, prior) in heads where key.task == reference.task {
-                guard prior.definition.reference == before.definition.reference,
-                      DocumentBusinessHistory.sameDefinition(prior.definition, before.definition),
-                      prior.document == before.document else { throw TaskPersistenceError.corruptRecord }
-                heads[key] = try TaskAggregateSnapshot(definition: task.output.definition, occurrence: prior.occurrence, document: task.output.document)
-            }
+            try updateSharedContent(from: .init(before), to: .init(task.output))
         default: break
         }
         heads[reference] = task.output
+    }
+
+    mutating func updateSharedContent(from baseline: TaskDefinitionContent, to output: TaskDefinitionContent) throws {
+        for (key, prior) in heads where key.task == output.definition.reference.object {
+            guard TaskDefinitionContent(prior) == baseline else { throw TaskPersistenceError.corruptRecord }
+            heads[key] = try TaskAggregateSnapshot(definition: output.definition, occurrence: prior.occurrence, document: output.document)
+        }
     }
 
     mutating func observePrimitive(_ fact: BusinessEffectRecord) {

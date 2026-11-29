@@ -3,10 +3,34 @@ import CoreContracts
 import Domain
 import Foundation
 
-struct CoreReferencePickerState {
+struct CoreReferencePickerState: Identifiable {
+    let id = UUID()
     let editorID: UUID
     let replacing: BodyBlockID?
     var tableImport: CoreTableImportContext?
+}
+
+@MainActor struct CoreReferencePickerTicket {
+    private let picker: UUID
+    private let generation: UUID
+    private let storage: UUID
+    private let selection: UUID
+    private let tab: UUID
+
+    init?(_ workspace: CoreWorkspaceSession) {
+        guard let current = workspace.referencePicker, let editor = workspace.editor(current.editorID) else { return nil }
+        let task = editor.document.owner.kind == .taskDescription
+        picker = current.id; generation = editor.editGeneration
+        storage = task ? workspace.tasks.documentPortGeneration : workspace.records.documentPortGeneration
+        selection = task ? workspace.tasks.editorSelectionGeneration : workspace.records.editorSelectionGeneration
+        tab = workspace.navigation.tabGeneration
+    }
+
+    func matches(_ workspace: CoreWorkspaceSession) -> Bool {
+        guard let current = Self(workspace) else { return false }
+        return picker == current.picker && generation == current.generation && storage == current.storage &&
+            selection == current.selection && tab == current.tab
+    }
 }
 
 @MainActor struct CoreTableImportContext {
@@ -53,8 +77,9 @@ struct CoreReferencePickerState {
         switch target {
         case .draft(let editor): editors = workspace.owns(editor) ? [editor] : []
         case .task(let value):
-            editors = workspace.tasks.editDrafts.values.filter { $0.baseline.definition.reference.object == value.definition.reference.object }
-                .map(\.document)
+            editors = workspace.tasks.definitions.drafts[value.definition.reference.object].map { [$0.document] } ?? []
+        case .taskDefinition(let value):
+            editors = workspace.tasks.definitions.drafts[value.definition.reference.object].map { [$0.document] } ?? []
         case .record(let value): editors = workspace.records.drafts[value.metadata.reference.object].map { [$0.document] } ?? []
         }
         return Dictionary(uniqueKeysWithValues: editors.map { ($0.id, $0.editGeneration) })
@@ -99,9 +124,9 @@ struct CoreReferencePickerState {
         case .draft(let editor): return !workspace.owns(editor)
         case .record(let value): return workspace.records.isDirty(value.metadata.reference.object)
         case .task(let value):
-            return workspace.tasks.hasPendingWrite || workspace.tasks.editDrafts.values.contains {
-                $0.baseline.definition.reference.object == value.definition.reference.object && ($0.isDirty || $0.document.pending != nil)
-            }
+            return workspace.tasks.hasPendingWrite || workspace.tasks.definitions.hasDirtyDraft(value.definition.reference.object)
+        case .taskDefinition(let value):
+            return workspace.tasks.hasPendingWrite || workspace.tasks.definitions.hasDirtyDraft(value.definition.reference.object)
         }
     }
 
@@ -115,17 +140,21 @@ struct CoreReferencePickerState {
 }
 
 extension CoreWorkspaceSession {
+    func dismissReferencePicker(_ id: UUID) {
+        if referencePicker?.id == id { referencePicker = nil }
+    }
+
     func documentActions(_ editor: CoreDocumentEditorSession, save: @escaping () -> Void,
                          discard: @escaping () -> Void) -> CoreDocumentEditorActions {
         var actions = CoreDocumentEditorActions(apply: { [weak self] in self?.applyDocument($0, editor: editor) }, save: save, discard: discard,
-            insertReference: { [weak self] in self?.referencePicker = .init(editorID: editor.id, replacing: nil) },
-            changeReference: { [weak self] in self?.referencePicker = .init(editorID: editor.id, replacing: $0) },
+            insertReference: { [weak self] in self?.beginReferencePicker(editor, replacing: nil) },
+            changeReference: { [weak self] in self?.beginReferencePicker(editor, replacing: $0) },
             openReference: { [weak self] in self?.open($0.target, position: .object) },
             locate: { [weak self] in self?.open(.current(editor.document.owner.object), position: $0) },
             referenceTitle: { [weak self] in self?.cachedReferenceDisplayTitle($0.target.object) ?? "↗" })
         if resources != nil, owns(editor) {
             actions.importCSV = { [weak self] in
-                guard let self, self.owns(editor) else { return }
+                guard let self, self.canPresentReferencePicker(editor) else { return }
                 self.referencePicker = .init(editorID: editor.id, replacing: nil, tableImport: .init(.draft(editor), in: self, command: nil))
             }
         }
@@ -136,6 +165,19 @@ extension CoreWorkspaceSession {
             })
         }
         return actions
+    }
+
+    private func beginReferencePicker(_ editor: CoreDocumentEditorSession, replacing: BodyBlockID?) {
+        guard canPresentReferencePicker(editor) else { return }
+        referencePicker = .init(editorID: editor.id, replacing: replacing)
+    }
+
+    private func canPresentReferencePicker(_ editor: CoreDocumentEditorSession) -> Bool {
+        guard owns(editor) else { return false }
+        if editor.document.owner.kind == .taskDescription {
+            return navigation.selectedTab == .allItems && tasks.activeSharedDraft?.document === editor
+        }
+        return true
     }
 
     func chooseTableCSV(_ object: ObjectRef, editor: CoreDocumentEditorSession, context: CoreTableImportContext) {

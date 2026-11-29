@@ -30,8 +30,8 @@ struct CoreTaskItemsView: View {
                     Button("core.task.retry") { session.invoke(.retry) }
                 }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             }
-            if let draft = session.activeEditDraft {
-                CoreTaskEditor(session: session, draft: draft, workspace: workspace)
+            if let draft = session.activeSharedDraft {
+                CoreTaskEditor(session: session, draft: draft, execution: session.activeEditDraft, workspace: workspace)
             }
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                     CoreTaskPlanDayFilter(session: session)
@@ -171,28 +171,45 @@ private struct CoreTaskBodyInput: View {
 private struct CoreTaskEditor: View {
     @Environment(\.locale) private var locale
     @Bindable var session: CoreTaskSession
-    @Bindable var draft: CoreTaskEditDraft
+    @Bindable var draft: CoreTaskSharedDraft
+    var execution: CoreTaskEditDraft?
     var workspace: CoreWorkspaceSession?
     @State private var titleFocused = false
     @State private var bodyFocused = false
 
     var body: some View {
+        let ticket = CoreTaskSharedTicket(draft, in: session, navigation: workspace?.navigation)
         VStack(spacing: DaybookSpacing.sm) {
+            if draft.baseline.definition.kind == .repeating {
+                HStack {
+                    DaybookSectionHeader(title: "core.task.definition.shared", icon: "repeat")
+                    Spacer()
+                    if let workspace, let source = workspace.definitionSearchReturn {
+                        Button("core.task.definition.backToSearch") {
+                            if source == workspace.definitionSearchReturn { workspace.invokePreviewClose() }
+                        }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    }
+                }
+            }
             DaybookInputShell(kind: .editor, focused: titleFocused, leading: { EmptyView() }, field: {
                 DaybookTextField(text: $draft.title, placeholder: L10n.string("core.tasks.title", locale: locale),
-                    focus: $titleFocused, onSubmit: save, allowsShiftNewline: false)
+                    focus: $titleFocused, onSubmit: { save(ticket) }, allowsShiftNewline: false)
             }, trailing: { EmptyView() })
-            CoreTaskTimingRows(timing: draft.baseline.occurrence.timing, identifierPrefix: "core.task.detail", showsEmptyFields: true)
-            CoreTaskPriorityControls(session: session, draft: draft, navigation: workspace?.navigation)
-            CoreTaskReminderControls(session: session, draft: draft, navigation: workspace?.navigation)
+            if let execution {
+                CoreTaskTimingRows(timing: execution.baseline.occurrence.timing, identifierPrefix: "core.task.detail", showsEmptyFields: true)
+                CoreTaskReminderControls(session: session, draft: execution, navigation: workspace?.navigation)
+            }
+            CoreTaskPriorityControls(session: session, shared: draft, execution: execution, navigation: workspace?.navigation)
             if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }
             if let workspace { workspace.tagControls(for: draft.baseline.definition.reference.object, kind: .task) }
-            CoreDocumentEditor(editor: draft.document, actions: editorActions)
+            CoreDocumentEditor(editor: draft.document, actions: editorActions(ticket))
 
         }
     }
 
-    private var editorActions: CoreDocumentEditorActions {
+    private func editorActions(_ ticket: CoreTaskSharedTicket) -> CoreDocumentEditorActions {
+        let save = { self.save(ticket) }, discard = { self.discard(ticket) }
         if let workspace { return workspace.documentActions(draft.document, save: save, discard: discard) }
         return .init(apply: { operation in
             do { try CoreDocumentOperations.apply(operation, to: draft.document) }
@@ -200,6 +217,16 @@ private struct CoreTaskEditor: View {
         }, save: save, discard: discard, insertReference: {}, changeReference: { _ in },
             openReference: { _ in }, locate: { _ in }, referenceTitle: { _ in "↗" })
     }
-    private func save() { session.invoke(.draftSave, input: .init(target: draft.baseline.occurrence.reference)) }
-    private func discard() { session.invoke(.draftDiscard, input: .init(target: draft.baseline.occurrence.reference)) }
+    private var target: CoreTaskActionInput {
+        if let execution, draft.baseline.definition.kind == .oneTime { return .init(target: execution.baseline.occurrence.reference) }
+        return .init(definitionDraft: draft.object)
+    }
+
+    private func save(_ ticket: CoreTaskSharedTicket) {
+        if ticket.matches(in: session) { session.invoke(.draftSave, input: target) }
+    }
+
+    private func discard(_ ticket: CoreTaskSharedTicket) {
+        if ticket.matches(in: session) { session.invoke(.draftDiscard, input: target) }
+    }
 }

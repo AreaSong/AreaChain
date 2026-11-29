@@ -96,7 +96,7 @@ enum CoreTaskOperation: String, CaseIterable {
     }
 
     func invoke(_ input: CoreTaskActionInput) throws {
-        guard let session else { throw CoreTaskFailure.invalidInput }
+        guard let session, session.registry.action(for: id) === self else { throw CoreTaskFailure.invalidInput }
         try session.execute(operation, input: input)
     }
 
@@ -115,6 +115,9 @@ enum CoreTaskOperation: String, CaseIterable {
         if bound.recurrenceTarget != nil || recurrence || range || operation.requiresRecurrence {
             guard session.commandBuffer.matches(submitted), session.registry.action(for: id) === self,
                   step.registration == registration else { throw CoreTaskFailure.invalidInput }
+        }
+        if bound.definitionContent != nil || bound.definitionDraft != nil {
+            guard session.registry.action(for: id) === self, step.registration == registration else { throw CoreTaskFailure.invalidInput }
         }
         var input = bound
         input.origin = .command(source: source, submission: submitted)

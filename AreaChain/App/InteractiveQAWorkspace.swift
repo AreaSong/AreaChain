@@ -110,5 +110,6 @@ import SwiftUI
     func close() throws {
         guard workspace.prepareToClose() else { throw CoreTaskFailure.unresolvedRequest }
         try store.close()
+        workspace.retireDocumentAccess()
     }
 }

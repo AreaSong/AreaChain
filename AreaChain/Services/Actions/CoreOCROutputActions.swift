@@ -92,9 +92,7 @@ extension CoreOCROutputOperation {
     }
     private func guardTargetDraft(task: TaskAggregateSnapshot?, record: RecordAggregateSnapshot?, workspace: CoreWorkspaceSession) throws {
         if let record, workspace.records.isDirty(record.metadata.reference.object) { throw CoreOCRSessionError.dirtyDraft }
-        if let task, workspace.tasks.editDrafts.values.contains(where: {
-            $0.baseline.definition.reference.object == task.definition.reference.object && ($0.isDirty || $0.document.pending != nil)
-        }) { throw CoreOCRSessionError.dirtyDraft }
+        if let task, workspace.tasks.definitions.hasDirtyDraft(task.definition.reference.object) { throw CoreOCRSessionError.dirtyDraft }
         if let task, workspace.tasks.pendingRequest.map({ OCRTargetRequest.task($0).coreTargetObject }) == task.definition.reference.object {
             throw CoreOCRSessionError.pending
         }

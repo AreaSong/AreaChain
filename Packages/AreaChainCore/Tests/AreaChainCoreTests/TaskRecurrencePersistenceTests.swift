@@ -7,6 +7,73 @@ import GRDB
 import XCTest
 
 final class TaskRecurrencePersistenceTests: XCTestCase {
+    func testSharedContentCanBeEditedAndReplayedBeforeOrAfterAnExecutionExists() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let creation = try creation()
+        _ = try committed(store.createRecurringTask(creation))
+        let object = creation.input.definition.reference.object
+        let start = try store.readTaskDefinitionContent(.name(creation.input.definition.title))
+        let rule = try store.readRecurringTask(.definition(object))
+        XCTAssertThrowsError(try store.readTarget(.definition(object))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousDefinition)
+        }
+        let heading = try ContentBlock(id: .fresh(), content: .heading(level: 2, text: "Shared checklist"))
+        let request = definitionEdit(start, title: "Renamed", priority: .important, edits: [.insert(heading, before: nil)])
+        let receipt = try committed(store.commitTaskDefinition(request))
+        XCTAssertEqual(try counts(store), [1, 0, 2, 2])
+        XCTAssertEqual(try store.readRecurringTask(.definition(object)), rule)
+        XCTAssertEqual(receipt.output.document.blocks.last, heading)
+        XCTAssertEqual(receipt.output.definition.priority, .important)
+        XCTAssertEqual(try store.resolveTaskDefinition(request.reference), .alreadyCommitted(receipt))
+        try assertWrongDefinitionReplay(request, in: store)
+        let undone = try applyDefinitionHistory(.undo, in: store)
+        XCTAssertEqual(undone.document.blocks, start.document.blocks)
+        XCTAssertEqual(undone.definition.title, start.definition.title)
+        XCTAssertEqual(undone.definition.priority, start.definition.priority)
+        let redone = try applyDefinitionHistory(.redo, in: store)
+        XCTAssertEqual(redone.document.blocks, receipt.output.document.blocks)
+        XCTAssertEqual(try counts(store), [1, 0, 4, 4])
+        XCTAssertEqual(try store.readRecurringTask(.definition(object)), rule)
+
+        let query = try range(2, 6)
+        let slots = try store.listTaskPlans(in: query, limit: 10)
+        let chosen = try target(XCTUnwrap(slots.items.first))
+        let completed = try committed(store.commit(finish(chosen))).output
+        _ = try committed(store.commitTaskDefinition(definitionEdit(redone, title: "Still shared")))
+        XCTAssertEqual(try XCTUnwrap(store.readTask(chosen.reference)).occurrence, completed.occurrence)
+        XCTAssertThrowsError(try store.readTarget(.name("Still shared"))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousDefinition)
+        }
+        _ = try applyDefinitionHistory(.undo, in: store)
+        _ = try applyHistory(historyCommand(.undo, at: time("2026-03-20T08:00:00Z"), in: store), in: store)
+        XCTAssertEqual(try store.readTask(chosen.reference)?.occurrence.state, .pending)
+        XCTAssertEqual(try store.readRecurringTask(.definition(object)), rule)
+        let second = try target(XCTUnwrap(slots.items.dropFirst().first))
+        _ = try committed(store.commit(finish(second)))
+        XCTAssertEqual(try counts(store)[1], 2)
+        XCTAssertThrowsError(try store.readTarget(.definition(object))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousDefinition)
+        }
+        let beforePause = try store.readTaskDefinitionContent(.definition(object))
+        _ = try committed(store.changeRecurringTask(change(rule, day: 6, edit: .pause)))
+        XCTAssertEqual(try store.readTaskDefinitionContent(.definition(object)), beforePause)
+    }
+
+    func testDefinitionReferencePagingSkipsNeitherZeroExecutionNorSameNameDefinitions() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
+        let left = try creation(), right = try creation()
+        _ = try committed(store.createRecurringTask(left))
+        _ = try committed(store.createRecurringTask(right))
+        let first = try store.listTaskDefinitions(limit: 1, after: nil)
+        let second = try store.listTaskDefinitions(limit: 1, after: XCTUnwrap(first.next))
+        XCTAssertEqual(Set((first.items + second.items).map(\.content)), Set([left.input.document.version, right.input.document.version]))
+        XCTAssertNil(second.next)
+        XCTAssertThrowsError(try store.readTaskDefinitionContent(.name(left.input.definition.title))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousName)
+        }
+        XCTAssertEqual(try counts(store), [2, 0, 2, 2])
+    }
+
     func testRemovingRuleEvidenceDoesNotTurnTheDefinitionIntoAnOldTask() throws {
         let fixture = try TaskStoreExamples(), store = try fixture.open()
         defer { try? store.close() }
@@ -173,6 +240,9 @@ final class TaskRecurrencePersistenceTests: XCTestCase {
         XCTAssertEqual(newFuture.reference, oldFuture.reference)
         XCTAssertNotEqual(newFuture.slot.plan, oldFuture.slot.plan)
         XCTAssertEqual(newFuture.basis, .unprotected(physical))
+        XCTAssertThrowsError(try store.readTaskDefinitionContent(.occurrence(oldFuture.reference))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .missingTarget)
+        }
         let forgedAbsence = TaskRecurrenceSelection(reference: newFuture.reference, slot: newFuture.slot,
             basis: .absent, application: newFuture.application)
         XCTAssertEqual(try store.commit(finish(forgedAbsence)), .rejected(.expectedStateMismatch))
@@ -232,6 +302,9 @@ final class TaskRecurrencePersistenceTests: XCTestCase {
             boundary: .init(track: initial.rule.track, coordinate: .civil(day(4))), edit: .pause)
         let beforeChange = try counts(store)
         XCTAssertEqual(try store.changeRecurringTask(intent), .rejected(.requestIdentityMismatch))
+        let shared = try store.readTaskDefinitionContent(.definition(initial.task))
+        let edit = definitionEdit(shared, title: "Cannot take an existing request").edit
+        XCTAssertEqual(try store.commitTaskDefinition(.init(reference: ordinaryTarget.reference, edit: edit)), .rejected(.requestIdentityMismatch))
         XCTAssertEqual(try counts(store), beforeChange)
         XCTAssertEqual(try store.readRecurringTask(.definition(initial.task)), initial)
         XCTAssertEqual(try store.readOCRJob(job.definition.reference), bound)
@@ -272,6 +345,37 @@ final class TaskRecurrencePersistenceTests: XCTestCase {
     private func target(_ row: TaskRecurrencePlanItem) throws -> TaskRecurrenceSelection {
         guard case .derived(_, let selection) = row else { throw TaskRecurrenceValidation.invalidSlot }
         return selection
+    }
+
+    private func definitionEdit(_ value: TaskDefinitionContent, title: String, priority: TaskPriority? = nil,
+                                edits: [DocumentEdit] = []) -> TaskDefinitionRequest {
+        .init(reference: ref(), edit: .init(expected: value.definition.reference, newRevision: .fresh(), title: title, priority: priority,
+            documentContext: .init(owner: value.document.owner, expectedRevision: value.document.revision, newRevision: .fresh()),
+            documentEdits: edits))
+    }
+
+    private func assertWrongDefinitionReplay(_ request: TaskDefinitionRequest, in store: TemporaryTaskStore) throws {
+        let edit = request.edit, context = edit.documentContext
+        let wrongOwner = DocumentEditContext(owner: .init(object: context.owner.object, kind: .record),
+            expectedRevision: context.expectedRevision, newRevision: context.newRevision)
+        let repeated = TaskDefinitionRequest(reference: request.reference, edit: .init(expected: edit.expected, newRevision: edit.newRevision,
+            title: edit.title, priority: edit.priority, documentContext: wrongOwner, documentEdits: edit.documentEdits))
+        XCTAssertEqual(try store.commitTaskDefinition(repeated), .rejected(.invalidInput))
+        let foreign = ObjectRef(library: .fresh(), object: edit.expected.object.object)
+        let wrongScope = TaskDefinitionRequest(reference: request.reference, edit: .init(
+            expected: .init(object: foreign, revision: edit.expected.revision), newRevision: edit.newRevision, title: edit.title,
+            priority: edit.priority, documentContext: edit.documentContext, documentEdits: edit.documentEdits))
+        XCTAssertEqual(try store.commitTaskDefinition(wrongScope), .rejected(.scopeMismatch))
+    }
+
+    private func applyDefinitionHistory(_ direction: BusinessHistoryDirection, in store: TemporaryTaskStore) throws -> TaskDefinitionContent {
+        let state = try store.readBusinessHistory()
+        guard case .ready(let candidate) = state.availability(direction) else { throw TaskPersistenceError.corruptRecord }
+        let command = try BusinessHistoryCommand(reference: ref(), direction: direction, candidate: candidate,
+            newRevision: .fresh(), newContentRevision: .fresh(), time: time("2026-03-20T08:00:00Z"))
+        let receipt = try committed(store.commitBusinessHistory(command))
+        guard case .taskDefinition(let output) = receipt.output.output else { throw TaskPersistenceError.corruptRecord }
+        return output
     }
 
     private func historyCommand(_ direction: BusinessHistoryDirection, at time: Instant, in store: TemporaryTaskStore) throws

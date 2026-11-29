@@ -32,6 +32,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var pipelineStore: PipelineRunStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var taskCaptureStore: TaskCaptureStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var taskRecurrenceStore: TaskRecurrenceStore { .init(store: self, queue: ownedQueue, audit: audit) }
+    var taskDefinitionStore: TaskDefinitionStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var tagStore: TagStore { .init(store: self, queue: ownedQueue, audit: audit) }
     convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                      busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
@@ -254,7 +255,6 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             }
         } catch { throw Self.mapped(error) }
     }
-
     public func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
         guard request.reference.library == scope.library, request.mutation.target.task.library == scope.library else {
             return .rejected(.scopeMismatch)

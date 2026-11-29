@@ -70,8 +70,8 @@ struct MainSplitWorkspaceView: View {
         .onChange(of: tags.filter { $0.deletedAt == nil }.map(\.id)) { _, ids in
             if let tagID = navigation.selectedTagID, !ids.contains(tagID) { navigation.selectedTagID = nil }
         }
-        .sheet(isPresented: Binding(get: { coreWorkspace?.referencePicker != nil }, set: { if !$0 { coreWorkspace?.referencePicker = nil } })) {
-            if let coreWorkspace { CoreReferencePickerView(workspace: coreWorkspace) }
+        .sheet(item: CoreReferencePickerView.presentation(in: coreWorkspace)) { picker in
+            if let coreWorkspace { CoreReferencePickerView(workspace: coreWorkspace, picker: picker) }
         }
         .windowCloseDraft {
             coreWorkspace == nil && hasRetainedWorkspaceDrafts(hostContext?.drafts ?? .shared, navigation: navigation, todos: todos, routines: routines)

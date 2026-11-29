@@ -56,6 +56,7 @@ enum CoreSearchOperation: String, CaseIterable {
         switch operation {
         case .query:
             guard let text = input.text else { return .init(success: false, messageKey: "core.tasks.invalid") }
+            workspace.savedDefinitionSearchReturn = nil
             workspace.dismissPreview()
             work = search.search(text, localeIdentifier: workspace.searchLocaleIdentifier, immediately: input.immediately)
         case .tasks: return .init(success: false, messageKey: "core.pipeline.inputRequired")
@@ -74,6 +75,7 @@ enum CoreSearchOperation: String, CaseIterable {
             return .init(success: true, messageKey: search.phase.messageKey)
         case .clear:
             let query = search.query
+            workspace.savedDefinitionSearchReturn = nil
             search.clear()
             if let command { workspace.tasks.commandBuffer.acknowledge(command) }
             else if let query, workspace.tasks.commandDraft.utf8.elementsEqual(query.text.utf8) { workspace.restoreSearchInput("") }

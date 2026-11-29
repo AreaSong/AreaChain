@@ -133,6 +133,12 @@ final class CollectionLocalStore: Sendable {
             case .taskPriority(let before, let request):
                 guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
                 return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.taskPriority, in: db)
+            case .taskDefinition(let before, let request):
+                guard try store.definitionContent(request.edit.expected.object, in: db) == before else {
+                    throw TaskPersistenceError.staleRevision
+                }
+                return try confirm(store.commitTaskDefinitionNew(request, history: command, in: db), ref: ref,
+                    wrap: BusinessHistoryOutput.taskDefinition, in: db)
             case .recordContent(let before, let request):
                 guard try store.recordAggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
                 return try confirm(store.commitNewRecord(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.recordContent, in: db)
@@ -191,6 +197,11 @@ final class CollectionLocalStore: Sendable {
                     throw TaskPersistenceError.corruptRecord
                 }
                 value = .init(command: command, event: effect.event(.task(saved)), output: .taskPriority(saved.output))
+            case .taskDefinition:
+                guard let saved = try TaskDefinitionRequestRecord.read(ref, in: db, scope: scope), saved.commit == commit else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                value = .init(command: command, event: effect.event(.taskDefinition(saved)), output: .taskDefinition(saved.output))
             case .recordContent:
                 guard let saved = try RecordRequestRecord.read(ref, in: db, scope: scope), saved.commitID == commit else {
                     throw TaskPersistenceError.corruptRecord

@@ -9,18 +9,53 @@ import Observation
 final class CoreTaskEditDraft {
     let id = UUID()
     private(set) var baseline: TaskAggregateSnapshot
-    var title: String
-    let document: CoreDocumentEditorSession
-    private(set) var rejectedPlainText: String?
+    let shared: CoreTaskSharedDraft
+    var title: String { get { shared.title } set { shared.title = newValue } }
+    var document: CoreDocumentEditorSession { shared.document }
+    var rejectedPlainText: String? { shared.rejectedPlainText }
     let reminderDraft: CoreTaskReminderDraft
 
-    init(_ snapshot: TaskAggregateSnapshot, reminderDraft: CoreTaskReminderDraft? = nil) {
+    init(_ snapshot: TaskAggregateSnapshot, reminderDraft: CoreTaskReminderDraft? = nil, shared: CoreTaskSharedDraft? = nil) {
         self.reminderDraft = reminderDraft ?? CoreTaskReminderDraft()
-        baseline = snapshot; title = snapshot.definition.title
-        document = CoreDocumentEditorSession(snapshot.document)
+        baseline = snapshot
+        self.shared = shared ?? CoreTaskSharedDraft(snapshot)
     }
 
-    /// 旧简单输入适配仍无损拒绝富正文；实际结构编辑器直接操作document。
+    var body: String {
+        get { shared.body }
+        set { shared.body = newValue }
+    }
+
+    var isDirty: Bool { shared.isDirty }
+
+    func acknowledge(_ snapshot: TaskAggregateSnapshot, submission: CoreDocumentSubmission) throws {
+        try shared.acknowledge(.init(definition: snapshot.definition, document: snapshot.document), submission: submission)
+        baseline = snapshot
+    }
+
+    static func text(_ snapshot: TaskAggregateSnapshot) -> String { CoreTaskSharedDraft.text(snapshot.document) }
+}
+
+@MainActor @Observable
+final class CoreTaskSharedDraft {
+    let id = UUID()
+    private(set) var baseline: TaskDefinitionContent
+    var title: String
+    private(set) var document: CoreDocumentEditorSession
+    private(set) var rejectedPlainText: String?
+
+    init(_ content: TaskDefinitionContent) {
+        baseline = content; title = content.definition.title
+        document = CoreDocumentEditorSession(content.document)
+    }
+
+    convenience init(_ snapshot: TaskAggregateSnapshot) {
+        self.init(snapshot.sharedDefinitionContent)
+    }
+
+    var object: ObjectRef { baseline.definition.reference.object }
+    var isDirty: Bool { !title.utf8.elementsEqual(baseline.definition.title.utf8) || document.isDirty || rejectedPlainText != nil }
+
     var body: String {
         get { rejectedPlainText ?? Self.text(document.document) }
         set {
@@ -29,17 +64,25 @@ final class CoreTaskEditDraft {
         }
     }
 
-    var isDirty: Bool {
-        !title.utf8.elementsEqual(baseline.definition.title.utf8) || document.isDirty || rejectedPlainText != nil
+    func acknowledge(_ content: TaskDefinitionContent, submission: CoreDocumentSubmission) throws {
+        try document.acknowledge(submission, saved: content.document)
+        baseline = content
     }
 
-    func acknowledge(_ snapshot: TaskAggregateSnapshot, submission: CoreDocumentSubmission) throws {
-        try document.acknowledge(submission, saved: snapshot.document)
-        baseline = snapshot
+    func refresh(_ content: TaskDefinitionContent) {
+        guard !isDirty, document.pending == nil, baseline != content else { return }
+        if baseline.document != content.document { document = CoreDocumentEditorSession(content.document) }
+        baseline = content; title = content.definition.title
     }
 
-    static func text(_ snapshot: TaskAggregateSnapshot) -> String { text(snapshot.document) }
-    private static func text(_ document: ContentDocument) -> String {
+    func discardContent() {
+        guard document.pending == nil else { return }
+        title = baseline.definition.title
+        document = CoreDocumentEditorSession(baseline.document)
+        rejectedPlainText = nil
+    }
+
+    static func text(_ document: ContentDocument) -> String {
         guard document.blocks.count == 1, let block = document.blocks.first, case .paragraph(let text) = block.content else { return "" }
         return text
     }
@@ -70,6 +113,26 @@ struct CoreTaskDetailTicket {
     }
 }
 
+@MainActor struct CoreTaskSharedTicket {
+    let content: TaskDefinitionContent
+    private let draft: CoreTaskSharedDraft
+    private let selection: UUID
+    private let port: UUID
+    private let navigation: WorkspaceNavigation?
+    private let page: UUID?
+
+    init(_ draft: CoreTaskSharedDraft, in session: CoreTaskSession, navigation: WorkspaceNavigation?) {
+        self.draft = draft; content = draft.baseline
+        selection = session.editorSelectionGeneration; port = session.documentPortGeneration
+        self.navigation = navigation; page = navigation?.tabGeneration
+    }
+
+    func matches(in session: CoreTaskSession) -> Bool {
+        session.documentEditingAvailable && session.activeSharedDraft === draft && session.editorSelectionGeneration == selection &&
+            session.documentPortGeneration == port && navigation?.tabGeneration == page && draft.baseline == content
+    }
+}
+
 enum CoreTaskDraftOrigin {
     case composer(title: String, body: String)
     case editor(reference: OccurrenceRef, id: UUID, title: String, document: CoreDocumentSubmission)
@@ -86,6 +149,8 @@ struct CoreTaskActionInput {
     var recurrenceLookup: TaskTargetLookup?
     var snapshot: TaskAggregateSnapshot?
     var expectedDefinition: ObjectRevisionRef?
+    var definitionContent: TaskDefinitionContent?
+    var definitionDraft: ObjectRef?
     var parent: ObjectRef?
     var documentSubmission: CoreDocumentSubmission?
     var commandSubmission: CoreCommandSubmission?
@@ -93,8 +158,16 @@ struct CoreTaskActionInput {
 }
 
 extension CoreTaskSession {
+    var editableSharedDrafts: [ObjectRef: CoreTaskSharedDraft] {
+        guard documentEditingAvailable else { return [:] }
+        let attached = Set(editDrafts.keys.map(\.task))
+        return definitions.drafts.filter { object, draft in
+            definitionEditing == object || attached.contains(object) || draft.isDirty || draft.document.pending != nil
+        }
+    }
+
     func allowsHistoryChange(_ reference: OccurrenceRef) -> Bool {
-        !hasPendingWrite && editDrafts[reference]?.isDirty != true && editDrafts[reference]?.document.pending == nil
+        !hasPendingWrite && !definitions.hasDirtyDraft(reference.task)
     }
 
     func refreshAfterHistory(_ reference: OccurrenceRef, allExecutionDrafts: Bool = false) -> Bool {
@@ -117,5 +190,63 @@ extension CoreTaskDraftOrigin {
         case .reminder(let submitted): submitted.occurrence == occurrence
         case .composer, .command: false
         }
+    }
+}
+
+extension CoreTaskSession {
+    func openTaskEditor(_ input: CoreTaskActionInput) throws {
+        guard documentEditingAvailable else { throw CoreTaskFailure.invalidInput }
+        if let content = input.definitionContent {
+            let reference = content.definition.reference
+            let current = try definitions.read(.definition(reference.object), library: library)
+            guard current == content, input.expectedDefinition.map({ $0 == reference }) ?? true else { throw CoreTaskFailure.invalidInput }
+            beginDefinitionEditing(current); revealTasks?()
+            return
+        }
+        guard let item = input.snapshot else { throw CoreTaskFailure.invalidInput }
+        let current: TaskAggregateSnapshot
+        if case .command = input.origin { current = item }
+        else { current = try readTarget(.occurrence(item.occurrence.reference)) }
+        guard input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true else { throw CoreTaskFailure.invalidInput }
+        beginEditing(current); revealTasks?()
+    }
+
+    func saveTaskEditor(_ input: CoreTaskActionInput) throws {
+        guard documentEditingAvailable else { throw CoreTaskFailure.invalidInput }
+        if let object = input.definitionDraft {
+            guard !hasPendingWrite, let draft = editableSharedDrafts[object] else { throw CoreTaskFailure.invalidInput }
+            try definitions.write(input, draft: draft, session: self)
+            return
+        }
+        guard let ref = input.target, let draft = editDrafts[ref] else { throw CoreTaskFailure.invalidInput }
+        guard save(draft, command: input.origin?.commandSubmission) else { throw CoreTaskFailure.reportedFailure }
+    }
+
+    var hasUnsubmittedDraft: Bool {
+        !createTitle.isEmpty || !createBody.isEmpty || definitions.hasUnsubmittedContent ||
+            editDrafts.values.contains { $0.reminderDraft.isDirty }
+    }
+
+    func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil,
+                        durablePipelineCommand: CoreCommandSubmission? = nil) -> Bool {
+        guard !hasPendingWrite else { reportFeedback("core.tasks.uncertain"); return false }
+        let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submittingClose = libraryCloseCommand.map { commandBuffer.matches($0) && OrdinaryLibraryOperation.isCloseCommand($0.source) } == true
+        guard !hasUnsubmittedDraft,
+              !command.hasPrefix("/") || command == "/" || submittingClose || durablePipelineCommand.map(commandBuffer.matches) == true ||
+                durableImageCommand?.matches(commandBuffer, library: library) == true else {
+            reportFeedback("core.tasks.unsaved"); return false
+        }
+        return true
+    }
+
+    func refreshAfterDefinitionChange(_ object: ObjectRef) -> Bool {
+        do {
+            let content = try definitions.read(.definition(object), library: library)
+            definitions.drafts[object]?.refresh(content)
+            try refreshDefinitionDrafts(object)
+            try refresh()
+            return true
+        } catch { return false }
     }
 }

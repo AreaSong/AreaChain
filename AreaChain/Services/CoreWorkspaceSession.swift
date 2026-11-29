@@ -8,8 +8,10 @@ import Observation
 final class CoreObjectPreview {
     let object: ObjectDocumentSnapshot
     let document: CoreDocumentEditorSession
-    init(_ value: LocatedDocumentSnapshot) {
+    let definition: ObjectRevisionRef?
+    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil) {
         object = value.object; document = CoreDocumentEditorSession(value.object.document)
+        self.definition = definition
         document.location = value.location.position
     }
 }
@@ -47,7 +49,10 @@ final class CoreWorkspaceSession {
     private(set) var metadataPreview: ContentSearchHit?
     var hasPreview: Bool { preview != nil || metadataPreview != nil || resourcePreview != nil }
     private var previewFromSearch = false
-    var previewSearchQuery: ContentSearchQuery? { previewFromSearch || canReturnFromTagSearch ? search?.query : nil }
+    var previewSearchQuery: ContentSearchQuery? {
+        definitionSearchReturn?.query ?? (previewFromSearch || canReturnFromTagSearch ? search?.query : nil)
+    }
+    var savedDefinitionSearchReturn: CoreTaskSearchReturn?
     var resourcePreviewSearchSource: CoreSearchSource? { previewFromSearch ? search?.source : nil }
     private(set) var search: CoreSearchSession?
     private(set) var searchLocaleIdentifier = Locale.current.identifier
@@ -184,7 +189,10 @@ final class CoreWorkspaceSession {
             search.enterCommand()
         }
     }
-    func replaceSearchPort(_ port: any ContentSearchPort) { search?.replace(port: port, objects: objects, library: library) }
+    func replaceSearchPort(_ port: any ContentSearchPort) {
+        savedDefinitionSearchReturn = nil
+        search?.replace(port: port, objects: objects, library: library)
+    }
     private func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef]) throws {
         try LibraryScope(library: library).validate(opened.hit.object.object)
         if try presentCollectionSearch(opened) { return }
@@ -200,7 +208,8 @@ final class CoreWorkspaceSession {
         invalidateResourcePreview()
         if let located = opened.location {
             guard located.object.owner.object == opened.hit.object.object else { throw CoreContentFailure.invalidTarget }
-            preview = CoreObjectPreview(located); metadataPreview = nil
+            let definition = try editableDefinition(for: located, expected: opened.hit.object)
+            preview = CoreObjectPreview(located, definition: definition); metadataPreview = nil
         } else {
             guard opened.hit.kind == .task, opened.hit.documentVersion == nil else { throw CoreContentFailure.invalidTarget }
             preview = nil; metadataPreview = opened.hit
@@ -224,36 +233,6 @@ final class CoreWorkspaceSession {
         if object == records.creator.document.baseline.owner.object { return records.creator.document }
         guard let draft = records.drafts[object] else { throw CoreContentFailure.invalidTarget }
         return draft.document
-    }
-
-    func objectTarget(_ word: CommandWord, owner: String) throws -> ObjectRef {
-        let object: ObjectRef
-        if owner == "resource" {
-            guard let object = try resourceTarget(word) else { throw CoreContentFailure.invalidTarget }; return object
-        }
-        if owner == "bookmark", let bookmarks { return try bookmarks.readTarget(word).reference.object }
-        if owner == "record" { object = try records.commandTarget(word).metadata.reference.object }
-        else if owner == "task" {
-            // 明确对象引用不需要把多执行定义降为某个执行；对象只读端口负责对象类型和可用性。
-            if case .lookup(.definition(let ref)) = try CommandTargetResolver.classify(word, in: .init(library: library)) {
-                guard let value = try objects.readObjectDocument(ref), value.owner.kind == .taskDescription else {
-                    throw CoreContentFailure.invalidTarget
-                }
-                return ref
-            }
-            object = try tasks.documentCommandTarget(word).definition.reference.object
-        } else { throw CoreContentFailure.invalidTarget }
-        return object
-    }
-    func owns(_ editor: CoreDocumentEditorSession) -> Bool {
-        records.creator.document === editor || records.drafts.values.contains { $0.document === editor } ||
-            tasks.editDrafts.values.contains { $0.document === editor }
-    }
-
-    func editor(_ id: UUID) -> CoreDocumentEditorSession? {
-        if records.creator.document.id == id { return records.creator.document }
-        return records.drafts.values.map(\.document).first { $0.id == id } ??
-            tasks.editDrafts.values.map(\.document).first { $0.id == id }
     }
 
     @discardableResult func applyDocument(_ operation: CoreDocumentOperation, editor: CoreDocumentEditorSession) -> Bool {
@@ -284,8 +263,8 @@ final class CoreWorkspaceSession {
         } catch { return nil }
     }
 
-    func chooseReference(_ object: ObjectRef, fixed: Bool) {
-        guard let picker = referencePicker, let editor = editor(picker.editorID) else { return }
+    func chooseReference(_ object: ObjectRef, fixed: Bool, expected: ContentVersionRef? = nil, ticket: CoreReferencePickerTicket? = nil) {
+        guard ticket?.matches(self) ?? true, let picker = referencePicker, let editor = editor(picker.editorID) else { return }
         if let context = picker.tableImport { chooseTableCSV(object, editor: editor, context: context); return }
         do {
             let target: ContentReference
@@ -297,9 +276,11 @@ final class CoreWorkspaceSession {
                 referenceTitles[object] = value.displayTitle
             } else {
                 guard let value = try objects.readObjectDocument(object) else { throw DocumentObjectReadError.missingObject }
+                if fixed, let expected, value.document.version != expected { throw DocumentObjectReadError.versionUnavailable }
                 target = fixed ? .fixed(value.document.version) : .current(object)
                 referenceTitles[object] = value.title ?? "↗"
             }
+            guard ticket?.matches(self) ?? true else { return }
             let applied: Bool
             if let block = picker.replacing { applied = applyDocument(.replaceReference(block, target), editor: editor) }
             else { applied = applyDocument(.insertReference(target, before: nil), editor: editor) }
@@ -325,7 +306,9 @@ final class CoreWorkspaceSession {
             let incoming = try objects.readBacklinks(to: target.object)
             if !hasPreview { previewReturnTab = navigation.selectedTab }
             metadataPreview = nil; previewFromSearch = false
-            preview = CoreObjectPreview(value)
+            let definition: ObjectRevisionRef?
+            if case .current = target { definition = try editableDefinition(for: value) } else { definition = nil }
+            preview = CoreObjectPreview(value, definition: definition)
             backlinks = incoming
             referenceTitles[target.object] = value.object.title ?? "↗"
             navigation.selectedTab = value.object.owner.kind == .record ? .diary : .allItems

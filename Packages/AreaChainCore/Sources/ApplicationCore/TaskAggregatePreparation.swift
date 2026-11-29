@@ -32,11 +32,10 @@ package enum TaskAggregatePreparation {
             let current = try required(current, reference: edit.reference)
             let prior = current.definition
             guard prior.reference.revision == edit.expectedDefinition else { throw DomainValidation.staleRevision }
-            guard prior.priority != edit.priority else { return .init(snapshot: current, changed: false) }
-            guard edit.newDefinition != edit.expectedDefinition else { throw DomainValidation.unchangedRevision }
-            let replacement = try TaskDefinition(reference: .init(object: prior.reference.object, revision: edit.newDefinition),
-                title: prior.title, kind: prior.kind, availability: prior.availability, allowsSkipping: prior.allowsSkipping, priority: edit.priority)
-            return .init(snapshot: try .init(definition: replacement, occurrence: current.occurrence, document: current.document), changed: true)
+            let replacement = try TaskDefinitionPreparation.replaceFields(prior, title: nil, priority: edit.priority,
+                revision: edit.newDefinition)
+            return .init(snapshot: try .init(definition: replacement, occurrence: current.occurrence, document: current.document),
+                changed: replacement.reference != prior.reference)
         case .state(let edit):
             let current = try required(current, reference: edit.reference)
             guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
@@ -97,15 +96,11 @@ package enum TaskAggregatePreparation {
     private static func editing(title: String, expected: ObjectRevision, proposed: ObjectRevision, current: TaskAggregateSnapshot,
                                 document: () throws -> DocumentMutation) throws -> PreparedLocalTaskChange {
         guard current.definition.reference.revision == expected else { throw DomainValidation.staleRevision }
-        let titleChanged = !current.definition.title.utf8.elementsEqual(title.utf8)
-        if titleChanged && proposed == expected { throw DomainValidation.unchangedRevision }
-        let definition = try TaskDefinition(reference: .init(object: current.definition.reference.object,
-            revision: titleChanged ? proposed : expected), title: title, kind: current.definition.kind,
-            availability: current.definition.availability, allowsSkipping: current.definition.allowsSkipping, priority: current.definition.priority)
+        let definition = try TaskDefinitionPreparation.replaceFields(current.definition, title: title, priority: nil, revision: proposed)
         let document = try document()
         let snapshot = try TaskAggregateSnapshot(definition: definition, occurrence: current.occurrence, document: document.document)
         if case .changed = document { return .init(snapshot: snapshot, changed: true) }
-        return .init(snapshot: snapshot, changed: titleChanged)
+        return .init(snapshot: snapshot, changed: definition.reference != current.definition.reference)
     }
 }
 

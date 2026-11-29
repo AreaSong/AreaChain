@@ -151,6 +151,7 @@ import Observation
             }
             do { try closeStore(active.store) }
             catch { return feedback(false, "library.closeFailed") }
+            active.workspace.retireDocumentAccess()
             let buffer = active.workspace.tasks.commandBuffer
             buffer.onChange = nil
             active.workspace.clipboard?.retire()

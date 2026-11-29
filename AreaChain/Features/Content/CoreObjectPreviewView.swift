@@ -22,11 +22,17 @@ struct CoreObjectPreviewView: View {
             }.accessibilityElement(children: .contain)
             .accessibilityIdentifier("content.object.preview")
         } else if let preview = workspace.preview {
+            let tab = workspace.navigation.tabGeneration, port = workspace.tasks.documentPortGeneration
             DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
                 HStack(alignment: .firstTextBaseline, spacing: DaybookSpacing.sm) {
                     Text(preview.object.title ?? L10n.string("content.untitled", locale: locale))
                         .font(DaybookType.title).textSelection(.enabled)
                     Spacer(minLength: DaybookSpacing.sm)
+                    if preview.definition != nil {
+                        Button("core.task.definition.edit") { workspace.editPreviewedTask(preview, tab: tab, port: port) }
+                            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                            .accessibilityIdentifier("core.task.definition.edit")
+                    }
                     Button("content.preview.close") { workspace.invokePreviewClose() }
                         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                 }
