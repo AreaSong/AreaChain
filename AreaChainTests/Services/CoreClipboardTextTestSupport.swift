@@ -43,17 +43,17 @@ import Testing
 
 final class CoreClipboardRecordFaultPort: ClipboardRecordPort, @unchecked Sendable {
     enum Mode: Sendable, Equatable {
-        case normal, failPublish, losePrepare, prepareForeignRef, prepareForeignInput, prepareUnknownWrongRef
+        case normal, failPublish, losePrepare, losePublish, prepareForeignRef, prepareForeignInput, prepareUnknownWrongRef
         case readForeignInput, readWrongPublication, publishForeignRef, publishWrongOutput
         case resolveForeignRef, resolveUnknownWrongRef, duplicatePage, oversizedPage, foreignCursor, pageWrongPublication
     }
-    private let store: TemporaryTaskStore
+    private let store: any ClipboardRecordPort
     private let lock = NSLock()
     private var mode: Mode = .normal
     private var count = 0
     var publishCalls: Int { lock.withLock { count } }
     private var current: Mode { lock.withLock { mode } }
-    init(_ store: TemporaryTaskStore) { self.store = store }
+    init(_ store: any ClipboardRecordPort) { self.store = store }
     func set(_ value: Mode) { lock.withLock { mode = value } }
     func prepareClipboardRecord(_ input: ClipboardRecordInput) throws -> ClipboardRecordPreparation {
         let result = try store.prepareClipboardRecord(input)
@@ -89,6 +89,7 @@ final class CoreClipboardRecordFaultPort: ClipboardRecordPort, @unchecked Sendab
         lock.withLock { count += 1 }
         if current == .failPublish { throw TaskPersistenceError.unavailable }
         let result = try store.publishClipboardRecord(reference)
+        if current == .losePublish { return .indeterminate(reference) }
         guard let row = try store.readClipboardRecord(reference) else { return result }
         switch current {
         case .publishForeignRef: return try badOutcome(row, foreignRef: true)

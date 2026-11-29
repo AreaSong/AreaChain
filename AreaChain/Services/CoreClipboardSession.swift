@@ -13,6 +13,7 @@ import Observation
     let records: CoreClipboardRecords?
     var files: CoreClipboardFilesSession?
     var rich: CoreClipboardRichSession?
+    private(set) var isRetired = false
     private(set) var observations: [CoreClipboardSnapshot] = []
     private(set) var retentions: [ClipboardRetentionSnapshot] = []
     private(set) var next: CommitRequestRef?
@@ -32,23 +33,31 @@ import Observation
         self.port = port; self.library = library; self.commandBuffer = commandBuffer; self.reader = reader; self.records = records
         records?.onFeedback = { [weak self] key in self?.feedback(key) }
     }
+    func retire() { isRetired = true }
+
+    private func acceptObservation(_ value: CoreClipboardSnapshot, feedback key: String) throws {
+        guard !isRetired else { throw CoreClipboardFailure.unavailable }
+        observations.insert(value, at: 0)
+        self.feedback(key)
+    }
+
     func replacePort(_ port: any ClipboardRetentionPort) throws {
         guard canClose else { throw CoreClipboardFailure.busy }; self.port = port; verified = []
     }
     func observe(sample: Bool) throws {
-        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sample() : reader.observe()
-        observations.insert(value, at: 0); feedback("clipboard.retention.observed")
+        try acceptObservation(value, feedback: "clipboard.retention.observed")
     }
     func observeText(sample: Bool) throws {
-        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sampleText() : reader.observe(text: true)
-        observations.insert(value, at: 0); feedback("clipboard.text.observed")
+        try acceptObservation(value, feedback: "clipboard.text.observed")
     }
     func observeOriginal(_ format: CoreClipboardOriginalFormat, sample: Bool) throws {
-        guard !isBusy else { throw CoreClipboardFailure.busy }
+        guard !isRetired, !isBusy else { throw CoreClipboardFailure.busy }
         let value = try sample ? reader.sampleOriginal(format) : reader.observeOriginal(format)
-        observations.insert(value, at: 0); feedback("clipboard.original.observed")
+        try acceptObservation(value, feedback: "clipboard.original.observed")
     }
     func clearHistory() throws {
         guard canClose else { throw CoreClipboardFailure.busy }

@@ -47,7 +47,8 @@ struct CoreClipboardRichActionInput {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreClipboardRichActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let clipboard = workspace.clipboard, let rich = clipboard.rich else {
+        guard let workspace, let clipboard = workspace.clipboard, !clipboard.isRetired, let rich = clipboard.rich,
+              workspace.registry.action(for: id) === self else {
             return .init(success: false, messageKey: "clipboard.rich.failed")
         }
         do {
@@ -78,7 +79,7 @@ struct CoreClipboardRichActionInput {
         catch { return .init(success: false, messageKey: "clipboard.rich.failed") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw CoreClipboardFailure.unavailable }
+        guard let workspace, step.registration == registration else { throw CoreClipboardFailure.unavailable }
         var fields: [String: String] = [:]
         for (key, values) in step.parameters {
             guard values.count == 1, case .text(let text) = values[0] else { throw CoreClipboardFailure.invalidTarget }; fields[key] = text

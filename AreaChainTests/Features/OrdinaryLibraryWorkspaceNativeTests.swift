@@ -138,6 +138,67 @@ struct OrdinaryLibraryWorkspaceNativeTests {
         #expect(legacyMounts == 0 && legacyOpens == 0)
     }
 
+    @Test(arguments: ["en", "zh-Hans"])
+    func nativeCandidateClipboardRetainsTextAndFindsTheSameRecordAfterReopen(language: String) async throws {
+        let f = try OrdinaryWorkspaceClipboardFixture()
+        let preferences = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryClipboardNative." + UUID().uuidString)))
+        preferences.language = language == "en" ? .english : .chinese
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let host = try f.candidate(preferences: preferences, registry: registry)
+        let activation = NSApp.activationPolicy()
+        defer {
+            host.session.commandBuffer.text = ""
+            _ = host.session.prepareToTerminate()
+            if let window = host.window.hostedWindow { SystemPageHost.release(window) }
+            registry.reset()
+            NSApp.setActivationPolicy(activation)
+            f.shutdown()
+        }
+        f.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        let window = try #require(host.window.hostedWindow)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        let workspace = try await f.open(host, create: true)
+        let record = try await nativeClipboardRecord(f, workspace: workspace, in: window, locale: preferences.resolvedLocale)
+        try await sendCandidateCommand("/library close", in: window, locale: preferences.resolvedLocale)
+        #expect(host.session.workspace == nil)
+        let reopened = try await f.open(host, create: false)
+        #expect(host.window.hostedWindow === window && reopened.library == workspace.library)
+        #expect(reopened.records.items.map(\.metadata.reference.object) == [record])
+    }
+
+    private func nativeClipboardRecord(
+        _ fixture: OrdinaryWorkspaceClipboardFixture, workspace: CoreWorkspaceSession, in window: NSWindow, locale: Locale
+    ) async throws -> ObjectRef {
+        let clipboard = try #require(workspace.clipboard), records = try #require(clipboard.records)
+        let title = "Synthetic Clipboard"
+        let literal = "Ordinary literal 原文\n/task create never-run"
+        try fixture.seedText(literal)
+        workspace.revealClipboard()
+        try await SystemPageHost.settle(window)
+        let observe = try SettingsButtonTestSupport.button("clipboard.observe-text", locale: locale.identifier, in: window)
+        let name = SettingsButtonTestSupport.value(observe, "accessibilityLabel") as? String ??
+            SettingsButtonTestSupport.value(observe, "accessibilityTitle") as? String
+        #expect(name == L10n.string("clipboard.retention.action.observe-text", locale: locale))
+        try await SettingsButtonTestSupport.click(observe, in: window)
+        let snapshot = try #require(clipboard.observations.first)
+        #expect(snapshot.text == literal)
+        let operation = locale.identifier == "en" ? "/clipboard retain-record" : "/剪贴板 保留为记录"
+        try await sendCandidateCommand(operation + " --observation \(snapshot.id) --name \"\(title)\"", in: window, locale: locale)
+        await records.work?.value
+        let saved = try workspace.records.readTarget(.name(title))
+        let object = saved.metadata.reference.object
+        #expect(try CoreClipboardTextFixture.text(saved) == literal)
+        #expect(workspace.tasks.items.isEmpty && workspace.tasks.commandDraft.isEmpty)
+        try await sendCandidateCommand("/search query \"Synthetic Clipboard\"", in: window, locale: locale)
+        await workspace.search?.pendingOperation?.value
+        #expect(workspace.search?.items.map(\.object.object) == [object])
+        let reference = "id:" + object.library.rawValue.uuidString + "/" + object.object.rawValue.uuidString
+        try await sendCandidateCommand("/search open " + reference, in: window, locale: locale)
+        await workspace.search?.pendingOperation?.value
+        #expect(workspace.preview?.object.owner.object == object)
+        return object
+    }
+
     private func verifyClosedCandidateGuard(
         _ candidate: OrdinaryLibraryWorkspaceHost, delegate: AppDelegate, window: NSWindow
     ) async throws {

@@ -7,8 +7,11 @@ import SwiftUI
     let session: OrdinaryLibraryWorkspaceSession
     let window: PanelWindowController
 
-    init(slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry) throws {
-        let session = OrdinaryLibraryWorkspaceSession(slot: slot)
+    init(
+        slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
+        clipboardSource: OrdinaryClipboardSource? = nil
+    ) throws {
+        let session = OrdinaryLibraryWorkspaceSession(slot: slot, clipboardSource: clipboardSource)
         let container = try AppStartup.memoryContainer()
         let window = PanelWindowController(titleKey: "window.workspace", size: DaybookMetrics.Window.workspaceSize,
             minSize: DaybookMetrics.Window.workspaceMinSize, preferences: preferences, registry: registry, windowClosed: { _ in }) {

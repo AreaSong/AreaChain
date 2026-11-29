@@ -29,24 +29,27 @@ struct CoreClipboardOriginalTests {
     @Test(arguments: CoreClipboardOriginalFormat.allCases)
     func completeArchiveCommandsKeepFixedResourceBytesAfterHistoryClearAndRealStoreReopen(format: CoreClipboardOriginalFormat) async throws {
         let f = try CoreClipboardFixture(); defer { f.close() }
+        let unrelatedInput = "Keep a different visible draft"
+        f.base.task.session.commandBuffer.text = unrelatedInput
         #expect(f.workspace.submit("/clipboard sample-original --format \(format.rawValue)"))
+        #expect(f.base.task.session.commandBuffer.text == unrelatedInput)
         let source = try #require(f.clipboard.observations.first)
         #expect(source.bytes == (try CoreClipboardObservationReader.sampleBytes(format)))
         let count = f.clipboard.observations.count
         #expect(!f.workspace.submit("/clipboard observe-original"))
         #expect(!f.workspace.submit("/clipboard observe-original --format unknown"))
+        #expect(f.base.task.session.commandBuffer.text == unrelatedInput)
         #expect(f.clipboard.observations.count == count)
         #expect(throws: CoreClipboardFailure.invalidTarget) { try f.clipboard.retain(source.id, name: "Not a PNG") }
         let command = "/clipboard retain-original --observation \(source.id) --name \"Original \(format.rawValue)\""
-        f.base.task.session.commandBuffer.text = command
-        #expect(!f.workspace.submit(command)); await f.clipboard.work?.value
+        #expect(!f.submit(command)); await f.clipboard.work?.value
         #expect(f.base.task.session.commandBuffer.text.isEmpty)
         let saved = try f.base.resources.readTarget(.name("Original " + format.rawValue))
         #expect(saved.content.mediaType == format.mediaType && saved.content.filename == format.filename)
         #expect(try f.base.task.store.openResource(.fixed(saved.content.reference)).bytes == source.bytes)
-        #expect(f.workspace.submit("/record create --title \"Archive reference\""))
+        #expect(f.submit("/record create --title \"Archive reference\""))
         let version = saved.content.reference.contentRevision.rawValue.uuidString
-        #expect(f.workspace.submit("/content reference-add \"Archive reference\" --owner record --to \"Original \(format.rawValue)\" --to-owner resource --version \(version)"))
+        #expect(f.submit("/content reference-add \"Archive reference\" --owner record --to \"Original \(format.rawValue)\" --to-owner resource --version \(version)"))
         #expect(f.workspace.invokeClipboard(.clear)); #expect(f.clipboard.observations.isEmpty)
         try f.base.task.store.close()
         let reopened = try TemporaryTaskStore(temporaryRoot: f.base.task.root, scope: .init(library: f.base.task.library))

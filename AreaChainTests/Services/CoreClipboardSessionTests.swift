@@ -34,9 +34,9 @@ struct CoreClipboardSessionTests {
         await f.clipboard.work?.value
         let a = try f.base.resources.readTarget(.name("Kept A")), b = try f.base.resources.readTarget(.name("Kept B"))
         #expect(a.metadata.reference.object != b.metadata.reference.object && a.content.digest == b.content.digest)
-        #expect(f.workspace.submit("/record create --title \"Clipboard record\""))
-        #expect(f.workspace.submit("/content reference-add \"Clipboard record\" --owner record --to \"Kept A\" --to-owner resource --version \(a.content.reference.contentRevision.rawValue.uuidString)"))
-        #expect(!f.workspace.submit("/content reference-add \"Missing record\" --owner record --to \"Kept A\" --to-owner resource"))
+        #expect(f.submit("/record create --title \"Clipboard record\""))
+        #expect(f.submit("/content reference-add \"Clipboard record\" --owner record --to \"Kept A\" --to-owner resource --version \(a.content.reference.contentRevision.rawValue.uuidString)"))
+        #expect(!f.submit("/content reference-add \"Missing record\" --owner record --to \"Kept A\" --to-owner resource"))
         #expect(try f.base.task.store.listResources(limit: 10).items.count == 2)
         #expect(f.workspace.invokeClipboard(.clear)); #expect(f.clipboard.observations.isEmpty)
         try f.base.task.store.close()
@@ -142,5 +142,10 @@ struct CoreClipboardSessionTests {
         board.clearContents(); guard board.writeObjects([item]) else { throw CoreClipboardFailure.unavailable }
         try clipboard.observe(sample: false)
     }
+    func submit(_ source: String) -> Bool {
+        base.task.session.commandBuffer.text = source
+        return workspace.submit(source)
+    }
+
     func close() { board.releaseGlobally(); base.close() }
 }

@@ -63,7 +63,10 @@ struct CoreClipboardActionInput {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreClipboardActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let clipboard = workspace.clipboard else { return .init(success: false, messageKey: "clipboard.retention.failed") }
+        guard let workspace, let clipboard = workspace.clipboard, !clipboard.isRetired,
+              workspace.registry.action(for: id) === self else {
+            return .init(success: false, messageKey: "clipboard.retention.failed")
+        }
         do {
             guard !clipboard.isBusy else { throw CoreClipboardFailure.busy }
             switch operation {
@@ -118,7 +121,7 @@ struct CoreClipboardActionInput {
         catch { return .init(success: false, messageKey: "clipboard.retention.failed") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace else { throw CoreClipboardFailure.unavailable }
+        guard let workspace, step.registration == registration else { throw CoreClipboardFailure.unavailable }
         var fields: [String: String] = [:]
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreClipboardFailure.invalidTarget }

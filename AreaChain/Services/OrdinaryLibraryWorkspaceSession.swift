@@ -1,7 +1,18 @@
 import ApplicationCore
+import CoreContracts
 import Foundation
 import LocalData
 import Observation
+
+@MainActor struct OrdinaryClipboardSource {
+    let reader: CoreClipboardObservationReader
+    var makeRecordPort: ((any ClipboardRecordPort) -> any ClipboardRecordPort) = { $0 }
+
+    func connect(store: TemporaryTaskStore, library: LibraryID, buffer: CoreCommandBuffer) -> CoreClipboardSession {
+        let records = CoreClipboardRecords(port: makeRecordPort(store), library: library, commandBuffer: buffer)
+        return CoreClipboardSession(port: store, library: library, commandBuffer: buffer, reader: reader, records: records)
+    }
+}
 
 /// 一个工作台根保留当前会话；生命周期动作从不走全局注册表或旧库。
 @MainActor @Observable final class OrdinaryLibraryWorkspaceSession {
@@ -10,6 +21,7 @@ import Observation
         let workspace: CoreWorkspaceSession
     }
     private let slot: OrdinaryLocalLibrary.Slot
+    private let clipboardSource: OrdinaryClipboardSource?
     private let resourceSourceReader: CoreResourceSourceReader?
     private let closeStore: (TemporaryTaskStore) throws -> Void
     private var closedRegistry = ActionRegistry(historyStore: .inMemory(), registerBuiltins: false)
@@ -27,8 +39,8 @@ import Observation
     var registry: ActionRegistry { workspace?.registry ?? closedRegistry }
 
     init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
-         closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
-        self.slot = slot; self.resourceSourceReader = resourceSourceReader
+         clipboardSource: OrdinaryClipboardSource? = nil, closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
+        self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
         self.closeStore = closeStore
         closedNavigation.selectedTab = .allItems
         registerClosedActions()
@@ -63,6 +75,7 @@ import Observation
             catch { return feedback(false, "library.closeFailed") }
             let buffer = active.workspace.tasks.commandBuffer
             buffer.onChange = nil
+            active.workspace.clipboard?.retire()
             active.workspace.finishClosing()
             if let command { buffer.acknowledge(command) }
             closedBuffer = CoreCommandBuffer()
@@ -103,7 +116,13 @@ import Observation
                     let assembly = try CoreWorkspaceAssembly(port: opened.store, library: opened.library,
                         navigation: navigation, commandBuffer: buffer)
                     let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
-                    let workspace = assembly.makeWorkspace(companions: .init(resources: resources, sourceReader: self.resourceSourceReader))
+                    let clipboard = self.clipboardSource?.connect(store: opened.store, library: opened.library, buffer: buffer)
+                    let workspace = assembly.makeWorkspace(companions: .init(
+                        resources: resources, sourceReader: self.resourceSourceReader, clipboard: clipboard))
+                    if let clipboard {
+                        workspace.installClipboardRich(.init(port: opened.store, resources: opened.store,
+                            clipboard: clipboard, decoder: { try CoreClipboardRichDecoder.decode(bytes: $0, mediaType: $1) }))
+                    }
                     workspace.installCollections(.init(port: opened.store, library: opened.library, commandBuffer: buffer))
                     try workspace.tasks.refresh()
                     guard workspace.records.refresh(), resources.refresh() else { throw CoreContentFailure.invalidTarget }
