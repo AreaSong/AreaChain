@@ -27,7 +27,9 @@ public struct OccurrenceHistoryRestoration: Hashable, Sendable {
         let pair = (expected.state, restored.state)
         switch pair {
         case (.completed, .pending), (.pending, .completed), (.completed, .inProgress), (.inProgress, .completed),
-             (.pending, .skipped), (.skipped, .pending), (.pending, .cancelled), (.cancelled, .pending): break
+             (.pending, .skipped), (.skipped, .pending), (.pending, .cancelled), (.cancelled, .pending),
+             (.pending, .inProgress), (.inProgress, .pending), (.skipped, .inProgress), (.inProgress, .skipped),
+             (.cancelled, .inProgress), (.inProgress, .cancelled): break
         default: throw DomainValidation.invalidTransition(from: current.state, command: .historyRestore)
         }
     }

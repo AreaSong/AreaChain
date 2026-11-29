@@ -4,6 +4,7 @@ import Foundation
 
 enum CoreTaskOperation: String, CaseIterable {
     case create = "task.create", edit = "task.edit", complete = "task.complete", reopen = "task.reopen"
+    case start = "task.start", cancel = "task.cancel", skip = "task.skip"
     case list = "task.list"
     case refresh = "task.refresh", more = "task.more", reconnect = "task.reconnect", resolve = "task.resolve", retry = "task.retry"
 
@@ -18,6 +19,17 @@ enum CoreTaskOperation: String, CaseIterable {
     var controlsRecurrenceSeries: Bool { self == .repeatRule || self == .pauseRepeat || self == .resumeRepeat || self == .endRepeat }
     var requiresRecurrence: Bool { controlsRecurrenceSeries || self == .fixRepeat }
 
+    var occurrenceCommand: OccurrenceCommand? {
+        switch self {
+        case .complete: .complete
+        case .reopen: .reopen
+        case .start: .start
+        case .cancel: .cancel
+        case .skip: .skip
+        default: nil
+        }
+    }
+
     var names: [String] {
         switch self {
         case .create: ["create", "新建"]
@@ -30,6 +42,9 @@ enum CoreTaskOperation: String, CaseIterable {
         case .childrenMore: ["children-more", "更多子项"]
         case .complete: ["complete", "完成"]
         case .reopen: ["reopen", "重开"]
+        case .start: ["start", "开始"]
+        case .cancel: ["cancel", "取消本次"]
+        case .skip: ["skip", "跳过本次"]
         case .list: ["list", "列表"]
         case .refresh: ["refresh", "刷新"]
         case .more: ["more", "更多"]
@@ -51,7 +66,8 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .complete { return PipelineCompletionContract.complete }
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        if [.edit, .schedule, .reminders, .priority, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent, .fixRepeat].contains(self) {
+        let targeted: [Self] = [.edit, .schedule, .reminders, .priority, .open, .draftSave, .draftDiscard, .parent, .unparent, .fixRepeat]
+        if occurrenceCommand != nil || targeted.contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .parent { parameters.append(.init(key: "parent", type: .target, required: true)) }
@@ -62,6 +78,7 @@ enum CoreTaskOperation: String, CaseIterable {
         }
         if self == .create || self == .schedule { parameters += CoreTaskTimingInput.parameters(allowsClear: self == .schedule) }
         if self == .create { parameters.append(.init(key: "remind-at", type: .text, multiple: true)) }
+        if self == .create { parameters.append(.init(key: "allow-skip", type: .boolean)) }
         if self == .create { parameters += CoreTaskRecurrenceInput.ruleParameters }
         if controlsRecurrenceSeries {
             parameters += [.init(key: "series", type: .target, required: true, positional: true), .init(key: "from-slot", type: .text, required: true)]
@@ -77,7 +94,7 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .refresh || self == .more {
             parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
         }
-        return .init(contract: .init(id: rawValue, version: self == .create ? 4 : self == .list || self == .draftDiscard ? 2 : 1), syntax: .init(
+        return .init(contract: .init(id: rawValue, version: self == .create ? 5 : self == .list || self == .draftDiscard ? 2 : 1), syntax: .init(
             paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }
 }

@@ -256,10 +256,7 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         } catch { throw Self.mapped(error) }
     }
     public func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
-        guard request.reference.library == scope.library, request.mutation.target.task.library == scope.library else {
-            return .rejected(.scopeMismatch)
-        }
-        if request.mutation.isHistoryEdit { return .rejected(.invalidInput) }
+        if let rejection = ordinaryTaskRejection(request) { return .rejected(rejection) }
         let input = try TaskAggregateCoding.encode(request)
         // 聚合提交完整审计请求历史，不借用旧单对象固定行数的快速资格。
         return try ownedQueue.writeWithoutTransaction { db in

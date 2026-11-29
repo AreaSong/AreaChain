@@ -10,6 +10,7 @@ struct CoreTaskItemsView: View {
     @State private var bodyFocused = false
 
     var body: some View {
+        @Bindable var createDraft = session.createDraft
         DaybookPage(title: "tab.allItems", systemImage: "list.bullet", minWidth: 480, minHeight: 480) {
             ScrollView {
               VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
@@ -21,6 +22,9 @@ struct CoreTaskItemsView: View {
             })
             CoreTaskBodyInput(text: $session.createBody, focused: $bodyFocused, submit: create)
                 .frame(height: DaybookMetrics.inputHeight * 2)
+            Toggle("core.task.allowSkip", isOn: $createDraft.allowsSkipping)
+                .toggleStyle(DaybookToggleStyle(.checkbox))
+                .accessibilityIdentifier("core.task.allowSkip")
             if session.recurrence.isAvailable { CoreTaskRecurrenceCreateControls(session: session) }
             Text(verbatim: session.feedbackText(locale: locale)).font(DaybookType.caption)
                 .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("core.tasks.feedback")
@@ -45,7 +49,7 @@ struct CoreTaskItemsView: View {
                                 compact: true, alignment: .leading)
                         }
                         ForEach(session.visibleItems, id: \.occurrence.reference) { item in
-                            CoreTaskItemRow(session: session, item: item)
+                            CoreTaskItemRow(session: session, item: item, navigation: workspace?.navigation)
                         }
                     }
                     if session.recurrence.range.map({ $0.next != nil }) ?? session.listHasMore {
@@ -124,19 +128,17 @@ private struct CoreTaskPlanDayFilter: View {
 struct CoreTaskItemRow: View {
     @Bindable var session: CoreTaskSession
     let item: TaskAggregateSnapshot
+    var inRange = false
+    var navigation: WorkspaceNavigation?
 
     var body: some View {
         HStack(spacing: DaybookSpacing.sm) {
-            Button {
-                session.invoke(item.occurrence.state == .completed ? .reopen : .complete,
-                    input: .init(target: item.occurrence.reference))
-            } label: {
-                Image(systemName: item.occurrence.state == .completed ? "checkmark.circle.fill" : "circle")
-            }
-            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-            .accessibilityLabel(Text(item.occurrence.state == .completed ? "core.task.reopen" : "core.task.complete"))
+            CoreTaskStateControls(session: session, item: .recorded(item), inRange: inRange, navigation: navigation)
             VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
                 Text(item.definition.title).font(DaybookType.body).foregroundStyle(DaybookPalette.text.primary)
+                if item.occurrence.state != .pending {
+                    Text(item.occurrence.state.labelKey).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                }
                 if item.definition.priority != .unmarked {
                     Text(LocalizedStringKey(item.definition.priority.labelKey)).font(DaybookType.badge)
                         .foregroundStyle(DaybookPalette.text.secondary)

@@ -12,7 +12,7 @@ enum CoreTaskRecurrenceInput {
     static var ruleParameters: [CommandParameter] { ruleKeys.map { .init(key: $0, type: .text) } }
 
     static func creation(_ fields: [String: String], library: LibraryID) throws -> TaskRecurrenceCreation {
-        guard Set(fields.keys).isSubset(of: Set(ruleKeys + ["title", "body", "priority"])) else {
+        guard Set(fields.keys).isSubset(of: Set(ruleKeys + ["title", "body", "priority", "allow-skip"])) else {
             throw CoreTaskFailure.invalidRecurrence
         }
         let (definition, document) = try CoreTaskRequests.draftDefinition(fields, library: library, kind: .repeating)

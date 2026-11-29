@@ -1,11 +1,17 @@
 import CoreContracts
 
+public extension OccurrenceCommand {
+    func resultingState(from state: OccurrenceState, allowsSkipping: Bool) throws -> OccurrenceState {
+        try OccurrenceTransitions.destination(from: state, allowsSkipping: allowsSkipping, command: self)
+    }
+}
+
 extension TaskOccurrence {
     /// 只转换本次执行；调用方必须为整组操作显式冻结并逐个检查目标。
     public func applying(_ command: OccurrenceCommand, context: OccurrenceEditContext,
                          fact: OccurrenceFactInput) throws -> OccurrenceMutation {
         try validate(context, changing: false)
-        let next = try OccurrenceTransitions.destination(from: state, allowsSkipping: allowsSkipping, command: command)
+        let next = try command.resultingState(from: state, allowsSkipping: allowsSkipping)
         guard next != state else { return .noChange(self) }
         try validate(context, changing: true)
         var result = self

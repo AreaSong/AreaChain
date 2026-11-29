@@ -41,8 +41,9 @@ final class CoreTaskSession {
         set { feedback = (newValue, [], false) }
     }
     var messageArguments: [String] { feedback.arguments }
-    var createTitle = ""
-    var createBody = ""
+    let createDraft = CoreTaskCreateDraft()
+    var createTitle: String { get { createDraft.title } set { createDraft.title = newValue } }
+    var createBody: String { get { createDraft.body } set { createDraft.body = newValue } }
     var query = ""
     let commandBuffer: CoreCommandBuffer
     var commandDraft: String { get { commandBuffer.text } set { commandBuffer.text = newValue } }
@@ -143,11 +144,6 @@ final class CoreTaskSession {
         }
         editing = nil
         taskParents.clear()
-    }
-
-    @discardableResult func createFromDraft() -> Bool {
-        invoke(.create, input: .init(fields: ["title": createTitle, "body": createBody],
-            origin: .composer(title: createTitle, body: createBody)))
     }
 
     @discardableResult func save(_ draft: CoreTaskEditDraft, command: CoreCommandSubmission? = nil) -> Bool {
@@ -272,10 +268,10 @@ final class CoreTaskSession {
         case .repeatRule, .pauseRepeat, .resumeRepeat, .endRepeat:
             try recurrence.change(operation, input: input, session: self)
             return
-        case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .fixRepeat:
+        case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .start, .cancel, .skip, .fixRepeat:
             try executeWrite(operation, input: input)
         }
-        if ![.create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .parent, .unparent, .fixRepeat].contains(operation) {
+        if operation.occurrenceCommand == nil, ![.create, .edit, .schedule, .reminders, .priority, .parent, .unparent, .fixRepeat].contains(operation) {
             finishCommand(input.origin)
         }
     }
@@ -298,10 +294,11 @@ final class CoreTaskSession {
             try definitions.write(input, session: self); return
         }
         if operation == .create, input.fields["repeat"] != nil { try recurrence.create(input, session: self); return }
-        if let selected = input.recurrenceTarget, selected != recurrence.selection(selected.reference) {
+        if let selected = input.recurrenceTarget,
+           input.target != selected.reference || selected != recurrence.selection(selected.reference) {
             throw TaskPlanDayQueryError.staleCursor
         }
-        if operation == .reminders, try handleEmptyDerivedReminderClear(input) { return }
+        if try handleDerivedReadOnly(operation, input: input) { return }
         var item = input.snapshot
         if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
         if case .editor(let reference, let id, _, _) = input.origin {
@@ -329,7 +326,7 @@ final class CoreTaskSession {
             pendingOccurrenceEffect = try item.occurrence.updatingReminders(edit.reminders, context: edit.context)
         } else if case .timing(let edit) = mutation, let item {
             pendingOccurrenceEffect = try item.occurrence.updatingTiming(edit.patch, context: edit.context)
-        } else if case .state(let edit) = mutation, edit.completionTarget != nil, let item {
+        } else if case .state(let edit) = mutation, let item {
             pendingOccurrenceEffect = try item.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
         }
         pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
@@ -453,10 +450,8 @@ final class CoreTaskSession {
 
     private func finishDraft(after output: TaskAggregateSnapshot, deferEditorRefresh: Bool) throws {
         switch pendingOrigin {
-        case .composer(let title, let body):
-            if createTitle.utf8.elementsEqual(title.utf8), createBody.utf8.elementsEqual(body.utf8) {
-                createTitle = ""; createBody = ""
-            }
+        case .composer(let submitted):
+            createDraft.acknowledge(submitted)
         case .editor(let reference, let id, let title, let document):
             guard let draft = editDrafts[reference], draft.id == id else { return }
             try draft.acknowledge(output, submission: document)

@@ -27,6 +27,8 @@ extension CoreTaskSession {
             case .boolean(let value) where key == "clear":
                 guard value else { throw CoreTaskFailure.invalidReminders }
                 input.fields[key] = "true"
+            case .boolean(let value) where key == "allow-skip":
+                input.fields[key] = value ? "true" : "false"
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
             case .target(let word):
@@ -62,7 +64,8 @@ extension CoreTaskSession {
                     input.definitionContent = definition
                     continue
                 }
-                if [CoreTaskOperation.complete, .schedule, .fixRepeat, .reminders].contains(where: { $0.rawValue == step.registration.contract.id }),
+                if let operation = CoreTaskOperation(rawValue: step.registration.contract.id),
+                   operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation),
                    case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
                    let selection = recurrence.selection(reference) {
                     input.target = reference

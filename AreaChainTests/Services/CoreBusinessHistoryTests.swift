@@ -7,6 +7,26 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreBusinessHistoryTests {
+    @Test func onceStartUsesTheOriginalHistoryActionsAndRetainsItsFact() async throws {
+        let fixture = try CoreSearchFixture(); defer { fixture.close() }
+        let initial = try fixture.seedTask("Ordinary start")
+        let reference = initial.occurrence.reference
+        try #require(fixture.command("/task start \"Ordinary start\""))
+        let committed = try fixture.task.store.readTask(reference)
+        let started = try #require(committed)
+        let request = try #require(fixture.task.port.requests.last)
+        #expect(started.occurrence.state == .inProgress)
+        try await run("/undo", in: fixture.workspace)
+        #expect(try fixture.task.store.readTask(reference)?.occurrence.state == .pending)
+        try await run("/redo", in: fixture.workspace)
+        let restored = try fixture.task.store.readTask(reference)
+        let redone = try #require(restored)
+        #expect(redone.occurrence.state == .inProgress && redone.occurrence.facts.count == 3)
+        #expect(redone.occurrence.facts.first == started.occurrence.facts.first)
+        #expect(redone.occurrence.facts.last?.restoration?.original == request.reference)
+        #expect(redone.definition == initial.definition && redone.document == initial.document)
+    }
+
     @Test func pageSaveAndRenameShareHistoryWhichUndoAndRedoAfterARealReopen() async throws {
         let f = try CollectionsAppFixture(); defer { f.close() }
         let object = try await f.create("A")

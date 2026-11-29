@@ -5,9 +5,13 @@ import GRDB
 
 extension TemporaryTaskStore {
     /// 创建真正的初始修订并接回原执行提交。调用者负责在同一写事务完成状态、请求和历史。
-    func materializeRecurrence(_ selected: TaskRecurrenceSelection, revision: ObjectRevision, in db: Database) throws
+    func materializeRecurrence(_ selected: TaskRecurrenceSelection, revision: ObjectRevision,
+                               changingStateWith command: OccurrenceCommand? = nil, in db: Database) throws
         -> TaskAggregateSnapshot {
         let source = try validateRecurrenceSelection(selected, in: db)
+        if let command, try command.resultingState(from: .pending, allowsSkipping: source.definition.allowsSkipping) == .pending {
+            throw TaskRecurrenceValidation.invalidSlot
+        }
         let initial = try TaskOccurrence(definition: source.definition, id: selected.reference.occurrence, revision: revision,
             slot: selected.slot, application: selected.application)
         if let previous = source.previous { try writePrimitiveOccurrence(initial, expected: previous.revision, in: db) }

@@ -76,7 +76,7 @@ extension LocalTaskMutation {
     public var acceptsOCRTargetBinding: Bool {
         switch self {
         case .create, .edit: true
-        case .state(let edit): edit.recurrenceTarget == nil
+        case .state(let edit): edit.recurrenceTarget == nil && (edit.command == .complete || edit.command == .reopen)
         case .timing, .stateHistory, .descriptionHistory, .priority, .priorityHistory, .reminders, .remindersHistory, .scheduleHistory: false
         }
     }

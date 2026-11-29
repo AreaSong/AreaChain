@@ -38,11 +38,12 @@ package enum TaskAggregatePreparation {
                 changed: replacement.reference != prior.reference)
         case .state(let edit):
             let current = try required(current, reference: edit.reference)
-            guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
+            guard edit.command != .historyRestore else { throw TaskAggregateError.invalidAggregate }
             if let recurrence = edit.recurrenceTarget {
-                guard edit.command == .complete, edit.completionTarget == nil, recurrence.reference == edit.reference,
+                guard edit.command != .reopen, edit.completionTarget == nil, recurrence.reference == edit.reference,
                       current.occurrence.recurrence?.origin == recurrence.slot,
-                      current.occurrence.recurrence?.application == recurrence.application, !current.occurrence.isProtectedFromRecurrenceChanges else {
+                      current.occurrence.recurrence?.application == recurrence.application, current.occurrence.state == .pending,
+                      !current.occurrence.isProtectedFromRecurrenceChanges else {
                     throw TaskRecurrenceValidation.invalidSlot
                 }
             }
@@ -113,6 +114,15 @@ package enum TaskAggregatePreparation {
 }
 
 extension LocalTaskMutation {
+    package var recurrenceSelection: TaskRecurrenceSelection? {
+        switch self {
+        case .state(let edit): edit.recurrenceTarget
+        case .timing(let edit): edit.recurrenceTarget
+        case .reminders(let edit), .remindersHistory(let edit): edit.recurrenceTarget
+        default: nil
+        }
+    }
+
     public var target: OccurrenceRef {
         switch self {
         case .create(let value): value.occurrence.reference

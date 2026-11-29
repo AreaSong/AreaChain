@@ -55,9 +55,7 @@ struct CoreTaskRecurrenceCreateControls: View {
         var specification = visible
         if takesRule { specification["repeat"] = pattern; specification["repeat-plan"] = timing }
         if mode == "create" {
-            specification["title"] = session.createTitle
-            specification["body"] = session.createBody
-            session.invoke(.create, input: .init(fields: specification, origin: .composer(title: session.createTitle, body: session.createBody)))
+            session.createFromDraft(fields: specification)
         } else if let operation = CoreTaskOperation(rawValue: "task." + mode), let series = specification.removeValue(forKey: "series") {
             session.invoke(operation, input: .init(fields: specification, recurrenceLookup: .name(series)))
         }
@@ -128,14 +126,10 @@ struct CoreTaskPlanRangeRows: View {
     @ViewBuilder private func summary(_ item: TaskRecurrencePlanItem) -> some View {
         switch item {
         case .recorded(let actual):
-            CoreTaskItemRow(session: session, item: actual)
+            CoreTaskItemRow(session: session, item: actual, inRange: true, navigation: navigation)
         case .derived(let definition, let selection):
             HStack(spacing: DaybookSpacing.sm) {
-                Button("core.task.complete") {
-                    session.invoke(.complete, input: .init(target: selection.reference, recurrenceTarget: selection))
-                }
-                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-                .accessibilityIdentifier("core.task.recurrence.complete")
+                CoreTaskStateControls(session: session, item: item, inRange: true, navigation: navigation)
                 Button("core.task.fix-repeat") {
                     session.invoke(.fixRepeat, input: .init(target: selection.reference, recurrenceTarget: selection))
                 }

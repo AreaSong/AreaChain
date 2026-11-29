@@ -8,6 +8,50 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CoreTaskSessionTests {
+    @Test func createSkipOptionIsFrozenAndACommandDoesNotInheritTheLaterUIOption() throws {
+        let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
+        let tasks = fixture.session
+        tasks.createTitle = "Created from the form"
+        tasks.createBody = "Draft description"
+        tasks.createDraft.allowsSkipping = true
+        fixture.port.behavior = .loseReply
+        #expect(!tasks.createFromDraft() && tasks.hasPendingWrite)
+        tasks.createDraft.allowsSkipping = false
+        tasks.createDraft.allowsSkipping = true
+        try #require(tasks.invoke(.resolve))
+        let saved = try fixture.store.readTarget(.name("Created from the form"))
+        #expect(saved.definition.allowsSkipping && saved.occurrence.allowsSkipping)
+        #expect(tasks.createDraft.allowsSkipping && tasks.createTitle == "Created from the form" && tasks.createBody == "Draft description")
+        let command = "/task create \"Created by command\""
+        tasks.commandDraft = command
+        try #require(tasks.submitCommand())
+        let explicit = try fixture.store.readTarget(.name("Created by command"))
+        #expect(!explicit.definition.allowsSkipping && !explicit.occurrence.allowsSkipping && tasks.createDraft.allowsSkipping)
+    }
+
+    @Test func aLostStartReplyKeepsLaterInputAndRefreshesFromTheOriginalOccurrence() throws {
+        let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
+        let item = try fixture.seed("In progress target"), tasks = fixture.session
+        let ref = item.occurrence.reference
+        tasks.beginEditing(item)
+        fixture.port.behavior = .loseReply
+        tasks.commandDraft = "/task start @current"
+        #expect(!tasks.submitCommand())
+        let pending = try #require(tasks.pendingRequest)
+        let stored = try fixture.store.readTask(ref)
+        let saved = try #require(stored)
+        #expect(saved.occurrence.state == .inProgress && saved.occurrence.facts.map(\.command) == [.start])
+        tasks.commandDraft = "Later input in the same field"
+        try #require(tasks.invoke(.resolve))
+        #expect(tasks.pendingRequest == nil && tasks.commandDraft == "Later input in the same field")
+        #expect(tasks.activeEditDraft?.baseline == saved)
+        guard case .alreadyCommitted(let receipt) = try fixture.store.commit(pending) else {
+            Issue.record("Expected the original start receipt"); return
+        }
+        #expect(receipt.output == saved)
+        #expect(try fixture.store.readTask(ref) == saved)
+    }
+
     @Test func switchingEditorsPreservesInputAndOldCASAfterARealRejection() throws {
         let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
         let a = try fixture.seed("A"), b = try fixture.seed("B")

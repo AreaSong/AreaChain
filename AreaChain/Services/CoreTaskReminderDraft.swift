@@ -58,7 +58,7 @@ enum CoreTaskReminderChange {
     case clear
 }
 
-@MainActor struct CoreTaskRangeReminderTicket {
+@MainActor struct CoreTaskRangeTicket {
     let item: TaskRecurrencePlanItem
     private let range: UUID
     private let port: UUID
@@ -81,7 +81,7 @@ enum CoreTaskReminderChange {
 
 @MainActor enum CoreTaskReminderTicket {
     case detail(CoreTaskDetailTicket)
-    case range(CoreTaskRangeReminderTicket)
+    case range(CoreTaskRangeTicket)
 
     var reference: OccurrenceRef {
         switch self {

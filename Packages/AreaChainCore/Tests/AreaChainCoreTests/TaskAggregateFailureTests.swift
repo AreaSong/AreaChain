@@ -81,8 +81,10 @@ final class TaskAggregateFailureTests: XCTestCase {
         let invalid = TaskAggregateExamples.request(.edit(edit))
         XCTAssertEqual(try store.commit(invalid), .rejected(.invalidInput))
         XCTAssertNil(try store.resolve(invalid.reference))
-        let state = TaskAggregateExamples.request(try TaskAggregateExamples.state(initial, command: .cancel))
+        XCTAssertFalse(initial.occurrence.allowsSkipping)
+        let state = TaskAggregateExamples.request(try TaskAggregateExamples.state(initial, command: .skip))
         XCTAssertEqual(try store.commit(state), .rejected(.invalidInput))
+        XCTAssertNil(try store.resolve(state.reference))
         XCTAssertEqual(try store.readTask(initial.occurrence.reference), initial)
     }
 

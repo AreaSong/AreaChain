@@ -21,9 +21,9 @@ enum CoreTaskRequests {
                 return .timing(.init(reference: recurrence.reference, patch: patch, context: context,
                     recurrenceTarget: recurrence, fixesRecurrence: operation == .fixRepeat))
             }
-            guard operation == .complete else { throw CoreTaskFailure.invalidRecurrence }
+            guard let command = operation.occurrenceCommand, command != .reopen else { throw CoreTaskFailure.invalidRecurrence }
             let now = try Instant(Date())
-            return .state(.init(reference: recurrence.reference, command: .complete,
+            return .state(.init(reference: recurrence.reference, command: command,
                 context: context,
                 fact: .init(occurredAt: .known(now), recordedAt: now, source: .user), recurrenceTarget: recurrence))
         }
@@ -46,9 +46,9 @@ enum CoreTaskRequests {
             return .timing(.init(reference: item.occurrence.reference, patch: patch,
                 context: .init(expectedRevision: item.occurrence.revision, newRevision: .fresh())))
         }
-        guard operation == .complete || operation == .reopen else { throw CoreTaskFailure.invalidInput }
+        guard let command = operation.occurrenceCommand else { throw CoreTaskFailure.invalidInput }
         let now = try completion?.time ?? Instant(Date())
-        return .state(.init(reference: item.occurrence.reference, command: operation == .complete ? .complete : .reopen,
+        return .state(.init(reference: item.occurrence.reference, command: command,
             context: .init(expectedRevision: item.occurrence.revision, newRevision: .fresh()),
             fact: .init(occurredAt: .known(now), recordedAt: now, source: .user), completionTarget: completion?.target))
     }
@@ -67,7 +67,10 @@ enum CoreTaskRequests {
         guard let priority = TaskPriority(rawValue: fields["priority"] ?? TaskPriority.unmarked.rawValue) else {
             throw CoreTaskFailure.invalidInput
         }
-        let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: kind, priority: priority)
+        let skips = fields["allow-skip"] ?? "false"
+        guard skips == "true" || skips == "false" else { throw CoreTaskFailure.invalidInput }
+        let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: kind,
+            allowsSkipping: skips == "true", priority: priority)
         let document = try ContentDocument(owner: .init(object: object, kind: .taskDescription), revision: .fresh(),
             blocks: [try ContentBlock(id: .fresh(), content: .paragraph(fields["body"] ?? ""))])
         return (definition, document)
@@ -124,9 +127,11 @@ extension CoreTaskSession {
                 output.definition.reference.revision == (changed ? edit.newDefinition : edit.expectedDefinition)
         case .state(let edit):
             if let recurrence = edit.recurrenceTarget {
-                return changed && recurrence.matchesOrigin(of: output.occurrence) && output.occurrence.state == .completed
-                    && output.occurrence.revision == edit.context.newRevision && output.occurrence.facts.count == 1
-                    && output.occurrence.facts.first?.command == .complete && output.occurrence.facts.first?.time == edit.fact
+                let occurrence = output.occurrence
+                let resultingState = try? edit.command.resultingState(from: .pending, allowsSkipping: occurrence.allowsSkipping)
+                return changed && recurrence.matchesOrigin(of: occurrence) && occurrence.state == resultingState
+                    && occurrence.state != .pending && occurrence.revision == edit.context.newRevision && occurrence.facts.count == 1
+                    && occurrence.facts.first?.command == edit.command && occurrence.facts.first?.time == edit.fact
                     && output.occurrence.timing == .init(plan: recurrence.slot.plan)
                     && output.occurrence.recurrence?.manuallyAdjusted == false && output.occurrence.recurrence?.explicitlyFixed == false
             }
@@ -152,6 +157,15 @@ extension CoreTaskSession {
 
     func allowsPriorityHistory(_ object: ObjectRef) -> Bool {
         !hasPendingWrite && !definitions.hasDirtyDraft(object)
+    }
+
+    func handleDerivedReadOnly(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws -> Bool {
+        if operation == .reminders { return try handleEmptyDerivedReminderClear(input) }
+        guard operation == .reopen, let selection = input.recurrenceTarget else { return false }
+        try recurrence.check(selection)
+        if let command = input.origin?.commandSubmission { commandBuffer.acknowledge(command) }
+        reportFeedback("core.task.reopen.alreadyPending")
+        return true
     }
 
 }

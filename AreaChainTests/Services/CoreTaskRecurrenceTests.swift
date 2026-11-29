@@ -6,6 +6,64 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreTaskRecurrenceTests {
+    @Test func formalStatusCommandsAndHistoryUseOneSelectedSlotAndPreserveItsContent() async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), library = fixture.makeSession(withSource: false)
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: library))
+        await library.work?.value
+        let workspace = try #require(library.workspace)
+        let create = "/task create Review --body Shared --repeat daily --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day --allow-skip"
+        try #require(submit(create, workspace))
+        let range = "/task list --plan-from 2026-03-02 --plan-through 2026-03-03 --zone UTC"
+        try #require(submit(range, workspace))
+        let rows = try #require(workspace.tasks.recurrence.range).items
+        try #require(rows.count == 2)
+        let slot = rows[0].reference, second = rows[1].reference, target = commandReference(slot)
+        let source = try #require(workspace.tasks.recurrence.selection(slot))
+        #expect(!workspace.tasks.invoke(.reopen, input: .init(target: second, recurrenceTarget: source)))
+        try #require(submit("/task reopen " + target, workspace))
+        #expect(workspace.tasks.messageKey == "core.task.reopen.alreadyPending")
+        #expect(try workspace.tasks.port.readTask(slot) == nil)
+        #expect(!submit("/task start Review", workspace))
+        try await statusWithHistory("start", before: .pending, after: .inProgress, slot: slot, in: workspace)
+        #expect(!submit("/task cancel Review", workspace))
+        try #require(submit("/task reminders " + target + " --at 2026-03-02T13:00:00Z", workspace))
+        let timed = try workspace.tasks.readTarget(.occurrence(slot))
+        try await statusWithHistory("cancel", before: .inProgress, after: .cancelled, slot: slot, in: workspace)
+        #expect(!submit("/task complete " + target, workspace))
+        try await statusWithHistory("reopen", before: .cancelled, after: .pending, slot: slot, in: workspace)
+        try await statusWithHistory("skip", before: .pending, after: .skipped, slot: second, in: workspace)
+        try await statusWithHistory("reopen", before: .skipped, after: .pending, slot: second, in: workspace)
+        #expect(!submit("/task cancel Review", workspace))
+        let reopened = try workspace.tasks.readTarget(.occurrence(slot))
+        #expect(reopened.occurrence.timing == timed.occurrence.timing && reopened.definition == timed.definition && reopened.document == timed.document)
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: library))
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: library))
+        await library.work?.value
+        let restored = try #require(library.workspace)
+        try #require(submit(range, restored))
+        #expect(restored.tasks.recurrence.item(slot) == .recorded(reopened))
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: library))
+    }
+
+    private func statusWithHistory(_ action: String, before: OccurrenceState, after: OccurrenceState, slot: OccurrenceRef,
+                                   in workspace: CoreWorkspaceSession) async throws {
+        let history = try #require(workspace.businessHistory)
+        let tasks = workspace.tasks
+        try #require(submit("/task " + action + " " + commandReference(slot), workspace))
+        let original = try tasks.readTarget(.occurrence(slot))
+        #expect(original.occurrence.state == after)
+        try #require(submit("/undo", workspace))
+        await history.work?.value
+        let undone = try tasks.readTarget(.occurrence(slot))
+        #expect(undone.occurrence.state == before && tasks.recurrence.item(slot) == .recorded(undone))
+        try #require(submit("/redo", workspace))
+        await history.work?.value
+        let redone = try tasks.readTarget(.occurrence(slot))
+        #expect(redone.occurrence.state == after && tasks.recurrence.item(slot) == .recorded(redone))
+        #expect(Array(redone.occurrence.facts.dropLast(2)) == original.occurrence.facts)
+        #expect(redone.occurrence.facts.last?.restoration?.original == history.snapshot?.events.first { $0.kind == .taskState }?.request)
+    }
+
     @Test func explicitRemindersCanSaveAndReopenAPendingSlotWithoutAnEmptyWrite() async throws {
         let fixture = try OrdinaryLibraryWorkspaceFixture(), library = fixture.makeSession(withSource: false)
         #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: library))

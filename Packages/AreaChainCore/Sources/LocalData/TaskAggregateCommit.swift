@@ -6,6 +6,15 @@ import GRDB
 import TaskStoreCoding
 
 extension TemporaryTaskStore {
+    func ordinaryTaskRejection(_ request: LocalTaskRequest) -> CommitRejection? {
+        let target = request.mutation.target
+        guard request.reference.library == scope.library, target.task.library == scope.library else { return .scopeMismatch }
+        if request.mutation.isHistoryEdit { return .invalidInput }
+        // 旧编码从外层目标重建选择，回放前必须先核对原始内层身份。
+        if let selection = request.mutation.recurrenceSelection, selection.reference != target { return .requestIdentityMismatch }
+        return nil
+    }
+
     func resolveOrdinaryTask(_ reference: CommitRequestRef, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot>? {
         guard let record = try TaskRequestRecord.read(reference, in: db, scope: scope) else { return nil }
         if record.request.mutation.isHistoryEdit { return .rejected(.requestIdentityMismatch) }
@@ -16,6 +25,10 @@ extension TemporaryTaskStore {
         if request.mutation.isHistoryEdit {
             guard history?.reference == request.reference else { return .rejected(.invalidInput) }
         } else if history != nil { throw TaskPersistenceError.corruptRecord }
+        if case .state(let edit) = request.mutation, edit.command != .complete, edit.command != .reopen,
+           try !OCRStoreValidation.allowsCapture([request.reference], creating: [], in: db, scope: scope) {
+            return .rejected(.requestIdentityMismatch)
+        }
         let baseline: TaskAggregateSnapshot?
         if case .create = request.mutation {
             guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target.task, in: db),
@@ -25,10 +38,10 @@ extension TemporaryTaskStore {
             guard try definition(request.mutation.target.task, in: db) == nil else { throw TaskPersistenceError.duplicateIdentity }
             baseline = nil
         } else if case .state(let edit) = request.mutation, let selection = edit.recurrenceTarget {
-            guard edit.command == .complete, edit.completionTarget == nil, selection.reference == edit.reference else {
+            guard edit.completionTarget == nil, selection.reference == edit.reference else {
                 throw TaskRecurrenceValidation.invalidSlot
             }
-            baseline = try materializeRecurrence(selection, revision: edit.context.expectedRevision, in: db)
+            baseline = try materializeRecurrence(selection, revision: edit.context.expectedRevision, changingStateWith: edit.command, in: db)
         } else if case .timing(let edit) = request.mutation, let selection = edit.recurrenceTarget {
             guard selection.reference == edit.reference else { throw TaskRecurrenceValidation.invalidSlot }
             baseline = try materializeRecurrence(selection, revision: edit.context.expectedRevision, in: db)

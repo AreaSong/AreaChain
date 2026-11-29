@@ -48,7 +48,7 @@ enum BusinessEffectLedger {
     }
 
     static func taskKind(_ record: TaskRequestRecord) -> BusinessEffectKind {
-        if case .state(let edit) = record.request.mutation, edit.command == .complete || edit.command == .reopen { return .taskState }
+        if case .state = record.request.mutation { return .taskState }
         if case .edit = record.request.mutation { return .taskEdit }
         if case .priority = record.request.mutation { return .taskPriority }
         if case .reminders(let edit) = record.request.mutation {

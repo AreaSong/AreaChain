@@ -134,7 +134,7 @@ struct CoreTaskDetailTicket {
 }
 
 enum CoreTaskDraftOrigin {
-    case composer(title: String, body: String)
+    case composer(CoreTaskCreateSubmission)
     case editor(reference: OccurrenceRef, id: UUID, title: String, document: CoreDocumentSubmission)
     case reminder(CoreTaskReminderSubmission)
     case command(source: String, submission: CoreCommandSubmission? = nil)
@@ -228,7 +228,7 @@ extension CoreTaskSession {
     }
 
     var hasUnsubmittedDraft: Bool {
-        !createTitle.isEmpty || !createBody.isEmpty || definitions.hasUnsubmittedContent ||
+        createDraft.isDirty || definitions.hasUnsubmittedContent ||
             reminderDrafts.values.contains { $0.isDirty }
     }
 

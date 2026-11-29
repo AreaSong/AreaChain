@@ -139,11 +139,7 @@ import Observation
 
     private func finish(_ message: String, session: CoreTaskSession) {
         if case .command(_, let submitted) = originalInput, let submitted { session.commandBuffer.acknowledge(submitted) }
-        if case .composer(let title, let body) = originalInput,
-           session.createTitle.utf8.elementsEqual(title.utf8), session.createBody.utf8.elementsEqual(body.utf8) {
-            session.createTitle = ""
-            session.createBody = ""
-        }
+        if case .composer(let submitted) = originalInput { session.createDraft.acknowledge(submitted) }
         self.pending = nil
         pendingChange = nil
         originalInput = nil
