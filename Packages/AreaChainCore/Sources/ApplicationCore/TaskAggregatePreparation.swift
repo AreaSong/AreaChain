@@ -56,6 +56,14 @@ package enum TaskAggregatePreparation {
             return try changingOccurrence(result, current: current)
         case .reminders(let edit), .remindersHistory(let edit):
             let current = try required(current, reference: edit.reference)
+            if let selection = edit.recurrenceTarget {
+                guard case .reminders = mutation, selection.reference == edit.reference, !edit.reminders.isEmpty,
+                      current.occurrence.recurrence?.origin == selection.slot,
+                      current.occurrence.recurrence?.application == selection.application,
+                      current.occurrence.state == .pending, !current.occurrence.isProtectedFromRecurrenceChanges else {
+                    throw TaskRecurrenceValidation.invalidSlot
+                }
+            }
             return try changingOccurrence(current.occurrence.updatingReminders(edit.reminders, context: edit.context), current: current)
         case .scheduleHistory(let edit):
             let current = try required(current, reference: edit.reference)

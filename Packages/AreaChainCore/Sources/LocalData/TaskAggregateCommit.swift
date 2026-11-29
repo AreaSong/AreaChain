@@ -32,6 +32,13 @@ extension TemporaryTaskStore {
         } else if case .timing(let edit) = request.mutation, let selection = edit.recurrenceTarget {
             guard selection.reference == edit.reference else { throw TaskRecurrenceValidation.invalidSlot }
             baseline = try materializeRecurrence(selection, revision: edit.context.expectedRevision, in: db)
+        } else if case .reminders(let edit) = request.mutation, let selection = edit.recurrenceTarget {
+            guard selection.reference == edit.reference else { throw TaskRecurrenceValidation.invalidSlot }
+            if edit.reminders.isEmpty {
+                _ = try validateRecurrenceSelection(selection, in: db)
+                return .rejected(.invalidInput)
+            }
+            baseline = try materializeRecurrence(selection, revision: edit.context.expectedRevision, in: db)
         } else if case .state(let edit) = request.mutation, edit.completionTarget != nil {
             // 归属到同一唯一执行也是写事务的前置条件，不能沿已失效的查询结果挑选执行。
             do { baseline = try targetAggregate(.definition(edit.reference.task), in: db) }

@@ -12,6 +12,10 @@ enum CoreTaskRequests {
         if let recurrence {
             guard item == nil, completion == nil else { throw CoreTaskFailure.invalidRecurrence }
             let context = OccurrenceEditContext(expectedRevision: .fresh(), newRevision: .fresh())
+            if operation == .reminders {
+                guard fields["clear"] == nil, let reminders, !reminders.isEmpty else { throw CoreTaskFailure.invalidReminders }
+                return .reminders(.init(reference: recurrence.reference, context: context, reminders: reminders, recurrenceTarget: recurrence))
+            }
             if operation == .schedule || operation == .fixRepeat {
                 let patch = operation == .schedule ? try CoreTaskTimingInput.patch(fields) : OccurrenceTimingPatch()
                 return .timing(.init(reference: recurrence.reference, patch: patch, context: context,
@@ -136,6 +140,12 @@ extension CoreTaskSession {
                 && output.occurrence.recurrence?.explicitlyFixed == edit.fixesRecurrence
                 && output.occurrence.recurrence?.manuallyAdjusted == !edit.fixesRecurrence
                 && output.occurrence.timing == edit.patch.applying(to: .init(plan: selected.slot.plan))
+        case .reminders(let edit) where edit.recurrenceTarget != nil:
+            guard let selected = edit.recurrenceTarget else { return false }
+            return changed && output.occurrence.state == .pending && output.occurrence.facts.isEmpty
+                && selected.matchesOrigin(of: output.occurrence) && output.occurrence.revision == edit.context.newRevision
+                && output.occurrence.recurrence?.manuallyAdjusted == true && output.occurrence.recurrence?.explicitlyFixed == false
+                && output.occurrence.timing == .init(plan: selected.slot.plan, reminders: edit.reminders)
         default: return true
         }
     }

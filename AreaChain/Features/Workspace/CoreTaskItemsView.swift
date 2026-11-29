@@ -33,11 +33,12 @@ struct CoreTaskItemsView: View {
             if let draft = session.activeSharedDraft {
                 CoreTaskEditor(session: session, draft: draft, execution: session.activeEditDraft, workspace: workspace)
             }
+            CoreDetachedReminderDrafts(session: session, navigation: workspace?.navigation)
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                     CoreTaskPlanDayFilter(session: session)
                     if session.recurrence.isAvailable { CoreTaskPlanRangeControls(session: session) }
                     if let range = session.recurrence.range {
-                        CoreTaskPlanRangeRows(session: session, range: range)
+                        CoreTaskPlanRangeRows(session: session, range: range, navigation: workspace?.navigation)
                     } else {
                         if session.planDayQuery != nil, session.visibleItems.isEmpty {
                             DaybookEmptyState(title: session.listItems.isEmpty ? "core.task.list.empty" : "core.task.list.searchEmpty",

@@ -20,6 +20,7 @@ extension CoreTaskSession {
             switch values[0] {
             case .text(let value): input.fields[key] = value
             case .choice(let value) where key == "scope":
+                if step.registration.contract.id == CoreTaskOperation.draftDiscard.rawValue, value == "reminders" { continue }
                 guard let scope = CoreTaskListScope(rawValue: value) else { throw CoreTaskFailure.invalidInput }
                 input.listScope = scope
             case .choice(let value) where key == "priority": input.fields[key] = value
@@ -39,6 +40,11 @@ extension CoreTaskSession {
                 }
                 guard key == "target" else { throw CoreTaskFailure.invalidInput }
                 if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
+                    if step.registration.contract.id == CoreTaskOperation.draftDiscard.rawValue,
+                       step.parameters["scope"] == [.choice("reminders")] {
+                        input.reminderDiscard = try reminderDiscardTarget(word)
+                        continue
+                    }
                     let draft = try documentDraftTarget(word)
                     if draft.baseline.definition.kind == .repeating || definitionEditing == draft.object {
                         input.definitionDraft = draft.object
@@ -56,7 +62,7 @@ extension CoreTaskSession {
                     input.definitionContent = definition
                     continue
                 }
-                if [CoreTaskOperation.complete, .schedule, .fixRepeat].contains(where: { $0.rawValue == step.registration.contract.id }),
+                if [CoreTaskOperation.complete, .schedule, .fixRepeat, .reminders].contains(where: { $0.rawValue == step.registration.contract.id }),
                    case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
                    let selection = recurrence.selection(reference) {
                     input.target = reference
@@ -70,6 +76,12 @@ extension CoreTaskSession {
             }
         }
         return input
+    }
+
+    private func reminderDiscardTarget(_ word: CommandWord) throws -> CoreTaskReminderDiscardTicket {
+        guard case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
+              let draft = reminderDrafts[reference], draft.isDirty else { throw CoreTaskFailure.invalidInput }
+        return .init(reference: reference, draft: draft, session: self)
     }
 
     func documentDraftTarget(_ word: CommandWord) throws -> CoreTaskSharedDraft {

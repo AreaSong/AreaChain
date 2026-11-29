@@ -109,12 +109,15 @@ public protocol TaskRecurrencePersistencePort: Sendable {
     func createRecurringTask(_ request: TaskRecurrenceCreation) throws -> CommitOutcome<TaskRecurrenceDefinition>
     func resolveRecurringTaskCreation(_ reference: CommitRequestRef) throws -> CommitOutcome<TaskRecurrenceDefinition>?
     func listTaskPlans(in query: OccurrencePlanRange, limit: Int, after: TaskPlanRangeCursor?) throws -> TaskPlanRangePage
+    func checkTaskRecurrenceSelection(_ selection: TaskRecurrenceSelection) throws
     func readRecurringTask(_ lookup: TaskTargetLookup) throws -> TaskRecurrenceHead
     func changeRecurringTask(_ request: TaskRecurrenceChange) throws -> CommitOutcome<TaskRecurrenceHead>
     func resolveRecurringTaskChange(_ reference: CommitRequestRef) throws -> CommitOutcome<TaskRecurrenceHead>?
 }
 
 extension TaskRecurrencePersistencePort {
+    public func checkTaskRecurrenceSelection(_ selection: TaskRecurrenceSelection) throws { throw TaskPersistenceError.unavailable }
+
     public func listTaskPlans(in query: OccurrencePlanRange, limit: Int) throws -> TaskPlanRangePage {
         try listTaskPlans(in: query, limit: limit, after: nil)
     }

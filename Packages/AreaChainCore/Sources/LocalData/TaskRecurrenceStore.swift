@@ -6,6 +6,10 @@ import GRDB
 import TaskStoreCoding
 
 extension TemporaryTaskStore: TaskRecurrencePersistencePort {
+    public func checkTaskRecurrenceSelection(_ selection: TaskRecurrenceSelection) throws {
+        try taskRecurrenceStore.check(selection)
+    }
+
     public func createRecurringTask(_ request: TaskRecurrenceCreation) throws -> CommitOutcome<TaskRecurrenceDefinition> {
         try taskRecurrenceStore.create(request)
     }
@@ -19,6 +23,13 @@ struct TaskRecurrenceStore {
     let store: TemporaryTaskStore
     let queue: DatabaseQueue
     let audit: WriteAuditState
+
+    func check(_ selection: TaskRecurrenceSelection) throws {
+        try queue.read { db in
+            try store.validateAggregateRead(db)
+            _ = try store.validateRecurrenceSelection(selection, in: db)
+        }
+    }
 
     func create(_ request: TaskRecurrenceCreation) throws -> CommitOutcome<TaskRecurrenceDefinition> {
         let ref = request.reference

@@ -72,11 +72,12 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .reminders {
             parameters += [.init(key: "at", type: .text, multiple: true), .init(key: "clear", type: .boolean)]
         }
+        if self == .draftDiscard { parameters.append(.init(key: "scope", type: .choice(["reminders"]))) }
         if self == .list { parameters += (["plan-day", "zone"] + CoreTaskRecurrenceInput.rangeKeys).map { .init(key: $0, type: .text) } }
         if self == .refresh || self == .more {
             parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
         }
-        return .init(contract: .init(id: rawValue, version: self == .create ? 4 : self == .list ? 2 : 1), syntax: .init(
+        return .init(contract: .init(id: rawValue, version: self == .create ? 4 : self == .list || self == .draftDiscard ? 2 : 1), syntax: .init(
             paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }
 }
@@ -119,6 +120,7 @@ enum CoreTaskOperation: String, CaseIterable {
         if bound.definitionContent != nil || bound.definitionDraft != nil {
             guard session.registry.action(for: id) === self, step.registration == registration else { throw CoreTaskFailure.invalidInput }
         }
+        if bound.reminderDiscard != nil, !session.commandBuffer.matches(submitted) { throw CoreTaskFailure.invalidInput }
         var input = bound
         input.origin = .command(source: source, submission: submitted)
         return .init(success: session.invoke(operation, input: input), messageKey: session.messageKey)
@@ -149,6 +151,7 @@ enum CoreTaskOperation: String, CaseIterable {
                   step.registration == registration else { throw CoreTaskFailure.invalidInput }
         }
         var input = try session.input(for: step)
+        if input.reminderDiscard != nil, !session.commandBuffer.matches(submitted) { throw CoreTaskFailure.invalidInput }
         input.origin = .command(source: arguments.rawInput, submission: submitted)
         try invoke(input)
         return .init(message: L10n.string(String.LocalizationValue(session.messageKey), locale: .current))

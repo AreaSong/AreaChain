@@ -119,11 +119,14 @@ public struct TaskRemindersEdit: Equatable, Sendable {
     public let reference: OccurrenceRef
     public let context: OccurrenceEditContext
     public let reminders: [Instant]
+    public let recurrenceTarget: TaskRecurrenceSelection?
 
-    public init(reference: OccurrenceRef, context: OccurrenceEditContext, reminders: [Instant]) {
+    public init(reference: OccurrenceRef, context: OccurrenceEditContext, reminders: [Instant],
+                recurrenceTarget: TaskRecurrenceSelection? = nil) {
         self.reference = reference
         self.context = context
         self.reminders = reminders
+        self.recurrenceTarget = recurrenceTarget
     }
 }
 

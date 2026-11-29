@@ -1,6 +1,7 @@
 import ApplicationCore
 import CoreContracts
 import Domain
+import Foundation
 import Observation
 
 @MainActor @Observable final class CoreTaskRecurrenceSession {
@@ -14,6 +15,7 @@ import Observation
     private var port: (any TaskRecurrencePersistencePort)?
     private let library: LibraryID
     private(set) var range: Range?
+    private(set) var rangeGeneration = UUID()
     private(set) var pending: TaskRecurrenceCreation?
     private var pendingChange: (request: TaskRecurrenceChange, before: TaskRecurrenceHead)?
     private var originalInput: CoreTaskDraftOrigin?
@@ -28,11 +30,12 @@ import Observation
 
     func replace(_ result: any TaskAggregatePersistencePort) {
         port = result as? any TaskRecurrencePersistencePort
-        range = nil
+        clearRange()
     }
 
     func list(_ query: OccurrencePlanRange) throws {
         let page = try page(query, after: nil)
+        rangeGeneration = UUID()
         range = .init(query: query, items: page.items, unresolved: page.unresolved, next: page.next)
     }
 
@@ -49,7 +52,18 @@ import Observation
         range = current
     }
 
-    func clearRange() { range = nil }
+    func clearRange() { range = nil; rangeGeneration = UUID() }
+
+    func item(_ reference: OccurrenceRef) -> TaskRecurrencePlanItem? {
+        guard let range else { return nil }
+        return range.items.first { $0.reference == reference } ?? range.unresolved.first { $0.reference == reference }
+    }
+
+    func check(_ selection: TaskRecurrenceSelection) throws {
+        guard selection == self.selection(selection.reference), let port else { throw TaskPlanDayQueryError.staleCursor }
+        do { try port.checkTaskRecurrenceSelection(selection) }
+        catch TaskPersistenceError.staleRevision { throw TaskPlanDayQueryError.staleCursor }
+    }
 
     func selection(_ ref: OccurrenceRef) -> TaskRecurrenceSelection? {
         guard let range else { return nil }

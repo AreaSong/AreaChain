@@ -26554,6 +26554,23 @@
         }
       }
     },
+    "core.task.reminders.detachedDrafts": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsaved reminder inputs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未提交的提醒输入"
+          }
+        }
+      }
+    },
     "core.task.reminders.deliveryOff" : {
       "localizations" : {
         "en" : {
@@ -75232,6 +75249,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "事项归属修改"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskDerivedReminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set reminders for a derived occurrence"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置派生执行提醒"
           }
         }
       }

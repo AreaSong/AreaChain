@@ -105,7 +105,8 @@ struct BusinessEffectRecord {
             let showPriority: Bool
             if case .taskPriority? = command?.candidate.current { showPriority = true } else { showPriority = kind == .taskPriority }
             let showReminders: Bool
-            if case .taskReminders? = command?.candidate.current { showReminders = true } else { showReminders = kind == .taskReminders }
+            if case .taskReminders? = command?.candidate.current { showReminders = true }
+            else { showReminders = kind == .taskReminders || kind == .taskDerivedReminders }
             let showSchedule: Bool
             if case .taskSchedule? = command?.candidate.current { showSchedule = true } else { showSchedule = kind == .taskSchedule }
             let previous = record.baseline?.definition.title

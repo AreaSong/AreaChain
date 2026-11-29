@@ -7,6 +7,58 @@ import GRDB
 import XCTest
 
 final class TaskRecurrencePersistenceTests: XCTestCase {
+    func testExplicitRemindersMakeOnePendingOccurrenceAndAnEmptyWriteLeavesNoRows() throws {
+        let fixture = try TaskStoreExamples(), first = try fixture.open(), second = try fixture.open()
+        let created = try creation()
+        let object = created.input.definition.reference.object
+        _ = try committed(first.createRecurringTask(created))
+        let head = try first.readRecurringTask(.definition(object))
+        let query = try range(2, 2)
+        let selected = try target(XCTUnwrap(first.listTaskPlans(in: query, limit: 20).items.first))
+        let competitor = try target(XCTUnwrap(second.listTaskPlans(in: query, limit: 20).items.first))
+        let before = try counts(first)
+        try first.checkTaskRecurrenceSelection(selected)
+        let empty = reminders([], for: selected)
+        XCTAssertEqual(try first.commit(empty), .rejected(.invalidInput))
+        XCTAssertNil(try first.resolve(empty.reference))
+        XCTAssertEqual(try counts(first), before)
+        XCTAssertNil(try first.readTask(selected.reference))
+        let at = try time("2026-03-02T08:00:00Z")
+        let request = reminders([at, at], for: selected)
+        let receipt = try committed(first.commit(request)), occurrence = receipt.output.occurrence
+        XCTAssertEqual(occurrence.reference, selected.reference)
+        XCTAssertEqual(occurrence.timing, .init(plan: selected.slot.plan, reminders: [at, at]))
+        XCTAssertEqual(occurrence.state, .pending)
+        XCTAssertTrue(occurrence.facts.isEmpty)
+        XCTAssertTrue(selected.matchesOrigin(of: occurrence))
+        XCTAssertEqual(try first.readRecurringTask(.definition(object)), head)
+        XCTAssertEqual(try second.commit(reminders([at], for: competitor)), .rejected(.expectedStateMismatch))
+        XCTAssertThrowsError(try second.checkTaskRecurrenceSelection(competitor))
+        XCTAssertEqual(try second.commit(request), .alreadyCommitted(receipt))
+        XCTAssertEqual(try counts(second), [1, 1, 2, 2])
+        try first.close(); try second.close()
+
+        let reopened = try fixture.open(); defer { try? reopened.close() }
+        XCTAssertEqual(try reopened.resolve(request.reference), .alreadyCommitted(receipt))
+        XCTAssertEqual(try reopened.listTaskPlans(in: query, limit: 20).items, [.recorded(receipt.output)])
+        guard case .blocked(let event) = try reopened.readBusinessHistory().undo else { return XCTFail("Expected a history barrier") }
+        XCTAssertEqual(event.kind, .taskDerivedReminders)
+        XCTAssertEqual(event.request, request.reference)
+        XCTAssertEqual(event.reminders, [at, at])
+        let forged = try BusinessHistoryCommand(reference: ref(), direction: .undo,
+            candidate: .init(head: event.id, source: event.id, current: .taskReminders(.init(occurrence: selected.reference, revision: occurrence.revision))),
+            newRevision: .fresh(), time: time("2026-03-02T10:00:00Z"))
+        XCTAssertEqual(try reopened.commitBusinessHistory(forged), .rejected(.expectedStateMismatch))
+        XCTAssertNil(try reopened.resolveBusinessHistory(forged.reference))
+        XCTAssertEqual(try reopened.readTask(selected.reference), receipt.output)
+        XCTAssertThrowsError(try reopened.readTarget(.definition(object))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousDefinition)
+        }
+        XCTAssertThrowsError(try reopened.readTarget(.name(created.input.definition.title))) {
+            XCTAssertEqual($0 as? TaskTargetLookupError, .ambiguousDefinition)
+        }
+    }
+
     func testSharedContentCanBeEditedAndReplayedBeforeOrAfterAnExecutionExists() throws {
         let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
         let creation = try creation()
@@ -292,6 +344,9 @@ final class TaskRecurrencePersistenceTests: XCTestCase {
         let deniedBinding = OCRStoreExamples.change(ready, edit: .bindTarget(.task(derived)))
         let before = try counts(store)
         XCTAssertEqual(try store.commitOCR(deniedBinding), .rejected(.invalidInput))
+        let scheduled = reminders([try time("2026-03-02T09:00:00Z")], for: selected)
+        let reminderBinding = OCRStoreExamples.change(ready, edit: .bindTarget(.task(scheduled)))
+        XCTAssertEqual(try store.commitOCR(reminderBinding), .rejected(.invalidInput))
         XCTAssertEqual(try counts(store), before)
         XCTAssertEqual(try store.readOCRJob(job.definition.reference), ready)
         XCTAssertNil(try store.resolve(derived.reference))
@@ -334,6 +389,11 @@ final class TaskRecurrencePersistenceTests: XCTestCase {
         return .init(reference: ref(), mutation: .state(.init(reference: selection.reference, command: .complete,
             context: .init(expectedRevision: .fresh(), newRevision: .fresh()),
             fact: .init(occurredAt: .known(event), recordedAt: event, source: .user), recurrenceTarget: selection)))
+    }
+
+    private func reminders(_ values: [Instant], for selection: TaskRecurrenceSelection) -> LocalTaskRequest {
+        .init(reference: ref(), mutation: .reminders(.init(reference: selection.reference,
+            context: .init(expectedRevision: .fresh(), newRevision: .fresh()), reminders: values, recurrenceTarget: selection)))
     }
 
     private func change(_ head: TaskRecurrenceHead, day cutoff: Int, edit: TaskRecurrenceChange.Edit,

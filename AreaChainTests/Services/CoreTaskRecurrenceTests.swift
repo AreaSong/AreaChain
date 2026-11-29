@@ -6,6 +6,41 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreTaskRecurrenceTests {
+    @Test func explicitRemindersCanSaveAndReopenAPendingSlotWithoutAnEmptyWrite() async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), library = fixture.makeSession(withSource: false)
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: library))
+        await library.work?.value
+        let first = try #require(library.workspace)
+        let create = "/task create Review --repeat daily --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day"
+        try #require(submit(create, first))
+        let range = "/task list --plan-from 2026-03-02 --plan-through 2026-03-03 --zone UTC"
+        try #require(submit(range, first))
+        let target = try #require(first.tasks.recurrence.range?.items.first?.reference)
+        let reference = commandReference(target)
+        try #require(submit("/task reminders " + reference + " --clear", first))
+        #expect(first.tasks.commandDraft.isEmpty && first.tasks.messageKey == "core.task.reminders.unchanged")
+        #expect(try first.tasks.port.readTask(target) == nil)
+        let instant = "2026-03-02T12:00:00Z"
+        #expect(!submit("/task reminders Review --at " + instant, first))
+        try #require(submit("/task reminders " + reference + " --at " + instant, first))
+        let saved = try first.tasks.readTarget(.occurrence(target))
+        #expect(saved.occurrence.state == .pending && saved.occurrence.facts.isEmpty)
+        #expect(saved.occurrence.timing.reminders == [try CoreTaskTimingInput.instant(instant)])
+        #expect(!submit("/task reminders Review --at " + instant, first))
+        let other = try #require(first.tasks.recurrence.range?.items.first { $0.reference != target }?.reference)
+        try #require(submit("/task reminders " + commandReference(other) + " --at 2026-03-03T12:00:00Z", first))
+        #expect(!submit("/task reminders Review --at " + instant, first))
+        #expect(try first.tasks.readTarget(.occurrence(target)) == saved)
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: library))
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: library))
+        await library.work?.value
+        let reopened = try #require(library.workspace)
+        try #require(submit(range, reopened))
+        #expect(reopened.tasks.recurrence.item(target) == .recorded(saved))
+        #expect(try reopened.tasks.readTarget(.occurrence(target)) == saved)
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: library))
+    }
+
     @Test func originalCommandsCreateListCompleteAndReadTheSameSlotAfterClosing() async throws {
         let fixture = try OrdinaryLibraryWorkspaceFixture(), library = fixture.makeSession(withSource: false)
         #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: library))

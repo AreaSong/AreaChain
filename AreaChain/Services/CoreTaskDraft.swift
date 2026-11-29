@@ -155,6 +155,7 @@ struct CoreTaskActionInput {
     var documentSubmission: CoreDocumentSubmission?
     var commandSubmission: CoreCommandSubmission?
     var origin: CoreTaskDraftOrigin?
+    var reminderDiscard: CoreTaskReminderDiscardTicket?
 }
 
 extension CoreTaskSession {
@@ -228,7 +229,7 @@ extension CoreTaskSession {
 
     var hasUnsubmittedDraft: Bool {
         !createTitle.isEmpty || !createBody.isEmpty || definitions.hasUnsubmittedContent ||
-            editDrafts.values.contains { $0.reminderDraft.isDirty }
+            reminderDrafts.values.contains { $0.isDirty }
     }
 
     func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil,

@@ -1,3 +1,4 @@
+import ApplicationCore
 import CoreContracts
 import Domain
 import Foundation
@@ -9,15 +10,45 @@ struct CoreTaskReminderSubmission {
     let generation: UUID
 }
 
+struct CoreTaskReminderPresentation {
+    let title: String
+    let plan: OccurrencePlan
+}
+
 @MainActor @Observable
 final class CoreTaskReminderDraft {
     let id = UUID()
     private(set) var generation = UUID()
     var text = "" { didSet { generation = UUID() } }
+    @ObservationIgnored var presentation: CoreTaskReminderPresentation?
     var isDirty: Bool { !text.isEmpty }
 
     func acknowledge(_ submitted: CoreTaskReminderSubmission) {
         if submitted.draft == id, submitted.generation == generation { text = "" }
+    }
+}
+
+@MainActor struct CoreTaskReminderDiscardTicket {
+    let reference: OccurrenceRef
+    private let draft: UUID
+    private let inputGeneration: UUID
+    private let port: UUID
+    private let navigation: WorkspaceNavigation?
+    private let page: UUID?
+    private let range: UUID?
+
+    init(reference: OccurrenceRef, draft: CoreTaskReminderDraft, session: CoreTaskSession, navigation: WorkspaceNavigation? = nil,
+         mustBeDetached: Bool = false) {
+        self.reference = reference
+        self.draft = draft.id; inputGeneration = draft.generation; port = session.documentPortGeneration
+        self.navigation = navigation; page = navigation?.tabGeneration
+        range = mustBeDetached ? session.recurrence.rangeGeneration : nil
+    }
+
+    func matches(_ entry: CoreTaskReminderDraft, in session: CoreTaskSession) -> Bool {
+        entry.id == draft && entry.generation == inputGeneration && entry.isDirty &&
+            session.documentPortGeneration == port && navigation?.tabGeneration == page &&
+            (range.map { $0 == session.recurrence.rangeGeneration && session.detachedReminderDrafts.contains(reference) } ?? true)
     }
 }
 
@@ -27,7 +58,106 @@ enum CoreTaskReminderChange {
     case clear
 }
 
+@MainActor struct CoreTaskRangeReminderTicket {
+    let item: TaskRecurrencePlanItem
+    private let range: UUID
+    private let port: UUID
+    private let navigation: WorkspaceNavigation?
+    private let page: UUID?
+
+    init(_ item: TaskRecurrencePlanItem, in session: CoreTaskSession, navigation: WorkspaceNavigation?) {
+        self.item = item
+        range = session.recurrence.rangeGeneration
+        port = session.documentPortGeneration
+        self.navigation = navigation
+        page = navigation?.tabGeneration
+    }
+
+    func matches(in session: CoreTaskSession) -> Bool {
+        session.documentEditingAvailable && session.recurrence.rangeGeneration == range && session.documentPortGeneration == port &&
+            navigation?.tabGeneration == page && session.recurrence.item(item.reference) == item
+    }
+}
+
+@MainActor enum CoreTaskReminderTicket {
+    case detail(CoreTaskDetailTicket)
+    case range(CoreTaskRangeReminderTicket)
+
+    var reference: OccurrenceRef {
+        switch self {
+        case .detail(let ticket): ticket.snapshot.occurrence.reference
+        case .range(let ticket): ticket.item.reference
+        }
+    }
+
+    var reminders: [Instant] {
+        switch self {
+        case .detail(let ticket): ticket.snapshot.occurrence.timing.reminders
+        case .range(let ticket):
+            if case .recorded(let value) = ticket.item { value.occurrence.timing.reminders } else { [] }
+        }
+    }
+
+    var presentation: CoreTaskReminderPresentation {
+        switch self {
+        case .detail(let ticket): Self.presentation(ticket.snapshot)
+        case .range(let ticket):
+            switch ticket.item {
+            case .recorded(let snapshot): Self.presentation(snapshot)
+            case .derived(let definition, let selection): .init(title: definition.title, plan: selection.slot.plan)
+            }
+        }
+    }
+
+    private static func presentation(_ snapshot: TaskAggregateSnapshot) -> CoreTaskReminderPresentation {
+        .init(title: snapshot.definition.title, plan: snapshot.occurrence.recurrence?.origin.plan ?? snapshot.occurrence.timing.plan)
+    }
+
+    func input(in session: CoreTaskSession) -> CoreTaskActionInput? {
+        guard !session.hasPendingWrite, !session.definitions.hasDirtyDraft(reference.task) else { return nil }
+        switch self {
+        case .detail(let ticket):
+            guard let draft = ticket.currentDraft(in: session), draft.baseline.occurrence == ticket.snapshot.occurrence,
+                  !draft.isDirty, draft.document.pending == nil else { return nil }
+            return .init(target: reference, snapshot: ticket.snapshot)
+        case .range(let ticket):
+            guard ticket.matches(in: session) else { return nil }
+            switch ticket.item {
+            case .recorded(let snapshot): return .init(target: reference, snapshot: snapshot)
+            case .derived(_, let selection): return .init(target: reference, recurrenceTarget: selection)
+            }
+        }
+    }
+}
+
 extension CoreTaskSession {
+    func reminderDraft(for reference: OccurrenceRef, showing source: CoreTaskReminderPresentation? = nil) -> CoreTaskReminderDraft {
+        if let draft = reminderDrafts[reference] {
+            if !draft.isDirty || draft.presentation == nil { draft.presentation = source ?? draft.presentation }
+            return draft
+        }
+        let draft = CoreTaskReminderDraft()
+        draft.presentation = source
+        reminderDrafts[reference] = draft
+        return draft
+    }
+
+    var detachedReminderDrafts: [OccurrenceRef] {
+        let active = editing, range = recurrence.range
+        let shown = Set(((range?.items ?? []) + (range?.unresolved ?? [])).map(\.reference))
+        return reminderDrafts.keys.filter { reference in
+            reminderDrafts[reference]?.isDirty == true && active != reference && !shown.contains(reference)
+        }
+        .sorted { $0.occurrence.rawValue.uuidString < $1.occurrence.rawValue.uuidString }
+    }
+
+    func discardReminderDraft(_ ticket: CoreTaskReminderDiscardTicket) throws {
+        guard let draft = reminderDrafts[ticket.reference], ticket.matches(draft, in: self) else { throw CoreTaskFailure.invalidInput }
+        if hasPendingReminder, pendingRequest?.mutation.target == ticket.reference { throw CoreTaskFailure.unresolvedRequest }
+        draft.text = ""
+        if editDrafts[ticket.reference] == nil { reminderDrafts.removeValue(forKey: ticket.reference) }
+    }
+
     var hasPendingReminder: Bool {
         if case .reminders? = pendingRequest?.mutation { return true }
         return false
@@ -35,21 +165,23 @@ extension CoreTaskSession {
 
     @discardableResult
     func changeReminders(_ change: CoreTaskReminderChange, from ticket: CoreTaskDetailTicket) -> Bool {
-        guard let draft = ticket.currentDraft(in: self), draft.baseline.occurrence == ticket.snapshot.occurrence,
-              !draft.isDirty, draft.document.pending == nil else { return false }
-        let occurrence = ticket.snapshot.occurrence
-        var input = CoreTaskActionInput(target: occurrence.reference, snapshot: ticket.snapshot)
-        var reminders = occurrence.timing.reminders
+        changeReminders(change, from: .detail(ticket))
+    }
+
+    @discardableResult
+    func changeReminders(_ change: CoreTaskReminderChange, from ticket: CoreTaskReminderTicket) -> Bool {
+        guard var input = ticket.input(in: self) else { return false }
+        var reminders = ticket.reminders
         switch change {
         case .add(let generation):
-            let reminderDraft = draft.reminderDraft
+            let reminderDraft = reminderDraft(for: ticket.reference)
             guard generation == reminderDraft.generation else { return false }
             guard let value = try? CoreTaskTimingInput.instant(reminderDraft.text) else {
                 reportFeedback("core.task.reminders.invalid")
                 return false
             }
             reminders.append(value)
-            input.origin = .reminder(.init(occurrence: occurrence.reference, draft: reminderDraft.id, generation: generation))
+            input.origin = .reminder(.init(occurrence: ticket.reference, draft: reminderDraft.id, generation: generation))
         case .remove(let index):
             guard reminders.indices.contains(index) else { return false }
             reminders.remove(at: index)
@@ -59,5 +191,13 @@ extension CoreTaskSession {
         }
         input.reminders = reminders
         return invoke(.reminders, input: input)
+    }
+
+    func handleEmptyDerivedReminderClear(_ input: CoreTaskActionInput) throws -> Bool {
+        guard let selection = input.recurrenceTarget, input.fields["clear"] == "true", input.reminders == nil else { return false }
+        try recurrence.check(selection)
+        if let command = input.origin?.commandSubmission { commandBuffer.acknowledge(command) }
+        reportFeedback("core.task.reminders.unchanged")
+        return true
     }
 }

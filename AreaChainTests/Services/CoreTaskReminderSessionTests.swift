@@ -1,5 +1,7 @@
 import ApplicationCore
+import CoreContracts
 import Domain
+import LocalData
 import Testing
 @testable import AreaChain
 
@@ -7,6 +9,55 @@ import Testing
 struct CoreTaskReminderSessionTests {
     private let first = "2026-11-01T01:30:00-04:00"
     private let second = "2026-11-01T01:30:00-05:00"
+
+    @Test func sameReminderDraftSurvivesLostReplyAndTheDerivedRowBecomingRecorded() throws {
+        let f = try CoreTaskSessionFixture(); defer { f.close() }
+        let tasks = CoreTaskSession(port: DerivedReminderReplyLossPort(f.store), library: f.library)
+        func command(_ source: String) -> Bool { tasks.commandDraft = source; return tasks.submitCommand() }
+        let create = "/task create Review --repeat daily --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day"
+        try #require(command(create))
+        let scope = "/task list --plan-from 2026-03-02 --plan-through 2026-03-02 --zone UTC"
+        try #require(command(scope))
+        let row = try #require(tasks.recurrence.range?.items.first)
+        let reference = row.reference
+        let draft = tasks.reminderDraft(for: reference)
+        let selected = CoreTaskReminderTicket.range(.init(row, in: tasks, navigation: nil))
+        draft.text = first
+        #expect(!tasks.changeReminders(.add(generation: draft.generation), from: selected))
+        #expect(tasks.hasPendingReminder && tasks.hasUnsubmittedDraft)
+        draft.text = first
+        try #require(command("/task resolve"))
+        guard case .recorded(let actual)? = tasks.recurrence.item(reference) else { Issue.record("Expected the saved occurrence"); return }
+        #expect(actual.occurrence.state == .pending && actual.occurrence.facts.isEmpty)
+        #expect(tasks.reminderDraft(for: reference) === draft && draft.text == first && !tasks.hasPendingReminder)
+        #expect(!tasks.changeReminders(.add(generation: draft.generation), from: selected))
+        let ref = "occ:\(reference.task.library.rawValue)/\(reference.task.object.rawValue)/\(reference.occurrence.rawValue)"
+        try #require(command("/task open " + ref))
+        #expect(tasks.activeEditDraft?.reminderDraft === draft)
+
+        let anotherScope = "/task list --plan-from 2026-03-04 --plan-through 2026-03-04 --zone UTC"
+        try #require(command(anotherScope))
+        #expect(tasks.recurrence.item(reference) == nil && !tasks.prepareToClose())
+        let shown = try #require(tasks.recurrence.range?.items.first)
+        let hidden = shown.reference
+        let hiddenDraft = tasks.reminderDraft(for: hidden, showing: .init(title: "Review", plan: shown.plan))
+        hiddenDraft.text = second
+        try #require(command(scope))
+        #expect(tasks.recurrence.item(hidden) == nil && tasks.editDrafts[hidden] == nil)
+        #expect(tasks.detachedReminderDrafts == [hidden] && hiddenDraft.presentation?.plan == shown.plan)
+        let staleDiscard = CoreTaskReminderDiscardTicket(reference: hidden, draft: hiddenDraft, session: tasks, mustBeDetached: true)
+        hiddenDraft.text = second
+        #expect(!tasks.invoke(.draftDiscard, input: .init(reminderDiscard: staleDiscard)))
+        let hiddenRef = "occ:\(hidden.task.library.rawValue)/\(hidden.task.object.rawValue)/\(hidden.occurrence.rawValue)"
+        try #require(command("/task draft-discard " + hiddenRef + " --scope reminders"))
+        #expect(tasks.reminderDrafts[hidden] == nil && draft.text == first)
+        let shared = try #require(tasks.activeSharedDraft)
+        shared.title = "Keep shared draft"
+        try #require(command("/task draft-discard " + ref + " --scope reminders"))
+        #expect(shared.title == "Keep shared draft" && draft.text.isEmpty)
+        try #require(command("/task draft-discard " + ref))
+        #expect(!tasks.hasUnsubmittedDraft && tasks.prepareToClose())
+    }
 
     @Test func repeatedExplicitValuesAndInvalidParameterCombinations() throws {
         let f = try CoreSearchFixture()
@@ -129,5 +180,38 @@ struct CoreTaskReminderSessionTests {
         #expect(f.task.session.activeEditDraft?.baseline == redone && f.task.session.commandDraft.isEmpty)
         #expect(redone.occurrence.timing == planned.occurrence.timing && redone.occurrence.facts == completed.occurrence.facts)
         #expect(redone.document == item.document && redone.definition == item.definition)
+    }
+}
+
+private final class DerivedReminderReplyLossPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort, Sendable {
+    let store: TemporaryTaskStore
+    init(_ store: TemporaryTaskStore) { self.store = store }
+    func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? { try store.readTask(reference) }
+    func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot { try store.readTarget(lookup) }
+    func listTasks(limit: Int, after: OccurrenceRef?) throws -> TaskAggregatePage { try store.listTasks(limit: limit, after: after) }
+    func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        let outcome = try store.commit(request)
+        if case .reminders(let edit) = request.mutation, edit.recurrenceTarget != nil, case .committed = outcome {
+            return .indeterminate(request.reference)
+        }
+        return outcome
+    }
+    func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? { try store.resolve(request) }
+    func createRecurringTask(_ request: TaskRecurrenceCreation) throws -> CommitOutcome<TaskRecurrenceDefinition> {
+        try store.createRecurringTask(request)
+    }
+    func resolveRecurringTaskCreation(_ reference: CommitRequestRef) throws -> CommitOutcome<TaskRecurrenceDefinition>? {
+        try store.resolveRecurringTaskCreation(reference)
+    }
+    func listTaskPlans(in query: OccurrencePlanRange, limit: Int, after: TaskPlanRangeCursor?) throws -> TaskPlanRangePage {
+        try store.listTaskPlans(in: query, limit: limit, after: after)
+    }
+    func checkTaskRecurrenceSelection(_ selection: TaskRecurrenceSelection) throws { try store.checkTaskRecurrenceSelection(selection) }
+    func readRecurringTask(_ lookup: TaskTargetLookup) throws -> TaskRecurrenceHead { try store.readRecurringTask(lookup) }
+    func changeRecurringTask(_ request: TaskRecurrenceChange) throws -> CommitOutcome<TaskRecurrenceHead> {
+        try store.changeRecurringTask(request)
+    }
+    func resolveRecurringTaskChange(_ reference: CommitRequestRef) throws -> CommitOutcome<TaskRecurrenceHead>? {
+        try store.resolveRecurringTaskChange(reference)
     }
 }

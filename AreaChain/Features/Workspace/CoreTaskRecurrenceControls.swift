@@ -98,6 +98,7 @@ struct CoreTaskPlanRangeControls: View {
 struct CoreTaskPlanRangeRows: View {
     let session: CoreTaskSession
     let range: CoreTaskRecurrenceSession.Range
+    let navigation: WorkspaceNavigation?
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -115,7 +116,16 @@ struct CoreTaskPlanRangeRows: View {
         }
     }
 
-    @ViewBuilder private func row(_ item: TaskRecurrencePlanItem) -> some View {
+    private func row(_ item: TaskRecurrencePlanItem) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+            summary(item)
+            if session.editing != item.reference {
+                CoreTaskRangeReminderDisclosure(session: session, item: item, navigation: navigation)
+            }
+        }
+    }
+
+    @ViewBuilder private func summary(_ item: TaskRecurrencePlanItem) -> some View {
         switch item {
         case .recorded(let actual):
             CoreTaskItemRow(session: session, item: actual)

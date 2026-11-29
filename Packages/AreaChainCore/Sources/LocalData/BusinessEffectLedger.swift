@@ -51,7 +51,9 @@ enum BusinessEffectLedger {
         if case .state(let edit) = record.request.mutation, edit.command == .complete || edit.command == .reopen { return .taskState }
         if case .edit = record.request.mutation { return .taskEdit }
         if case .priority = record.request.mutation { return .taskPriority }
-        if case .reminders = record.request.mutation { return .taskReminders }
+        if case .reminders(let edit) = record.request.mutation {
+            return edit.recurrenceTarget == nil ? .taskReminders : .taskDerivedReminders
+        }
         if case .timing(let edit) = record.request.mutation, !edit.fixesRecurrence { return .taskSchedule }
         return .task
     }

@@ -1,19 +1,32 @@
+import ApplicationCore
 import SwiftUI
 
 struct CoreTaskReminderControls: View {
+    private enum Subject {
+        case detail(CoreTaskEditDraft)
+        case range(TaskRecurrencePlanItem)
+    }
     let session: CoreTaskSession
-    let draft: CoreTaskEditDraft
+    private let subject: Subject
     var navigation: WorkspaceNavigation?
     @Environment(\.locale) private var locale
     @State private var focused = false
 
+    init(session: CoreTaskSession, draft: CoreTaskEditDraft, navigation: WorkspaceNavigation? = nil) {
+        self.session = session; subject = .detail(draft); self.navigation = navigation
+    }
+
+    init(session: CoreTaskSession, item: TaskRecurrencePlanItem, navigation: WorkspaceNavigation?) {
+        self.session = session; subject = .range(item); self.navigation = navigation
+    }
+
     var body: some View {
-        @Bindable var entry = draft.reminderDraft
-        let ticket = CoreTaskDetailTicket(draft, in: session, navigation: navigation)
+        let ticket = reminderTicket()
+        @Bindable var entry = session.reminderDraft(for: ticket.reference, showing: ticket.presentation)
         let generation = entry.generation
-        let reminders = ticket.snapshot.occurrence.timing.reminders
+        let reminders = ticket.reminders
         VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-            Text("core.task.reminders").font(DaybookType.body)
+            if case .detail = subject { Text("core.task.reminders").font(DaybookType.body) }
             Text("core.task.reminders.deliveryOff")
                 .font(DaybookType.caption)
                 .foregroundStyle(DaybookPalette.text.secondary)
@@ -41,8 +54,69 @@ struct CoreTaskReminderControls: View {
             }
         }
         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-        .disabled(session.hasPendingWrite || draft.isDirty || draft.document.pending != nil)
+        .disabled(ticket.input(in: session) == nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("core.task.reminders.controls")
+    }
+
+    private func reminderTicket() -> CoreTaskReminderTicket {
+        switch subject {
+        case .detail(let draft): .detail(.init(draft, in: session, navigation: navigation))
+        case .range(let item): .range(.init(item, in: session, navigation: navigation))
+        }
+    }
+}
+
+struct CoreTaskRangeReminderDisclosure: View {
+    let session: CoreTaskSession
+    let item: TaskRecurrencePlanItem
+    let navigation: WorkspaceNavigation?
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup("core.task.reminders", isExpanded: $expanded) {
+            if expanded { CoreTaskReminderControls(session: session, item: item, navigation: navigation) }
+        }
+        .accessibilityIdentifier("core.task.recurrence.reminders")
+    }
+}
+
+struct CoreDetachedReminderDrafts: View {
+    let session: CoreTaskSession
+    let navigation: WorkspaceNavigation?
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let references = session.detachedReminderDrafts
+        if !references.isEmpty {
+            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                DaybookSectionHeader(title: "core.task.reminders.detachedDrafts", icon: "bell")
+                ForEach(references, id: \.self) { reference in
+                    if let draft = session.reminderDrafts[reference] {
+                        let ticket = CoreTaskReminderDiscardTicket(reference: reference, draft: draft, session: session,
+                            navigation: navigation, mustBeDetached: true)
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                                if let source = draft.presentation {
+                                    Text(source.title).font(DaybookType.body)
+                                    if let plan = CoreTaskTimingDisplay.plan(source.plan, locale: locale) {
+                                        Text(verbatim: plan).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                                    }
+                                }
+                                Text(verbatim: draft.text).font(DaybookType.caption).textSelection(.enabled)
+                            }
+                            Spacer()
+                            Button("core.task.draft-discard") {
+                                session.invoke(.draftDiscard, input: .init(reminderDiscard: ticket))
+                            }
+                            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                            .accessibilityIdentifier("core.task.reminders.detachedDiscard")
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("core.task.reminders.detachedDrafts")
+        }
     }
 }

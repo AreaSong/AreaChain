@@ -78,7 +78,7 @@ private enum StoredTaskMutation: Codable {
     var requestFormat: Int {
         switch self {
         case .scheduleHistory: return 8
-        case .reminders, .remindersHistory: return 7
+        case .reminders(let edit), .remindersHistory(let edit): return edit.recurrenceTarget == nil ? 7 : 11
         case .priority, .priorityHistory: return 6
         case .create(let item) where item.definition.format == 2: return 6
         default: break
@@ -152,19 +152,23 @@ private struct StoredTaskReminders: Codable {
     let expected: String
     let proposed: String
     let reminders: [Double]
+    let recurrenceTarget: StoredAggregateState.RecurrenceTarget?
 
     init(_ edit: TaskRemindersEdit) {
         target = .init(edit.reference)
         expected = edit.context.expectedRevision.rawValue.uuidString
         proposed = edit.context.newRevision.rawValue.uuidString
         reminders = edit.reminders.map { $0.value.timeIntervalSinceReferenceDate }
+        recurrenceTarget = edit.recurrenceTarget.map(StoredAggregateState.RecurrenceTarget.init)
     }
 
     func value() throws -> TaskRemindersEdit {
-        try .init(reference: target.value(),
+        let reference = try target.value()
+        return try .init(reference: reference,
                   context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)),
                                  newRevision: .init(rawValue: StoreCoding.uuid(proposed))),
-                  reminders: reminders.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) })
+                  reminders: reminders.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) },
+                  recurrenceTarget: recurrenceTarget?.value(reference: reference))
     }
 }
 

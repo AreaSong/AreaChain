@@ -31,6 +31,7 @@ final class CoreTaskSession {
     private var pendingOccurrenceEffect: OccurrenceMutation?
     private(set) var pipelineRequest: CommitRequestRef?
     private(set) var editDrafts: [OccurrenceRef: CoreTaskEditDraft] = [:]
+    @ObservationIgnored var reminderDrafts: [OccurrenceRef: CoreTaskReminderDraft] = [:]
     private(set) var editing: OccurrenceRef? { didSet { if editing != oldValue { editorSelectionGeneration = UUID() } } }
     private(set) var definitionEditing: ObjectRef? { didSet { if definitionEditing != oldValue { editorSelectionGeneration = UUID() } } }
     private(set) var editorSelectionGeneration = UUID()
@@ -109,7 +110,7 @@ final class CoreTaskSession {
             if !draft.isDirty, draft.document.pending == nil, draft.baseline != item {
                 editDrafts[reference] = CoreTaskEditDraft(item, reminderDraft: draft.reminderDraft, shared: shared)
             }
-        } else { editDrafts[reference] = CoreTaskEditDraft(item, shared: shared) }
+        } else { editDrafts[reference] = CoreTaskEditDraft(item, reminderDraft: reminderDraft(for: reference), shared: shared) }
         definitionEditing = nil
         editing = reference
         taskParents.refresh(reference.task, session: self)
@@ -137,8 +138,8 @@ final class CoreTaskSession {
             messageKey = "core.tasks.uncertain"; return
         }
         if let editing {
-            discardDefinitionDraft(editing.task)
-            editDrafts.removeValue(forKey: editing)
+            do { try discardOccurrenceDraft(editing) }
+            catch { messageKey = "core.tasks.uncertain"; return }
         }
         editing = nil
         taskParents.clear()
@@ -220,18 +221,13 @@ final class CoreTaskSession {
             if input.definitionDraft != nil { return }
         case .draftDiscard:
             guard documentEditingAvailable, !definitions.hasPending else { throw CoreTaskFailure.unresolvedRequest }
+            if let ticket = input.reminderDiscard { try discardReminderDraft(ticket); break }
             if let object = input.definitionDraft {
                 guard !hasPendingWrite, editableSharedDrafts[object] != nil else { throw CoreTaskFailure.invalidInput }
                 discardDefinitionDraft(object); break
             }
-            guard let ref = input.target, editDrafts[ref] != nil else { throw CoreTaskFailure.invalidInput }
-            if pendingOrigin?.ownsDraft(ref) == true { throw CoreTaskFailure.unresolvedRequest }
-            discardDefinitionDraft(ref.task)
-            editDrafts.removeValue(forKey: ref)
-            if editing == ref {
-                editing = nil
-                taskParents.clear()
-            }
+            guard let ref = input.target else { throw CoreTaskFailure.invalidInput }
+            try discardOccurrenceDraft(ref)
         case .list:
             if CoreTaskRecurrenceInput.rangeKeys.contains(where: { input.fields[$0] != nil }) {
                 try recurrence.list(CoreTaskRecurrenceInput.range(input.fields)); planDayList = nil; reportListRefresh()
@@ -284,6 +280,17 @@ final class CoreTaskSession {
         }
     }
 
+    private func discardOccurrenceDraft(_ ref: OccurrenceRef) throws {
+        guard editDrafts[ref] != nil || reminderDrafts[ref]?.isDirty == true else { throw CoreTaskFailure.invalidInput }
+        if pendingOrigin?.ownsDraft(ref) == true || (hasPendingReminder && pendingRequest?.mutation.target == ref) {
+            throw CoreTaskFailure.unresolvedRequest
+        }
+        reminderDrafts.removeValue(forKey: ref)
+        guard editDrafts.removeValue(forKey: ref) != nil else { return }
+        discardDefinitionDraft(ref.task)
+        if editing == ref { editing = nil; taskParents.clear() }
+    }
+
     private func executeWrite(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
         if input.definitionContent != nil {
@@ -294,6 +301,7 @@ final class CoreTaskSession {
         if let selected = input.recurrenceTarget, selected != recurrence.selection(selected.reference) {
             throw TaskPlanDayQueryError.staleCursor
         }
+        if operation == .reminders, try handleEmptyDerivedReminderClear(input) { return }
         var item = input.snapshot
         if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
         if case .editor(let reference, let id, _, _) = input.origin {
@@ -304,7 +312,8 @@ final class CoreTaskSession {
         } else if item == nil, input.recurrenceTarget == nil, let reference = input.target {
             item = try readTarget(.occurrence(reference))
         }
-        if blocksDirtyDraft(operation, input: input), let item, definitions.hasDirtyDraft(item.definition.reference.object) {
+        if blocksDirtyDraft(operation, input: input),
+           let object = item?.definition.reference.object ?? input.recurrenceTarget?.reference.task, definitions.hasDirtyDraft(object) {
             throw CoreContentFailure.dirtyDraft
         }
         _ = try write(operation, input: input, item: item)
@@ -457,7 +466,7 @@ final class CoreTaskSession {
                 if editing == reference { editing = nil }
             }
         case .reminder(let submitted):
-            editDrafts[submitted.occurrence]?.reminderDraft.acknowledge(submitted)
+            reminderDrafts[submitted.occurrence]?.acknowledge(submitted)
         case .command:
             if !deferEditorRefresh { synchronizeCleanDraft(output) }
             finishCommand(pendingOrigin)
