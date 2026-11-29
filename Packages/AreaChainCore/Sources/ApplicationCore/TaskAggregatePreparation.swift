@@ -12,7 +12,7 @@ package enum TaskAggregatePreparation {
         switch mutation {
         case .create(let value):
             guard current == nil else { throw TaskPersistenceError.duplicateIdentity }
-            guard value.definition.availability == .active, value.occurrence.state == .pending,
+            guard value.definition.kind == .oneTime, value.definition.availability == .active, value.occurrence.state == .pending,
                   value.occurrence.facts.isEmpty, value.occurrence.definitionRevision == value.definition.reference,
                   value.occurrence.allowsSkipping == value.definition.allowsSkipping else { throw TaskAggregateError.invalidAggregate }
             _ = try TaskOccurrence(restoring: value.occurrence.snapshot)
@@ -40,6 +40,13 @@ package enum TaskAggregatePreparation {
         case .state(let edit):
             let current = try required(current, reference: edit.reference)
             guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
+            if let recurrence = edit.recurrenceTarget {
+                guard edit.command == .complete, edit.completionTarget == nil, recurrence.reference == edit.reference,
+                      current.occurrence.recurrence?.origin == recurrence.slot,
+                      current.occurrence.recurrence?.application == recurrence.application, !current.occurrence.isProtectedFromRecurrenceChanges else {
+                    throw TaskRecurrenceValidation.invalidSlot
+                }
+            }
             if let target = edit.completionTarget {
                 guard edit.command == .complete else { throw TaskAggregateError.invalidAggregate }
                 guard current.definition.reference.revision == target.definition, current.document.revision == target.document else {
@@ -56,6 +63,18 @@ package enum TaskAggregatePreparation {
             return try changingOccurrence(current.occurrence.restoringSchedule(edit.schedule, context: edit.context), current: current)
         case .timing(let edit):
             let current = try required(current, reference: edit.reference)
+            if let selection = edit.recurrenceTarget {
+                guard selection.reference == edit.reference, current.occurrence.recurrence?.origin == selection.slot,
+                      current.occurrence.recurrence?.application == selection.application,
+                      !current.occurrence.isProtectedFromRecurrenceChanges else { throw TaskRecurrenceValidation.invalidSlot }
+            }
+            if edit.fixesRecurrence {
+                guard edit.recurrenceTarget != nil, edit.patch == OccurrenceTimingPatch() else { throw TaskRecurrenceValidation.invalidSlot }
+                return try changingOccurrence(current.occurrence.fixingRecurrence(context: edit.context), current: current)
+            }
+            if edit.recurrenceTarget != nil, edit.patch.applying(to: current.occurrence.timing) == current.occurrence.timing {
+                throw TaskRecurrenceValidation.invalidSlot
+            }
             return try changingOccurrence(current.occurrence.updatingTiming(edit.patch, context: edit.context), current: current)
         case .stateHistory(let edit):
             let current = try required(current, reference: edit.reference)

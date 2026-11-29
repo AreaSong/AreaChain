@@ -17,6 +17,9 @@ extension TemporaryTaskStore {
         switch lookup {
         case .occurrence(let reference):
             guard let value = try aggregate(reference, in: db) else { throw TaskTargetLookupError.missingTarget }
+            if value.occurrence.recurrence != nil, !value.occurrence.isProtectedFromRecurrenceChanges {
+                throw TaskTargetLookupError.missingTarget
+            }
             _ = try FrozenOccurrenceSelection.freeze([.occurrence(value.occurrence)], in: scope)
             return value
         case .definition(let reference):

@@ -105,14 +105,16 @@ struct OccurrenceBusinessHistory {
         var remaining = Set(heads.keys).union(restored.keys)
         var verified = Set<ObjectRef>()
         let rows = try Row.fetchCursor(db, sql: """
-            SELECT o.*, t.payload AS definition, d.payload AS description FROM occurrences o
+            SELECT o.*, t.payload AS definition, d.payload AS description, r.task AS recurrence_owner FROM occurrences o
             LEFT JOIN tasks t ON t.library=o.library AND t.object=o.task
             LEFT JOIN documents d ON d.library=o.library AND d.object=o.task
+            LEFT JOIN task_recurrence_rules r ON r.library=o.library AND r.task=o.task AND r.ordinal=0
             """)
         while let row = try rows.next() {
             try cancellation?.check()
             let reference = try OccurrenceRestorationProof.reference(row, scope: scope)
             let value = try TaskStoreRowValidation.occurrence(row, reference: reference)
+            try TaskRecurrenceRows.validateOccurrence(value, configured: row["recurrence_owner"] as String? != nil, in: db)
             try OccurrenceRestorationProof.require(value, expected: restored[reference, default: [:]])
             if let head = heads[reference] {
                 guard head.occurrence == value else { throw TaskPersistenceError.corruptRecord }

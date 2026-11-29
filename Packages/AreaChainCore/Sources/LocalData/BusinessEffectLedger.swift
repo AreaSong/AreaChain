@@ -52,7 +52,7 @@ enum BusinessEffectLedger {
         if case .edit = record.request.mutation { return .taskEdit }
         if case .priority = record.request.mutation { return .taskPriority }
         if case .reminders = record.request.mutation { return .taskReminders }
-        if case .timing = record.request.mutation { return .taskSchedule }
+        if case .timing(let edit) = record.request.mutation, !edit.fixesRecurrence { return .taskSchedule }
         return .task
     }
 

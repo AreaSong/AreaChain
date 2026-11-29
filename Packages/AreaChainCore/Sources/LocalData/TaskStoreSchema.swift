@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 30
+    static let format = 31
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -81,7 +81,8 @@ enum TaskStoreSchema {
         """
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag')),
+            kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag'
+                ,'taskRecurrence','taskRecurrenceChange')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -167,7 +168,7 @@ enum TaskStoreSchema {
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
     ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
-        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema
+        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -199,6 +200,7 @@ enum TaskStoreSchema {
         .union(BookmarkOfflineRows.tables)
         .union(CollectionParentRows.tables)
         .union(TaskCaptureRows.tables)
+        .union(TaskRecurrenceRows.tables)
         .union(["business_effects", "issued_content_revisions", "pipeline_runs", "pipeline_run_steps", "tags", "tag_memberships"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
@@ -259,6 +261,7 @@ enum TaskStoreSchema {
             let tags = try TagJournalProjection.read(db, scope: scope, cancellation: cancellation)
             try tags.verifyHeads(db, scope: scope, cancellation: cancellation)
             try TaskCaptureRows.validate(db, scope: scope, cancellation: cancellation)
+            try TaskRecurrenceRows.validate(db, scope: scope, cancellation: cancellation)
             _ = try BusinessEffectLedger.project(db, scope: scope, cancellation: cancellation)
             try PipelineRunRecord.validate(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }

@@ -458,6 +458,8 @@ def check_domain(root):
         for match in imports.finditer(content):
             if path == source / "LocalData/ResourceByteStore.swift" and match.group(1) in {"CryptoKit", "Darwin"}:
                 continue
+            if path == source / "LocalData/RecurrenceOccurrenceIdentity.swift" and match.group(1) == "CryptoKit":
+                continue
             if path == source / "LocalData/ManagedStoreFiles.swift" and match.group(1) == "Darwin":
                 continue
             if path == source / "LocalData/OrdinaryStoreOpening.swift" and match.group(1) == "SQLite3":

@@ -75,9 +75,11 @@ struct StoredOccurrence: Codable {
     let timing: StoredTiming
     let state: String
     let facts: [StoredFact]
+    let recurrence: StoredOccurrenceRecurrence?
 
     init(_ occurrence: TaskOccurrence) {
-        format = 1; library = occurrence.reference.task.library.rawValue.uuidString
+        recurrence = occurrence.recurrence.map(StoredOccurrenceRecurrence.init)
+        format = recurrence == nil ? 1 : 2; library = occurrence.reference.task.library.rawValue.uuidString
         task = occurrence.reference.task.object.rawValue.uuidString
         self.occurrence = occurrence.reference.occurrence.rawValue.uuidString
         definitionRevision = occurrence.definitionRevision.revision.rawValue.uuidString
@@ -94,7 +96,7 @@ struct StoredOccurrence: Codable {
     }
 
     func value() throws -> TaskOccurrence {
-        guard format == 1 else { throw TaskPersistenceError.corruptRecord }
+        guard format == (recurrence == nil ? 1 : 2) else { throw TaskPersistenceError.corruptRecord }
         let stateValue: OccurrenceState
         switch state {
         case "pending": stateValue = .pending
@@ -108,7 +110,7 @@ struct StoredOccurrence: Codable {
         let snapshot = try OccurrenceSnapshot(reference: .init(task: object, occurrence: .init(rawValue: StoreCoding.uuid(occurrence))),
             definitionRevision: .init(object: object, revision: .init(rawValue: StoreCoding.uuid(definitionRevision))),
             allowsSkipping: allowsSkipping, revision: .init(rawValue: StoreCoding.uuid(revision)),
-            timing: timing.value(), state: stateValue, facts: facts.map { try $0.value() })
+            timing: timing.value(), state: stateValue, facts: facts.map { try $0.value() }, recurrence: recurrence?.value())
         return try TaskOccurrence(restoring: snapshot)
     }
 }

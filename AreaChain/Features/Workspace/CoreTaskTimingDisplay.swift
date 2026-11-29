@@ -33,6 +33,8 @@ enum CoreTaskTimingDisplay {
     static func plan(_ plan: OccurrencePlan, locale: Locale) -> String? {
         switch plan {
         case .unscheduled: return nil
+        case .unresolved(let value):
+            return L10n.format("core.task.plan.unresolved", locale: locale, CoreRecordDates.key(value.originalDay), value.timeZone.identifier)
         case .allDay(let value):
             let start = CoreRecordDates.key(value.start)
             guard let last = try? value.endExclusive.previousDay() else { return nil }

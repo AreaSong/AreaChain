@@ -10,7 +10,7 @@ extension TemporaryTaskStore {
         try validate(occurrence.reference.task)
         guard occurrence.reference.task == definition.reference.object, occurrence.definitionRevision == definition.reference,
               occurrence.allowsSkipping == definition.allowsSkipping, occurrence.state == .pending, occurrence.facts.isEmpty,
-              definition.availability == .active else { throw TaskPersistenceError.invalidOccurrence }
+              occurrence.recurrence == nil, definition.availability == .active else { throw TaskPersistenceError.invalidOccurrence }
         _ = try TaskOccurrence(restoring: occurrence.snapshot)
     }
     func insertPrimitiveTask(_ definition: TaskDefinition, occurrence: TaskOccurrence, in db: Database) throws {

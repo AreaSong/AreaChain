@@ -345,16 +345,24 @@ class WorkflowCheckTests(unittest.TestCase):
                 self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
                 file.unlink()
 
-    def test_resource_byte_store_digest_is_the_only_local_crypto_import(self):
+    def test_local_crypto_import_is_scoped_to_byte_digest_and_occurrence_naming(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")
         self.write("Packages/AreaChainCore/Sources/LocalData/ResourceByteStore.swift", "import CryptoKit\nimport Darwin\n")
+        self.write("Packages/AreaChainCore/Sources/LocalData/RecurrenceOccurrenceIdentity.swift", "import CryptoKit\n")
         self.assertEqual(workflow.check_domain(self.root)["status"], "passed")
-        for relative in ("Other.swift", "Nested/ResourceByteStore.swift"):
+        for relative in ("Other.swift", "Nested/ResourceByteStore.swift", "Nested/RecurrenceOccurrenceIdentity.swift"):
             for statement in ("import CryptoKit\n", "import Darwin\n"):
                 with self.subTest(path=relative, statement=statement):
                     path = self.write("Packages/AreaChainCore/Sources/LocalData/" + relative, statement)
                     self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
                     path.unlink()
+        for module in ("CoreContracts", "Domain", "ApplicationCore"):
+            with self.subTest(module=module):
+                path = self.write(f"Packages/AreaChainCore/Sources/{module}/RecurrenceOccurrenceIdentity.swift", "import CryptoKit\n")
+                self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
+                path.unlink()
+        self.write("Packages/AreaChainCore/Sources/LocalData/RecurrenceOccurrenceIdentity.swift", "import Darwin\n")
+        self.assertEqual(workflow.check_domain(self.root)["status"], "failed")
 
     def test_managed_store_darwin_scope_is_exact_and_does_not_allow_crypto_or_sqlite_imports(self):
         self.write("AreaChain/Domain/Rule.swift", "import Foundation\n")

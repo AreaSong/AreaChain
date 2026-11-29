@@ -85,8 +85,11 @@ private enum StoredTaskMutation: Codable {
         }
         if case .descriptionHistory = self { return 5 }
         if case .stateHistory = self { return 4 }
-        if case .timing = self { return 2 }
-        if case .state(let edit) = self, edit.completionTarget != nil { return 3 }
+        if case .timing(let edit) = self { return edit.isRecurrenceEdit ? 10 : 2 }
+        if case .state(let edit) = self {
+            if edit.recurrenceTarget != nil { return 9 }
+            if edit.completionTarget != nil { return 3 }
+        }
         return 1
     }
     init(_ value: LocalTaskMutation) {
@@ -230,11 +233,17 @@ private struct StoredAggregateTiming: Codable {
     private let new: String
     private let plan: Field<StoredPlan>
     private let deadline: Field<StoredDeadline>
+    private let recurrenceTarget: StoredAggregateState.RecurrenceTarget?
+    private let fixesRecurrence: Bool?
+
+    var isRecurrenceEdit: Bool { recurrenceTarget != nil || fixesRecurrence != nil }
 
     init(_ edit: TaskAggregateTimingEdit) {
         target = .init(edit.reference)
         expected = edit.context.expectedRevision.rawValue.uuidString
         new = edit.context.newRevision.rawValue.uuidString
+        recurrenceTarget = edit.recurrenceTarget.map(StoredAggregateState.RecurrenceTarget.init)
+        fixesRecurrence = edit.fixesRecurrence ? true : nil
         plan = switch edit.patch.plan {
         case .keep: .keep
         case .set(let interval): .set(StoredPlan(.interval(interval)))
@@ -261,8 +270,10 @@ private struct StoredAggregateTiming: Codable {
         case .set(let value): .set(try value.value())
         case .clear: .clear
         }
-        return try .init(reference: target.value(), patch: .init(plan: newPlan, deadline: newDeadline),
-            context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(new))))
+        let reference = try target.value()
+        return try .init(reference: reference, patch: .init(plan: newPlan, deadline: newDeadline),
+            context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(new))),
+            recurrenceTarget: recurrenceTarget?.value(reference: reference), fixesRecurrence: fixesRecurrence ?? false)
     }
 }
 
@@ -298,6 +309,24 @@ private struct StoredAggregateEdit: Codable {
 }
 
 private struct StoredAggregateState: Codable {
+    struct RecurrenceTarget: Codable {
+        let slot: StoredRecurrenceSlot
+        let unprotectedRevision: String?
+        let application: Int
+
+        init(_ value: TaskRecurrenceSelection) {
+            slot = .init(value.slot)
+            application = value.application
+            if case .unprotected(let revision) = value.basis { unprotectedRevision = revision.rawValue.uuidString }
+            else { unprotectedRevision = nil }
+        }
+
+        func value(reference: OccurrenceRef) throws -> TaskRecurrenceSelection {
+            let basis = try unprotectedRevision.map { TaskRecurrenceSelection.Basis.unprotected(try .init(validating: $0)) } ?? .absent
+            guard application >= 0 else { throw TaskPersistenceError.corruptRecord }
+            return try .init(reference: reference, slot: slot.value(), basis: basis, application: application)
+        }
+    }
     struct CompletionTarget: Codable {
         let definition: String
         let document: String
@@ -319,6 +348,7 @@ private struct StoredAggregateState: Codable {
     let recorded: Double
     let source: String
     let completionTarget: CompletionTarget?
+    let recurrenceTarget: RecurrenceTarget?
     init(_ value: TaskAggregateStateEdit) {
         target = StoredOccurrenceReference(value.reference)
         switch value.command {
@@ -333,6 +363,7 @@ private struct StoredAggregateState: Codable {
         if case .known(let instant) = value.fact.occurredAt { occurred = instant.value.timeIntervalSinceReferenceDate } else { occurred = nil }
         recorded = value.fact.recordedAt.value.timeIntervalSinceReferenceDate; source = value.fact.source == .user ? "user" : "imported"
         completionTarget = value.completionTarget.map(CompletionTarget.init)
+        recurrenceTarget = value.recurrenceTarget.map(RecurrenceTarget.init)
     }
     func value() throws -> TaskAggregateStateEdit {
         let action: OccurrenceCommand
@@ -346,10 +377,12 @@ private struct StoredAggregateState: Codable {
         default: throw TaskPersistenceError.corruptRecord
         }
         guard ["user", "imported"].contains(source) else { throw TaskPersistenceError.corruptRecord }
-        return try .init(reference: target.value(), command: action,
+        let reference = try target.value()
+        return try .init(reference: reference, command: action,
             context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(new))),
             fact: .init(occurredAt: occurred.map { .known(try Instant(Date(timeIntervalSinceReferenceDate: $0))) } ?? .unknown,
                         recordedAt: Instant(Date(timeIntervalSinceReferenceDate: recorded)), source: source == "user" ? .user : .imported),
-            completionTarget: completionTarget?.value())
+            completionTarget: completionTarget?.value(),
+            recurrenceTarget: recurrenceTarget?.value(reference: reference))
     }
 }

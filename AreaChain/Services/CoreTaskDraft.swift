@@ -82,6 +82,8 @@ struct CoreTaskActionInput {
     var reminders: [Instant]?
     var listScope: CoreTaskListScope = .tasks
     var target: OccurrenceRef?
+    var recurrenceTarget: TaskRecurrenceSelection?
+    var recurrenceLookup: TaskTargetLookup?
     var snapshot: TaskAggregateSnapshot?
     var expectedDefinition: ObjectRevisionRef?
     var parent: ObjectRef?

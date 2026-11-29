@@ -146,6 +146,8 @@
 
 原「全部事项」中的计划日控件和 `/task list --plan-day YYYY-MM-DD --zone Zone` 共用动作，日期与时区必须同时提供。中文路径为 `/事项 列表`，省略两个参数回到全部。`/task refresh` 和 `/task more` 面向当前事项范围，附加 `--scope references` 可刷新或继续引用选择器的全部候选。计划日按已有一次性执行的计划覆盖计算，筛选与切换保留草稿和待处理的写入。见[计划日示例](usage.md#隔离-qa-中按计划日查看事项)。
 
+已装配重复事项的工作台沿用原事项页和动作。示例 `/task create Review --repeat weekly --repeat-weekdays mon,wed,fri --repeat-from 2026-03-02 --repeat-zone UTC --repeat-plan all-day` 创建规则，`/task list --plan-from 2026-03-02 --plan-through 2026-03-06 --zone UTC` 查看实际计划相交的执行。范围可以翻页，计划待处理的执行单独显示。完成、改期或固定某次派生执行需要从当前范围明确选择该次执行。更改未来规则、暂停、恢复及结束重复沿用事项命令和原页，作用边界为原槽。见[重复事项接续](redesign.md#重复事项与有界计划范围接续状态)。
+
 ### 一次性事项的提醒动作
 
 普通合成 Core 工作台的原事项详情共用 `task.reminders`。`/task reminders` 或 `/事项 提醒安排` 接收一个明确执行和完整绝对时刻列表。`--at` 可重复并按提供顺序保留每一项，`--clear` 单独清空。创建用可重复的 `--remind-at`。回执和重试沿事项会话，撤销和重做沿资料库业务历史。系统投递尚未启用。见[参数示例](usage.md#隔离-qa-中的一次性事项时间)。

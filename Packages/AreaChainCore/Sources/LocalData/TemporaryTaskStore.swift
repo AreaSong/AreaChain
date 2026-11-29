@@ -31,6 +31,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     let listReadConnection = UUID()
     var pipelineStore: PipelineRunStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var taskCaptureStore: TaskCaptureStore { .init(store: self, queue: ownedQueue, audit: audit) }
+    var taskRecurrenceStore: TaskRecurrenceStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var tagStore: TagStore { .init(store: self, queue: ownedQueue, audit: audit) }
     convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                      busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
@@ -80,6 +81,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 let reference = replacement.reference.object
                 guard let current = try definition(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
                 guard current.reference.revision == expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
+                guard try TaskRecurrenceRows.currentRule(reference, in: db) == nil else { throw ValidatedRejection(reason: .invalidOccurrence) }
                 if replacement.kind != .oneTime, try TaskParentStore.isLinked(reference, in: db) {
                     throw ValidatedRejection(reason: .invalidOccurrence)
                 }
@@ -96,6 +98,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 try OccurrenceRevisionHistory.requireRecorded(result.occurrence, in: db)
             }) { db in
                 guard let current = try occurrence(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
+                guard current.recurrence == nil else { throw ValidatedRejection(reason: .invalidOccurrence) }
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let result = try current.applying(command, context: context, fact: fact)
                 guard case .changed(let changed) = result else { return result }
@@ -220,7 +223,6 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             }
         } catch { throw Self.mapped(error) }
     }
-
     public func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
         try validateTargetScope(lookup)
         do {
@@ -230,7 +232,6 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             }
         } catch { throw Self.mapped(error) }
     }
-
     public func listTasks(limit: Int, after: OccurrenceRef? = nil) throws -> TaskAggregatePage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
         if let after { try validate(after.task) }
@@ -239,7 +240,6 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             return try taskPage(limit: limit, after: after, in: db)
         } } catch { throw Self.mapped(error) }
     }
-
     public func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor? = nil) throws -> TaskPlanDayPage {
         do { return try ownedQueue.read { try taskPlanDayPage(query, limit: limit, after: after, in: $0) } }
         catch { throw Self.mapped(error) }

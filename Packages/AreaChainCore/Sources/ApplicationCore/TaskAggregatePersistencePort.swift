@@ -1,7 +1,7 @@
 import CoreContracts
 import Domain
 
-/// 一次性事项的当前定义、明确执行与说明；不代表访问资格或跨页冻结快照。
+/// 当前定义、已落盘的明确执行与说明；不代表访问资格或跨页冻结快照。
 public struct TaskAggregateSnapshot: Equatable, Sendable {
     public let definition: TaskDefinition
     public let occurrence: TaskOccurrence
@@ -13,7 +13,7 @@ public struct TaskAggregateSnapshot: Equatable, Sendable {
     }
 
     public init(definition: TaskDefinition, occurrence: TaskOccurrence, document: ContentDocument) throws {
-        guard definition.kind == .oneTime, occurrence.reference.task == definition.reference.object,
+        guard (definition.kind == .oneTime) == (occurrence.recurrence == nil), occurrence.reference.task == definition.reference.object,
               document.owner == DocumentOwner(object: definition.reference.object, kind: .taskDescription) else {
             throw TaskAggregateError.invalidAggregate
         }
@@ -52,11 +52,14 @@ public struct TaskAggregateStateEdit: Equatable, Sendable {
     public let context: OccurrenceEditContext
     public let fact: OccurrenceFactInput
     public let completionTarget: TaskCompletionTargetRevision?
+    public let recurrenceTarget: TaskRecurrenceSelection?
 
     public init(reference: OccurrenceRef, command: OccurrenceCommand, context: OccurrenceEditContext,
-                fact: OccurrenceFactInput, completionTarget: TaskCompletionTargetRevision? = nil) {
+                fact: OccurrenceFactInput, completionTarget: TaskCompletionTargetRevision? = nil,
+                recurrenceTarget: TaskRecurrenceSelection? = nil) {
         self.reference = reference; self.command = command; self.context = context; self.fact = fact
         self.completionTarget = completionTarget
+        self.recurrenceTarget = recurrenceTarget
     }
 }
 
@@ -74,9 +77,14 @@ public struct TaskAggregateTimingEdit: Equatable, Sendable {
     public let reference: OccurrenceRef
     public let patch: OccurrenceTimingPatch
     public let context: OccurrenceEditContext
+    public let recurrenceTarget: TaskRecurrenceSelection?
+    public let fixesRecurrence: Bool
 
-    public init(reference: OccurrenceRef, patch: OccurrenceTimingPatch, context: OccurrenceEditContext) {
+    public init(reference: OccurrenceRef, patch: OccurrenceTimingPatch, context: OccurrenceEditContext,
+                recurrenceTarget: TaskRecurrenceSelection? = nil, fixesRecurrence: Bool = false) {
         self.reference = reference; self.patch = patch; self.context = context
+        self.recurrenceTarget = recurrenceTarget
+        self.fixesRecurrence = fixesRecurrence
     }
 }
 

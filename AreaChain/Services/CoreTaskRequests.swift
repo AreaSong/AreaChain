@@ -7,8 +7,22 @@ import Foundation
 enum CoreTaskRequests {
     static func mutation(_ operation: CoreTaskOperation, fields: [String: String], item: TaskAggregateSnapshot?, library: LibraryID,
                          document: CoreDocumentSubmission? = nil, completion: CoreTaskPipelineCompletion? = nil,
-                         reminders: [Instant]? = nil) throws -> LocalTaskMutation {
+                         reminders: [Instant]? = nil, recurrence: TaskRecurrenceSelection? = nil) throws -> LocalTaskMutation {
         if operation == .create { return .create(try create(fields, library: library, reminders: reminders ?? [])) }
+        if let recurrence {
+            guard item == nil, completion == nil else { throw CoreTaskFailure.invalidRecurrence }
+            let context = OccurrenceEditContext(expectedRevision: .fresh(), newRevision: .fresh())
+            if operation == .schedule || operation == .fixRepeat {
+                let patch = operation == .schedule ? try CoreTaskTimingInput.patch(fields) : OccurrenceTimingPatch()
+                return .timing(.init(reference: recurrence.reference, patch: patch, context: context,
+                    recurrenceTarget: recurrence, fixesRecurrence: operation == .fixRepeat))
+            }
+            guard operation == .complete else { throw CoreTaskFailure.invalidRecurrence }
+            let now = try Instant(Date())
+            return .state(.init(reference: recurrence.reference, command: .complete,
+                context: context,
+                fact: .init(occurredAt: .known(now), recordedAt: now, source: .user), recurrenceTarget: recurrence))
+        }
         guard let item else { throw CoreTaskFailure.invalidInput }
         if operation == .edit { return .edit(try edit(fields, item: item, document: document)) }
         if operation == .priority {
@@ -36,17 +50,23 @@ enum CoreTaskRequests {
     }
 
     private static func create(_ fields: [String: String], library: LibraryID, reminders: [Instant]) throws -> TaskAggregateSnapshot {
+        guard !fields.keys.contains(where: { $0.hasPrefix("repeat") }) else { throw CoreTaskFailure.invalidRecurrence }
+        let (definition, document) = try draftDefinition(fields, library: library, kind: .oneTime)
+        let timing = try CoreTaskTimingInput.patch(fields).applying(to: OccurrenceTiming(reminders: reminders))
+        let occurrence = try TaskOccurrence(definition: definition, id: .fresh(), revision: .fresh(), timing: timing)
+        return try .init(definition: definition, occurrence: occurrence, document: document)
+    }
+
+    static func draftDefinition(_ fields: [String: String], library: LibraryID, kind: TaskDefinition.Kind) throws -> (TaskDefinition, ContentDocument) {
         guard let title = fields["title"] else { throw CoreTaskFailure.invalidInput }
         let object = ObjectRef(library: library, object: .fresh())
         guard let priority = TaskPriority(rawValue: fields["priority"] ?? TaskPriority.unmarked.rawValue) else {
             throw CoreTaskFailure.invalidInput
         }
-        let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: .oneTime, priority: priority)
-        let timing = try CoreTaskTimingInput.patch(fields).applying(to: OccurrenceTiming(reminders: reminders))
-        let occurrence = try TaskOccurrence(definition: definition, id: .fresh(), revision: .fresh(), timing: timing)
+        let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: kind, priority: priority)
         let document = try ContentDocument(owner: .init(object: object, kind: .taskDescription), revision: .fresh(),
             blocks: [try ContentBlock(id: .fresh(), content: .paragraph(fields["body"] ?? ""))])
-        return try .init(definition: definition, occurrence: occurrence, document: document)
+        return (definition, document)
     }
 
     private static func edit(_ fields: [String: String], item: TaskAggregateSnapshot,
@@ -99,9 +119,23 @@ extension CoreTaskSession {
             return output.definition.priority == edit.priority &&
                 output.definition.reference.revision == (changed ? edit.newDefinition : edit.expectedDefinition)
         case .state(let edit):
+            if let recurrence = edit.recurrenceTarget {
+                return changed && recurrence.matchesOrigin(of: output.occurrence) && output.occurrence.state == .completed
+                    && output.occurrence.revision == edit.context.newRevision && output.occurrence.facts.count == 1
+                    && output.occurrence.facts.first?.command == .complete && output.occurrence.facts.first?.time == edit.fact
+                    && output.occurrence.timing == .init(plan: recurrence.slot.plan)
+                    && output.occurrence.recurrence?.manuallyAdjusted == false && output.occurrence.recurrence?.explicitlyFixed == false
+            }
             guard let target = edit.completionTarget else { return true }
             return output.definition.reference.revision == target.definition && output.document.revision == target.document &&
                 output.occurrence.state == .completed
+        case .timing(let edit) where edit.recurrenceTarget != nil:
+            guard let selected = edit.recurrenceTarget else { return false }
+            return changed && output.occurrence.state == .pending && output.occurrence.facts.isEmpty
+                && selected.matchesOrigin(of: output.occurrence) && output.occurrence.revision == edit.context.newRevision
+                && output.occurrence.recurrence?.explicitlyFixed == edit.fixesRecurrence
+                && output.occurrence.recurrence?.manuallyAdjusted == !edit.fixesRecurrence
+                && output.occurrence.timing == edit.patch.applying(to: .init(plan: selected.slot.plan))
         default: return true
         }
     }

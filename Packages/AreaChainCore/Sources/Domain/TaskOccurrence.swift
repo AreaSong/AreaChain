@@ -52,6 +52,7 @@ public struct TaskOccurrence: Hashable, Sendable {
     public let reference: OccurrenceRef
     public let definitionRevision: ObjectRevisionRef
     public let allowsSkipping: Bool
+    public package(set) var recurrence: TaskOccurrenceRecurrence?
     public internal(set) var revision: ObjectRevision
     public internal(set) var timing: OccurrenceTiming
     public internal(set) var state: OccurrenceState
@@ -67,6 +68,12 @@ public struct TaskOccurrence: Hashable, Sendable {
         self.timing = timing
         self.state = .pending
         self.facts = []
+    }
+
+    package init(definition: TaskDefinition, id: OccurrenceID, revision: ObjectRevision, slot: DerivedTaskRecurrenceSlot, application: Int) throws {
+        guard definition.kind == .repeating else { throw TaskRecurrenceValidation.invalidSlot }
+        try self.init(definition: definition, id: id, revision: revision, timing: .init(plan: slot.plan))
+        recurrence = .init(origin: slot, application: application)
     }
 
     func validate(_ context: OccurrenceEditContext, changing: Bool) throws {

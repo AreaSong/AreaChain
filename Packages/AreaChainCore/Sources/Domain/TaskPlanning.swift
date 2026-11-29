@@ -37,15 +37,39 @@ public struct CivilDate: Hashable, Comparable, Sendable {
 
     /// 使用同一前推公历，把已校验民事日转换为相对 UTC 纪元的整数日序。
     var daysSinceUnixEpoch: Int {
-        func beforeYear(_ year: Int) -> Int {
-            let completed = year - 1
-            return 365 * completed + completed / 4 - completed / 100 + completed / 400
-        }
         let precedingMonths = (1..<month).reduce(0) { $0 + Self.days(in: $1, year: year) }
-        return beforeYear(year) - beforeYear(1970) + precedingMonths + day - 1
+        return Self.daysBeforeYear(year) - Self.daysBeforeYear(1970) + precedingMonths + day - 1
     }
 
-    private static func days(in month: Int, year: Int) -> Int {
+    init(daysSinceUnixEpoch value: Int) throws {
+        let (ordinal, overflow) = Self.daysBeforeYear(1970).addingReportingOverflow(value)
+        guard !overflow, ordinal >= 0, ordinal < Self.daysBeforeYear(10000) else { throw DomainValidation.invalidDate }
+        var first = 1, end = 10000
+        while first + 1 < end {
+            let mid = (first + end) / 2
+            if Self.daysBeforeYear(mid) <= ordinal { first = mid } else { end = mid }
+        }
+        var dayIndex = ordinal - Self.daysBeforeYear(first)
+        var month = 1
+        while dayIndex >= Self.days(in: month, year: first) {
+            dayIndex -= Self.days(in: month, year: first)
+            month += 1
+        }
+        try self.init(year: first, month: month, day: dayIndex + 1)
+    }
+
+    func adding(days: Int) throws -> Self {
+        let (value, overflow) = daysSinceUnixEpoch.addingReportingOverflow(days)
+        guard !overflow else { throw DomainValidation.invalidDate }
+        return try Self(daysSinceUnixEpoch: value)
+    }
+
+    private static func daysBeforeYear(_ year: Int) -> Int {
+        let completed = year - 1
+        return 365 * completed + completed / 4 - completed / 100 + completed / 400
+    }
+
+    static func days(in month: Int, year: Int) -> Int {
         if month == 2 {
             let leap = year.isMultiple(of: 400) || (year.isMultiple(of: 4) && !year.isMultiple(of: 100))
             return leap ? 29 : 28
@@ -121,6 +145,7 @@ public struct PlannedInterval: Hashable, Sendable {
 
 public enum OccurrencePlan: Hashable, Sendable {
     case unscheduled
+    case unresolved(UnresolvedRecurrencePlan)
     case allDay(CivilDateInterval)
     case point(ZonedInstant)
     case interval(PlannedInterval)

@@ -27,6 +27,8 @@ public enum IdentityTag {
     public enum ObjectRevision {}
     public enum ContentRevision {}
     public enum Occurrence {}
+    public enum RecurrenceTrack {}
+    public enum RecurrenceRuleRevision {}
     public enum Relation {}
     public enum Invocation {}
     public enum CommitRequest {}
@@ -41,6 +43,8 @@ public typealias ObjectID = Identity<IdentityTag.Object>
 public typealias ObjectRevision = Identity<IdentityTag.ObjectRevision>
 public typealias ContentRevision = Identity<IdentityTag.ContentRevision>
 public typealias OccurrenceID = Identity<IdentityTag.Occurrence>
+public typealias RecurrenceTrackID = Identity<IdentityTag.RecurrenceTrack>
+public typealias RecurrenceRuleRevision = Identity<IdentityTag.RecurrenceRuleRevision>
 public typealias RelationID = Identity<IdentityTag.Relation>
 public typealias InvocationID = Identity<IdentityTag.Invocation>
 public typealias CommitRequestID = Identity<IdentityTag.CommitRequest>

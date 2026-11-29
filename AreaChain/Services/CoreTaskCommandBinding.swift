@@ -29,6 +29,10 @@ extension CoreTaskSession {
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
             case .target(let word):
+                if key == "series", case .lookup(let lookup) = try CommandTargetResolver.classify(word, in: .init(library: library)) {
+                    input.recurrenceLookup = lookup
+                    continue
+                }
                 if key == "parent" {
                     input.parent = try target(word, context: frozen).definition.reference.object
                     continue
@@ -36,6 +40,13 @@ extension CoreTaskSession {
                 guard key == "target" else { throw CoreTaskFailure.invalidInput }
                 if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
                     input.target = try documentDraftTarget(word).baseline.occurrence.reference
+                    continue
+                }
+                if [CoreTaskOperation.complete, .schedule, .fixRepeat].contains(where: { $0.rawValue == step.registration.contract.id }),
+                   case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
+                   let selection = recurrence.selection(reference) {
+                    input.target = reference
+                    input.recurrenceTarget = selection
                     continue
                 }
                 let snapshot = try target(word, context: frozen)

@@ -21,7 +21,8 @@ final class CoreTaskSession {
     var listHasMore: Bool { planDayList.map { $0.next != nil } ?? (next != nil) }
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
-    var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil }
+    let recurrence: CoreTaskRecurrenceSession
+    var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending }
     var hasStandalonePendingWrite: Bool { hasPendingWrite && pipelineRequest == nil }
     private var pendingOrigin: CoreTaskDraftOrigin?
     private var pendingCommand: CoreCommandSubmission?
@@ -53,6 +54,7 @@ final class CoreTaskSession {
         self.commandBuffer = commandBuffer ?? CoreCommandBuffer()
         registry = ActionRegistry(historyStore: appHistory ?? .inMemory(), registerBuiltins: false)
         taskParents = .init(port: taskParentPort ?? (port as? any TaskParentPersistencePort))
+        recurrence = .init(library: library, port: port)
         registry.register(StandardActionCatalog.coreTaskActions(session: self))
     }
 
@@ -142,6 +144,7 @@ final class CoreTaskSession {
             case CoreTaskFailure.unresolvedRequest: messageKey = "core.tasks.uncertain"
             case CoreTaskFailure.invalidReminders: messageKey = "core.task.reminders.invalid"
             case CoreTaskFailure.invalidTiming: messageKey = "core.task.timing.invalid"
+            case CoreTaskFailure.invalidRecurrence, is TaskRecurrenceValidation: messageKey = "core.task.recurrence.invalid"
             case CoreTaskFailure.invalidPlanDay: messageKey = "core.task.list.invalid"
             case let failure as CorePipelineFailure: messageKey = failure.messageKey
             case TaskPlanDayQueryError.staleCursor, TaskPlanDayQueryError.cursorMismatch: messageKey = "core.task.list.refreshNeeded"
@@ -200,23 +203,32 @@ final class CoreTaskSession {
                 taskParents.clear()
             }
         case .list:
-            try list(planDay: input.fields["plan-day"], zone: input.fields["zone"])
+            if CoreTaskRecurrenceInput.rangeKeys.contains(where: { input.fields[$0] != nil }) {
+                try recurrence.list(CoreTaskRecurrenceInput.range(input.fields)); planDayList = nil; reportListRefresh()
+            } else {
+                try list(planDay: input.fields["plan-day"], zone: input.fields["zone"]); recurrence.clearRange()
+            }
             revealTasks?()
         case .refresh: try refresh(scope: input.listScope)
         case .more: try loadMore(scope: input.listScope)
         case .reconnect:
-            guard pipelineRequest == nil, !hasPendingReminder, blocksReconnect?() != true else { throw CorePipelineFailure.sessionChanged }
+            guard pipelineRequest == nil, !recurrence.hasPending, !hasPendingReminder, blocksReconnect?() != true else {
+                throw CorePipelineFailure.sessionChanged
+            }
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
             let replacement = try reconnect()
             try taskParents.replacePort(from: replacement)
             port = replacement
+            recurrence.replace(replacement)
             registry.register(StandardActionCatalog.coreTaskActions(session: self))
             try refresh()
         case .resolve:
             guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
-            if taskParents.pending != nil { try taskParents.resolve(session: self) } else { try resolve() }
+            if recurrence.hasPending { try recurrence.recover(retry: false, session: self) }
+            else if taskParents.pending != nil { try taskParents.resolve(session: self) } else { try resolve() }
         case .retry:
             guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
+            if recurrence.hasPending { try recurrence.recover(retry: true, session: self); finishCommand(input.origin); return }
             if taskParents.pending != nil {
                 try taskParents.retry(session: self); finishCommand(input.origin); return
             }
@@ -228,33 +240,46 @@ final class CoreTaskSession {
             try taskParents.change(target.task, to: operation == .parent ? input.parent : nil, input: input, session: self)
         case .childrenMore:
             try taskParents.loadMore(session: self)
-        case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen:
-            guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
-            var item = input.snapshot
-            if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
-            if case .editor(let reference, let id, _, _) = input.origin {
-                guard let draft = editDrafts[reference], draft.id == id, reference == input.target else {
-                    throw CoreTaskFailure.invalidInput
-                }
-                item = draft.baseline
-            } else if item == nil, let reference = input.target {
-                item = try readTarget(.occurrence(reference))
-            }
-            if blocksDirtyDraft(operation, input: input), let item,
-               editDrafts.values.contains(where: {
-                   $0.baseline.definition.reference.object == item.definition.reference.object && ($0.isDirty || $0.document.pending != nil)
-               }) {
-                throw CoreContentFailure.dirtyDraft
-            }
-            _ = try write(operation, input: input, item: item)
+        case .repeatRule, .pauseRepeat, .resumeRepeat, .endRepeat:
+            try recurrence.change(operation, input: input, session: self)
+            return
+        case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .fixRepeat:
+            try executeWrite(operation, input: input)
         }
-        if ![.create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
+        if ![.create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .parent, .unparent, .fixRepeat].contains(operation) {
+            finishCommand(input.origin)
+        }
+    }
+
+    private func executeWrite(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
+        guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+        if operation == .create, input.fields["repeat"] != nil { try recurrence.create(input, session: self); return }
+        if let selected = input.recurrenceTarget, selected != recurrence.selection(selected.reference) {
+            throw TaskPlanDayQueryError.staleCursor
+        }
+        var item = input.snapshot
+        if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
+        if case .editor(let reference, let id, _, _) = input.origin {
+            guard let draft = editDrafts[reference], draft.id == id, reference == input.target else {
+                throw CoreTaskFailure.invalidInput
+            }
+            item = draft.baseline
+        } else if item == nil, input.recurrenceTarget == nil, let reference = input.target {
+            item = try readTarget(.occurrence(reference))
+        }
+        if blocksDirtyDraft(operation, input: input), let item,
+           editDrafts.values.contains(where: {
+               $0.baseline.definition.reference.object == item.definition.reference.object && ($0.isDirty || $0.document.pending != nil)
+           }) {
+            throw CoreContentFailure.dirtyDraft
+        }
+        _ = try write(operation, input: input, item: item)
     }
 
     private func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
                        completion: CoreTaskPipelineCompletion? = nil) throws -> CoreTaskWriteConfirmation {
         let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item, library: library,
-            document: input.documentSubmission, completion: completion, reminders: input.reminders)
+            document: input.documentSubmission, completion: completion, reminders: input.reminders, recurrence: input.recurrenceTarget)
         let request = LocalTaskRequest(reference: completion?.request ?? .init(library: library, invocation: .fresh(), request: .fresh()),
             mutation: mutation)
         if case .reminders(let edit) = mutation, let item {
@@ -324,7 +349,8 @@ final class CoreTaskSession {
     }
 
     func refresh(scope: CoreTaskListScope = .tasks) throws {
-        if scope == .tasks, let query = planDayQuery { try setPlanDayList(query) }
+        if scope == .tasks, let current = recurrence.range { try recurrence.list(current.query) }
+        else if scope == .tasks, let query = planDayQuery { try setPlanDayList(query) }
         else { try refreshAll() }
         reportListRefresh()
     }
@@ -340,29 +366,8 @@ final class CoreTaskSession {
     }
 
     private func setPlanDayList(_ query: OccurrencePlanDay) throws {
-        let page = try readPlanDayPage(query, after: nil)
+        let page = try CoreTaskPlanDayRead.read(query, library: library, port: port, after: nil)
         planDayList = (query, page.items, page.next)
-    }
-
-    private func readPlanDayPage(_ query: OccurrencePlanDay, after: TaskPlanDayListCursor?) throws -> TaskPlanDayPage {
-        let page = try port.listTasks(plannedOn: query, limit: 100, after: after)
-        guard page.items.count <= 100 else { throw TaskPlanDayQueryError.cursorMismatch }
-        var previous = after.map { Self.listPosition($0.position) }
-        for item in page.items {
-            let reference = item.occurrence.reference, position = Self.listPosition(reference)
-            guard reference.task.library == library, query.contains(item.occurrence.timing.plan),
-                  previous.map({ $0 < position }) ?? true else { throw TaskPlanDayQueryError.cursorMismatch }
-            previous = position
-        }
-        if let next = page.next {
-            guard next.query == query, page.items.count == 100,
-                  next.position == page.items.last?.occurrence.reference else { throw TaskPlanDayQueryError.cursorMismatch }
-        }
-        return page
-    }
-
-    private static func listPosition(_ reference: OccurrenceRef) -> (String, String) {
-        (reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString)
     }
 
     func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil,
@@ -379,9 +384,10 @@ final class CoreTaskSession {
     }
 
     private func loadMore(scope: CoreTaskListScope) throws {
+        if scope == .tasks, recurrence.range != nil { try recurrence.more(); reportListRefresh(); return }
         if scope == .tasks, let current = planDayList {
             guard let after = current.next else { return }
-            let page = try readPlanDayPage(current.query, after: after)
+            let page = try CoreTaskPlanDayRead.read(current.query, library: library, port: port, after: after)
             planDayList = (current.query, current.items + page.items, page.next)
             messageKey = hasPendingWrite ? "core.tasks.uncertain" : "core.tasks.ready"
             return
@@ -486,4 +492,6 @@ final class CoreTaskSession {
     }
 }
 
-enum CoreTaskFailure: Error { case invalidInput, invalidTiming, invalidReminders, invalidPlanDay, unresolvedRequest, rejected, reportedFailure }
+enum CoreTaskFailure: Error {
+    case invalidInput, invalidTiming, invalidReminders, invalidPlanDay, invalidRecurrence, unresolvedRequest, rejected, reportedFailure
+}

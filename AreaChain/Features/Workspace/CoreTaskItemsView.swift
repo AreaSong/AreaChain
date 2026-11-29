@@ -21,6 +21,7 @@ struct CoreTaskItemsView: View {
             })
             CoreTaskBodyInput(text: $session.createBody, focused: $bodyFocused, submit: create)
                 .frame(height: DaybookMetrics.inputHeight * 2)
+            if session.recurrence.isAvailable { CoreTaskRecurrenceCreateControls(session: session) }
             Text(verbatim: session.feedbackText(locale: locale)).font(DaybookType.caption)
                 .foregroundStyle(DaybookPalette.text.secondary).accessibilityIdentifier("core.tasks.feedback")
             if session.hasStandalonePendingWrite {
@@ -34,14 +35,19 @@ struct CoreTaskItemsView: View {
             }
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                     CoreTaskPlanDayFilter(session: session)
-                    if session.planDayQuery != nil, session.visibleItems.isEmpty {
-                        DaybookEmptyState(title: session.listItems.isEmpty ? "core.task.list.empty" : "core.task.list.searchEmpty",
-                            compact: true, alignment: .leading)
+                    if session.recurrence.isAvailable { CoreTaskPlanRangeControls(session: session) }
+                    if let range = session.recurrence.range {
+                        CoreTaskPlanRangeRows(session: session, range: range)
+                    } else {
+                        if session.planDayQuery != nil, session.visibleItems.isEmpty {
+                            DaybookEmptyState(title: session.listItems.isEmpty ? "core.task.list.empty" : "core.task.list.searchEmpty",
+                                compact: true, alignment: .leading)
+                        }
+                        ForEach(session.visibleItems, id: \.occurrence.reference) { item in
+                            CoreTaskItemRow(session: session, item: item)
+                        }
                     }
-                    ForEach(session.visibleItems, id: \.occurrence.reference) { item in
-                        CoreTaskItemRow(session: session, item: item)
-                    }
-                    if session.listHasMore {
+                    if session.recurrence.range.map({ $0.next != nil }) ?? session.listHasMore {
                         Button("core.task.more") { session.invoke(.more) }
                     }
                 }
@@ -114,7 +120,7 @@ private struct CoreTaskPlanDayFilter: View {
     }
 }
 
-private struct CoreTaskItemRow: View {
+struct CoreTaskItemRow: View {
     @Bindable var session: CoreTaskSession
     let item: TaskAggregateSnapshot
 

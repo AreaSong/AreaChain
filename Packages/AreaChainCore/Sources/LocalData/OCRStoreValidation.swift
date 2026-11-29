@@ -57,7 +57,11 @@ enum OCRStoreValidation {
             try cancellation?.check()
             let value = try snapshot(row, scope: scope)
             for binding in value.bindings {
-                guard try TaskCaptureRows.kind(binding.request.reference, in: db) == nil else { throw TaskPersistenceError.corruptRecord }
+                let reference = binding.request.reference
+                let kind = try LocalRequestLedger.recordedKind(reference, in: db)
+                guard try TaskCaptureRows.kind(reference, in: db) == nil, kind != .taskRecurrence, kind != .taskRecurrenceChange else {
+                    throw TaskPersistenceError.corruptRecord
+                }
             }
             try validateSources(value.definition, in: db, scope: scope)
             let reference = try CommitRequestRef(library: scope.library, invocation: .init(validating: row["request_invocation"]),

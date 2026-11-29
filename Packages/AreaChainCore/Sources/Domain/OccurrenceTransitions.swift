@@ -33,10 +33,17 @@ extension TaskOccurrence {
 
     private func replacingTiming(_ replacement: OccurrenceTiming, context: OccurrenceEditContext) throws -> OccurrenceMutation {
         try validate(context, changing: false)
+        if case .unresolved = replacement.plan, recurrence?.origin.plan != replacement.plan {
+            throw TaskRecurrenceValidation.invalidSlot
+        }
         guard replacement != timing else { return .noChange(self) }
         try validate(context, changing: true)
         var result = self
         result.timing = replacement
+        if let recurrence {
+            result.recurrence = .init(origin: recurrence.origin, application: recurrence.application, manuallyAdjusted: true,
+                explicitlyFixed: recurrence.explicitlyFixed)
+        }
         result.revision = context.newRevision
         return .changed(result)
     }

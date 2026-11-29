@@ -1,0 +1,36 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import GRDB
+
+extension TemporaryTaskStore {
+    /// 创建真正的初始修订并接回原执行提交。调用者负责在同一写事务完成状态、请求和历史。
+    func materializeRecurrence(_ selected: TaskRecurrenceSelection, revision: ObjectRevision, in db: Database) throws
+        -> TaskAggregateSnapshot {
+        let ref = selected.reference, key = selected.slot.key
+        try validate(ref.task)
+        guard ref == RecurrenceOccurrenceIdentity.reference(task: ref.task, key: key),
+              let application = try TaskRecurrenceRows.application(selected.application, task: ref.task, in: db),
+              application.contains(key.coordinate), application.rule.track == key.track else { throw TaskPersistenceError.staleRevision }
+        let rule = application.rule
+        guard
+              rule.revision == selected.slot.ruleRevision, try rule.slot(at: key.coordinate) == selected.slot,
+              let definition = try definition(ref.task, in: db), definition.kind == .repeating,
+              let document = try document(.init(object: ref.task, kind: .taskDescription), in: db) else {
+            throw TaskPersistenceError.staleRevision
+        }
+        let initial = try TaskOccurrence(definition: definition, id: ref.occurrence, revision: revision, slot: selected.slot,
+            application: selected.application)
+        let existing = try occurrence(ref, in: db)
+        switch (selected.basis, existing) {
+        case (.unprotected(let expected), .some(let saved)):
+            guard saved.recurrence?.origin.key == key else { throw TaskPersistenceError.corruptRecord }
+            guard saved.revision == expected, !saved.isProtectedFromRecurrenceChanges else { throw TaskPersistenceError.staleRevision }
+            try writePrimitiveOccurrence(initial, expected: saved.revision, in: db)
+        case (.absent, nil):
+            try insertTaskOccurrence(initial, in: db)
+        default: throw TaskPersistenceError.staleRevision
+        }
+        return try .init(definition: definition, occurrence: initial, document: document)
+    }
+}

@@ -11,8 +11,12 @@ enum CoreTaskOperation: String, CaseIterable {
     case schedule = "task.schedule", reminders = "task.reminders"
     case priority = "task.priority"
     case parent = "task.parent", unparent = "task.unparent", childrenMore = "task.children-more"
+    case repeatRule = "task.repeat-rule", pauseRepeat = "task.pause-repeat", resumeRepeat = "task.resume-repeat", endRepeat = "task.end-repeat"
+    case fixRepeat = "task.fix-repeat"
 
     var requiresParents: Bool { self == .parent || self == .unparent || self == .childrenMore }
+    var controlsRecurrenceSeries: Bool { self == .repeatRule || self == .pauseRepeat || self == .resumeRepeat || self == .endRepeat }
+    var requiresRecurrence: Bool { controlsRecurrenceSeries || self == .fixRepeat }
 
     var names: [String] {
         switch self {
@@ -35,6 +39,11 @@ enum CoreTaskOperation: String, CaseIterable {
         case .open: ["open", "打开"]
         case .draftSave: ["draft-save", "保存草稿"]
         case .draftDiscard: ["draft-discard", "放弃草稿"]
+        case .repeatRule: ["repeat-rule", "修改重复规则"]
+        case .pauseRepeat: ["pause-repeat", "暂停重复"]
+        case .resumeRepeat: ["resume-repeat", "恢复重复"]
+        case .endRepeat: ["end-repeat", "结束重复"]
+        case .fixRepeat: ["fix-repeat", "固定本次执行"]
         }
     }
 
@@ -42,7 +51,7 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .complete { return PipelineCompletionContract.complete }
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        if [.edit, .schedule, .reminders, .priority, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent].contains(self) {
+        if [.edit, .schedule, .reminders, .priority, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent, .fixRepeat].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .parent { parameters.append(.init(key: "parent", type: .target, required: true)) }
@@ -53,14 +62,21 @@ enum CoreTaskOperation: String, CaseIterable {
         }
         if self == .create || self == .schedule { parameters += CoreTaskTimingInput.parameters(allowsClear: self == .schedule) }
         if self == .create { parameters.append(.init(key: "remind-at", type: .text, multiple: true)) }
+        if self == .create { parameters += CoreTaskRecurrenceInput.ruleParameters }
+        if controlsRecurrenceSeries {
+            parameters += [.init(key: "series", type: .target, required: true, positional: true), .init(key: "from-slot", type: .text, required: true)]
+        }
+        if self == .repeatRule {
+            parameters += CoreTaskRecurrenceInput.ruleParameters + [.init(key: "new-from", type: .text), .init(key: "new-from-zone", type: .text)]
+        }
         if self == .reminders {
             parameters += [.init(key: "at", type: .text, multiple: true), .init(key: "clear", type: .boolean)]
         }
-        if self == .list { parameters += [.init(key: "plan-day", type: .text), .init(key: "zone", type: .text)] }
+        if self == .list { parameters += (["plan-day", "zone"] + CoreTaskRecurrenceInput.rangeKeys).map { .init(key: $0, type: .text) } }
         if self == .refresh || self == .more {
             parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
         }
-        return .init(contract: .init(id: rawValue, version: self == .create ? 3 : 1), syntax: .init(
+        return .init(contract: .init(id: rawValue, version: self == .create ? 4 : self == .list ? 2 : 1), syntax: .init(
             paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }
 }
@@ -94,6 +110,12 @@ enum CoreTaskOperation: String, CaseIterable {
         let bound: CoreTaskActionInput
         do { bound = try session.input(for: step) }
         catch CoreTaskFailure.invalidReminders { return .init(success: false, messageKey: "core.task.reminders.invalid") }
+        let recurrence = CoreTaskRecurrenceInput.ruleKeys.contains { bound.fields[$0] != nil }
+        let range = CoreTaskRecurrenceInput.rangeKeys.contains { bound.fields[$0] != nil }
+        if bound.recurrenceTarget != nil || recurrence || range || operation.requiresRecurrence {
+            guard session.commandBuffer.matches(submitted), session.registry.action(for: id) === self,
+                  step.registration == registration else { throw CoreTaskFailure.invalidInput }
+        }
         var input = bound
         input.origin = .command(source: source, submission: submitted)
         return .init(success: session.invoke(operation, input: input), messageKey: session.messageKey)
@@ -132,7 +154,9 @@ enum CoreTaskOperation: String, CaseIterable {
 
 extension StandardActionCatalog {
     static func coreTaskActions(session: CoreTaskSession) -> [BaseAction] {
-        CoreTaskOperation.allCases.filter { !$0.requiresParents || session.taskParents.isEnabled }
+        CoreTaskOperation.allCases.filter {
+            (!$0.requiresParents || session.taskParents.isEnabled) && (!$0.requiresRecurrence || session.recurrence.isAvailable)
+        }
             .map { CoreTaskAction($0, session: session) }
     }
 }

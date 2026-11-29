@@ -3,6 +3,7 @@ import CoreContracts
 public enum OccurrenceSnapshotValidation: Error, Equatable, Sendable {
     case referenceMismatch, skippingNotAllowed, missingStateFact, stateFactMismatch
     case invalidHistory(Int), redundantFact(Int)
+    case invalidRecurrence
 }
 
 /// 当前值与保留事实的显式快照；它不声明持久化编码，也不是提交或授权凭据。
@@ -28,15 +29,22 @@ public struct OccurrenceSnapshot: Equatable, Sendable {
     public let timing: OccurrenceTiming
     public let state: OccurrenceState
     public let facts: [Fact]
+    public let recurrence: TaskOccurrenceRecurrence?
 
     public init(reference: OccurrenceRef, definitionRevision: ObjectRevisionRef, allowsSkipping: Bool,
-                revision: ObjectRevision, timing: OccurrenceTiming, state: OccurrenceState, facts: [Fact]) {
+                revision: ObjectRevision, timing: OccurrenceTiming, state: OccurrenceState, facts: [Fact],
+                recurrence: TaskOccurrenceRecurrence? = nil) {
         self.reference = reference; self.definitionRevision = definitionRevision; self.allowsSkipping = allowsSkipping
         self.revision = revision; self.timing = timing; self.state = state; self.facts = facts
+        self.recurrence = recurrence
     }
 
     func validate() throws {
         guard reference.task == definitionRevision.object else { throw OccurrenceSnapshotValidation.referenceMismatch }
+        if case .unresolved = timing.plan, recurrence?.origin.plan != timing.plan { throw OccurrenceSnapshotValidation.invalidRecurrence }
+        if let recurrence, !recurrence.manuallyAdjusted, timing.plan != recurrence.origin.plan {
+            throw OccurrenceSnapshotValidation.invalidRecurrence
+        }
         guard allowsSkipping || (state != .skipped && !facts.contains { $0.command == .skip }) else {
             throw OccurrenceSnapshotValidation.skippingNotAllowed
         }
@@ -69,12 +77,14 @@ public struct OccurrenceSnapshot: Equatable, Sendable {
 extension TaskOccurrence {
     public var snapshot: OccurrenceSnapshot {
         OccurrenceSnapshot(reference: reference, definitionRevision: definitionRevision, allowsSkipping: allowsSkipping,
-            revision: revision, timing: timing, state: state, facts: facts.map { .init(command: $0.command, time: $0.time, restoration: $0.restoration) })
+            revision: revision, timing: timing, state: state,
+            facts: facts.map { .init(command: $0.command, time: $0.time, restoration: $0.restoration) }, recurrence: recurrence)
     }
 
     public init(restoring snapshot: OccurrenceSnapshot) throws {
         try snapshot.validate()
         reference = snapshot.reference; definitionRevision = snapshot.definitionRevision; allowsSkipping = snapshot.allowsSkipping
+        recurrence = snapshot.recurrence
         revision = snapshot.revision; timing = snapshot.timing; state = snapshot.state
         facts = snapshot.facts.map { OccurrenceFact(command: $0.command, time: $0.time, restoration: $0.restoration) }
     }

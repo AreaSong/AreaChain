@@ -10,24 +10,37 @@ extension TemporaryTaskStore {
         if let baseline {
             try updateAggregate(snapshot, baseline: baseline, in: db)
         } else {
-            let task = snapshot.definition.reference.object
-            try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
-                arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString])
-            try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
-                arguments: definitionArguments(snapshot.definition))
-            try reserveDefinition(snapshot.definition, in: db)
-            let occurrence = snapshot.occurrence
-            try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
-                arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, occurrence.reference.occurrence.rawValue.uuidString,
-                            occurrence.revision.rawValue.uuidString, TaskSnapshotCoding.encode(occurrence)])
-            try OccurrenceRevisionHistory.reserve(occurrence, in: db)
-            try db.execute(sql: """
-                INSERT INTO documents(library, object, kind, object_kind, task, revision, payload)
-                VALUES (?, ?, 'taskDescription', 'task', ?, ?, ?)
-                """, arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, task.object.rawValue.uuidString,
-                                  snapshot.document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.document)])
-            try reserveDocument(snapshot.document, in: db)
+            try insertTaskDefinition(snapshot.definition, in: db)
+            try insertTaskOccurrence(snapshot.occurrence, in: db)
+            try insertTaskDocument(snapshot.document, in: db)
         }
+    }
+
+    func insertTaskDefinition(_ definition: TaskDefinition, in db: Database) throws {
+        let task = definition.reference.object
+        try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
+            arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString])
+        try db.execute(sql: "INSERT INTO tasks(library, object, revision, payload) VALUES (?, ?, ?, ?)",
+            arguments: definitionArguments(definition))
+        try reserveDefinition(definition, in: db)
+    }
+
+    func insertTaskOccurrence(_ occurrence: TaskOccurrence, in db: Database) throws {
+        let task = occurrence.reference.task
+        try db.execute(sql: "INSERT INTO occurrences(library, task, occurrence, revision, payload) VALUES (?, ?, ?, ?, ?)",
+            arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, occurrence.reference.occurrence.rawValue.uuidString,
+                        occurrence.revision.rawValue.uuidString, TaskSnapshotCoding.encode(occurrence)])
+        try OccurrenceRevisionHistory.reserve(occurrence, in: db)
+    }
+
+    func insertTaskDocument(_ document: ContentDocument, in db: Database) throws {
+        let task = document.owner.object
+        try db.execute(sql: """
+            INSERT INTO documents(library, object, kind, object_kind, task, revision, payload)
+            VALUES (?, ?, 'taskDescription', 'task', ?, ?, ?)
+            """, arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString, task.object.rawValue.uuidString,
+                              document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
+        try reserveDocument(document, in: db)
     }
 
     private func updateAggregate(_ snapshot: TaskAggregateSnapshot, baseline: TaskAggregateSnapshot, in db: Database) throws {

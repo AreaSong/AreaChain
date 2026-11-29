@@ -31,7 +31,7 @@ extension TemporaryTaskStore {
         return .init(task: .init(library: scope.library, object: .init(rawValue: task)), occurrence: .init(rawValue: occurrence))
     }
     func taskPage(limit: Int, after: OccurrenceRef?, in db: Database) throws -> TaskAggregatePage {
-        var (order, arguments) = taskOrdering(after: after)
+        var (order, arguments) = taskOrdering(after: after, excludeRecurring: true)
         order += " LIMIT ?"; arguments += [limit + 1]
         let rows = try Row.fetchAll(db, sql: "SELECT task, occurrence " + order, arguments: arguments)
         let items = try rows.prefix(limit).map { row -> TaskAggregateSnapshot in
@@ -81,10 +81,14 @@ extension TemporaryTaskStore {
         return matches
     }
 
-    private func taskOrdering(after: OccurrenceRef?) -> (String, StatementArguments) {
+    private func taskOrdering(after: OccurrenceRef?, excludeRecurring: Bool = false) -> (String, StatementArguments) {
         let task = after?.task.object.rawValue.uuidString ?? "", occurrence = after?.occurrence.rawValue.uuidString ?? ""
+        let recurringFilter = excludeRecurring ? """
+            AND NOT EXISTS (SELECT 1 FROM task_recurrence_rules r WHERE r.library=occurrences.library AND r.task=occurrences.task)
+            """ : ""
         let sql = """
             FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
+            \(recurringFilter)
             ORDER BY task, occurrence
             """
         return (sql, [scope.library.rawValue.uuidString, task, task, occurrence])

@@ -72,7 +72,8 @@ extension LocalTaskMutation {
     /// 维护可作为 OCR 目标的原任务请求范围。历史恢复只由业务历史事务提交。
     public var acceptsOCRTargetBinding: Bool {
         switch self {
-        case .create, .edit, .state: true
+        case .create, .edit: true
+        case .state(let edit): edit.recurrenceTarget == nil
         case .timing, .stateHistory, .descriptionHistory, .priority, .priorityHistory, .reminders, .remindersHistory, .scheduleHistory: false
         }
     }
