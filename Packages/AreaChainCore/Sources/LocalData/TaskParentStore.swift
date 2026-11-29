@@ -190,8 +190,7 @@ struct TaskParentStore: Sendable {
     }
 
     static func uuid(_ value: String) throws -> UUID {
-        guard let id = UUID(uuidString: value), id.uuidString == value else { throw TaskPersistenceError.corruptRecord }
-        return id
+        try ParentTopologyHistory.canonicalUUID(value)
     }
 
     private func validate(_ db: Database) throws {

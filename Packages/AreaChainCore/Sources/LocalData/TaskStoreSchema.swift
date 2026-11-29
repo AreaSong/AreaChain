@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 19
+    static let format = 20
     static let statements = [
         "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
         """
@@ -76,7 +76,7 @@ enum TaskStoreSchema {
         """
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection', 'taskParent', 'bookmark')),
+            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection', 'taskParent', 'bookmark', 'collectionParent')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -161,7 +161,7 @@ enum TaskStoreSchema {
             payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
-    ] + BookmarkOfflineRows.schema
+    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -173,6 +173,9 @@ enum TaskStoreSchema {
             let revision = UUID().uuidString
             try db.execute(sql: "INSERT INTO task_parent_state(library,initial_revision,revision) VALUES (?,?,?)",
                 arguments: [scope.library.rawValue.uuidString, revision, revision])
+            let collectionRevision = ObjectRevision.fresh().rawValue.uuidString
+            try db.execute(sql: "INSERT INTO collection_parent_state(library,initial_revision,revision) VALUES (?,?,?)",
+                arguments: [scope.library.rawValue.uuidString, collectionRevision, collectionRevision])
         }
         try validateExisting(db, scope: scope)
     }
@@ -188,6 +191,7 @@ enum TaskStoreSchema {
                                          "clipboard_conversions", "file_import_batches", "file_import_members", "collections", "collection_members",
                                          "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"])
         .union(BookmarkOfflineRows.tables)
+        .union(CollectionParentRows.tables)
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")

@@ -18,6 +18,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     private let releaseAfterClose: (@Sendable () -> Void)?
     var fileBatchStore: FileImportBatchStore { .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs) }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
+    var collectionParentStore: CollectionParentStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var collectionStore: CollectionLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     var bookmarkOfflineStore: BookmarkOfflineLocalStore { .init(store: self, queue: ownedQueue, audit: audit, bytes: resourceBytes) }
     var bookmarkStore: BookmarkLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }

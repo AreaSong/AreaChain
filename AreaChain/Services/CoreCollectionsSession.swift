@@ -18,6 +18,7 @@ private struct CoreCollectionIntent: Sendable {
 /// 集合只保存成员引用。旧请求回执证明旧效果，当前页面永远按当前集合读取，不复活或降级它。
 @MainActor @Observable final class CoreCollectionsSession {
     private var port: any CollectionPersistencePort
+    let parents: CoreCollectionParents?
     let library: LibraryID
     private let buffer: CoreCommandBuffer
     private let clock: () -> Date
@@ -53,13 +54,26 @@ private struct CoreCollectionIntent: Sendable {
     var onFeedback: ((String) -> Void)?
     var onDisplaySnapshot: ((ManualCollectionSnapshot) -> Void)?
     var activeDraft: CoreCollectionEditDraft? { editing.flatMap { drafts[$0] } }
-    var canClose: Bool { work == nil && pending.isEmpty && creator.title.isEmpty && !drafts.values.contains(where: \.isDirty) }
+    var canClose: Bool {
+        work == nil && parents?.canClose != false && pending.isEmpty && creator.title.isEmpty && !drafts.values.contains(where: \.isDirty)
+    }
+    var closeIssue: String {
+        if parents?.pendingReference != nil { return "collections.parent.uncertain" }
+        if parents?.work != nil { return "collections.parent.processing" }
+        return "collections.unsaved"
+    }
     var pendingReferences: [CommitRequestRef] { pending.values.sorted { $0.request.rawValue.uuidString < $1.request.rawValue.uuidString } }
     init(port: any CollectionPersistencePort, library: LibraryID, commandBuffer: CoreCommandBuffer, clock: @escaping () -> Date = { .now }) {
         self.port = port; self.library = library; buffer = commandBuffer; self.clock = clock; creator = .init(library: library)
+        parents = (port as? any CollectionParentPersistencePort).map { .init(port: $0, library: library, buffer: commandBuffer) }
     }
     func replacePort(_ port: any CollectionPersistencePort) throws {
-        guard canClose else { throw CoreCollectionFailure.unresolved }; self.port = port
+        guard canClose else { throw CoreCollectionFailure.unresolved }
+        if let parents {
+            guard let graph = port as? any CollectionParentPersistencePort else { throw CoreCollectionFailure.invalidInput }
+            parents.replacePort(graph)
+        }
+        self.port = port
     }
     func reload(more: Bool = false, mode requested: CoreCollectionListMode? = nil, command: CoreCommandSubmission? = nil) throws {
         try idle()
@@ -107,17 +121,24 @@ private struct CoreCollectionIntent: Sendable {
             if let command { self.buffer.acknowledge(command) }; self.feedback("collections.listed")
         }
     }
-    func open(_ lookup: CollectionTargetLookup, command: CoreCommandSubmission? = nil) throws {
+    func open(_ lookup: CollectionTargetLookup, command: CoreCommandSubmission? = nil,
+              expected: ObjectRevisionRef? = nil, requiresHierarchy: Bool = false) throws {
         try idle(); let port = port
+        parents?.invalidateSelectionRead()
         start {
             let value = try await Self.io { try port.readCollectionTarget(lookup) }
             try await self.qualify(value, deleted: false); try self.match(value, lookup: lookup)
+            if let expected, value.reference != expected || command.map(self.buffer.matches) == false {
+                throw CoreCollectionFailure.invalidInput
+            }
             self.remember(value)
             let object = value.reference.object
             if let draft = self.drafts[object] {
                 if !draft.isDirty, self.pending[object] == nil { self.drafts[object] = .init(value) }
             } else { self.drafts[object] = .init(value) }
             self.editing = object; self.upsert(value)
+            let refreshed = await self.parents?.refreshSelection(self)
+            if requiresHierarchy, refreshed != true { self.feedback("collections.parent.readFailed"); return }
             if let command { self.buffer.acknowledge(command) }; self.feedback("collections.ready")
         }
     }
@@ -207,7 +228,8 @@ private struct CoreCollectionIntent: Sendable {
         try idle()
         if let object {
             guard pending[object] == nil else { throw CoreCollectionFailure.unresolved }
-            drafts.removeValue(forKey: object); if editing == object { editing = nil }
+            drafts.removeValue(forKey: object)
+            if editing == object { editing = nil; parents?.clearSelection() }
         } else {
             guard pending[creator.object] == nil else { throw CoreCollectionFailure.unresolved }; creator = .init(library: library)
         }
@@ -228,6 +250,16 @@ private struct CoreCollectionIntent: Sendable {
         let port = port, value = try await Self.io { try port.readCollectionTarget(lookup) }
         try await qualify(value, deleted: false); try match(value, lookup: lookup); remember(value); return value
     }
+    func readHierarchyHistoryTarget(_ lookup: CollectionTargetLookup) async throws -> ManualCollectionSnapshot {
+        guard case .reference(let object) = lookup else { return try await readCurrent(lookup) }
+        let port = port
+        guard let value = try await Self.io({ try port.readCollection(object) }) else { throw CoreCollectionFailure.invalidInput }
+        try match(value, lookup: lookup)
+        try await qualify(value, deleted: true)
+        remember(value)
+        return value
+    }
+
     private func replacement(_ old: ManualCollectionSnapshot, title: String, members: [CollectionMember]) throws -> ManualCollectionSnapshot {
         if title.utf8.elementsEqual(old.title.utf8), members == old.members { return old }
         return try .init(reference: .init(object: old.reference.object, revision: .fresh()), title: title,
@@ -330,6 +362,7 @@ private struct CoreCollectionIntent: Sendable {
             recycledItems.removeAll { $0.reference.object == object }
             recycledItems.append(current)
             recycledItems.sort { $0.reference.object.object.rawValue.uuidString < $1.reference.object.object.rawValue.uuidString }
+            await parents?.refreshSelection(self)
             return current
         }
         upsert(current)
@@ -337,13 +370,27 @@ private struct CoreCollectionIntent: Sendable {
             if draft.title.utf8.elementsEqual(originalTitle.utf8) { draft.title = current.title }
             draft.baseline = current
         } else if drafts[object]?.isDirty != true { drafts[object] = .init(current) }
-        if editing == nil { editing = object }; return current
+        if editing == nil { editing = object }
+        await parents?.refreshSelection(self)
+        return current
     }
     private func clean(_ object: ObjectRef) throws {
         guard pending[object] == nil else { throw CoreCollectionFailure.unresolved }
         guard drafts[object]?.isDirty != true else { throw CoreCollectionFailure.dirtyDraft }
     }
     private func idle() throws { guard work == nil else { throw CoreCollectionFailure.busy } }
+    func qualifyHierarchySnapshots(_ values: [ManualCollectionSnapshot]) async throws -> [CollectionRestorationCheck] {
+        let checks = try values.flatMap { try checksForCandidate($0, deleted: true) }
+        try await confirmRestorations(checks)
+        return checks
+    }
+
+    func rememberHierarchySnapshots(_ values: [ManualCollectionSnapshot], proof: [CollectionRestorationCheck]) throws {
+        let required = try values.flatMap { try checksForCandidate($0, deleted: true) }
+        guard required.allSatisfy(proof.contains) else { throw CoreCollectionFailure.invalidInput }
+        values.forEach(remember)
+    }
+
     private func qualify(_ value: ManualCollectionSnapshot, deleted: Bool, historical: ManualCollectionSnapshot? = nil) async throws {
         try await confirmRestorations(checksForCandidate(value, deleted: deleted, historical: historical))
     }
@@ -413,7 +460,7 @@ private struct CoreCollectionIntent: Sendable {
         items.removeAll { $0.reference.object == object }
         guard drafts[object]?.isDirty != true, pending[object] == nil else { return }
         drafts.removeValue(forKey: object)
-        if editing == object { editing = nil }
+        if editing == object { editing = nil; parents?.clearSelection() }
     }
     private func feedback(_ key: String) { messageKey = key; onFeedback?(key) }
     private func start(_ body: @escaping @MainActor () async throws -> Void) {
@@ -425,7 +472,7 @@ private struct CoreCollectionIntent: Sendable {
             catch { self.feedback(self.pending.isEmpty ? "collections.failed" : "collections.uncertain") }
         }
     }
-    private nonisolated static func io<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+    nonisolated static func io<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await Task.detached { try body() }.value
     }
 }

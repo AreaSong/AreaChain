@@ -202,6 +202,10 @@ extension CoreWorkspaceSession {
     func installCollections(_ collections: CoreCollectionsSession) {
         self.collections = collections; registry.register(StandardActionCatalog.coreCollectionActions(workspace: self))
         collections.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+        if let parents = collections.parents {
+            registry.register(StandardActionCatalog.coreCollectionParentActions(workspace: self))
+            parents.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+        }
         collections.onDisplaySnapshot = { [weak self] in self?.refreshCollectionTitles($0) }
     }
     func refreshCollectionTitles(_ snapshot: ManualCollectionSnapshot) {

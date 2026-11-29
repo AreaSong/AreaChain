@@ -160,9 +160,11 @@ final class CollectionRestorationTests: XCTestCase {
             // 17 只增加请求变体，DDL 除原格式标记外仍是 16。
             let oldScope = "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))"
             let oldTables = TaskStoreSchema.statements.dropFirst().filter {
-                !$0.contains("CREATE TABLE bookmarks") && !$0.contains("CREATE TABLE bookmark_offline_")
+                !$0.contains("CREATE TABLE bookmarks") && !$0.contains("CREATE TABLE bookmark_offline_") &&
+                    !$0.contains("CREATE TABLE collection_parent_")
             }.map {
                 $0.replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
+                    .replacingOccurrences(of: ", 'collectionParent'", with: "")
             }
             for sql in [oldScope] + oldTables { try db.execute(sql: sql) }
             try db.execute(sql: "PRAGMA user_version=\(format)")
@@ -220,7 +222,7 @@ final class CollectionRestorationTests: XCTestCase {
         let first = try seedRestoration(on: store), second = try seedRestoration(on: store)
         let newer = try replacement(second.current), change = request(.replace(newer, expectedRevision: second.current.reference.revision))
         let check = CollectionRestorationCheck(from: second.tombstone, to: newer)
-        let interleave = RestorationExternalCommit()
+        let interleave = StoreReadInterleave()
         try store.queue.writeWithoutTransaction { db in
             db.trace { event in
                 // 准入前面的 sqlite_master 查询已建立读快照，此时仍未读取候选头。
@@ -299,7 +301,7 @@ final class CollectionRestorationTests: XCTestCase {
 
 private struct UnsupportedRestorationVerification: CollectionRestorationVerificationPort {}
 
-private final class RestorationExternalCommit: @unchecked Sendable {
+final class StoreReadInterleave: @unchecked Sendable {
     private let paused = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var didCommit = false, resumedInTime = false

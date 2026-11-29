@@ -359,7 +359,7 @@ final class CoreWorkspaceSession {
     }
     func checkCanClose(libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
         if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
-        if let collections, !collections.canClose { tasks.reportFeedback("collections.unsaved"); return false }
+        if let collections, !collections.canClose { tasks.reportFeedback(collections.closeIssue); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
         guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof,
                                   libraryCloseCommand: libraryCloseCommand) else { return false }

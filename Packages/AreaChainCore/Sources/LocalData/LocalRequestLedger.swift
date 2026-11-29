@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -104,15 +104,24 @@ enum LocalRequestLedger {
             UNION ALL SELECT 1 FROM clipboard_conversions c JOIN resource_outputs r ON c.library=r.library AND c.object=r.object
             UNION ALL SELECT 1 FROM clipboard_conversions c JOIN clipboard_records p ON c.library=p.library AND c.object=p.object LIMIT 1
             """) == nil else { throw TaskPersistenceError.corruptRecord }
-        let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests")
+        let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests ORDER BY rowid")
         var committedCollectionRevisions = Set<ObjectRevisionRef>()
         var parentRequests: [TaskParentRequestRecord] = []
+        var collectionParentRequests: [CollectionParentRequestRecord] = []
+        var activeCollectionHeads: [ObjectRef: ObjectRevisionRef] = [:]
         var bookmarkHistory: [ObjectRef: [BookmarkStoredResult]] = [:]
         while let row = try cursor.next() {
             try cancellation?.check()
             switch row["kind"] as String {
             case "taskParent":
                 parentRequests.append(try TaskParentRequestRecord(row: row, scope: scope))
+            case "collectionParent":
+                let record = try CollectionParentRequestRecord(row, scope: scope), child = record.request.child
+                guard activeCollectionHeads[child.object] == child,
+                      record.request.parent.map({ activeCollectionHeads[$0.object] == $0 }) ?? true else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                collectionParentRequests.append(record)
             case "task":
                 let record = try TaskRequestRecord(row: row, scope: scope)
                 try OccurrenceRevisionHistory.requireRecorded(record.output.occurrence, in: db)
@@ -127,8 +136,12 @@ enum LocalRequestLedger {
                 try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "resource", in: db)
             case "collection":
                 let record = try CollectionRequestRecord(row: row, scope: scope)
-                if record.commit != nil, !committedCollectionRevisions.insert(record.output.reference).inserted {
-                    throw TaskPersistenceError.corruptRecord
+                if record.commit != nil {
+                    guard committedCollectionRevisions.insert(record.output.reference).inserted else {
+                        throw TaskPersistenceError.corruptRecord
+                    }
+                    let head = record.output.reference
+                    activeCollectionHeads[head.object] = record.output.isDeleted ? nil : head
                 }
                 try CollectionStoreValidation.validateHistoryRoot(record.output.reference.object, kind: "collection", in: db)
                 try CollectionStoreValidation.validateTargets(record.output, in: db, scope: scope)
@@ -144,6 +157,7 @@ enum LocalRequestLedger {
             }
         }
         try TaskParentHistory.validate(parentRequests, in: db, scope: scope, cancellation: cancellation)
+        try CollectionParentRows.validate(collectionParentRequests, in: db, scope: scope, cancellation: cancellation)
         try BookmarkStoreRows.validateHeads(bookmarkHistory, in: db, scope: scope, cancellation: cancellation)
         try BookmarkOfflineRows.validateAll(db, scope: scope, bookmarks: bookmarkHistory, cancellation: cancellation)
     }

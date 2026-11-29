@@ -149,6 +149,10 @@
 
 原页的「活动」「已回收」对应 `/collection list --scope active|recycled`。省略范围回到活动列表，`/collection more` 继续当前范围。以 `/collection restore <标题或对象引用>` 或 `/集合 恢复 <标题或对象引用>` 恢复原集合。名称从全库墓碑精确消歧，重名须明确对象。按钮提交所见墓碑的修订；命令也可传 `--revision`。同对象存在未保存标题或待定写入时保留相关状态，拒绝新恢复。
 
+[CoreCollectionParentActions](../AreaChain/Services/Actions/CoreCollectionParentActions.swift) 在同一工作台注册表追加归属操作。`/collection reparent <子集合> --parent <父集合>`（`/集合 设置父集合`）设置或移动单一父集合，`/collection detach-parent <子集合>` 解除归属。`hierarchy`、`children-more`、`open-parent`、`open-child <父集合> --child <子集合>` 查看和打开直接关系。设父、解除与导航在原集合资料中执行，并保留未保存的标题。原 `move` 继续调整集合内容成员顺序。
+
+`parent-history`、`parent-history-more` 读取原归属请求，已回收对象可用明确引用查历史。`parent-resolve`、`parent-retry` 以 `--request` 和 `--invocation` 核对同一原请求。重试只提交本进程已有意图，新会话仅核对已有事实与当前关系。
+
 ### 剪贴板正式保留动作
 
 [CoreClipboardActions](../AreaChain/Services/Actions/CoreClipboardActions.swift) 在同一StandardActionCatalog/registry登记 `clipboard sample/observe/retain/clear/list/more/resolve/retry/open` 与中文“剪贴板”命令，原剪贴板页按钮调用同实例。sample仅向自身QA命名板写自生成PNG并冻结观测，observe只显式读该命名板；retain必有完整observation UUID与name，每个新的明确调用产生新资源身份。resolve/retry/open使用完整request+invocation，不按UUID片段或当前选中项猜目标。原request未知只核对/重试同payload，不重读板或重建资源。

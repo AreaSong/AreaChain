@@ -22,6 +22,15 @@ struct CoreCollectionsPage: View {
                     Text("collections.scope").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     Text(LocalizedStringKey(collections.messageKey)).font(DaybookType.caption).accessibilityIdentifier("collections.feedback")
                     CoreCommandFeedbackText(session: workspace.tasks, alongside: collections.messageKey)
+                    if let parents = collections.parents, parents.messageKey != "collections.parent.ready",
+                       parents.messageKey != collections.messageKey,
+                       !(parents.pendingReference != nil && parents.messageKey == "collections.parent.uncertain") {
+                        Text(LocalizedStringKey(parents.messageKey)).font(DaybookType.caption)
+                            .accessibilityIdentifier("collections.parent.feedback")
+                    }
+                    if let parents = collections.parents, let reference = parents.pendingReference {
+                        CoreCollectionParentPending(workspace: workspace, reference: reference, busy: parents.work != nil)
+                    }
                     DaybookSectionHeader(title: "collections.new", icon: "plus")
                     DaybookInputShell(kind: .editor, focused: creatorFocused, leading: { EmptyView() }, field: {
                         DaybookTextField(text: Binding(get: { collections.creator.title }, set: { collections.creator.title = $0 }),
@@ -49,6 +58,12 @@ struct CoreCollectionsPage: View {
                             Text(ref.invocation.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
                             HStack { button(.resolve, input: .init(request: ref)); button(.retry, input: .init(request: ref)) }.disabled(busy)
                         }
+                    }
+                    if let parents = collections.parents, let owner = parents.historyOwner,
+                       owner != collections.editing, let history = parents.history {
+                        if let title = parents.historyTitle { Text(verbatim: title).font(DaybookType.body) }
+                        CoreCollectionParentHistoryRows(workspace: workspace, owner: owner, history: history, parents: parents,
+                            busy: busy || parents.work != nil)
                     }
                     DaybookDivider()
                     listControls
@@ -87,6 +102,12 @@ struct CoreCollectionsPage: View {
                 Text(value.title)
                 Spacer()
                 Text("\(value.members.count)").font(DaybookType.caption)
+                if let parents = collections.parents {
+                    Button("collections.parent.action.parent-history") {
+                        workspace.invokeCollectionParent(.history, input: .init(owner: target))
+                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy || parents.work != nil)
+                        .accessibilityIdentifier("collection.parent-history.recycled")
+                }
                 button(.restore, input: .init(target: target, expectedRevision: value.reference.revision))
                     .disabled(busy || collections.pending[value.reference.object] != nil || collections.drafts[value.reference.object]?.isDirty == true)
             }
@@ -119,6 +140,7 @@ private struct CoreCollectionEditor: View {
             field($draft.title, key: "collections.name", id: "collections.editor.title", focus: $titleFocused)
             HStack { button(.save, input: .init(target: target)); button(.discard, input: .init(target: target)) }.disabled(busy)
             if draft.isDirty { Text("collections.dirty").font(DaybookType.caption) }
+            if let parents = collections.parents { CoreCollectionParentDetails(workspace: workspace, collections: collections, parents: parents, draft: draft) }
             Picker("collections.member.kind", selection: $collections.memberKind) {
                 Text("collections.kind.task").tag("task"); Text("collections.kind.record").tag("record")
                 Text("collections.kind.resource").tag("resource")
