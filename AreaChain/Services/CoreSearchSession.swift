@@ -163,7 +163,8 @@ final class CoreSearchSession {
                 let read = Task.detached(priority: .userInitiated) {
                     try Task.checkCancellation()
                     let value = try port.openSearchHit(snapshot, object: object, location: location)
-                    return (value, try objects.readBacklinks(to: object))
+                    let incoming = try hit.kind == .tag ? [] : objects.readBacklinks(to: object)
+                    return (value, incoming)
                 }
                 let (value, incoming) = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
                 guard let self, self.generation == job, self.query == query, !Task.isCancelled else { return }

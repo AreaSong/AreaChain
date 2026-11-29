@@ -79,7 +79,7 @@ enum CoreRecordOperation: String, CaseIterable {
         case .more: success = records.loadMore(scope: input.listScope)
         case .draftNew: records.showCreator(); success = true; reveal()
         case .open:
-            success = input.target.map(records.open) ?? false
+            success = input.target.map { records.open($0) } ?? false
             if success { reveal() }
         case .resolve: success = input.target.map(records.resolve) ?? false
         case .retry: success = input.target.map(records.retry) ?? false

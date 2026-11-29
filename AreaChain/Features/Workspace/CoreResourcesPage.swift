@@ -63,7 +63,10 @@ struct CoreResourcesPage: View {
                 if let sourceName { Text(sourceName).font(DaybookType.caption).textSelection(.enabled) }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
         }
-        if let saved = resources.activeDraft?.baseline { metadata(saved) }
+        if let saved = resources.activeDraft?.baseline {
+            metadata(saved)
+            workspace.tagControls(for: saved.metadata.reference.object, kind: .resource)
+        }
         HStack(spacing: DaybookSpacing.sm) {
             Button("core.tasks.save", action: save).accessibilityIdentifier("resources.save")
             Button("content.draft.discard") { workspace.invokeResource(.draftDiscard, input: .init(target: object)) }

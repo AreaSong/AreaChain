@@ -11,6 +11,7 @@ struct IsolatedCoreWorkspace {
         if tasks != nil { tabs.append(.allItems) }
         if workspace != nil { tabs.append(.diary) }
         if workspace?.collections != nil { tabs.append(.collections) }
+        if workspace?.tags != nil { tabs.append(.tags) }
         if workspace?.bookmarks != nil { tabs.append(.bookmarks) }
         if workspace?.resources != nil { tabs.append(.attachments) }
         if workspace?.clipboard != nil { tabs.append(.clipboard) }
@@ -34,6 +35,8 @@ struct IsolatedCoreWorkspace {
                 if let workspace, let collections = workspace.collections {
                     CoreCollectionsPage(workspace: workspace, collections: collections)
                 }
+            case .tags:
+                if let workspace, let tags = workspace.tags { CoreTagsPage(workspace: workspace, tags: tags) }
             case .bookmarks:
                 if let workspace, let bookmarks = workspace.bookmarks { CoreBookmarksPage(workspace: workspace, bookmarks: bookmarks) }
             case .attachments:

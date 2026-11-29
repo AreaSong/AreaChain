@@ -172,6 +172,7 @@ private struct CoreTaskEditor: View {
                     focus: $titleFocused, onSubmit: save, allowsShiftNewline: false)
             }, trailing: { EmptyView() })
             if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }
+            if let workspace { workspace.tagControls(for: draft.baseline.definition.reference.object, kind: .task) }
             CoreDocumentEditor(editor: draft.document, actions: editorActions)
 
         }

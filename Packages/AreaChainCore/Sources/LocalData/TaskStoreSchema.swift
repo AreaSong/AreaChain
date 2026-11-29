@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 25
+    static let format = 26
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -15,7 +15,7 @@ enum TaskStoreSchema {
         """,
         """
         CREATE TABLE objects (
-            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection', 'bookmark')),
+            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection', 'bookmark', 'tag')),
             PRIMARY KEY(library, object), UNIQUE(library, object, kind), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """
@@ -80,7 +80,7 @@ enum TaskStoreSchema {
         """
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
-            kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'ocr', 'collection', 'taskParent', 'bookmark', 'collectionParent')),
+            kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -165,7 +165,8 @@ enum TaskStoreSchema {
             payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
-    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema] + PipelineRunRecord.schema
+    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
+        PipelineRunRecord.schema + TagRows.schema
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -196,7 +197,7 @@ enum TaskStoreSchema {
                                          "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"])
         .union(BookmarkOfflineRows.tables)
         .union(CollectionParentRows.tables)
-        .union(["business_effects", "issued_content_revisions", "pipeline_runs", "pipeline_run_steps"])
+        .union(["business_effects", "issued_content_revisions", "pipeline_runs", "pipeline_run_steps", "tags", "tag_memberships"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -238,7 +239,8 @@ enum TaskStoreSchema {
                         NOT EXISTS (SELECT 1 FROM documents d WHERE d.library=o.library AND d.object=o.object AND d.kind='record'))) OR
                     (o.kind = 'resource' AND NOT EXISTS (SELECT 1 FROM resources r WHERE r.library=o.library AND r.object=o.object)) OR
                     (o.kind = 'collection' AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.library=o.library AND c.object=o.object)) OR
-                    (o.kind = 'bookmark' AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.library=o.library AND b.object=o.object))
+                    (o.kind = 'bookmark' AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.library=o.library AND b.object=o.object)) OR
+                    (o.kind = 'tag' AND NOT EXISTS (SELECT 1 FROM tags t WHERE t.library=o.library AND t.object=o.object))
                 LIMIT 1
                 """) == nil else { throw TaskPersistenceError.corruptRecord }
             try validateDocuments(db, cancellation: cancellation)
@@ -252,6 +254,8 @@ enum TaskStoreSchema {
             try ImageEditDraftRecord.validateAll(db, scope: scope, cancellation: cancellation)
             try CollectionStoreValidation.validateAll(db, scope: scope)
             try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
+            let tags = try TagJournalProjection.read(db, scope: scope, cancellation: cancellation)
+            try tags.verifyHeads(db, scope: scope, cancellation: cancellation)
             _ = try BusinessEffectLedger.project(db, scope: scope, cancellation: cancellation)
             try PipelineRunRecord.validate(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }

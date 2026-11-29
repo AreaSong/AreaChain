@@ -105,9 +105,10 @@ final class CoreRecordSession {
         return value
     }
 
-    @discardableResult func open(_ reference: ObjectRef) -> Bool {
+    @discardableResult func open(_ reference: ObjectRef, expected: ObjectRevisionRef? = nil) -> Bool {
         run {
             let value = try self.readTarget(.reference(reference))
+            guard expected.map({ $0 == value.metadata.reference }) ?? true else { throw CoreRecordFailure.invalidInput }
             if let pending = self.pending[reference], case .creator(let id, _, _, _) = pending.origin {
                 guard self.creator.id == id else { throw CoreRecordFailure.invalidInput }
                 // 创建待定仍只保留创建会话这一可编辑owner；读取本身不受阻。

@@ -54,6 +54,7 @@ struct CoreTaskActionInput {
     var listScope: CoreTaskListScope = .tasks
     var target: OccurrenceRef?
     var snapshot: TaskAggregateSnapshot?
+    var expectedDefinition: ObjectRevisionRef?
     var parent: ObjectRef?
     var documentSubmission: CoreDocumentSubmission?
     var commandSubmission: CoreCommandSubmission?

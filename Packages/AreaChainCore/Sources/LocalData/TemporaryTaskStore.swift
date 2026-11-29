@@ -31,6 +31,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     let scope: LibraryScope
     let listReadConnection = UUID()
     var pipelineStore: PipelineRunStore { .init(store: self, queue: ownedQueue, audit: audit) }
+    var tagStore: TagStore { .init(store: self, queue: ownedQueue, audit: audit) }
     convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                      busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {
         let url = try TemporaryStoreOpening.location(root: temporaryRoot, filename: filename, scope: scope)
@@ -243,7 +244,6 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         do { return try ownedQueue.read { try taskPlanDayPage(query, limit: limit, after: after, in: $0) } }
         catch { throw Self.mapped(error) }
     }
-
     public func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? {
         guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
         do {

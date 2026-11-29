@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -162,6 +162,9 @@ enum LocalRequestLedger {
             case "ocr":
                 let record = try OCRRequestRecord(row: row, scope: scope)
                 try OCRStoreValidation.validateHistory(record, in: db, scope: scope)
+            case "tag":
+                // 由 TagJournalProjection 逐请求重建完整标签与关系的头。
+                continue
             default: throw TaskPersistenceError.corruptRecord
             }
         }

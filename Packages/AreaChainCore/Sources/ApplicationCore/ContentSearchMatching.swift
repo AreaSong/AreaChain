@@ -18,7 +18,7 @@ package enum ContentSearchMatching {
             case .task: document.owner.kind == .taskDescription
             case .record: document.owner.kind == .record
             case .bookmark: document.owner.kind == .bookmarkOffline
-            case .collection, .resource: false
+            case .collection, .resource, .tag: false
             }
             guard document.owner.object == object.object, kindMatches else { throw TaskPersistenceError.corruptRecord }
         }

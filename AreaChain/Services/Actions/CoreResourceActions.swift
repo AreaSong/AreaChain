@@ -78,7 +78,7 @@ enum CoreResourceOperation: String, CaseIterable {
             case .draftNew:
                 resources.showCreator(); workspace.revealResources(); return result(true, "core.tasks.ready")
             case .edit:
-                let success = input.target.map(resources.open) ?? false
+                let success = input.target.map { resources.open($0) } ?? false
                 if success { workspace.revealResources() }
                 return result(success, resources.messageKey)
             case .abandon:

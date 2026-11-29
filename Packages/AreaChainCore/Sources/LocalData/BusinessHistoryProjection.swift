@@ -98,6 +98,7 @@ struct BusinessHistoryProjection {
             try editorial.observe(fact, task: value)
             try tasks.observe(fact, task: value)
         case .record(let value): try editorial.observe(fact, record: value)
+        case .tag: break
         case nil: tasks.observePrimitive(fact)
         }
         events.append(event)

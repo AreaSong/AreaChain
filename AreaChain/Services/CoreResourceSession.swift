@@ -142,9 +142,10 @@ final class CoreResourceSession {
         return page
     }
 
-    @discardableResult func open(_ object: ObjectRef) -> Bool {
+    @discardableResult func open(_ object: ObjectRef, expected: ObjectRevisionRef? = nil) -> Bool {
         run {
             let value = try self.readTarget(.reference(object))
+            guard expected.map({ $0 == value.metadata.reference }) ?? true else { throw CoreResourceFailure.invalidInput }
             if let pending = self.pending[object], case .creator = pending.origin {
                 self.editing = nil; self.messageKey = "core.tasks.uncertain"; return
             }

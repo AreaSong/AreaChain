@@ -19,6 +19,7 @@ final class CoreObjectPreview {
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession
     var collections: CoreCollectionsSession?
+    var tags: CoreTagsSession?
     var bookmarks: CoreBookmarkSession?
     let records: CoreRecordSession
     let resources: CoreResourceSession?
@@ -46,7 +47,7 @@ final class CoreWorkspaceSession {
     private(set) var metadataPreview: ContentSearchHit?
     var hasPreview: Bool { preview != nil || metadataPreview != nil || resourcePreview != nil }
     private var previewFromSearch = false
-    var previewSearchQuery: ContentSearchQuery? { previewFromSearch ? search?.query : nil }
+    var previewSearchQuery: ContentSearchQuery? { previewFromSearch || canReturnFromTagSearch ? search?.query : nil }
     var resourcePreviewSearchSource: CoreSearchSource? { previewFromSearch ? search?.source : nil }
     private(set) var search: CoreSearchSession?
     private(set) var searchLocaleIdentifier = Locale.current.identifier
@@ -123,18 +124,18 @@ final class CoreWorkspaceSession {
             ocr.outputs?.onTaskSaved = { [weak tasks] in tasks?.synchronizeCleanDraft($0) }
             ocr.outputs?.onRecordSaved = { [weak records] in try records?.synchronizeCleanDraft($0) }
         }
+        installTags(objects as? any TagPersistencePort)
         if let searchPort {
             installSearch(searchPort)
             pipeline.install(objects as? any PipelineRunPersistencePort, library: library)
             registry.register(StandardActionCatalog.corePipelineControls(workspace: self))
         }
-        tasks.blocksReconnect = { [weak self] in self?.pipeline.requiresSettlement == true || self?.businessHistory?.isBusy == true }
+        installReconnectGuards()
         tasks.revealTasks = { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .allItems
         }
         tasks.commandRouter = { [weak self] source in self?.submit(source) ?? false }
     }
-
     @discardableResult func invokeRecord(_ operation: CoreRecordOperation, input: CoreRecordActionInput = .init()) -> Bool {
         guard let action = registry.action(for: .init(operation.rawValue)) as? CoreRecordAction else { return false }
         let result = action.invoke(input)
@@ -183,14 +184,12 @@ final class CoreWorkspaceSession {
             search.enterCommand()
         }
     }
-
     func replaceSearchPort(_ port: any ContentSearchPort) { search?.replace(port: port, objects: objects, library: library) }
-    func cancelSearchBeforeStoreClose() { search?.cancel(); dismissPreview() }
-
     private func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef]) throws {
         try LibraryScope(library: library).validate(opened.hit.object.object)
         if try presentCollectionSearch(opened) { return }
         if try presentBookmarkSearch(opened) { return }
+        if try presentTagSearch(opened) { return }
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         if opened.hit.kind == .resource {
             guard opened.location == nil, opened.hit.documentVersion == nil,
@@ -214,6 +213,7 @@ final class CoreWorkspaceSession {
     func replaceObjectPort(_ port: any DocumentObjectPersistencePort) {
         tableImport.cancel(); objects = port
         installBusinessHistory(port as? any BusinessHistoryPersistencePort)
+        installTags(port as? any TagPersistencePort)
         if search != nil { pipeline.install(port as? any PipelineRunPersistencePort, library: library) }
         if let port = port as? any BookmarkPersistencePort { bookmarks?.replacePort(port) }
     }
@@ -245,7 +245,6 @@ final class CoreWorkspaceSession {
         } else { throw CoreContentFailure.invalidTarget }
         return object
     }
-
     func owns(_ editor: CoreDocumentEditorSession) -> Bool {
         records.creator.document === editor || records.drafts.values.contains { $0.document === editor } ||
             tasks.editDrafts.values.contains { $0.document === editor }
@@ -358,6 +357,7 @@ final class CoreWorkspaceSession {
         if pipeline.requiresSettlement { tasks.reportFeedback(pipeline.messageKey); return false }
         if let businessHistory, businessHistory.isBusy { tasks.reportFeedback(businessHistory.messageKey); return false }
         if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
+        if tags?.canClose == false { tasks.reportFeedback("core.tags.unsaved"); return false }
         if let collections, !collections.canClose { tasks.reportFeedback(collections.closeIssue); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
         guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof, libraryCloseCommand: libraryCloseCommand,
@@ -371,13 +371,11 @@ final class CoreWorkspaceSession {
         if let capture, !capture.prepareToClose() { tasks.reportFeedback(capture.messageKey); return false }
         return true
     }
-    func finishClosing() { tableImport.cancel(); search?.cancel(); dismissPreview() }
 
     private func invalidateResourcePreview() {
         cancelImageViewing()
         resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
     }
-
     func revealResources() { dismissPreview(); navigation.selectedTab = .attachments }
 
     @discardableResult func invokeResource(_ operation: CoreResourceOperation, input: CoreResourceActionInput = .init()) -> Bool {

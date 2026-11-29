@@ -26,6 +26,7 @@ struct CoreRecordsPage: View {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                     editorHeader
                     metadata
+                    if let object = records.editing { workspace.tagControls(for: object, kind: .record) }
                     if workspace.tasks.messageKey != "records.list.refreshNeeded" {
                         Text(verbatim: workspace.tasks.feedbackText(locale: locale))
                             .font(DaybookType.caption)

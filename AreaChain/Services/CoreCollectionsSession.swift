@@ -3,7 +3,6 @@ import CoreContracts
 import Domain
 import Foundation
 import Observation
-
 enum CoreCollectionListMode: String, Sendable { case active, recycled }
 
 private struct CoreCollectionIntent: Sendable {
@@ -122,7 +121,8 @@ private struct CoreCollectionIntent: Sendable {
         }
     }
     func open(_ lookup: CollectionTargetLookup, command: CoreCommandSubmission? = nil,
-              expected: ObjectRevisionRef? = nil, requiresHierarchy: Bool = false) throws {
+              expected: ObjectRevisionRef? = nil, requiresHierarchy: Bool = false,
+              beforePresent: (() throws -> Void)? = nil, stillPresented: (() -> Bool)? = nil) throws {
         try idle(); let port = port
         parents?.invalidateSelectionRead()
         start {
@@ -131,6 +131,7 @@ private struct CoreCollectionIntent: Sendable {
             if let expected, value.reference != expected || command.map(self.buffer.matches) == false {
                 throw CoreCollectionFailure.invalidInput
             }
+            try beforePresent?()
             self.remember(value)
             let object = value.reference.object
             if let draft = self.drafts[object] {
@@ -138,6 +139,7 @@ private struct CoreCollectionIntent: Sendable {
             } else { self.drafts[object] = .init(value) }
             self.editing = object; self.upsert(value)
             let refreshed = await self.parents?.refreshSelection(self)
+            guard stillPresented?() ?? true else { return }
             if requiresHierarchy, refreshed != true { self.feedback("collections.parent.readFailed"); return }
             if let command { self.buffer.acknowledge(command) }; self.feedback("collections.ready")
         }
@@ -245,10 +247,6 @@ private struct CoreCollectionIntent: Sendable {
                 if let command { self.buffer.acknowledge(command) }; self.feedback("collections.ready")
             }
         }
-    }
-    func readCurrent(_ lookup: CollectionTargetLookup) async throws -> ManualCollectionSnapshot {
-        let port = port, value = try await Self.io { try port.readCollectionTarget(lookup) }
-        try await qualify(value, deleted: false); try match(value, lookup: lookup); remember(value); return value
     }
     func readHierarchyHistoryTarget(_ lookup: CollectionTargetLookup) async throws -> ManualCollectionSnapshot {
         guard case .reference(let object) = lookup else { return try await readCurrent(lookup) }
@@ -390,7 +388,6 @@ private struct CoreCollectionIntent: Sendable {
         guard required.allSatisfy(proof.contains) else { throw CoreCollectionFailure.invalidInput }
         values.forEach(remember)
     }
-
     private func qualify(_ value: ManualCollectionSnapshot, deleted: Bool, historical: ManualCollectionSnapshot? = nil) async throws {
         try await confirmRestorations(checksForCandidate(value, deleted: deleted, historical: historical))
     }
@@ -478,6 +475,11 @@ private struct CoreCollectionIntent: Sendable {
 }
 
 extension CoreCollectionsSession {
+    func readCurrent(_ lookup: CollectionTargetLookup) async throws -> ManualCollectionSnapshot {
+        let port = port, value = try await Self.io { try port.readCollectionTarget(lookup) }
+        try await qualify(value, deleted: false); try match(value, lookup: lookup); remember(value); return value
+    }
+    func tagTarget(_ lookup: CollectionTargetLookup) throws -> ObjectRef { try port.readCollectionTarget(lookup).reference.object }
     func allowsHistoryChange(_ object: ObjectRef) -> Bool { work == nil && pending[object] == nil && drafts[object]?.isDirty != true }
 
     func refreshAfterHistory(_ object: ObjectRef) async -> Bool {

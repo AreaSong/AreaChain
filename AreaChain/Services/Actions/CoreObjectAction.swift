@@ -40,12 +40,13 @@ enum CoreObjectOperation: String, CaseIterable {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .diary, recordsUndo: false)
     }
     func invokeClose() -> CoreCommandResult {
-        guard let workspace, operation == .close, workspace.hasPreview || workspace.ocr?.phase == .reading ||
+        guard let workspace, operation == .close, workspace.hasPreview || workspace.canReturnFromTagSearch || workspace.ocr?.phase == .reading ||
                 workspace.ocr?.completedReadOperation != nil else {
             return .init(success: false, messageKey: "core.tasks.invalid")
         }
         let fromSearch = workspace.previewSearchQuery != nil
         workspace.dismissPreview()
+        workspace.tags?.searchReturn = nil
         if fromSearch { workspace.search?.revealResults() }
         return .init(success: true, messageKey: "core.tasks.ready")
     }

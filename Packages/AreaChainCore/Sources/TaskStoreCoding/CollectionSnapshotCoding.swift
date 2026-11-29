@@ -14,9 +14,21 @@ package enum CollectionSnapshotCoding {
         let value = try StoreCoding.decode(Request.self, from: data).value()
         guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }; return value
     }
+    package static func header(from data: Data) throws -> (reference: ObjectRevisionRef, title: String, deleted: Bool) {
+        let header = try StoreCoding.decode(StoredCollectionHeader.self, from: data)
+        guard header.format == 1, header.protection == CollectionProtection.ordinary.rawValue else { throw TaskPersistenceError.corruptRecord }
+        return try (.init(object: StoreCoding.object(library: header.library, object: header.object),
+                          revision: .init(rawValue: StoreCoding.uuid(header.revision))), header.title, header.deleted)
+    }
     private static func canonical<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]; return try encoder.encode(value)
     }
+}
+
+private struct StoredCollectionHeader: Decodable {
+    let format: Int
+    let library: String, object: String, revision: String, title: String, protection: String
+    let deleted: Bool
 }
 private struct Snapshot: Codable {
     let format: Int

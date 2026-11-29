@@ -1,3 +1,4 @@
+import Domain
 import Foundation
 import Testing
 @testable import AreaChain
@@ -18,6 +19,17 @@ struct TagSyntaxTests {
             #expect(TagSyntax.names(in: TagSyntax.spelling(for: name)) == [name])
         }
         #expect(TagSyntax.normalizedName("ＷＯＲＫ") == TagSyntax.normalizedName("work"))
+    }
+
+    @Test func sharedNameKeyKeepsTheFirstSpellingInTheLegacyTokenList() {
+        let first = "Ｃafe\u{0301}"
+        let candidates = [first, "café", "CAFE", "#C++", "　"]
+        for name in candidates {
+            #expect(TagSyntax.normalizedName(name).utf8.elementsEqual(TagName.normalizedKey(name).utf8))
+        }
+        let source = candidates.dropLast().map(TagSyntax.spelling(for:)).joined(separator: " ")
+        let names = TagSyntax.names(in: source)
+        #expect(names.map { Array($0.utf8) } == [first, "CAFE", "#C++"].map { Array($0.utf8) })
     }
 
     @Test func linksEscapesAndCodeRemainLiteral() {

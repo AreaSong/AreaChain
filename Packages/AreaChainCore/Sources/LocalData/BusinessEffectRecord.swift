@@ -72,6 +72,13 @@ struct BusinessEffectRecord {
     }
 
     func event(_ evidence: BusinessEffectEvidence? = nil) -> BusinessHistoryEvent {
+        if case .tag(let record)? = evidence {
+            let value = record.output
+            let before: String?
+            if case .rename = record.request.mutation { before = record.baseline?.tag.name } else { before = nil }
+            return .init(id: id, kind: kind, request: request, commit: commit,
+                object: value.membership?.member.object ?? value.tag.reference.object, previousTitle: before, title: value.tag.name)
+        }
         if case .task(let record)? = evidence {
             let output = record.output
             let showState: Bool

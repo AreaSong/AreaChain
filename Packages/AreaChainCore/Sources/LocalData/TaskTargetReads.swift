@@ -23,21 +23,25 @@ extension TemporaryTaskStore {
             guard let definition = try definition(reference, in: db) else { throw TaskTargetLookupError.missingTarget }
             return try aggregateForDefinition(definition, in: db)
         case .name(let name):
-            let cursor = try Row.fetchCursor(db, sql: "SELECT library, object FROM tasks WHERE library = ? ORDER BY object",
-                                             arguments: [scope.library.rawValue.uuidString])
-            var match: TaskDefinition?
-            while let row = try cursor.next() {
-                let object = try targetDefinitionReference(row)
-                guard let definition = try definition(object, in: db) else { throw TaskPersistenceError.corruptRecord }
-                // 沿用公共解析器的名称比较，不用 SQL LIKE/collation 改写字符或大小写语义。
-                if definition.title == name {
-                    guard match == nil else { throw TaskTargetLookupError.ambiguousName }
-                    match = definition
-                }
-            }
-            guard let match else { throw TaskTargetLookupError.missingTarget }
-            return try aggregateForDefinition(match, in: db)
+            guard let definition = try uniqueDefinition(named: name, in: db) else { throw TaskTargetLookupError.missingTarget }
+            return try aggregateForDefinition(definition, in: db)
         }
+    }
+
+    func uniqueDefinition(named name: String, in db: Database) throws -> TaskDefinition? {
+        let cursor = try Row.fetchCursor(db, sql: "SELECT library, object FROM tasks WHERE library = ? ORDER BY object",
+                                         arguments: [scope.library.rawValue.uuidString])
+        var match: TaskDefinition?
+        while let row = try cursor.next() {
+            let object = try targetDefinitionReference(row)
+            guard let definition = try definition(object, in: db) else { throw TaskPersistenceError.corruptRecord }
+            // 沿用公共解析器的名称比较，不用 SQL LIKE/collation 改写字符或大小写语义。
+            if definition.title == name {
+                guard match == nil else { throw TaskTargetLookupError.ambiguousName }
+                match = definition
+            }
+        }
+        return match
     }
 
     private func aggregateForDefinition(_ definition: TaskDefinition, in db: Database) throws -> TaskAggregateSnapshot {

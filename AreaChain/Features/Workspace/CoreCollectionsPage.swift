@@ -43,6 +43,7 @@ struct CoreCollectionsPage: View {
                     }
                     if let draft = collections.activeDraft {
                         CoreCollectionEditor(workspace: workspace, collections: collections, draft: draft)
+                        workspace.tagControls(for: draft.baseline.reference.object, kind: .collection)
                     }
                     ForEach(collections.recycledDrafts, id: \.id) { draft in
                         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {

@@ -16,7 +16,7 @@ extension TemporaryTaskStore {
         case "record":
             guard let record = try recordAggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
             return .init(owner: record.document.owner, title: record.metadata.title, document: record.document)
-        case nil, "resource", "collection", "bookmark": return nil
+        case nil, "resource", "collection", "bookmark", "tag": return nil
         default: throw TaskPersistenceError.corruptRecord
         }
     }

@@ -65,6 +65,7 @@ struct CoreBookmarksPage: View {
                 CoreBookmarkFields(draft: draft, submit: {
                     _ = workspace.invokeBookmark(.save, input: .init(newDraft: new, draftID: draft.id))
                 })
+                if let object = draft.baseline?.reference.object { workspace.tagControls(for: object, kind: .bookmark) }
             }
             HStack {
                 if draft.baseline?.isRecycled != true { button(.save, input: .init(newDraft: new, draftID: draft.id)) }

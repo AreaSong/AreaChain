@@ -80,6 +80,7 @@ struct CoreSearchResultsView: View {
         case .resource: "doc"
         case .record: "note.text"
         case .bookmark: "bookmark"
+        case .tag: "tag"
         }
     }
 

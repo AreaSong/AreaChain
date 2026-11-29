@@ -8,6 +8,7 @@ enum BusinessEffectEvidence {
     case collection(CollectionRequestRecord)
     case task(TaskRequestRecord)
     case record(RecordRequestRecord)
+    case tag(TagRequestRecord)
 }
 
 struct BusinessEffectProofs {
@@ -93,6 +94,12 @@ struct BusinessEffectProofs {
         }
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
+        if source.kind == .tag {
+            guard let record = try TagRequestRecord.read(request, in: db, scope: scope), record.commit == fact.commit else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            return .tag(record)
+        }
         return nil
     }
 

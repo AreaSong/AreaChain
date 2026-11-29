@@ -5,6 +5,7 @@ public enum BusinessEffectKind: String, Equatable, Sendable {
     case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
+    case tag
 }
 
 public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {

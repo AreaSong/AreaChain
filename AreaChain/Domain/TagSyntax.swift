@@ -1,3 +1,4 @@
+import Domain
 import Foundation
 
 struct TagSyntaxToken: Equatable {
@@ -26,9 +27,7 @@ enum TagSyntax {
     )
 
     static func normalizedName(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
-            .precomposedStringWithCanonicalMapping
-            .folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        TagName.normalizedKey(name)
     }
 
     static func tokens(in text: String, includesDiaryTags: Bool = true) -> [TagSyntaxToken] {

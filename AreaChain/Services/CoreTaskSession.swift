@@ -181,6 +181,7 @@ final class CoreTaskSession {
             let current: TaskAggregateSnapshot
             if case .command = input.origin { current = item }
             else { current = try readTarget(.occurrence(item.occurrence.reference)) }
+            guard input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true else { throw CoreTaskFailure.invalidInput }
             beginEditing(current); revealTasks?()
         case .draftSave:
             guard let ref = input.target, let draft = editDrafts[ref] else { throw CoreTaskFailure.invalidInput }

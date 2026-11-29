@@ -3,6 +3,7 @@ import CoreContracts
 import Domain
 import Foundation
 import GRDB
+import TaskStoreCoding
 
 private struct SearchObjectValue {
     let revision: ObjectRevisionRef
@@ -24,7 +25,10 @@ extension TemporaryTaskStore {
             let cursor = try Row.fetchCursor(db, sql: """
                 SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c ON c.library=o.library AND c.object=o.object
                 LEFT JOIN bookmarks b ON b.library=o.library AND b.object=o.object
-                WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0) ORDER BY o.object
+                LEFT JOIN tags t ON t.library=o.library AND t.object=o.object
+                WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0)
+                  AND (o.kind!='tag' OR t.recycled=0)
+                ORDER BY o.object
                 """,
                                             arguments: [scope.library.rawValue.uuidString])
             while let row = try cursor.next() {
@@ -48,6 +52,28 @@ extension TemporaryTaskStore {
             try cancellation.check()
             return snapshot(.complete)
         } catch ContentSearchError.cancelled { return snapshot(.cancelled) }
+    }
+
+    func tagMemberProjection(_ member: TagMemberRef, in db: Database) throws -> (reference: ObjectRevisionRef, title: String?)? {
+        let object = member.object
+        guard try objectKind(object, in: db) == member.kind.rawValue else { return nil }
+        switch member.kind {
+        case .task: return try definition(object, in: db).map { ($0.reference, $0.title) }
+        case .record: return try recordMetadata(object, in: db).map { ($0.reference, $0.title) }
+        case .resource:
+            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resources WHERE library=? AND object=?",
+                arguments: TagRows.objectKey(object)) else { throw TaskPersistenceError.corruptRecord }
+            let value = try ResourceStoreValidation.metadata(row, scope: scope)
+            return (value.reference, value.name)
+        case .bookmark:
+            guard let value = try BookmarkStoreRows.read(object, in: db, scope: scope), !value.isRecycled else { return nil }
+            return (value.reference, value.title)
+        case .collection:
+            guard let row = try Row.fetchOne(db, sql: "SELECT payload FROM collections WHERE library=? AND object=?",
+                arguments: TagRows.objectKey(object)) else { throw TaskPersistenceError.corruptRecord }
+            let value = try CollectionSnapshotCoding.header(from: row["payload"])
+            return value.deleted ? nil : (value.reference, value.title)
+        }
     }
 
     func openedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
@@ -76,7 +102,9 @@ extension TemporaryTaskStore {
             return .init(hit: hit, location: nil, bookmark: bookmark)
         }
         guard let document = value.document else {
-            guard location == .title, value.kind == .task || value.kind == .collection else { throw ContentSearchError.staleHit }
+            guard location == .title, value.kind == .task || value.kind == .collection || value.kind == .tag else {
+                throw ContentSearchError.staleHit
+            }
             return .init(hit: hit, location: nil)
         }
         let position: BodyLocation.Position
@@ -114,6 +142,12 @@ extension TemporaryTaskStore {
             }
             let offline = try BookmarkOfflineRows.latest(reference, in: db)
             return .init(revision: value.reference, kind: .bookmark, title: value.title, document: offline?.document, bookmark: value, offline: offline)
+        case "tag":
+            let row = try Row.fetchOne(db, sql: "SELECT * FROM tags WHERE library=? AND object=?", arguments: TagRows.objectKey(reference))
+            guard let row else { throw TaskPersistenceError.corruptRecord }
+            let tag = try TagRows.tag(row, scope: scope)
+            guard !tag.isRecycled else { throw ContentSearchError.staleHit }
+            return .init(revision: tag.reference, kind: .tag, title: tag.name, document: nil)
         case nil: return nil
         default: throw TaskPersistenceError.corruptRecord
         }

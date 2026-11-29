@@ -162,10 +162,12 @@ final class CollectionRestorationTests: XCTestCase {
             let oldTables = TaskStoreSchema.statements.dropFirst().filter {
                 !$0.contains("CREATE TABLE bookmarks") && !$0.contains("CREATE TABLE bookmark_offline_") &&
                     !$0.contains("CREATE TABLE collection_parent_") && !$0.contains("CREATE TABLE business_effects") &&
-                    !$0.contains("CREATE TABLE issued_content_revisions") && !$0.contains("CREATE TABLE pipeline_run")
+                    !$0.contains("CREATE TABLE issued_content_revisions") && !$0.contains("CREATE TABLE pipeline_run") &&
+                    !$0.contains("CREATE TABLE tag")
             }.map {
                 $0.replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
-                    .replacingOccurrences(of: ", 'collectionParent'", with: "")
+                    .replacingOccurrences(of: ", 'collectionParent'", with: "").replacingOccurrences(of: ", 'tag'", with: "")
+                    .replacingOccurrences(of: ",'collectionParent','tag'", with: "")
             }
             for sql in [oldScope] + oldTables { try db.execute(sql: sql) }
             try db.execute(sql: "PRAGMA user_version=\(format)")

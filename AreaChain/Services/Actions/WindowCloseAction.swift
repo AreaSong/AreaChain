@@ -193,6 +193,7 @@ extension CoreWorkspaceSession {
             tasks.editDrafts.values.contains(where: { $0.isDirty || $0.document.pending != nil }) || records.hasPendingRequests ||
             records.creator.isDirty || records.drafts.values.contains(where: \.isDirty) { return true }
         if tableImport.work != nil || pipeline.requiresSettlement || businessHistory?.isBusy == true || collections?.canClose == false ||
+            tags?.canClose == false ||
             bookmarks?.closeIssue != nil || clipboard?.canClose == false || resourceWork != nil || resourceDelivery?.canClose == false { return true }
         if let resources, resources.hasPendingRequests || resources.creator.isDirty || resources.drafts.values.contains(where: \.isDirty) { return true }
         if let imageEdits, imageEdits.isBusy || imageEdits.hasDraftPersistenceWork || !imageEdits.pendingReferences.isEmpty ||
