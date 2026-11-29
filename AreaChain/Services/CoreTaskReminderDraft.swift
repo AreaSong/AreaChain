@@ -1,4 +1,3 @@
-import ApplicationCore
 import CoreContracts
 import Domain
 import Foundation
@@ -22,24 +21,6 @@ final class CoreTaskReminderDraft {
     }
 }
 
-struct CoreTaskReminderTicket {
-    let snapshot: TaskAggregateSnapshot
-    let draft: UUID
-    let selection: UUID
-    let port: UUID
-    let navigation: WorkspaceNavigation?
-    let page: UUID?
-
-    @MainActor init(_ draft: CoreTaskEditDraft, in session: CoreTaskSession, navigation: WorkspaceNavigation? = nil) {
-        snapshot = draft.baseline
-        self.draft = draft.id
-        selection = session.editorSelectionGeneration
-        port = session.documentPortGeneration
-        self.navigation = navigation
-        page = navigation?.tabGeneration
-    }
-}
-
 enum CoreTaskReminderChange {
     case add(generation: UUID)
     case remove(index: Int)
@@ -53,10 +34,8 @@ extension CoreTaskSession {
     }
 
     @discardableResult
-    func changeReminders(_ change: CoreTaskReminderChange, from ticket: CoreTaskReminderTicket) -> Bool {
-        guard let draft = activeEditDraft, draft.id == ticket.draft, editorSelectionGeneration == ticket.selection,
-              documentPortGeneration == ticket.port, ticket.navigation?.tabGeneration == ticket.page,
-              draft.baseline.occurrence == ticket.snapshot.occurrence,
+    func changeReminders(_ change: CoreTaskReminderChange, from ticket: CoreTaskDetailTicket) -> Bool {
+        guard let draft = ticket.currentDraft(in: self), draft.baseline.occurrence == ticket.snapshot.occurrence,
               !draft.isDirty, draft.document.pending == nil else { return false }
         let occurrence = ticket.snapshot.occurrence
         var input = CoreTaskActionInput(target: occurrence.reference, snapshot: ticket.snapshot)

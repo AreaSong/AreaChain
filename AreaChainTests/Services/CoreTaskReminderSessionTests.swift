@@ -49,13 +49,13 @@ struct CoreTaskReminderSessionTests {
         let tasks = f.session
         tasks.beginEditing(item)
         let original = try #require(tasks.activeEditDraft)
-        let ticket = CoreTaskReminderTicket(original, in: tasks)
+        let ticket = CoreTaskDetailTicket(original, in: tasks)
         original.reminderDraft.text = first
         let previous = original.reminderDraft.generation
         tasks.beginEditing(other)
         tasks.beginEditing(item)
         #expect(!tasks.changeReminders(.add(generation: previous), from: ticket))
-        let live = CoreTaskReminderTicket(original, in: tasks)
+        let live = CoreTaskDetailTicket(original, in: tasks)
         f.port.behavior = .loseReply
         #expect(!tasks.changeReminders(.add(generation: previous), from: live))
         let pending = try #require(tasks.pendingRequest)
@@ -70,7 +70,7 @@ struct CoreTaskReminderSessionTests {
         #expect(!tasks.prepareToClose())
         #expect(!tasks.changeReminders(.clear, from: live))
         let current = try #require(tasks.activeEditDraft)
-        let oldPort = CoreTaskReminderTicket(current, in: tasks)
+        let oldPort = CoreTaskDetailTicket(current, in: tasks)
         tasks.installReconnect { f.port }
         #expect(tasks.invoke(.reconnect))
         #expect(!tasks.changeReminders(.clear, from: oldPort))
@@ -88,14 +88,14 @@ struct CoreTaskReminderSessionTests {
         let draft = try #require(tasks.activeEditDraft)
         draft.reminderDraft.text = first
         let input = draft.reminderDraft.generation
-        let old = CoreTaskReminderTicket(draft, in: tasks, navigation: navigation)
+        let old = CoreTaskDetailTicket(draft, in: tasks, navigation: navigation)
         navigation.selectedTab = .diary
         navigation.selectedTab = .allItems
         let attempted = f.task.port.requests.count
         #expect(tasks.activeEditDraft === draft && tasks.editorSelectionGeneration == old.selection)
         #expect(!tasks.changeReminders(.add(generation: input), from: old))
         #expect(f.task.port.requests.count == attempted && draft.reminderDraft.text == first)
-        let current = CoreTaskReminderTicket(draft, in: tasks, navigation: navigation)
+        let current = CoreTaskDetailTicket(draft, in: tasks, navigation: navigation)
         #expect(tasks.changeReminders(.add(generation: input), from: current))
         let saved = try f.task.store.readTask(task.occurrence.reference)
         let timestamp = try CoreTaskTimingInput.instant(first)

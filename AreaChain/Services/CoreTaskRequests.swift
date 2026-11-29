@@ -83,6 +83,15 @@ extension LocalTaskMutation {
 }
 
 extension CoreTaskSession {
+    @discardableResult
+    func changePriority(_ priority: TaskPriority, from ticket: CoreTaskDetailTicket) -> Bool {
+        let baseline = ticket.snapshot
+        guard let draft = ticket.currentDraft(in: self),
+              draft.baseline.definition.reference == baseline.definition.reference else { return false }
+        return invoke(.priority, input: .init(fields: ["priority": priority.rawValue],
+            target: baseline.occurrence.reference, snapshot: baseline))
+    }
+
     func acceptsTaskOutput(_ output: TaskAggregateSnapshot, for mutation: LocalTaskMutation, changed: Bool) -> Bool {
         switch mutation {
         case .create(let original): return changed && output == original

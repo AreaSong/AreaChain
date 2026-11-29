@@ -9,7 +9,7 @@ struct CoreTaskReminderControls: View {
 
     var body: some View {
         @Bindable var entry = draft.reminderDraft
-        let ticket = CoreTaskReminderTicket(draft, in: session, navigation: navigation)
+        let ticket = CoreTaskDetailTicket(draft, in: session, navigation: navigation)
         let generation = entry.generation
         let reminders = ticket.snapshot.occurrence.timing.reminders
         VStack(alignment: .leading, spacing: DaybookSpacing.xs) {

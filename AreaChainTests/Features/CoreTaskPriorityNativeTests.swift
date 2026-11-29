@@ -26,6 +26,8 @@ struct CoreTaskPriorityNativeTests {
         let important = try f.store.readTask(item.occurrence.reference)
         #expect(important?.definition.priority == .important)
         #expect(important?.occurrence == item.occurrence && important?.document == item.document)
+        try #require(f.session.invoke(.draftDiscard, input: .init(target: item.occurrence.reference)))
+        try await SystemPageHost.settle(host.window)
         #expect(NativeSyntaxUI.identifiers(in: host.window).contains("core.task.priority.badge"))
     }
 

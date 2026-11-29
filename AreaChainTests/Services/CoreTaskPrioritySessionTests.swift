@@ -42,6 +42,31 @@ struct CoreTaskPrioritySessionTests {
         #expect(stored == item)
     }
 
+    @Test func oldButtonsCannotWriteAfterReturningToSameTabOrReconnect() throws {
+        let f = try CoreSearchFixture()
+        defer { f.close() }
+        let item = try f.seedTask("Priority details")
+        let tasks = f.task.session, navigation = f.workspace.navigation
+        tasks.beginEditing(item)
+        let draft = try #require(tasks.activeEditDraft)
+        let fromOldTab = CoreTaskDetailTicket(draft, in: tasks, navigation: navigation)
+        navigation.selectedTab = .diary
+        navigation.selectedTab = .allItems
+        #expect(tasks.activeEditDraft === draft && tasks.editorSelectionGeneration == fromOldTab.selection)
+        #expect(!tasks.changePriority(.important, from: fromOldTab))
+        let fromOldPort = CoreTaskDetailTicket(draft, in: tasks, navigation: navigation)
+        tasks.installReconnect { f.task.port }
+        try #require(tasks.invoke(.reconnect))
+        #expect(tasks.activeEditDraft === draft && draft.baseline == item)
+        #expect(!tasks.changePriority(.urgent, from: fromOldPort))
+        #expect(f.task.port.requests.isEmpty)
+        let current = CoreTaskDetailTicket(draft, in: tasks, navigation: navigation)
+        try #require(tasks.changePriority(.importantAndUrgent, from: current))
+        let written = try f.task.store.readTask(item.occurrence.reference)
+        #expect(written?.definition.priority == .importantAndUrgent && f.task.port.requests.count == 1)
+        #expect(written?.occurrence == item.occurrence && written?.document == item.document)
+    }
+
     @Test func undoAndRedoFromTheUnifiedCommandRefreshTheOriginalPriorityDetail() async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         let item = try f.seedTask("Priority history", body: "Original body")

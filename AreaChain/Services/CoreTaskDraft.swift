@@ -45,6 +45,31 @@ final class CoreTaskEditDraft {
     }
 }
 
+struct CoreTaskDetailTicket {
+    let snapshot: TaskAggregateSnapshot
+    let selection: UUID
+    private let draft: UUID
+    private let port: UUID
+    private let navigation: WorkspaceNavigation?
+    private let page: UUID?
+
+    @MainActor init(_ draft: CoreTaskEditDraft, in session: CoreTaskSession, navigation: WorkspaceNavigation? = nil) {
+        snapshot = draft.baseline
+        self.draft = draft.id
+        selection = session.editorSelectionGeneration
+        port = session.documentPortGeneration
+        self.navigation = navigation
+        page = navigation?.tabGeneration
+    }
+
+    @MainActor func currentDraft(in session: CoreTaskSession) -> CoreTaskEditDraft? {
+        guard let active = session.activeEditDraft, active.id == draft,
+              session.editorSelectionGeneration == selection, session.documentPortGeneration == port,
+              navigation?.tabGeneration == page else { return nil }
+        return active
+    }
+}
+
 enum CoreTaskDraftOrigin {
     case composer(title: String, body: String)
     case editor(reference: OccurrenceRef, id: UUID, title: String, document: CoreDocumentSubmission)
