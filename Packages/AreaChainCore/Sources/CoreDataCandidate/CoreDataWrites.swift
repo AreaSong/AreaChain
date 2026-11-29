@@ -10,7 +10,7 @@ extension TemporaryCoreDataTaskStore {
         try validate(definition.reference.object); try validate(occurrence.reference.task)
         guard occurrence.reference.task == definition.reference.object, occurrence.definitionRevision == definition.reference,
               occurrence.allowsSkipping == definition.allowsSkipping, occurrence.state == .pending, occurrence.facts.isEmpty,
-              definition.availability == .active else { throw TaskPersistenceError.invalidOccurrence }
+              definition.availability == .active, definition.priority == .unmarked else { throw TaskPersistenceError.invalidOccurrence }
         _ = try TaskOccurrence(restoring: occurrence.snapshot)
         try operation(write: true) { context in
             guard try rootRecord(definition.reference.object, context: context) == nil else { throw TaskPersistenceError.duplicateIdentity }
@@ -36,6 +36,7 @@ extension TemporaryCoreDataTaskStore {
 
     public func updateDefinition(_ replacement: TaskDefinition, expectedRevision: ObjectRevision) throws {
         try validate(replacement.reference.object)
+        guard replacement.priority == .unmarked else { throw TaskPersistenceError.unsupportedStore }
         guard replacement.reference.revision != expectedRevision else { throw DomainValidation.unchangedRevision }
         try operation(write: true) { context in
             guard let row = try taskRecord(replacement.reference.object, context: context) else { throw TaskPersistenceError.missingObject }

@@ -11,6 +11,7 @@ enum BusinessEffectLedger {
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
             object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
             expected_occurrence_revision TEXT, expected_content TEXT, content_revision TEXT,
+            target_kind TEXT CHECK(target_kind IS NULL OR target_kind='taskPriority'),
             UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """
@@ -49,6 +50,7 @@ enum BusinessEffectLedger {
     static func taskKind(_ record: TaskRequestRecord) -> BusinessEffectKind {
         if case .state(let edit) = record.request.mutation, edit.command == .complete || edit.command == .reopen { return .taskState }
         if case .edit = record.request.mutation { return .taskEdit }
+        if case .priority = record.request.mutation { return .taskPriority }
         return .task
     }
 
@@ -72,22 +74,24 @@ enum BusinessEffectLedger {
         guard command.reference == request else { throw TaskPersistenceError.corruptRecord }
         let target = command.candidate.current
         let occurrence: OccurrenceRevisionRef?
+        let targetKind: String?
         switch target {
-        case .occurrence(let ref), .taskDescription(let ref, _): occurrence = ref
-        case .recordContent, .collection: occurrence = nil
+        case .occurrence(let ref), .taskDescription(let ref, _): occurrence = ref; targetKind = nil
+        case .recordContent, .collection: occurrence = nil; targetKind = nil
+        case .taskPriority: occurrence = nil; targetKind = "taskPriority"
         }
         guard (target.document != nil) == (command.newContentRevision != nil) else { throw TaskPersistenceError.corruptRecord }
         try db.execute(sql: """
             INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision,expected_head,source,expected_revision,
-                occurred,expected_occurrence_revision,expected_content,content_revision)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                occurred,expected_occurrence_revision,expected_content,content_revision,target_kind)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, arguments: [request.library.rawValue.uuidString, command.direction.rawValue, request.invocation.rawValue.uuidString,
                 request.request.rawValue.uuidString, commit.rawValue.uuidString, target.object.object.rawValue.uuidString,
                 occurrence?.occurrence.occurrence.rawValue.uuidString,
                 command.newRevision.rawValue.uuidString, command.candidate.head, command.candidate.source,
                 target.revision.rawValue.uuidString, command.time.value.timeIntervalSinceReferenceDate,
                 target.document == nil ? nil : occurrence?.revision.rawValue.uuidString,
-                target.document?.content.contentRevision.rawValue.uuidString, command.newContentRevision?.rawValue.uuidString])
+                target.document?.content.contentRevision.rawValue.uuidString, command.newContentRevision?.rawValue.uuidString, targetKind])
         try advance(db)
     }
 

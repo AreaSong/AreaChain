@@ -15,6 +15,7 @@ extension CoreTaskSession {
             case .choice(let value) where key == "scope":
                 guard let scope = CoreTaskListScope(rawValue: value) else { throw CoreTaskFailure.invalidInput }
                 input.listScope = scope
+            case .choice(let value) where key == "priority": input.fields[key] = value
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
             case .target(let word):

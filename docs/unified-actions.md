@@ -154,6 +154,10 @@
 
 [OrdinaryLibraryActions](../AreaChain/Services/Actions/OrdinaryLibraryActions.swift) 由 StandardActionCatalog 的宿主方法局部登记。闭合会话支持 `/library create`、`/library open`，已打开会话支持 `/library close`，均有「资料库」中文路径。顶栏按钮与同一会话的指令执行同一动作实例。旧注册实例及旧缓冲不能消费新会话的输入。日用菜单栏、全局注册表和外部命令网关未登记三项生命周期动作。见[普通本地新库候选](architecture.md#普通本地新库候选)。
 
+### 事项优先级动作
+
+`/task create "事项标题" --priority p2` 可明确给定优先级。已有事项详情的重要、紧急按钮和 `/task priority "事项标题" --priority p3` 共用 `task.priority`。中文路径为 `/事项 新建` 和 `/事项 优先级`。优先级在全库业务历史中形成明确效果，沿原撤销、重做和请求核对入口。
+
 ### 共享标签动作
 
 普通合成库使用原标签页。 `tag create`、`rename`、`list`、`find`、`assign`、`unassign`、`open-member`、`back`、`recycle`、`restore`、`resolve`、`retry` 同时接注册表和原生按钮。指定对象需明确 `--kind task|record|resource|bookmark|collection` 和 `--target`。 `tag find` 展示直接成员，`tag list --kind … --target …` 展示对象自身标签。 `list`、`find` 和 `rename` 可通过 `--recycled` 定位相应范围。按名称恢复查询已回收范围，重复墓碑名需使用明确身份。 `resolve` 与 `retry` 核对原请求或续用本会话所持的原始提交。详见[共享标签使用](usage.md#隔离-qa-中的共享标签)。

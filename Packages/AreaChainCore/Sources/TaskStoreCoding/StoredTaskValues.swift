@@ -29,9 +29,11 @@ struct StoredDefinition: Codable {
     let kind: String
     let availability: String
     let allowsSkipping: Bool
+    let priority: String?
 
     init(_ definition: TaskDefinition) {
-        format = 1; library = definition.reference.object.library.rawValue.uuidString
+        priority = definition.priority == .unmarked ? nil : definition.priority.rawValue
+        format = priority == nil ? 1 : 2; library = definition.reference.object.library.rawValue.uuidString
         object = definition.reference.object.object.rawValue.uuidString
         revision = definition.reference.revision.rawValue.uuidString; title = definition.title
         kind = definition.kind == .oneTime ? "oneTime" : "repeating"
@@ -44,7 +46,11 @@ struct StoredDefinition: Codable {
     }
 
     func value() throws -> TaskDefinition {
-        guard format == 1, ["oneTime", "repeating"].contains(kind) else { throw TaskPersistenceError.corruptRecord }
+        guard ["oneTime", "repeating"].contains(kind) else { throw TaskPersistenceError.corruptRecord }
+        let parsedPriority: TaskPriority
+        if format == 1, priority == nil { parsedPriority = .unmarked }
+        else if format == 2, let priority, let value = TaskPriority(rawValue: priority), value != .unmarked { parsedPriority = value }
+        else { throw TaskPersistenceError.corruptRecord }
         let status: TaskDefinition.Availability
         switch availability {
         case "active": status = .active
@@ -54,7 +60,7 @@ struct StoredDefinition: Codable {
         }
         return try TaskDefinition(reference: .init(object: StoreCoding.object(library: library, object: object),
             revision: .init(rawValue: StoreCoding.uuid(revision))), title: title,
-            kind: kind == "oneTime" ? .oneTime : .repeating, availability: status, allowsSkipping: allowsSkipping)
+            kind: kind == "oneTime" ? .oneTime : .repeating, availability: status, allowsSkipping: allowsSkipping, priority: parsedPriority)
     }
 }
 

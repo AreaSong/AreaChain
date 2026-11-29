@@ -87,6 +87,19 @@ public enum LocalTaskMutation: Equatable, Sendable {
     case timing(TaskAggregateTimingEdit)
     case stateHistory(TaskAggregateHistoryEdit)
     case descriptionHistory(TaskDescriptionHistoryEdit)
+    case priority(TaskPriorityEdit)
+    case priorityHistory(TaskPriorityEdit)
+}
+
+public struct TaskPriorityEdit: Equatable, Sendable {
+    public let reference: OccurrenceRef
+    public let expectedDefinition: ObjectRevision
+    public let newDefinition: ObjectRevision
+    public let priority: TaskPriority
+
+    public init(reference: OccurrenceRef, expectedDefinition: ObjectRevision, newDefinition: ObjectRevision, priority: TaskPriority) {
+        self.reference = reference; self.expectedDefinition = expectedDefinition; self.newDefinition = newDefinition; self.priority = priority
+    }
 }
 
 public struct TaskAggregateHistoryEdit: Equatable, Sendable {

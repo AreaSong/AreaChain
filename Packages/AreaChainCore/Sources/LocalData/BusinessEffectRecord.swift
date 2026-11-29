@@ -34,13 +34,14 @@ struct BusinessEffectRecord {
         let priorOccurrence = try (row["expected_occurrence_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let priorContent = try (row["expected_content"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let proposedContent = try (row["content_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
+        let targetKind: String? = row["target_kind"]
         if kind == .undo || kind == .redo {
             guard let request, let object, let revision, let head = row["expected_head"] as Int64?,
                   let source = row["source"] as Int64?, let expected = row["expected_revision"] as String?,
                   let date = row["occurred"] as Double? else { throw TaskPersistenceError.corruptRecord }
             let prior = try ObjectRevision(rawValue: ParentTopologyHistory.canonicalUUID(expected))
             let target = try Self.target(object: object, occurrence: occurrence, metadata: prior,
-                occurrenceRevision: priorOccurrence, content: priorContent)
+                occurrenceRevision: priorOccurrence, content: priorContent, kind: targetKind)
             guard (target.document != nil) == (proposedContent != nil) else { throw TaskPersistenceError.corruptRecord }
             command = try .init(reference: request, direction: kind == .undo ? .undo : .redo,
                 candidate: .init(head: head, source: source, current: target),
@@ -49,7 +50,7 @@ struct BusinessEffectRecord {
         } else {
             guard (row["expected_head"] as Int64?) == nil, (row["source"] as Int64?) == nil,
                   (row["expected_revision"] as String?) == nil, (row["occurred"] as Double?) == nil,
-                  priorOccurrence == nil, priorContent == nil, proposedContent == nil else {
+                  priorOccurrence == nil, priorContent == nil, proposedContent == nil, targetKind == nil else {
                 throw TaskPersistenceError.corruptRecord
             }
             command = nil
@@ -57,8 +58,14 @@ struct BusinessEffectRecord {
     }
 
     private static func target(object: ObjectRef, occurrence: OccurrenceRef?, metadata: ObjectRevision,
-                               occurrenceRevision: UUID?, content: UUID?) throws -> BusinessHistoryTarget {
+                               occurrenceRevision: UUID?, content: UUID?, kind: String?) throws -> BusinessHistoryTarget {
         let ref = ObjectRevisionRef(object: object, revision: metadata)
+        if let kind {
+            guard kind == "taskPriority", occurrence == nil, occurrenceRevision == nil, content == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            return .taskPriority(ref)
+        }
         if let content {
             let document = EditedDocumentRevisionRef(metadata: ref, content: .init(object: object, contentRevision: .init(rawValue: content)))
             if let occurrence, let occurrenceRevision {
@@ -84,12 +91,16 @@ struct BusinessEffectRecord {
             let showState: Bool
             if case .occurrence? = command?.candidate.current { showState = true } else { showState = kind == .taskState }
             let showEdit = kind == .taskEdit || command?.candidate.current.document != nil
+            let showPriority: Bool
+            if case .taskPriority? = command?.candidate.current { showPriority = true } else { showPriority = kind == .taskPriority }
             let previous = record.baseline?.definition.title
             return .init(id: id, kind: kind, request: request, commit: commit, object: output.definition.reference.object,
                 occurrence: output.occurrence.reference, source: command?.candidate.source,
                 previousTitle: showEdit && previous.map({ !$0.utf8.elementsEqual(output.definition.title.utf8) }) == true ? previous : nil,
-                title: showState || showEdit ? output.definition.title : nil,
-                previousState: showState ? record.baseline?.occurrence.state : nil, state: showState ? output.occurrence.state : nil)
+                title: showState || showEdit || showPriority ? output.definition.title : nil,
+                previousState: showState ? record.baseline?.occurrence.state : nil, state: showState ? output.occurrence.state : nil,
+                previousPriority: showPriority ? record.baseline?.definition.priority : nil,
+                priority: showPriority ? output.definition.priority : nil)
         }
         if case .record(let record)? = evidence {
             let title = record.output.metadata.title, previous = record.baseline?.metadata.title

@@ -72,7 +72,13 @@ private enum StoredTaskMutation: Codable {
     case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState), timing(StoredAggregateTiming)
     case stateHistory(StoredAggregateHistory)
     case descriptionHistory(StoredDescriptionHistory)
+    case priority(StoredTaskPriority), priorityHistory(StoredTaskPriority)
     var requestFormat: Int {
+        switch self {
+        case .priority, .priorityHistory: return 6
+        case .create(let item) where item.definition.format == 2: return 6
+        default: break
+        }
         if case .descriptionHistory = self { return 5 }
         if case .stateHistory = self { return 4 }
         if case .timing = self { return 2 }
@@ -87,6 +93,8 @@ private enum StoredTaskMutation: Codable {
         case .timing(let edit): self = .timing(StoredAggregateTiming(edit))
         case .stateHistory(let edit): self = .stateHistory(StoredAggregateHistory(edit))
         case .descriptionHistory(let edit): self = .descriptionHistory(StoredDescriptionHistory(edit))
+        case .priority(let edit): self = .priority(.init(edit))
+        case .priorityHistory(let edit): self = .priorityHistory(.init(edit))
         }
     }
     func value() throws -> LocalTaskMutation {
@@ -97,7 +105,28 @@ private enum StoredTaskMutation: Codable {
         case .timing(let edit): return try .timing(edit.value())
         case .stateHistory(let edit): return try .stateHistory(edit.value())
         case .descriptionHistory(let edit): return try .descriptionHistory(edit.value())
+        case .priority(let edit): return try .priority(edit.value())
+        case .priorityHistory(let edit): return try .priorityHistory(edit.value())
         }
+    }
+}
+
+private struct StoredTaskPriority: Codable {
+    let target: StoredOccurrenceReference
+    let expected: String
+    let proposed: String
+    let priority: String
+
+    init(_ edit: TaskPriorityEdit) {
+        target = .init(edit.reference)
+        expected = edit.expectedDefinition.rawValue.uuidString; proposed = edit.newDefinition.rawValue.uuidString
+        priority = edit.priority.rawValue
+    }
+
+    func value() throws -> TaskPriorityEdit {
+        guard let value = TaskPriority(rawValue: priority) else { throw TaskPersistenceError.corruptRecord }
+        return try .init(reference: target.value(), expectedDefinition: .init(rawValue: StoreCoding.uuid(expected)),
+            newDefinition: .init(rawValue: StoreCoding.uuid(proposed)), priority: value)
     }
 }
 

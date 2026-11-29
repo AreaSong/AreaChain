@@ -225,7 +225,7 @@ final class CoreTaskSession {
             try taskParents.change(target.task, to: operation == .parent ? input.parent : nil, input: input, session: self)
         case .childrenMore:
             try taskParents.loadMore(session: self)
-        case .create, .edit, .schedule, .complete, .reopen:
+        case .create, .edit, .schedule, .priority, .complete, .reopen:
             guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
             var item = input.snapshot
             if let item, item.occurrence.reference != input.target { throw CoreTaskFailure.invalidInput }
@@ -245,7 +245,7 @@ final class CoreTaskSession {
             }
             _ = try write(operation, input: input, item: item)
         }
-        if ![.create, .edit, .schedule, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
+        if ![.create, .edit, .schedule, .priority, .complete, .reopen, .parent, .unparent].contains(operation) { finishCommand(input.origin) }
     }
 
     private func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
@@ -297,7 +297,7 @@ final class CoreTaskSession {
     }
 
     private func blocksDirtyDraft(_ operation: CoreTaskOperation, input: CoreTaskActionInput) -> Bool {
-        if operation == .schedule { return true }
+        if operation == .schedule || operation == .priority { return true }
         if operation == .edit, case .command = input.origin { return true }
         return false
     }
@@ -411,27 +411,22 @@ final class CoreTaskSession {
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
         guard let request = pendingRequest, reference == request.reference, output.occurrence.reference == request.mutation.target,
-              acceptsOccurrenceReceipt(output.occurrence, changed: changed), acceptsCompletionReceipt(output, for: request.mutation) else {
+              acceptsOccurrenceReceipt(output.occurrence, changed: changed), acceptsTaskOutput(output, for: request.mutation, changed: changed) else {
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
         // 恢复的回执可早于当前正文；它只能确认原操作，不能提供现时的表格顺序。
-        let refreshCurrent = recovering || pendingOccurrenceEffect != nil
+        let refreshCurrent = recovering || pendingOccurrenceEffect != nil || request.mutation.changesPriority
         try finishDraft(after: output, deferEditorRefresh: refreshCurrent)
         clearPending()
         // 刷新失败仍明确保留提交成功的事实，不把重试变成第二次业务操作。
         var refreshed = true
         do { try refresh() } catch { refreshed = false }
         do {
-            if refreshCurrent { try refreshCleanDraft(output.occurrence.reference) }
+            if request.mutation.changesPriority { try refreshDefinitionDrafts(output.occurrence.reference.task) }
+            else if refreshCurrent { try refreshCleanDraft(output.occurrence.reference) }
         } catch { refreshed = false }
         messageKey = refreshed ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
         return .init(outcome: outcome, refreshed: refreshed)
-    }
-
-    private func acceptsCompletionReceipt(_ output: TaskAggregateSnapshot, for mutation: LocalTaskMutation) -> Bool {
-        guard case .state(let edit) = mutation, let target = edit.completionTarget else { return true }
-        return output.definition.reference.revision == target.definition && output.document.revision == target.document &&
-            output.occurrence.state == .completed
     }
 
     private func acceptsOccurrenceReceipt(_ output: TaskOccurrence, changed: Bool) -> Bool {
@@ -488,12 +483,16 @@ extension CoreTaskSession {
         !hasPendingWrite && editDrafts[reference]?.isDirty != true && editDrafts[reference]?.document.pending == nil
     }
 
-    func refreshAfterHistory(_ reference: OccurrenceRef) -> Bool {
+    func refreshAfterHistory(_ reference: OccurrenceRef, allExecutionDrafts: Bool = false) -> Bool {
         do {
             try refresh()
-            try refreshCleanDraft(reference)
+            if allExecutionDrafts { try refreshDefinitionDrafts(reference.task) } else { try refreshCleanDraft(reference) }
             return true
         } catch { return false }
+    }
+
+    private func refreshDefinitionDrafts(_ object: ObjectRef) throws {
+        for reference in editDrafts.keys.filter({ $0.task == object }) { try refreshCleanDraft(reference) }
     }
 }
 

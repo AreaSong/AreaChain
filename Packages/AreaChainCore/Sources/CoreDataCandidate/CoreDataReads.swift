@@ -68,7 +68,8 @@ extension TemporaryCoreDataTaskStore {
         do {
             guard let data = row.value(forKey: "payload") as? Data else { throw TaskPersistenceError.corruptRecord }
             let value = try TaskSnapshotCoding.definition(from: data)
-            guard value.reference.object == reference, value.reference.revision.rawValue.uuidString == row.value(forKey: "revision") as? String else {
+            guard value.reference.object == reference, value.priority == .unmarked,
+                  value.reference.revision.rawValue.uuidString == row.value(forKey: "revision") as? String else {
                 throw TaskPersistenceError.corruptRecord
             }
             return value

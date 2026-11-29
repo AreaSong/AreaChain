@@ -1,4 +1,5 @@
 import ApplicationCore
+import Domain
 import Foundation
 
 enum CoreTaskOperation: String, CaseIterable {
@@ -8,6 +9,7 @@ enum CoreTaskOperation: String, CaseIterable {
 
     case open = "task.open", draftSave = "task.draft-save", draftDiscard = "task.draft-discard"
     case schedule = "task.schedule"
+    case priority = "task.priority"
     case parent = "task.parent", unparent = "task.unparent", childrenMore = "task.children-more"
 
     var requiresParents: Bool { self == .parent || self == .unparent || self == .childrenMore }
@@ -17,6 +19,7 @@ enum CoreTaskOperation: String, CaseIterable {
         case .create: ["create", "新建"]
         case .edit: ["edit", "编辑"]
         case .schedule: ["schedule", "改期"]
+        case .priority: ["priority", "优先级"]
         case .parent: ["parent", "设父项"]
         case .unparent: ["unparent", "解除归属"]
         case .childrenMore: ["children-more", "更多子项"]
@@ -38,18 +41,21 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .complete { return PipelineCompletionContract.complete }
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        if [.edit, .schedule, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent].contains(self) {
+        if [.edit, .schedule, .priority, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .parent { parameters.append(.init(key: "parent", type: .target, required: true)) }
         if self == .edit { parameters.append(.init(key: "title", type: .text, required: true)) }
         if self == .create || self == .edit { parameters.append(.init(key: "body", type: .text, required: false)) }
+        if self == .create || self == .priority {
+            parameters.append(.init(key: "priority", type: .choice(TaskPriority.allCases.map(\.rawValue)), required: self == .priority))
+        }
         if self == .create || self == .schedule { parameters += CoreTaskTimingInput.parameters(allowsClear: self == .schedule) }
         if self == .list { parameters += [.init(key: "plan-day", type: .text), .init(key: "zone", type: .text)] }
         if self == .refresh || self == .more {
             parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
         }
-        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
+        return .init(contract: .init(id: rawValue, version: self == .create ? 2 : 1), syntax: .init(
             paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }
 }
@@ -76,6 +82,10 @@ enum CoreTaskOperation: String, CaseIterable {
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let session else { throw CoreTaskFailure.invalidInput }
         let submitted = session.commandBuffer.capture(source)
+        if operation == .priority {
+            guard session.commandBuffer.matches(submitted), session.registry.action(for: id) === self,
+                  step.registration == registration else { throw CoreTaskFailure.invalidInput }
+        }
         var input = try session.input(for: step)
         input.origin = .command(source: source, submission: submitted)
         return .init(success: session.invoke(operation, input: input), messageKey: session.messageKey)

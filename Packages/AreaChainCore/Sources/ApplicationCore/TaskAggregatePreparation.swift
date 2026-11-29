@@ -28,6 +28,15 @@ package enum TaskAggregatePreparation {
             return try editing(title: edit.title, expected: edit.expectedDefinition, proposed: edit.newDefinition, current: current) {
                 try current.document.restoringHistory(from: edit.document.source, context: edit.document.context)
             }
+        case .priority(let edit), .priorityHistory(let edit):
+            let current = try required(current, reference: edit.reference)
+            let prior = current.definition
+            guard prior.reference.revision == edit.expectedDefinition else { throw DomainValidation.staleRevision }
+            guard prior.priority != edit.priority else { return .init(snapshot: current, changed: false) }
+            guard edit.newDefinition != edit.expectedDefinition else { throw DomainValidation.unchangedRevision }
+            let replacement = try TaskDefinition(reference: .init(object: prior.reference.object, revision: edit.newDefinition),
+                title: prior.title, kind: prior.kind, availability: prior.availability, allowsSkipping: prior.allowsSkipping, priority: edit.priority)
+            return .init(snapshot: try .init(definition: replacement, occurrence: current.occurrence, document: current.document), changed: true)
         case .state(let edit):
             let current = try required(current, reference: edit.reference)
             guard edit.command == .complete || edit.command == .reopen else { throw TaskAggregateError.invalidAggregate }
@@ -67,7 +76,7 @@ package enum TaskAggregatePreparation {
         if titleChanged && proposed == expected { throw DomainValidation.unchangedRevision }
         let definition = try TaskDefinition(reference: .init(object: current.definition.reference.object,
             revision: titleChanged ? proposed : expected), title: title, kind: current.definition.kind,
-            availability: current.definition.availability, allowsSkipping: current.definition.allowsSkipping)
+            availability: current.definition.availability, allowsSkipping: current.definition.allowsSkipping, priority: current.definition.priority)
         let document = try document()
         let snapshot = try TaskAggregateSnapshot(definition: definition, occurrence: current.occurrence, document: document.document)
         if case .changed = document { return .init(snapshot: snapshot, changed: true) }
@@ -84,6 +93,7 @@ extension LocalTaskMutation {
         case .timing(let value): value.reference
         case .stateHistory(let value): value.reference
         case .descriptionHistory(let value): value.reference
+        case .priority(let value), .priorityHistory(let value): value.reference
         }
     }
 }

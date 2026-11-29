@@ -10,8 +10,16 @@ struct DocumentRevisionLineage {
     private var contentAliases: [ContentVersionRef: ContentVersionRef] = [:]
 
     func matches(_ physical: EditedDocumentRevisionRef, _ expected: EditedDocumentRevisionRef) -> Bool {
-        (metadataAliases[physical.metadata] ?? physical.metadata) == (metadataAliases[expected.metadata] ?? expected.metadata) &&
+        matchesMetadata(physical.metadata, expected.metadata) &&
             (contentAliases[physical.content] ?? physical.content) == (contentAliases[expected.content] ?? expected.content)
+    }
+
+    func matchesMetadata(_ physical: ObjectRevisionRef, _ expected: ObjectRevisionRef) -> Bool {
+        (metadataAliases[physical] ?? physical) == (metadataAliases[expected] ?? expected)
+    }
+
+    mutating func linkMetadata(_ physical: ObjectRevisionRef, to source: ObjectRevisionRef) {
+        metadataAliases[physical] = metadataAliases[source] ?? source
     }
 
     mutating func link(_ physical: EditedDocumentRevisionRef, to source: EditedDocumentRevisionRef, prior: EditedDocumentRevisionRef) throws {
@@ -29,6 +37,7 @@ struct DocumentRevisionLineage {
 struct DocumentBusinessHistory {
     private(set) var lineage = DocumentRevisionLineage()
     private var taskEdits: [Int64: TaskRequestRecord] = [:]
+    private var priorities: [Int64: TaskRequestRecord] = [:]
     private var recordEdits: [Int64: RecordRequestRecord] = [:]
     private var records: [ObjectRef: RecordAggregateSnapshot] = [:]
 
@@ -45,6 +54,32 @@ struct DocumentBusinessHistory {
             let source = command.direction == .undo ? before : original.output
             try lineage.link(Self.reference(task.output), to: Self.reference(source), prior: Self.reference(prior))
         }
+        if fact.kind == .taskPriority {
+            guard task.baseline != nil else { throw TaskPersistenceError.corruptRecord }
+            priorities[fact.id] = task
+        }
+        if case .priorityHistory = task.request.mutation {
+            guard let command = fact.command, let original = priorities[command.candidate.source],
+                  let before = original.baseline else { throw TaskPersistenceError.corruptRecord }
+            let source = command.direction == .undo ? before : original.output
+            lineage.linkMetadata(task.output.definition.reference, to: source.definition.reference)
+        }
+    }
+
+    func priorityOccurrence(_ source: Int64) -> OccurrenceRef? { priorities[source]?.output.occurrence.reference }
+
+    func preparePriority(_ command: BusinessHistoryCommand, target: ObjectRevisionRef, actual: TaskAggregateSnapshot) throws -> BusinessHistoryWrite {
+        guard let original = priorities[command.candidate.source], let before = original.baseline,
+              actual.definition.reference == target, actual.occurrence.reference == original.output.occurrence.reference,
+              command.newContentRevision == nil, command.newRevision != target.revision else { throw TaskPersistenceError.staleRevision }
+        let expected = command.direction == .undo ? original.output.definition : before.definition
+        let source = command.direction == .undo ? before.definition : original.output.definition
+        guard lineage.matchesMetadata(target, expected.reference), Self.sameDefinition(actual.definition, expected) else {
+            throw TaskPersistenceError.staleRevision
+        }
+        let edit = TaskPriorityEdit(reference: actual.occurrence.reference, expectedDefinition: target.revision,
+            newDefinition: command.newRevision, priority: source.priority)
+        return .taskPriority(actual, .init(reference: command.reference, mutation: .priorityHistory(edit)))
     }
 
     mutating func observe(_ fact: BusinessEffectRecord, record: RecordRequestRecord) throws {
@@ -129,6 +164,6 @@ struct DocumentBusinessHistory {
 
     static func sameDefinition(_ left: TaskDefinition, _ right: TaskDefinition) -> Bool {
         left.reference.object == right.reference.object && left.title.utf8.elementsEqual(right.title.utf8) && left.kind == right.kind &&
-            left.availability == right.availability && left.allowsSkipping == right.allowsSkipping
+            left.availability == right.availability && left.allowsSkipping == right.allowsSkipping && left.priority == right.priority
     }
 }

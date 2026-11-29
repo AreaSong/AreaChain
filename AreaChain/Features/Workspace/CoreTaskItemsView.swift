@@ -130,6 +130,11 @@ private struct CoreTaskItemRow: View {
             .accessibilityLabel(Text(item.occurrence.state == .completed ? "core.task.reopen" : "core.task.complete"))
             VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
                 Text(item.definition.title).font(DaybookType.body).foregroundStyle(DaybookPalette.text.primary)
+                if item.definition.priority != .unmarked {
+                    Text(LocalizedStringKey(item.definition.priority.labelKey)).font(DaybookType.badge)
+                        .foregroundStyle(DaybookPalette.text.secondary)
+                        .accessibilityIdentifier("core.task.priority.badge")
+                }
                 CoreTaskTimingRows(timing: item.occurrence.timing)
             }
             Spacer()
@@ -171,6 +176,7 @@ private struct CoreTaskEditor: View {
                 DaybookTextField(text: $draft.title, placeholder: L10n.string("core.tasks.title", locale: locale),
                     focus: $titleFocused, onSubmit: save, allowsShiftNewline: false)
             }, trailing: { EmptyView() })
+            CoreTaskPriorityControls(session: session, draft: draft)
             if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }
             if let workspace { workspace.tagControls(for: draft.baseline.definition.reference.object, kind: .task) }
             CoreDocumentEditor(editor: draft.document, actions: editorActions)

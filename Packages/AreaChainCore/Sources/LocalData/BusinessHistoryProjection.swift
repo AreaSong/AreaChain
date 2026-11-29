@@ -9,6 +9,7 @@ enum BusinessHistoryWrite {
     case collection(ManualCollectionSnapshot, LocalCollectionRequest)
     case occurrence(TaskAggregateSnapshot, LocalTaskRequest)
     case taskDescription(TaskAggregateSnapshot, LocalTaskRequest)
+    case taskPriority(TaskAggregateSnapshot, LocalTaskRequest)
     case recordContent(RecordAggregateSnapshot, LocalRecordRequest)
 }
 
@@ -55,6 +56,11 @@ struct BusinessHistoryProjection {
         case .taskDescription(let occurrence, let target):
             guard let actual = tasks.head(occurrence.occurrence) else { throw TaskPersistenceError.staleRevision }
             return try editorial.prepareTask(command, occurrence: occurrence, target: target, actual: actual)
+        case .taskPriority(let reference):
+            guard let occurrence = editorial.priorityOccurrence(candidate.source), let actual = tasks.head(occurrence) else {
+                throw TaskPersistenceError.staleRevision
+            }
+            return try editorial.preparePriority(command, target: reference, actual: actual)
         case .recordContent(let reference): return try editorial.prepareRecord(command, target: reference)
         case .collection: break
         }
@@ -114,6 +120,9 @@ struct BusinessHistoryProjection {
             guard value.request == expected, value.baseline == current, value.output.occurrence == current.occurrence else {
                 throw TaskPersistenceError.corruptRecord
             }
+        case (.taskPriority(let current, let expected), .task(let value)):
+            guard value.request == expected, value.baseline == current, value.output.occurrence == current.occurrence,
+                  value.output.document == current.document else { throw TaskPersistenceError.corruptRecord }
         case (.recordContent(let current, let expected), .record(let value)):
             guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
         default: throw TaskPersistenceError.corruptRecord
@@ -133,6 +142,8 @@ struct BusinessHistoryProjection {
         else if top.kind == .taskState, let occurrence = top.occurrence, let current = tasks.current(occurrence) { target = .occurrence(current) }
         else if top.kind == .taskEdit, let occurrence = top.occurrence, let current = tasks.current(occurrence), let actual = tasks.head(occurrence) {
             target = .taskDescription(current, DocumentBusinessHistory.reference(actual))
+        } else if top.kind == .taskPriority, let occurrence = editorial.priorityOccurrence(top.id), let actual = tasks.head(occurrence) {
+            target = .taskPriority(actual.definition.reference)
         } else if top.kind == .recordEdit, let object = top.object, let current = editorial.record(object) { target = .recordContent(current) }
         else { return .blocked(top) }
         return .ready(.init(head: events.last?.id ?? 0, source: top.id, current: target))

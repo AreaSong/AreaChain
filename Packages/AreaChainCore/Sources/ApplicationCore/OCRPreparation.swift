@@ -73,7 +73,7 @@ extension LocalTaskMutation {
     public var acceptsOCRTargetBinding: Bool {
         switch self {
         case .create, .edit, .state: true
-        case .timing, .stateHistory, .descriptionHistory: false
+        case .timing, .stateHistory, .descriptionHistory, .priority, .priorityHistory: false
         }
     }
 }

@@ -142,7 +142,7 @@ final class CoreBusinessHistorySession {
         }
         let original = pendingInput
         pending = nil; pendingInput = nil
-        let currentUpdated = await refreshCurrent(request.candidate.current)
+        let currentUpdated = await refreshCurrent(request.candidate.current, occurrence: event.occurrence)
         let port = port
         let fresh = try? await Self.io { try port.readBusinessHistory() }
         if let fresh { snapshot = fresh }
@@ -172,6 +172,14 @@ final class CoreBusinessHistorySession {
             return task.occurrence.reference == execution.occurrence && task.occurrence.revision == execution.revision &&
                 event.occurrence == execution.occurrence && event.title?.utf8.elementsEqual(task.definition.title.utf8) == true &&
                 matchesDocument(.init(metadata: task.definition.reference, content: task.document.version), target: target, request: request)
+        case (.taskPriority(let target), .taskPriority(let task)):
+            let original = snapshot?.events.first { $0.id == request.candidate.source }
+            let expected = request.direction == .undo ? original?.previousPriority : original?.priority
+            let previous = request.direction == .undo ? original?.priority : original?.previousPriority
+            return task.definition.reference == .init(object: target.object, revision: request.newRevision) &&
+                request.newRevision != target.revision && request.newContentRevision == nil && event.occurrence == task.occurrence.reference &&
+                event.priority == task.definition.priority && event.previousPriority != nil && event.previousPriority != event.priority &&
+                (expected.map { $0 == event.priority } ?? true) && (previous.map { $0 == event.previousPriority } ?? true)
         case (.recordContent(let target), .recordContent(let record)):
             return event.occurrence == nil && record.metadata.protection == .ordinary && RecordMetadata.literalTitleEqual(event.title, record.metadata.title) &&
                 record.metadata.reference.revision == request.newRevision &&
@@ -192,14 +200,16 @@ final class CoreBusinessHistorySession {
         switch target {
         case .collection(let reference): return workspace.collections?.allowsHistoryChange(reference.object) != false
         case .occurrence(let reference), .taskDescription(let reference, _): return workspace.tasks.allowsHistoryChange(reference.occurrence)
+        case .taskPriority(let reference): return workspace.tasks.allowsPriorityHistory(reference.object)
         case .recordContent(let reference): return workspace.records.allowsHistoryChange(reference.metadata.object)
         }
     }
 
-    private func refreshCurrent(_ target: BusinessHistoryTarget) async -> Bool {
+    private func refreshCurrent(_ target: BusinessHistoryTarget, occurrence: OccurrenceRef?) async -> Bool {
         switch target {
         case .collection(let reference): return await workspace?.collections?.refreshAfterHistory(reference.object) ?? true
         case .occurrence(let reference), .taskDescription(let reference, _): return workspace?.tasks.refreshAfterHistory(reference.occurrence) ?? false
+        case .taskPriority: return occurrence.map { workspace?.tasks.refreshAfterHistory($0, allExecutionDrafts: true) ?? false } ?? false
         case .recordContent(let reference): return workspace?.records.refreshAfterHistory(reference.metadata.object) ?? false
         }
     }

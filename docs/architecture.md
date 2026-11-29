@@ -57,6 +57,11 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 ### 事项聚合与本地请求结果
 
+事项定义保存两维优先级。 `p1` 同时重要和紧急，`p2` 仅重要，`p3` 仅紧急，`p4` 为未标记。修改核对定义修订，正文和每次执行原样保留。业务历史按确知定义及本次原优先级生成补偿修订。共享定义或正文变化同样推进该定义下各个已证明执行的历史头，每次执行自身的安排及事实照旧。
+
+schema27 的非默认定义用格式 2，优先级请求和非默认优先级创建用格式 6。默认定义和未涉及这一字段的原请求编码沿旧格式。旧库和旧程序拒绝不兼容格式。Core Data 候选保留其原有限能力。
+
+
 [TaskAggregatePersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePersistencePort.swift) 是一次性事项的窄应用端口，投影直接组合 TaskDefinition、显式 TaskOccurrence 与 taskDescription ContentDocument。`readTask` 在一个读取事务内返回完整聚合，缺说明明确报 incompleteAggregate；`listTasks` 按稳定事项/执行引用做有界 keyset 读取（1…200），每页独立一致，不把 UI 已见 ID 当权威列表，也不承诺跨页冻结。
 
 [CommandTargetResolver](../Packages/AreaChainCore/Sources/ApplicationCore/CommandTargets.swift) 公开 init/resolve 与共用 classify，宿主传入共享 binder 保留的 CommandWord，统一区分引号字面值、上下文与完整引用；旧 resolve 复用同一分类，不另建 UI 字符串解析。上下文仍须 freeze、作用域及动作基数检查，再权威读取并进入同一提交链，不能充当授权或最终准备。

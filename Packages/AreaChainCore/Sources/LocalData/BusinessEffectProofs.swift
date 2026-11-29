@@ -73,7 +73,11 @@ struct BusinessEffectProofs {
             guard let row = try TaskRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit else {
                 throw TaskPersistenceError.corruptRecord
             }
-            if row.request.mutation.isHistoryEdit {
+            if case .priorityHistory = row.request.mutation {
+                guard case .taskPriority? = fact.command?.candidate.current, fact.occurrence == nil else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+            } else if row.request.mutation.isHistoryEdit {
                 guard fact.command != nil, fact.occurrence == row.output.occurrence.reference else { throw TaskPersistenceError.corruptRecord }
             } else {
                 guard fact.kind == BusinessEffectLedger.taskKind(row), fact.command == nil, fact.object == nil,

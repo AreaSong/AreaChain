@@ -11,6 +11,11 @@ enum CoreTaskRequests {
         if operation == .create { return .create(try create(fields, library: library)) }
         guard let item else { throw CoreTaskFailure.invalidInput }
         if operation == .edit { return .edit(try edit(fields, item: item, document: document)) }
+        if operation == .priority {
+            guard let raw = fields["priority"], let priority = TaskPriority(rawValue: raw) else { throw CoreTaskFailure.invalidInput }
+            return .priority(.init(reference: item.occurrence.reference, expectedDefinition: item.definition.reference.revision,
+                newDefinition: .fresh(), priority: priority))
+        }
         if operation == .schedule {
             let patch = try CoreTaskTimingInput.patch(fields)
             guard patch != OccurrenceTimingPatch() else { throw CoreTaskFailure.invalidTiming }
@@ -27,7 +32,10 @@ enum CoreTaskRequests {
     private static func create(_ fields: [String: String], library: LibraryID) throws -> TaskAggregateSnapshot {
         guard let title = fields["title"] else { throw CoreTaskFailure.invalidInput }
         let object = ObjectRef(library: library, object: .fresh())
-        let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: .oneTime)
+        guard let priority = TaskPriority(rawValue: fields["priority"] ?? TaskPriority.unmarked.rawValue) else {
+            throw CoreTaskFailure.invalidInput
+        }
+        let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: title, kind: .oneTime, priority: priority)
         let timing = try CoreTaskTimingInput.patch(fields).applying(to: OccurrenceTiming())
         let occurrence = try TaskOccurrence(definition: definition, id: .fresh(), revision: .fresh(), timing: timing)
         let document = try ContentDocument(owner: .init(object: object, kind: .taskDescription), revision: .fresh(),
@@ -51,5 +59,43 @@ enum CoreTaskRequests {
             expectedDefinition: item.definition.reference.revision, newDefinition: .fresh(),
             documentContext: context,
             documentEdits: edits)
+    }
+}
+
+extension LocalTaskMutation {
+    var changesPriority: Bool { if case .priority = self { return true }; return false }
+}
+
+extension CoreTaskSession {
+    func acceptsTaskOutput(_ output: TaskAggregateSnapshot, for mutation: LocalTaskMutation, changed: Bool) -> Bool {
+        switch mutation {
+        case .create(let original): return changed && output == original
+        case .priority(let edit):
+            return output.definition.priority == edit.priority &&
+                output.definition.reference.revision == (changed ? edit.newDefinition : edit.expectedDefinition)
+        case .state(let edit):
+            guard let target = edit.completionTarget else { return true }
+            return output.definition.reference.revision == target.definition && output.document.revision == target.document &&
+                output.occurrence.state == .completed
+        default: return true
+        }
+    }
+
+    func allowsPriorityHistory(_ object: ObjectRef) -> Bool {
+        !hasPendingWrite && !editDrafts.values.contains {
+            $0.baseline.definition.reference.object == object && ($0.isDirty || $0.document.pending != nil)
+        }
+    }
+
+}
+
+extension TaskPriority {
+    var labelKey: String {
+        switch self {
+        case .importantAndUrgent: "quadrant.iu"
+        case .important: "quadrant.i"
+        case .urgent: "quadrant.u"
+        case .unmarked: "quadrant.rest"
+        }
     }
 }

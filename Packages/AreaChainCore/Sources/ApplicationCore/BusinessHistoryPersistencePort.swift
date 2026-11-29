@@ -5,7 +5,7 @@ public enum BusinessEffectKind: String, Equatable, Sendable {
     case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
-    case tag
+    case tag, taskPriority
 }
 
 public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
@@ -20,13 +20,17 @@ public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
     public let title: String?
     public let previousState: OccurrenceState?
     public let state: OccurrenceState?
+    public let previousPriority: TaskPriority?
+    public let priority: TaskPriority?
 
     package init(id: Int64, kind: BusinessEffectKind, request: CommitRequestRef?, commit: CommitID?, object: ObjectRef?,
                  occurrence: OccurrenceRef? = nil, source: Int64? = nil, previousTitle: String? = nil, title: String? = nil,
-                 previousState: OccurrenceState? = nil, state: OccurrenceState? = nil) {
+                 previousState: OccurrenceState? = nil, state: OccurrenceState? = nil,
+                 previousPriority: TaskPriority? = nil, priority: TaskPriority? = nil) {
         self.id = id; self.kind = kind; self.request = request; self.commit = commit; self.object = object
         self.occurrence = occurrence; self.source = source; self.previousTitle = previousTitle; self.title = title
         self.previousState = previousState; self.state = state
+        self.previousPriority = previousPriority; self.priority = priority
     }
 }
 
@@ -48,11 +52,12 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     case collection(ObjectRevisionRef)
     case occurrence(OccurrenceRevisionRef)
     case taskDescription(OccurrenceRevisionRef, EditedDocumentRevisionRef)
+    case taskPriority(ObjectRevisionRef)
     case recordContent(EditedDocumentRevisionRef)
 
     public var object: ObjectRef {
         switch self {
-        case .collection(let reference): reference.object
+        case .collection(let reference), .taskPriority(let reference): reference.object
         case .occurrence(let reference): reference.occurrence.task
         case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.object
         }
@@ -60,7 +65,7 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
 
     public var revision: ObjectRevision {
         switch self {
-        case .collection(let reference): reference.revision
+        case .collection(let reference), .taskPriority(let reference): reference.revision
         case .occurrence(let reference): reference.revision
         case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.revision
         }
@@ -69,7 +74,7 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     public var document: EditedDocumentRevisionRef? {
         switch self {
         case .taskDescription(_, let value), .recordContent(let value): value
-        case .occurrence, .collection: nil
+        case .occurrence, .collection, .taskPriority: nil
         }
     }
 }
@@ -132,6 +137,7 @@ public enum BusinessHistoryOutput: Equatable, Sendable {
     case collection(ManualCollectionSnapshot)
     case occurrence(TaskAggregateSnapshot)
     case taskDescription(TaskAggregateSnapshot)
+    case taskPriority(TaskAggregateSnapshot)
     case recordContent(RecordAggregateSnapshot)
 }
 

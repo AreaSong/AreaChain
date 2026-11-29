@@ -51,6 +51,11 @@ struct CoreBusinessHistoryPanel: View {
                         } else if event.previousTitle == nil, let title = event.title {
                             Text(verbatim: title).font(DaybookType.body).foregroundStyle(DaybookPalette.text.secondary)
                         }
+                        if let previous = event.previousPriority, let priority = event.priority {
+                            let source = L10n.string(String.LocalizationValue(previous.labelKey), locale: locale)
+                            let target = L10n.string(String.LocalizationValue(priority.labelKey), locale: locale)
+                            Text(verbatim: source + " → " + target).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                        }
                     }
                     .accessibilityIdentifier("core.history.event")
                 }

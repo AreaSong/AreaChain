@@ -122,11 +122,15 @@ struct CoreOCROutputTests {
             if case .reference(_, let relation) = $0.content { return relation.target.object == ocr.activeJob?.pages[0].input.source.object }
             return false
         })
+        let prioritize = try CoreTaskRequests.mutation(.priority, fields: ["priority": "p3"], item: task, library: fixture.task.library)
+        let priorityRequest = LocalTaskRequest(reference: fixture.task.request(), mutation: prioritize)
+        guard case .committed = try fixture.task.store.commit(priorityRequest) else { Issue.record("Expected priority to persist"); return }
         let before = task.document.blocks.count
         #expect(!fixture.command("/ocr append-task @current --target \"Explicit task title\""))
         await ocr.work?.value
         let appendedTask = try fixture.task.store.readTarget(.name("Explicit task title"))
         #expect(appendedTask.document.blocks.count > before)
+        #expect(appendedTask.definition.priority == .urgent)
     }
 
     @Test(arguments: [false, true])
