@@ -24,18 +24,16 @@ enum CoreSearchOperation: String, CaseIterable {
         }
     }
     var registration: CommandRegistration {
+        if self == .query { return PipelineCompletionContract.query }
+        if self == .tasks { return PipelineCompletionContract.tasks }
         var parameters: [CommandParameter] = []
-        if self == .query { parameters.append(.init(key: "text", type: .text, required: true, positional: true)) }
         if self == .open {
             parameters = [.init(key: "target", type: .target, required: true, positional: true),
                 .init(key: "title", type: .boolean), .init(key: "url", type: .boolean), .init(key: "notes", type: .boolean), .init(key: "block", type: .text),
                 .init(key: "row", type: .text), .init(key: "column", type: .text)]
         }
-        return .init(contract: .init(id: rawValue, version: self == .query ? 2 : 1), syntax: .init(
-            paths: [["search", names[0]], ["搜索", names[1]]], parameters: parameters,
-            input: self == .tasks ? .contentSearch : .none,
-            output: self == .query ? .contentSearch : self == .tasks ? .taskSearchMatches : .none,
-            pipelineInput: self == .tasks ? .required : nil))
+        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
+            paths: [["search", names[0]], ["搜索", names[1]]], parameters: parameters, input: .none, output: .none))
     }
 }
 
@@ -108,7 +106,8 @@ enum CoreSearchOperation: String, CaseIterable {
         case (.query, .none):
             let input = try CoreSearchCommandInput(step, workspace: workspace)
             guard let text = input.value.text else { throw CorePipelineFailure.invalidPlan }
-            let value = try await search.readForPipeline(.init(library: context.library, text: text, localeIdentifier: context.locale))
+            let value = try await search.readForPipeline(.init(library: context.library, text: text, localeIdentifier: context.locale),
+                budget: context.searchBudget)
             switch value.status {
             case .complete: return .search(value)
             case .partial: throw CorePipelineFailure.partialSearch

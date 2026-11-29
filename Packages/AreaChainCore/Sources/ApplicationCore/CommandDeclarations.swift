@@ -1,8 +1,8 @@
-public enum CommandValueType: Equatable, Sendable {
+public enum CommandValueType: Equatable, Sendable, Codable {
     case target, text, boolean, unsignedInteger, choice([String])
 }
 
-public struct CommandParameter: Equatable, Sendable {
+public struct CommandParameter: Equatable, Sendable, Codable {
     public let key: String
     public let type: CommandValueType
     public let multiple: Bool
@@ -16,17 +16,17 @@ public struct CommandParameter: Equatable, Sendable {
     }
 }
 
-public enum CommandPortType: Equatable, Sendable {
+public enum CommandPortType: String, Equatable, Sendable, Codable {
     case none, occurrenceTargets, completionPreview, text, contentSearch, taskSearchMatches
 }
 
 /// 声明前序产物是必需输入，或是一个现有命令参数的唯一替代来源。
-public enum CommandPipelineInput: Equatable, Sendable {
+public enum CommandPipelineInput: Equatable, Sendable, Codable {
     case required
     case insteadOfParameter(String)
 }
 
-public struct CommandDeclaration: Equatable, Sendable {
+public struct CommandDeclaration: Equatable, Sendable, Codable {
     public let paths: [[String]]
     public let parameters: [CommandParameter]
     public let input: CommandPortType
@@ -40,7 +40,7 @@ public struct CommandDeclaration: Equatable, Sendable {
     }
 }
 
-public struct CommandRegistration: Equatable, Sendable {
+public struct CommandRegistration: Equatable, Sendable, Codable {
     public let contract: ActionContract
     public let syntax: CommandDeclaration
 

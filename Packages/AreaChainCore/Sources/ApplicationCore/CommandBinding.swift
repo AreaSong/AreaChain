@@ -1,8 +1,8 @@
-public enum BoundCommandValue: Equatable, Sendable {
+public enum BoundCommandValue: Equatable, Sendable, Codable {
     case target(CommandWord), text(String), boolean(Bool), unsignedInteger(UInt), choice(String)
 }
 
-public struct BoundCommandStep: Equatable, Sendable {
+public struct BoundCommandStep: Equatable, Sendable, Codable {
     public let registration: CommandRegistration
     public let parameters: [String: [BoundCommandValue]]
 }

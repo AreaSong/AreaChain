@@ -35,9 +35,10 @@ enum CoreTaskOperation: String, CaseIterable {
     }
 
     var registration: CommandRegistration {
+        if self == .complete { return PipelineCompletionContract.complete }
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        if [.edit, .schedule, .complete, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent].contains(self) {
+        if [.edit, .schedule, .reopen, .open, .draftSave, .draftDiscard, .parent, .unparent].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .parent { parameters.append(.init(key: "parent", type: .target, required: true)) }
@@ -48,10 +49,8 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .refresh || self == .more {
             parameters.append(.init(key: "scope", type: .choice(CoreTaskListScope.allCases.map(\.rawValue))))
         }
-        return .init(contract: .init(id: rawValue, version: self == .complete ? 2 : 1), syntax: .init(
-            paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters,
-            input: self == .complete ? .taskSearchMatches : .none, output: .none,
-            pipelineInput: self == .complete ? .insteadOfParameter("target") : nil))
+        return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
+            paths: [["task", names[0]], ["事项", names[1]]], parameters: parameters, input: .none, output: .none))
     }
 }
 
@@ -87,6 +86,10 @@ enum CoreTaskOperation: String, CaseIterable {
               query.library == context.library, step.parameters["target"] == nil else { throw CorePipelineFailure.invalidPlan }
         guard let hit = hits.first else { throw CorePipelineFailure.noTask }
         guard hits.count == 1 else { throw CorePipelineFailure.multipleTasks }
+        if let submit = context.durableWrite {
+            guard !session.hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+            return .write(try await submit())
+        }
         return .write(try session.completePipelineMatch(hit, context: context))
     }
 

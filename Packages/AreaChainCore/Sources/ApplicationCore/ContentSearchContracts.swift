@@ -28,7 +28,7 @@ public struct ContentSearchRequest: Equatable, Sendable {
     public init(query: ContentSearchQuery, budget: ContentSearchBudget = .init()) { self.query = query; self.budget = budget }
 }
 
-public enum ContentSearchObjectKind: Equatable, Sendable { case task, record, resource, collection, bookmark }
+public enum ContentSearchObjectKind: String, Equatable, Sendable { case task, record, resource, collection, bookmark }
 public enum ContentSearchLocation: Equatable, Sendable { case title, notes, url, body(BodyLocation) }
 public enum ContentSearchLimit: Equatable, Sendable { case objectBudget, matchBudget }
 public enum ContentSearchStatus: Equatable, Sendable { case complete, partial(ContentSearchLimit), cancelled }
@@ -74,11 +74,11 @@ public struct ContentSearchSnapshot: Equatable, Sendable {
     public let query: ContentSearchQuery
     public let status: ContentSearchStatus
     public let scannedObjects: Int
-    private let hits: [ContentSearchHit]
+    package let hits: [ContentSearchHit]
     public var knownCount: Int { hits.count }
 
-    package init(query: ContentSearchQuery, hits: [ContentSearchHit], status: ContentSearchStatus, scannedObjects: Int) {
-        id = UUID(); self.query = query; self.hits = hits; self.status = status; self.scannedObjects = scannedObjects
+    package init(id: UUID = UUID(), query: ContentSearchQuery, hits: [ContentSearchHit], status: ContentSearchStatus, scannedObjects: Int) {
+        self.id = id; self.query = query; self.hits = hits; self.status = status; self.scannedObjects = scannedObjects
     }
     public func page(query: ContentSearchQuery, after cursor: ContentSearchCursor? = nil, limit: Int) throws -> ContentSearchPage {
         guard (1...200).contains(limit) else { throw ContentSearchError.invalidPageSize }

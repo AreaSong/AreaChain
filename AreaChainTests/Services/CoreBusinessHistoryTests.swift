@@ -78,7 +78,7 @@ struct CoreBusinessHistoryTests {
     }
 
     @Test func pipelineCompletionUndoLostReplyThenRedoUsesOriginalEffectAndKeepsDirtyEditor() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("Prepare release"), note = try f.seedRecord("Prepare note", body: "unchanged")
         f.task.session.beginEditing(item)
         try #require(f.command(#"/search query "Prepare" | search tasks | task complete"#))

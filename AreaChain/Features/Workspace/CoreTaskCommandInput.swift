@@ -41,10 +41,15 @@ struct CoreTaskCommandInput: View {
             if let workspace, let run = workspace.pipeline.runID {
                 switch workspace.pipeline.phase {
                 case .running:
+                    if workspace.pipeline.journal?.currentTicket(run) != nil {
+                        pipelineButton(.pause, symbol: "pause.circle", label: "core.pipeline.pause", run: run, workspace: workspace)
+                    }
                     pipelineButton(.cancel, symbol: "stop.circle", label: "core.pipeline.cancel", run: run, workspace: workspace)
                 case .unknown:
                     pipelineButton(.resolve, symbol: "checkmark.circle", label: "core.pipeline.resolve", run: run, workspace: workspace)
                     pipelineButton(.retry, symbol: "arrow.clockwise", label: "core.pipeline.retry", run: run, workspace: workspace)
+                case .paused:
+                    pipelineButton(.resume, symbol: "play.circle", label: "core.pipeline.resume", run: run, workspace: workspace)
                 default: EmptyView()
                 }
             }
@@ -76,7 +81,10 @@ struct CoreTaskCommandInput: View {
 
     private func pipelineButton(_ operation: CorePipelineControlOperation, symbol: String, label: LocalizedStringKey,
                                 run: InvocationID, workspace: CoreWorkspaceSession) -> some View {
-        DaybookIconButton(systemName: symbol, label: label, size: .inline) { workspace.invokePipelineControl(operation, run: run) }
+        let ticket = workspace.pipeline.journal?.currentTicket(run)
+        return DaybookIconButton(systemName: symbol, label: label, size: .inline) {
+            workspace.invokePipelineControl(operation, run: run, ticket: ticket)
+        }
             .accessibilityIdentifier(operation.rawValue)
     }
 

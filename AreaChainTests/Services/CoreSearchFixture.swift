@@ -12,13 +12,14 @@ import Testing
     var records: CoreRecordSession { workspace.records }
     let workspace: CoreWorkspaceSession
     var search: CoreSearchSession { workspace.search! }
-    init() throws {
+    init(durablePipeline: Bool = true) throws {
         let task = try CoreTaskSessionFixture()
         self.task = task; port = CoreSearchBarrierPort(task.store)
         let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
         navigation.selectedTab = .allItems
         workspace = try CoreWorkspaceAssembly(tasks: task.session, recordPort: task.store,
             objects: task.store, search: port, navigation: navigation).makeWorkspace()
+        if !durablePipeline { workspace.pipeline.install(nil, library: task.library) }
     }
     func seedTask(_ title: String, body: String = "body") throws -> TaskAggregateSnapshot {
         let mutation = try CoreTaskRequests.mutation(.create, fields: ["title": title, "body": body], item: nil, library: task.library)

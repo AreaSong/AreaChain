@@ -67,16 +67,28 @@ struct CoreSearchNativeInputTests {
         await f.workspace.pipeline.work?.value
         try await SystemPageHost.settle(host.window)
         #expect(f.workspace.pipeline.phase == .completed && f.workspace.pipeline.completedSteps == 3)
-        #expect(f.task.session.commandDraft.isEmpty && f.task.port.requests.count == 1)
+        #expect(f.task.session.commandDraft.isEmpty && f.task.port.requests.isEmpty
+            && f.workspace.pipeline.journal?.selected?.prepared?.mutation.target == item.occurrence.reference)
         let completed = try f.task.store.readTask(item.occurrence.reference)
         let preserved = try f.task.store.readRecord(record.metadata.reference.object)
         let feedback = try host.strings(identifier: "core.tasks.feedback")
         #expect(completed?.occurrence.state == .completed && preserved == record)
         #expect(feedback.contains(L10n.string("core.pipeline.completed", locale: host.locale)))
+        let list = language == "en" ? "/pipeline runs" : "/管道 运行列表"
+        try await submitPipeline(list, in: host)
+        await f.workspace.pipeline.work?.value
+        try await SystemPageHost.settle(host.window)
+        #expect(f.task.session.commandDraft.isEmpty && f.workspace.pipeline.journal?.runs.count == 1)
+        #expect(NativeSyntaxUI.identifiers(in: host.window).contains("core.pipeline.panel"))
+        let close = language == "en" ? "/pipeline close" : "/管道 关闭列表"
+        try await submitPipeline(close, in: host)
+        try await SystemPageHost.settle(host.window)
+        #expect(f.task.session.commandDraft.isEmpty && f.workspace.pipeline.journal?.isPresented == false)
+        #expect(f.port.recordedRequests.count == 1)
     }
 
     @Test func originalInputShowsPipelineRecoveryButtonsWhichDoNotRepeatTheQuery() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare task")
         f.task.port.behavior = .failBeforeCommit
         let host = try CoreTaskNativeHost(data: f.task, workspace: f.workspace); defer { host.close() }

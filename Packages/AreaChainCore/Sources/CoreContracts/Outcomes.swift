@@ -27,7 +27,7 @@ public struct NoChangeReceipt<Output: Equatable & Sendable>: Equatable, Sendable
     }
 }
 
-public enum CommitRejection: Equatable, Sendable {
+public enum CommitRejection: String, Equatable, Sendable {
     case invalidInput
     case scopeMismatch
     case expectedStateMismatch

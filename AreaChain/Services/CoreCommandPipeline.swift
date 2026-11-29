@@ -6,12 +6,14 @@ import Observation
 
 struct CorePipelineContext {
     let id: InvocationID
-    let submission: CoreCommandSubmission
+    let submission: CoreCommandSubmission?
     let library: LibraryID
     let taskPort: UUID
     let searchPort: UUID
     let locale: String
     let time: Instant
+    var searchBudget: ContentSearchBudget?
+    var durableWrite: (() async throws -> CoreTaskWriteConfirmation)?
 }
 
 struct CoreTaskWriteConfirmation {
@@ -65,19 +67,37 @@ enum CorePipelineFailure: Error {
 /// 每次运行持有已经绑定的动作实例。提示和命令缓冲只投影状态。
 @MainActor @Observable
 final class CoreCommandPipeline {
-    enum Phase: Equatable { case idle, running, stopping, completed, failed, cancelled, unknown }
+    enum Phase: Equatable { case idle, running, stopping, paused, completed, failed, cancelled, unknown }
 
-    private(set) var phase = Phase.idle
-    private(set) var completedSteps = 0
-    private(set) var request: CommitRequestRef?
-    private(set) var work: Task<Void, Never>?
+    var phase = Phase.idle
+    var completedSteps = 0
+    var request: CommitRequestRef?
+    var work: Task<Void, Never>?
     private(set) var write: CoreTaskWriteConfirmation?
-    private(set) var messageKey = "core.pipeline.idle"
-    private var context: CorePipelineContext?
+    var messageKey = "core.pipeline.idle"
+    var context: CorePipelineContext?
+    private(set) var journal: CorePipelineJournal?
+    var stopRequested: CorePipelineControlOperation?
+    var stopSubmission: CoreCommandSubmission?
+    var activeJournalRun: InvocationID?
     @ObservationIgnored private var terminalAction: (registration: CommandRegistration, action: any CorePipelineAction)?
 
-    var runID: InvocationID? { context?.id }
-    var requiresSettlement: Bool { work != nil || request != nil }
+    var runID: InvocationID? { journal?.unresolved ?? context?.id ?? journal?.selected?.intent.id }
+    var requiresSettlement: Bool { work != nil || journal?.unresolved != nil || (context?.durableWrite == nil && request != nil) }
+
+    func install(_ port: (any PipelineRunPersistencePort)?, library: LibraryID) {
+        guard !requiresSettlement else { return }
+        journal = port.map { .init(port: $0, library: library) }
+        context = nil; request = nil; write = nil; terminalAction = nil; completedSteps = 0
+        phase = .idle; messageKey = "core.pipeline.idle"
+    }
+
+    var closeSubmission: CoreCommandSubmission? {
+        guard !requiresSettlement, let context, let submission = context.submission,
+              let stored = journal?.selected, stored.intent.id == context.id, stored.intent.query.query.library == context.library,
+              stored.intent.source.utf8.elementsEqual(submission.source.utf8) else { return nil }
+        return submission
+    }
 
     func start(_ plan: BoundCommandPipeline, in workspace: CoreWorkspaceSession) throws -> CoreCommandResult {
         guard !requiresSettlement else { return feedback(success: false) }
@@ -85,10 +105,15 @@ final class CoreCommandPipeline {
         guard workspace.tasks.commandBuffer.matches(submission), let search = workspace.search else {
             throw CorePipelineFailure.sessionChanged
         }
-        let actions = try plan.steps.map { step in
-            guard let action = workspace.registry.action(for: .init(step.registration.contract.id)) as? any CorePipelineAction,
-                  action.supportsPipeline, action.registration == step.registration else { throw CorePipelineFailure.invalidPlan }
-            return action
+        let actions = try actions(for: plan.steps, in: workspace)
+        if let journal, plan.steps.count == PipelineCompletionContract.registrations.count {
+            guard plan.steps.map(\.registration) == PipelineCompletionContract.registrations,
+                  case .text(let text)? = plan.steps.first?.parameters["text"]?.first else { throw CorePipelineFailure.invalidPlan }
+            let intent = try PipelineRunIntent(id: .fresh(), source: plan.syntax.source, steps: plan.steps,
+                query: .init(query: .init(library: workspace.library, text: text, localeIdentifier: workspace.searchLocaleIdentifier),
+                    budget: search.budget), submittedAt: Instant(Date()))
+            startJournal(intent, submission: submission, journal: journal, in: workspace)
+            return feedback(success: true)
         }
         let run = try CorePipelineContext(id: .fresh(), submission: submission, library: workspace.library,
             taskPort: workspace.tasks.documentPortGeneration, searchPort: search.portGeneration,
@@ -101,23 +126,37 @@ final class CoreCommandPipeline {
             defer { self.work = nil }
             guard let workspace else { return }
             do {
-                let value = try await self.execute(plan, actions: actions, context: run, workspace: workspace)
+                let value = try await self.execute(plan.steps, actions: actions, context: run, workspace: workspace)
                 self.finish(value, in: workspace)
             } catch { self.stop(error, in: workspace) }
         }
         return feedback(success: true)
     }
 
-    private func execute(_ plan: BoundCommandPipeline, actions: [any CorePipelineAction], context: CorePipelineContext,
-                         workspace: CoreWorkspaceSession) async throws -> CorePipelineValue {
+    func actions(for steps: [BoundCommandStep], in workspace: CoreWorkspaceSession) throws -> [any CorePipelineAction] {
+        try steps.map { step in
+            guard let action = workspace.registry.action(for: .init(step.registration.contract.id)) as? any CorePipelineAction,
+                  action.supportsPipeline, action.registration == step.registration else { throw CorePipelineFailure.invalidPlan }
+            return action
+        }
+    }
+
+    func execute(_ steps: [BoundCommandStep], actions: [any CorePipelineAction], context: CorePipelineContext,
+                 workspace: CoreWorkspaceSession) async throws -> CorePipelineValue {
         var value = CorePipelineValue.none
-        for (step, action) in zip(plan.steps, actions) {
+        for (step, action) in zip(steps, actions) {
             try Task.checkCancellation()
             guard matches(context, in: workspace),
                   workspace.registry.action(for: .init(step.registration.contract.id)) === action,
                   action.registration == step.registration, action.supportsPipeline else { throw CorePipelineFailure.sessionChanged }
             guard value.port == step.registration.syntax.input else { throw CorePipelineFailure.invalidPlan }
-            value = try await action.performPipeline(step, input: value, context: context)
+            if context.durableWrite != nil, let stored = journal?.selected, stored.intent.id == context.id,
+               let output = sealedOutput(step.registration.syntax.output, in: stored) {
+                value = output
+            } else {
+                value = try await action.performPipeline(step, input: value, context: context)
+                if context.durableWrite != nil { try await checkpoint(value, in: workspace, context: context) }
+            }
             guard value.port == step.registration.syntax.output else { throw CorePipelineFailure.invalidPlan }
             // 写入取得实据后即使停止请求已抵达，也须保留实际效果。
             if value.port != .none {
@@ -130,7 +169,40 @@ final class CoreCommandPipeline {
         return value
     }
 
-    func control(_ operation: CorePipelineControlOperation, expectedRun: InvocationID?, in workspace: CoreWorkspaceSession) -> CoreCommandResult {
+    private func sealedOutput(_ port: CommandPortType, in run: PipelineRunSnapshot) -> CorePipelineValue? {
+        switch port {
+        case .contentSearch: return run.search.map(CorePipelineValue.search)
+        case .taskSearchMatches: return run.tasks.map { .tasks(query: run.intent.query.query, hits: $0) }
+        default: return nil
+        }
+    }
+
+    private func checkpoint(_ value: CorePipelineValue, in workspace: CoreWorkspaceSession, context: CorePipelineContext) async throws {
+        let update: PipelineRunUpdate
+        switch value {
+        case .search(let snapshot): update = .search(snapshot)
+        case .tasks(_, let hits): update = .tasks(hits)
+        case .write, .none: return
+        }
+        try Task.checkCancellation()
+        guard matches(context, in: workspace), let journal, let run = journal.selected, run.intent.id == context.id else {
+            throw CorePipelineFailure.sessionChanged
+        }
+        _ = try await journal.update(update, from: run)
+    }
+
+    func control(_ operation: CorePipelineControlOperation, expectedRun: InvocationID?, ticket: CorePipelineControlTicket? = nil,
+                 explicit: Bool = false, before: Int64? = nil, submission: CoreCommandSubmission? = nil,
+                 in workspace: CoreWorkspaceSession) -> CoreCommandResult {
+        if operation == .close, let journal {
+            journal.closePresentation()
+            acknowledge(submission, in: workspace)
+            return .init(success: true, messageKey: "core.pipeline.closed")
+        }
+        if let journal, usesJournal(operation, id: expectedRun, explicit: explicit) {
+            return journalControl(operation, id: expectedRun, ticket: ticket, explicit: explicit, before: before,
+                submission: submission, journal: journal, in: workspace)
+        }
         guard expectedRun == runID else { return .init(success: false, messageKey: "core.pipeline.sessionChanged") }
         switch operation {
         case .status: break
@@ -151,8 +223,15 @@ final class CoreCommandPipeline {
                 completedSteps += 1
                 finish(.write(value), in: workspace)
             } catch { stop(error, in: workspace) }
+        case .runs, .select, .pause, .resume, .close: return .init(success: false, messageKey: "core.pipeline.unavailable")
         }
-        return feedback(success: operation == .status || phase == .stopping || phase == .completed)
+        let handled = operation == .status || phase == .stopping || phase == .completed
+        if handled { acknowledge(submission, in: workspace) }
+        return feedback(success: handled)
+    }
+
+    func acknowledge(_ submission: CoreCommandSubmission?, in workspace: CoreWorkspaceSession) {
+        if let submission { workspace.tasks.commandBuffer.acknowledge(submission) }
     }
 
     private func canRetry(in workspace: CoreWorkspaceSession) -> Bool {
@@ -161,12 +240,12 @@ final class CoreCommandPipeline {
             terminalAction.action.registration == terminalAction.registration && terminalAction.action.supportsPipeline
     }
 
-    private func matches(_ context: CorePipelineContext, in workspace: CoreWorkspaceSession) -> Bool {
+    func matches(_ context: CorePipelineContext, in workspace: CoreWorkspaceSession) -> Bool {
         workspace.library == context.library && workspace.tasks.documentPortGeneration == context.taskPort &&
             workspace.search?.portGeneration == context.searchPort
     }
 
-    private func finish(_ value: CorePipelineValue, in workspace: CoreWorkspaceSession) {
+    func finish(_ value: CorePipelineValue, in workspace: CoreWorkspaceSession) {
         request = nil
         terminalAction = nil
         phase = .completed
@@ -178,11 +257,12 @@ final class CoreCommandPipeline {
         case .tasks(_, let hits): messageKey = hits.isEmpty ? "core.pipeline.noTask" : "core.pipeline.filtered"
         case .none, .search: messageKey = "core.pipeline.completed"
         }
-        if let context { workspace.tasks.commandBuffer.acknowledge(context.submission) }
+        acknowledge(context?.submission, in: workspace)
         workspace.tasks.reportFeedback(feedback(success: true))
+        if stopRequested != nil { workspace.tasks.reportFeedback("core.pipeline.stopTooLate") }
     }
 
-    private func stop(_ error: Error, in workspace: CoreWorkspaceSession) {
+    func stop(_ error: Error, in workspace: CoreWorkspaceSession) {
         if case CorePipelineFailure.unknown(let reference) = error {
             request = reference; phase = .unknown
         } else {
@@ -195,5 +275,5 @@ final class CoreCommandPipeline {
         workspace.tasks.reportFeedback(feedback(success: false))
     }
 
-    private func feedback(success: Bool) -> CoreCommandResult { .init(success: success, messageKey: messageKey) }
+    func feedback(success: Bool) -> CoreCommandResult { .init(success: success, messageKey: messageKey) }
 }

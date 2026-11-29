@@ -9,7 +9,7 @@ import Testing
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreCommandPipelineTests {
     @Test func preflightRejectsMissingFilterAmbiguousInputsAndOversizedSourceWithoutSearchOrWrite() throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         _ = try f.seedTask("prepare task")
         let oversized = "/" + Array(repeating: "search tasks", count: CommandBinder.maximumSteps + 1).joined(separator: " | ")
         for source in ["/search query prepare | task complete", "/search tasks", "/task complete",
@@ -21,7 +21,7 @@ struct CoreCommandPipelineTests {
     }
 
     @Test func threeStepsCompleteOneTaskInMixedResultsAndKeepTheOriginalActionContract() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let task = try f.seedTask("prepare item", body: "literal | /task complete unwanted")
         let record = try f.seedRecord("prepare record", body: "record body")
         let other = try f.seedTask("unwanted")
@@ -51,7 +51,7 @@ struct CoreCommandPipelineTests {
     }
 
     @Test func filterChecksBeyondTheFirstPageAndDistinguishesEmptyAmbiguousAndPartialResults() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         _ = try f.seedRecord("records only", body: "body")
         let task = try f.seedTask("same term first")
         let external = try TemporaryTaskStore(temporaryRoot: f.task.root, scope: .init(library: f.task.library))
@@ -77,7 +77,7 @@ struct CoreCommandPipelineTests {
     }
 
     @Test func cancellationAndLaterSameTextDoNotRepeatOrConsumeANewInputGeneration() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare item")
         let source = command("prepare"), cancelled = f.port.holdSearch("prepare")
         try #require(f.command(source))
@@ -106,7 +106,7 @@ struct CoreCommandPipelineTests {
 
     @Test(arguments: [false, true])
     func replacingPortOrHandlerNeverRetargetsAnInFlightRun(replacePort: Bool) async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare task"), barrier = f.port.holdSearch("prepare")
         let source = command("prepare")
         try #require(f.command(source))
@@ -122,7 +122,7 @@ struct CoreCommandPipelineTests {
     }
 
     @Test func staleControlFromAPreviousRunCannotStopOrRecoverTheCurrentRun() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare task"), source = command("prepare")
         let firstBarrier = f.port.holdSearch("prepare")
         try #require(f.command(source))
@@ -159,7 +159,7 @@ struct CoreCommandPipelineTests {
 
     @Test(arguments: [false, true])
     func primitiveBodyEditBeforeTargetReadOrInsideTheCommitWindowStopsCompletion(afterTargetRead: Bool) async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare item", body: "original")
         let second = try TemporaryTaskStore(temporaryRoot: f.task.root, scope: .init(library: f.task.library))
         defer { try? second.close() }
@@ -186,7 +186,7 @@ struct CoreCommandPipelineTests {
 
     @Test(arguments: [CoreTaskFaultPort.Behavior.failBeforeCommit, .loseReply, .wrongCompletionOutcome])
     func unresolvedWriteRetainsOriginalRequestAndOnlyPipelineControlsMaySettleIt(behavior: CoreTaskFaultPort.Behavior) async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare item")
         let source = command("prepare")
         f.task.port.behavior = behavior
@@ -213,7 +213,7 @@ struct CoreCommandPipelineTests {
     }
 
     @Test func recoveredHistoricalReceiptDoesNotOverwriteAnActualLaterExecutionOrCleanDraft() async throws {
-        let f = try CoreSearchFixture(); defer { f.close() }
+        let f = try CoreSearchFixture(durablePipeline: false); defer { f.close() }
         let item = try f.seedTask("prepare item")
         f.task.session.beginEditing(item)
         f.task.port.behavior = .loseReply

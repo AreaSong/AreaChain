@@ -1,7 +1,7 @@
 import CoreContracts
 import Domain
 
-public struct ActionContract: Hashable, Sendable {
+public struct ActionContract: Hashable, Sendable, Codable {
     public let id: String
     public let version: UInt
 

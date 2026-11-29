@@ -358,12 +358,13 @@ final class CoreTaskSession {
         (reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString)
     }
 
-    func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
+    func prepareToClose(durableImageCommand: CoreImageEditCloseProof? = nil, libraryCloseCommand: CoreCommandSubmission? = nil,
+                        durablePipelineCommand: CoreCommandSubmission? = nil) -> Bool {
         guard !hasPendingWrite else { messageKey = "core.tasks.uncertain"; return false }
         let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittingClose = libraryCloseCommand.map { commandBuffer.matches($0) && OrdinaryLibraryOperation.isCloseCommand($0.source) } == true
         guard createTitle.isEmpty, createBody.isEmpty, !editDrafts.values.contains(where: \.isDirty),
-              !command.hasPrefix("/") || command == "/" || submittingClose ||
+              !command.hasPrefix("/") || command == "/" || submittingClose || durablePipelineCommand.map(commandBuffer.matches) == true ||
                 durableImageCommand?.matches(commandBuffer, library: library) == true else {
             messageKey = "core.tasks.unsaved"; return false
         }

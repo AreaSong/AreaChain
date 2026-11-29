@@ -109,9 +109,9 @@ final class CoreSearchSession {
         clear(); self.port = port; self.objects = objects; self.library = library; portGeneration = UUID()
     }
 
-    func readForPipeline(_ query: ContentSearchQuery) async throws -> ContentSearchSnapshot {
+    func readForPipeline(_ query: ContentSearchQuery, budget: ContentSearchBudget? = nil) async throws -> ContentSearchSnapshot {
         guard query.library == library else { throw ContentSearchError.queryMismatch }
-        return try await Self.read(.init(query: query, budget: budget), port: port,
+        return try await Self.read(.init(query: query, budget: budget ?? self.budget), port: port,
             delay: .zero, cancellation: ContentSearchCancellation())
     }
 

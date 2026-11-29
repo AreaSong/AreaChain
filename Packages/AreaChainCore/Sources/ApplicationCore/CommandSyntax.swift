@@ -1,4 +1,4 @@
-public struct CommandSourceRange: Equatable, Sendable {
+public struct CommandSourceRange: Equatable, Sendable, Codable {
     /// Unicode scalar 偏移，供宿主按原文转换为平台光标范围，不以 UTF-8 字节截断中文。
     public let offset: Int
     public let length: Int
@@ -6,13 +6,13 @@ public struct CommandSourceRange: Equatable, Sendable {
     public init(offset: Int, length: Int) { self.offset = offset; self.length = length }
 }
 
-public struct CommandFragment: Equatable, Sendable {
-    public enum Quoting: Equatable, Sendable { case unquoted, single, double }
+public struct CommandFragment: Equatable, Sendable, Codable {
+    public enum Quoting: String, Equatable, Sendable, Codable { case unquoted, single, double }
     public let value: String
     public let quoting: Quoting
 }
 
-public struct CommandWord: Equatable, Sendable {
+public struct CommandWord: Equatable, Sendable, Codable {
     public let fragments: [CommandFragment]
     public let range: CommandSourceRange
     public var value: String { fragments.map(\.value).joined() }

@@ -28,9 +28,11 @@ extension CoreWorkspaceSession {
         }
     }
 
-    func invokePipelineControl(_ operation: CorePipelineControlOperation, run: InvocationID) {
-        guard pipeline.runID == run, let action = registry.action(for: .init(operation.rawValue)) as? CorePipelineControlAction,
-              let result = try? action.invoke(expectedRun: run) else { return }
+    func invokePipelineControl(_ operation: CorePipelineControlOperation, run: InvocationID? = nil,
+                               ticket: CorePipelineControlTicket? = nil, before: Int64? = nil) {
+        guard ticket != nil || run == nil || pipeline.runID == run,
+              let action = registry.action(for: .init(operation.rawValue)) as? CorePipelineControlAction,
+              let result = try? action.invoke(expectedRun: run, ticket: ticket, before: before) else { return }
         tasks.reportFeedback(result)
     }
 }

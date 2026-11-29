@@ -125,6 +125,7 @@ final class CoreWorkspaceSession {
         }
         if let searchPort {
             installSearch(searchPort)
+            pipeline.install(objects as? any PipelineRunPersistencePort, library: library)
             registry.register(StandardActionCatalog.corePipelineControls(workspace: self))
         }
         tasks.blocksReconnect = { [weak self] in self?.pipeline.requiresSettlement == true || self?.businessHistory?.isBusy == true }
@@ -213,6 +214,7 @@ final class CoreWorkspaceSession {
     func replaceObjectPort(_ port: any DocumentObjectPersistencePort) {
         tableImport.cancel(); objects = port
         installBusinessHistory(port as? any BusinessHistoryPersistencePort)
+        if search != nil { pipeline.install(port as? any PipelineRunPersistencePort, library: library) }
         if let port = port as? any BookmarkPersistencePort { bookmarks?.replacePort(port) }
     }
     func draftEditor(_ word: CommandWord, owner: String) throws -> CoreDocumentEditorSession {
@@ -358,8 +360,8 @@ final class CoreWorkspaceSession {
         if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
         if let collections, !collections.canClose { tasks.reportFeedback(collections.closeIssue); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
-        guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof,
-                                  libraryCloseCommand: libraryCloseCommand) else { return false }
+        guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof, libraryCloseCommand: libraryCloseCommand,
+                                  durablePipelineCommand: pipeline.closeSubmission) else { return false }
         guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
         guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }
         if let resourceDelivery, !resourceDelivery.canClose { tasks.reportFeedback("image.delivery.uncertain"); return false }

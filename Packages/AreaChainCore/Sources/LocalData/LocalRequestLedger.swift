@@ -5,7 +5,7 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent }
+enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask }
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -17,6 +17,7 @@ enum LocalRequestLedger {
                 object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
     }
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
+        if try PipelineRunRecord.isReserved(reference, in: db) { return .pipelineTask }
         if let recorded = try recordedKind(reference, in: db) { return recorded }
         if let pending = try preparedKind(reference, in: db) { return pending }
         if try BookmarkOfflineRows.jobReserved(reference, in: db) { return .bookmarkOffline }
