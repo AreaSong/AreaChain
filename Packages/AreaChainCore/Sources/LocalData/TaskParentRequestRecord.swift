@@ -47,5 +47,6 @@ struct TaskParentRequestRecord {
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,
                 request.reference.request.rawValue.uuidString, try TaskParentCoding.encode(request),
                 try TaskParentCoding.encode(baseline), try TaskParentCoding.encode(output), commit?.rawValue.uuidString])
+        try BusinessEffectLedger.recordRequest(request.reference, kind: .taskParent, commit: commit, in: db)
     }
 }

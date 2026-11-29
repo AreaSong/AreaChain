@@ -41,6 +41,7 @@ struct CoreWorkspaceAssembly {
             }
         }
         if let preferences {
+            workspace.appHistoryScopeAvailable = true
             tasks.registry.register(StandardActionCatalog.coreAppearanceLanguageActions(preferences: preferences,
                 registry: tasks.registry, commandBuffer: tasks.commandBuffer))
         }

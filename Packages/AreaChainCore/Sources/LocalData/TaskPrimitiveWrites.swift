@@ -29,6 +29,8 @@ extension TemporaryTaskStore {
                                 occurrence.reference.occurrence.rawValue.uuidString, occurrence.revision.rawValue.uuidString,
                                 TaskSnapshotCoding.encode(occurrence)])
                 try OccurrenceRevisionHistory.reserve(occurrence, in: db)
+        try BusinessEffectLedger.recordPrimitive(.primitiveTask, object: definition.reference.object,
+            revision: definition.reference.revision.rawValue.uuidString, in: db)
     }
     func insertPrimitiveDocument(_ document: ContentDocument, in db: Database) throws {
                 let owner = document.owner
@@ -38,6 +40,7 @@ extension TemporaryTaskStore {
                     """, arguments: [scope.library.rawValue.uuidString, owner.object.object.rawValue.uuidString, documentKind(owner),
                         owner.kind == .record ? "record" : "task", owner.kind == .record ? nil : owner.object.object.rawValue.uuidString,
                         document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document)])
+        try BusinessEffectLedger.recordPrimitive(.primitiveDocumentCreate, object: owner.object, revision: document.revision.rawValue.uuidString, in: db)
     }
     func updatePrimitiveDefinition(_ replacement: TaskDefinition, expected: ObjectRevision, in db: Database) throws {
         let reference = replacement.reference.object
@@ -45,8 +48,10 @@ extension TemporaryTaskStore {
                     arguments: [replacement.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(replacement),
                                 scope.library.rawValue.uuidString, reference.object.rawValue.uuidString, expected.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        try BusinessEffectLedger.recordPrimitive(.primitiveDefinition, object: reference,
+            revision: replacement.reference.revision.rawValue.uuidString, in: db)
     }
-    func writePrimitiveOccurrence(_ changed: TaskOccurrence, expected: ObjectRevision, in db: Database) throws {
+    func writePrimitiveOccurrence(_ changed: TaskOccurrence, expected: ObjectRevision, standalone: Bool = false, in db: Database) throws {
         let reference = changed.reference
         try OccurrenceRevisionHistory.reserve(changed, in: db)
         try db.execute(sql: """
@@ -56,12 +61,17 @@ extension TemporaryTaskStore {
                 reference.task.library.rawValue.uuidString, reference.task.object.rawValue.uuidString,
                 reference.occurrence.rawValue.uuidString, expected.rawValue.uuidString])
         guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        if standalone {
+            try BusinessEffectLedger.recordPrimitive(.primitiveOccurrence, object: reference.task, revision: changed.revision.rawValue.uuidString, in: db)
+        }
     }
     func writePrimitiveDocument(_ document: ContentDocument, expected: ContentRevision, in db: Database) throws {
                 try db.execute(sql: "UPDATE documents SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
                     arguments: [document.revision.rawValue.uuidString, TaskSnapshotCoding.encode(document),
                         scope.library.rawValue.uuidString, document.owner.object.object.rawValue.uuidString, expected.rawValue.uuidString])
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
+        try BusinessEffectLedger.recordPrimitive(.primitiveDocumentEdit, object: document.owner.object,
+            revision: document.revision.rawValue.uuidString, in: db)
     }
     static func primitiveConnectionSettings(_ db: Database) throws -> TemporaryConnectionSettings {
                 guard let busy = try Int.fetchOne(db, sql: "PRAGMA busy_timeout"),

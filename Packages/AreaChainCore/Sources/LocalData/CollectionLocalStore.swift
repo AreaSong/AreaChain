@@ -74,6 +74,7 @@ final class CollectionLocalStore: Sendable {
         return try queue.read { db in
             try validate(db)
             if let kind = try LocalRequestLedger.kind(ref, in: db), kind != .collection { return .rejected(.requestIdentityMismatch) }
+            if try BusinessEffectLedger.read(ref, in: db, scope: scope)?.command != nil { return .rejected(.requestIdentityMismatch) }
             return try CollectionRequestRecord.read(ref, in: db, scope: scope)?.outcome
         }
     }
@@ -82,24 +83,80 @@ final class CollectionLocalStore: Sendable {
         return try queue.read { db in
             try validate(db)
             if let kind = try LocalRequestLedger.kind(ref, in: db), kind != .collection { throw CollectionValidation.requestIdentityMismatch }
+            if try BusinessEffectLedger.read(ref, in: db, scope: scope)?.command != nil { throw CollectionValidation.requestIdentityMismatch }
             return try CollectionRequestRecord.read(ref, in: db, scope: scope)?.result
         }
     }
     func commit(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> {
         guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
+        return try transaction(request.reference) { try apply(request, in: $0) }
+    }
+
+    func history() throws -> BusinessHistorySnapshot {
+        try queue.read { db in
+            try validate(db)
+            return try BusinessEffectLedger.project(db, scope: scope).snapshot
+        }
+    }
+
+    func commitHistory(_ command: BusinessHistoryCommand) throws -> CommitOutcome<BusinessHistoryApplied> {
+        let ref = command.reference
+        guard ref.library == scope.library, command.candidate.current.object.library == scope.library else { return .rejected(.scopeMismatch) }
+        return try transaction(ref) { db in
+            if let existing = try historyResult(ref, in: db) {
+                if case .alreadyCommitted(let receipt) = existing, receipt.output.command != command { return .rejected(.requestIdentityMismatch) }
+                return existing
+            }
+            let replacement = try BusinessEffectLedger.project(db, scope: scope).appendable(command)
+            let target = command.candidate.current.object
+            guard try CollectionStoreValidation.read(target, in: db, scope: scope) == replacement.current else {
+                throw CollectionValidation.staleRevision
+            }
+            switch try apply(replacement.request, history: command, in: db) {
+            case .committed(let saved):
+                guard case .alreadyCommitted(let verified)? = try historyResult(ref, in: db), verified.commit == saved.commit,
+                      verified.output.collection == saved.output else { throw TaskPersistenceError.corruptRecord }
+                return .committed(verified)
+            case .rejected(let reason): return .rejected(reason)
+            default: throw TaskPersistenceError.corruptRecord
+            }
+        }
+    }
+
+    func resolveHistory(_ ref: CommitRequestRef) throws -> CommitOutcome<BusinessHistoryApplied>? {
+        guard ref.library == scope.library else { return .rejected(.scopeMismatch) }
+        return try queue.read { db in
+            try validate(db)
+            return try historyResult(ref, in: db)
+        }
+    }
+
+    private func historyResult(_ ref: CommitRequestRef, in db: Database) throws -> CommitOutcome<BusinessHistoryApplied>? {
+        if let effect = try BusinessEffectLedger.read(ref, in: db, scope: scope), let command = effect.command {
+            guard let saved = try CollectionRequestRecord.read(ref, in: db, scope: scope), let commit = effect.commit,
+                  saved.commit == commit else { throw TaskPersistenceError.corruptRecord }
+            let value = BusinessHistoryApplied(command: command, event: effect.event(collection: saved), collection: saved.output)
+            return .alreadyCommitted(.init(request: ref, commit: commit, output: value))
+        }
+        if try LocalRequestLedger.kind(ref, in: db) != nil { return .rejected(.requestIdentityMismatch) }
+        return nil
+    }
+
+    private func transaction<Value>(_ reference: CommitRequestRef,
+                                    _ apply: (Database) throws -> CommitOutcome<Value>) throws -> CommitOutcome<Value> {
         return try queue.writeWithoutTransaction { db in
-            audit.invalidate(); var attempted = false, stamp: WriteAuditStamp?, result: CommitOutcome<ManualCollectionSnapshot>?
+            audit.invalidate(); var attempted = false, stamp: WriteAuditStamp?, result: CommitOutcome<Value>?
             do {
                 try db.inTransaction(.immediate) {
                     try validate(db); audit.didFullAudit()
-                    result = try apply(request, in: db)
+                    result = try apply(db)
                     try validate(db); audit.didFullAudit()
                     stamp = try WriteAuditStamp.capture(db); attempted = true; return .commit
                 }
                 audit.committed(stamp); return result!
             } catch {
                 audit.invalidate()
-                if attempted || db.isInsideTransaction { return .indeterminate(request.reference) }
+                if attempted || db.isInsideTransaction { return .indeterminate(reference) }
                 if let error = error as? CollectionValidation {
                     switch error {
                     case .missingCollection, .deletedCollection, .staleRevision, .duplicateIdentity: return .rejected(.expectedStateMismatch)
@@ -110,10 +167,12 @@ final class CollectionLocalStore: Sendable {
             }
         }
     }
-    private func apply(_ request: LocalCollectionRequest, in db: Database) throws -> CommitOutcome<ManualCollectionSnapshot> {
+    private func apply(_ request: LocalCollectionRequest, history: BusinessHistoryCommand? = nil,
+                       in db: Database) throws -> CommitOutcome<ManualCollectionSnapshot> {
         if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .collection { return .rejected(.requestIdentityMismatch) }
         if let old = try CollectionRequestRecord.read(request.reference, in: db, scope: scope) {
-            return try CollectionSnapshotCoding.encode(old.request) == CollectionSnapshotCoding.encode(request)
+            let prior = try BusinessEffectLedger.read(request.reference, in: db, scope: scope)
+            return try prior?.command == history && CollectionSnapshotCoding.encode(old.request) == CollectionSnapshotCoding.encode(request)
                 ? old.outcome : .rejected(.requestIdentityMismatch)
         }
         if let reason = try FileImportCollectionReservation.rejection(for: request, in: db, scope: scope) {
@@ -140,7 +199,7 @@ final class CollectionLocalStore: Sendable {
             try save(change.snapshot, replacing: baseline, in: db)
         }
         let record = try CollectionRequestRecord(request: request, baseline: baseline, change: change)
-        try record.insert(in: db)
+        try record.insert(in: db, history: history)
         guard let stored = try CollectionRequestRecord.read(request.reference, in: db, scope: scope),
               try CollectionSnapshotCoding.encode(stored.request) == CollectionSnapshotCoding.encode(request),
               stored.baseline == baseline, stored.output == record.output, stored.commit == record.commit,
@@ -172,6 +231,16 @@ final class CollectionLocalStore: Sendable {
         }
     }
     private func validate(_ db: Database) throws { try WriteAuditStamp.validateNamespace(db); try TaskStoreSchema.validateExisting(db, scope: scope) }
+}
+
+extension TemporaryTaskStore: BusinessHistoryPersistencePort {
+    public func readBusinessHistory() throws -> BusinessHistorySnapshot { try collectionStore.history() }
+    public func commitBusinessHistory(_ command: BusinessHistoryCommand) throws -> CommitOutcome<BusinessHistoryApplied> {
+        try collectionStore.commitHistory(command)
+    }
+    public func resolveBusinessHistory(_ request: CommitRequestRef) throws -> CommitOutcome<BusinessHistoryApplied>? {
+        try collectionStore.resolveHistory(request)
+    }
 }
 
 extension TemporaryTaskStore: CollectionPersistencePort {

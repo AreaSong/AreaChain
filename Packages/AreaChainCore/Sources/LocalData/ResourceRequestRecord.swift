@@ -66,5 +66,6 @@ struct ResourceRequestRecord {
             """, arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                               try ResourceSnapshotCoding.encode(request), try baseline.map { try ResourceSnapshotCoding.encode($0) },
                               try ResourceSnapshotCoding.encode(output), commitID?.rawValue.uuidString])
+        try BusinessEffectLedger.recordRequest(reference, kind: .resource, commit: commitID, in: db)
     }
 }

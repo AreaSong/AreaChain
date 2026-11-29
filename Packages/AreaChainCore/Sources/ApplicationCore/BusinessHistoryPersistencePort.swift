@@ -1,0 +1,84 @@
+import CoreContracts
+import Domain
+
+public enum BusinessEffectKind: String, Equatable, Sendable {
+    case task, record, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
+    case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
+    case bookmarkOffline, undo, redo
+}
+
+public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
+    public let id: Int64
+    public let kind: BusinessEffectKind
+    public let request: CommitRequestRef?
+    public let commit: CommitID?
+    public let object: ObjectRef?
+    public let source: Int64?
+    public let previousTitle: String?
+    public let title: String?
+
+    package init(id: Int64, kind: BusinessEffectKind, request: CommitRequestRef?, commit: CommitID?, object: ObjectRef?,
+                 source: Int64? = nil, previousTitle: String? = nil, title: String? = nil) {
+        self.id = id; self.kind = kind; self.request = request; self.commit = commit; self.object = object
+        self.source = source; self.previousTitle = previousTitle; self.title = title
+    }
+}
+
+public enum BusinessHistoryDirection: String, CaseIterable, Equatable, Sendable { case undo, redo }
+
+public struct BusinessHistoryCandidate: Equatable, Sendable {
+    public let head: Int64
+    public let source: Int64
+    public let current: ObjectRevisionRef
+
+    public init(head: Int64, source: Int64, current: ObjectRevisionRef) {
+        self.head = head; self.source = source; self.current = current
+    }
+}
+
+public enum BusinessHistoryAvailability: Equatable, Sendable {
+    case empty, blocked(BusinessHistoryEvent), ready(BusinessHistoryCandidate)
+}
+
+public struct BusinessHistorySnapshot: Equatable, Sendable {
+    public let events: [BusinessHistoryEvent]
+    public let total: Int
+    public let undo: BusinessHistoryAvailability
+    public let redo: BusinessHistoryAvailability
+
+    package init(events: [BusinessHistoryEvent], total: Int, undo: BusinessHistoryAvailability, redo: BusinessHistoryAvailability) {
+        self.events = events; self.total = total; self.undo = undo; self.redo = redo
+    }
+
+    public func availability(_ direction: BusinessHistoryDirection) -> BusinessHistoryAvailability { direction == .undo ? undo : redo }
+}
+
+public struct BusinessHistoryCommand: Equatable, Sendable {
+    public let reference: CommitRequestRef
+    public let direction: BusinessHistoryDirection
+    public let candidate: BusinessHistoryCandidate
+    public let newRevision: ObjectRevision
+    public let time: Instant
+
+    public init(reference: CommitRequestRef, direction: BusinessHistoryDirection, candidate: BusinessHistoryCandidate,
+                newRevision: ObjectRevision, time: Instant) {
+        self.reference = reference; self.direction = direction; self.candidate = candidate; self.newRevision = newRevision; self.time = time
+    }
+}
+
+public struct BusinessHistoryApplied: Equatable, Sendable {
+    public let command: BusinessHistoryCommand
+    public let event: BusinessHistoryEvent
+    public let collection: ManualCollectionSnapshot
+
+    package init(command: BusinessHistoryCommand, event: BusinessHistoryEvent, collection: ManualCollectionSnapshot) {
+        self.command = command; self.event = event; self.collection = collection
+    }
+}
+
+/// 普通合成库的同库提交历史。操作选择和当前修订由提交事务重新检查。
+public protocol BusinessHistoryPersistencePort: Sendable {
+    func readBusinessHistory() throws -> BusinessHistorySnapshot
+    func commitBusinessHistory(_ command: BusinessHistoryCommand) throws -> CommitOutcome<BusinessHistoryApplied>
+    func resolveBusinessHistory(_ request: CommitRequestRef) throws -> CommitOutcome<BusinessHistoryApplied>?
+}

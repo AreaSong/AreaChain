@@ -36,9 +36,10 @@
 3. **零表单轻快交互（Zero-Form CLI Feedback）**：
    - 普通动作（`riskLevel == .direct`）回车**立即执行**，搜索框底部 [`UnifiedSearchCLIPanel`](../AreaChain/Features/Search/UnifiedSearchCLIBridge.swift) 显示单行状态回显，**不弹出重型表单卡片**。
    - 破坏性动作（`riskLevel == .confirm`，如删除、彻底清除、清空回收站）回车后在搜索框下方显示**单行内联二次确认提示**，再次按 `Return`（或附带 `--confirm` / `--yes`）立即执行，按 `Esc` 取消。
-4. **修改类动作必须接入持久化修改明细与双向撤销/重做（[`ActionHistoryStore`](../AreaChain/Services/ActionHistoryStore.swift)）**：
-   - 每次修改自动记录对象标题、字段名及修改前后的可读值（[`ActionFieldChange`](../AreaChain/Domain/BaseActionContract.swift)：`字段 旧值 → 新值`），滚动持久化最近 1000 条记录至 `areachain-action-history.json`，重启软件不丢失。
-   - 同时支持快捷键 `⌘Z`（后退 Undo）/ `⇧⌘Z`（前进 Redo）与搜索框命令 `/undo`（`/u`）、`/redo`（`/r`）、`/history [关键词]`（`/h`）。
+4. **修改类动作必须接入持久化修改明细与双向撤销/重做**：
+   - Core 业务历史与正式修改在同库登记，显示窗口最多一千条。不能安全撤销的修改保留在原顺序并阻止向前跳过。见 [Core 同库业务历史](architecture.md#core-同库业务历史)。
+   - 现用日用宿主由 [`ActionHistoryStore`](../AreaChain/Services/ActionHistoryStore.swift) 管理 `areachain-action-history.json` 中的显示记录。作用域区分见 [Core 业务历史、撤销和重做](#core-业务历史撤销和重做)。
+   - 支持 `⌘Z` 和 `⇧⌘Z`，以及 `/undo`（`/u`）、`/redo`（`/r`）、`/history [关键词]`（`/h`）。文本焦点优先处理原生输入撤销或重做。
 5. **界面按钮必须绑定 `ActionID`，可见文字支持中英双语，样式只用 Daybook 令牌**：
    - 新增动作按钮优先使用 [`DaybookActionButton`](../AreaChain/Theme/DaybookActionButton.swift) 绑定 `ActionID`，自动共享启用状态、本地化文案与快捷键提示。
    - 所有界面可见文案同时提供简体中文与英文（维护在 [`Localizable.xcstrings`](../AreaChain/Resources/Localizable.xcstrings)），严禁把内部类名或机器标识直接展示给用户。
@@ -63,7 +64,7 @@
 3. **跨重启持久化载荷不存敏感明文**：
    - `areachain-action-history.json` 中的 `ActionUndoPayload` 仅保存目标 UUID 与非敏感状态快照，绝不落盘手记明文长正文或钥匙串密码凭据。
 4. **事务保存成功才入栈**：
-   - 所有数据写入复用 [`ModelChanges.swift`](../AreaChain/Services/ModelChanges.swift) 事务保存，只有落库成功才向 `ActionHistoryStore` 登记修改明细并发布界面刷新；保存失败保留用户输入草稿并回显错误。
+   - Core 业务沿同库事务保存修改与历史事实。旧日用入口沿 [`ModelChanges.swift`](../AreaChain/Services/ModelChanges.swift) 保存并发布。保存失败保留用户输入草稿并回显错误。
 
 ---
 
@@ -109,6 +110,12 @@
 在显式隔离工作台，用引号外的 `|` 串联 `/search query "准备讲稿" | search tasks | task complete`，或 `/搜索 查询 "准备讲稿" | 搜索 筛选事项 | 事项 完成`。全库查询沿原查询端口，`search tasks` 明确筛出事项并保留该次完整结果的对象和版本。`task complete` 要求唯一匹配的事项执行，才沿原完成动作提交。直接运行 `/task complete` 时仍需给出目标。管道已经提供目标时，再给出目标会使整条命令在执行前拒绝。
 
 `/pipeline status`、`/pipeline cancel`、`/pipeline resolve` 和 `/pipeline retry`，以及 `/管道 状态`、`停止`、`核对`、`重试`，在同一注册表中控制提交时的运行。停止、核对及重试按钮在原输入框按状态出现，并绑定显示时的运行。结果未明时，核对只读取原请求，重试先核对，确实没有已保存回执才带原完整请求提交。停止等待实际结算，已经提交的效果仍保留。见 [管道契约](architecture.md#core-命令管道) 和 [操作方法](usage.md#隔离-qa-中的命令管道)。
+
+### Core 业务历史、撤销和重做
+
+`/history [关键词] --limit 20`、`/undo`、`/redo` 默认当前资料库。同一注册表还支持 `/历史`、`/撤销`、`/重做`。在已有应用设置装配的工作台，显式 `--scope app` 查看或撤销本会话的应用设置操作。工作台顶栏的更多菜单使用资料库作用域。原生文本编辑继续使用系统撤销和重做。
+
+资料库中的集合改名可撤销和重做，集合页保存标题沿同一请求。其它已提交的业务修改排在实际发生顺序中，轮到不能安全撤销的修改时显示原因。历史查询的关键词和条数只影响显示。结果未明可从历史面板核对或重试，也可提交 `/history resolve` 或 `/history retry`。显式 `--invocation` 与 `--request` 用于核对已保存结果。见 [同库历史契约](architecture.md#core-同库业务历史) 和 [操作方法](usage.md#隔离-qa-中的业务历史)。
 
 ### 基础表格 CSV 动作
 

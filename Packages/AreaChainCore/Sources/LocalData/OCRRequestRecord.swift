@@ -66,5 +66,8 @@ struct OCRRequestRecord {
             """, arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                               try OCRSnapshotCoding.encode(request), try baseline.map { try OCRSnapshotCoding.encode($0) },
                               try OCRSnapshotCoding.encode(output), commitID?.rawValue.uuidString])
+        if BusinessEffectLedger.isUserRevision(request.mutation) {
+            try BusinessEffectLedger.recordRequest(reference, kind: .ocrRevision, commit: commitID, in: db)
+        }
     }
 }

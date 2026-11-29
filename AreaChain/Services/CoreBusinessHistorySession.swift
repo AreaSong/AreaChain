@@ -1,0 +1,173 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import Foundation
+import Observation
+
+struct CoreBusinessHistoryQuery {
+    var keyword: String?
+    var limit = 20
+}
+
+extension CoreWorkspaceSession {
+    func installBusinessHistory(_ port: (any BusinessHistoryPersistencePort)?) {
+        guard businessHistory?.isBusy != true else { return }
+        guard let port else { businessHistory = nil; return }
+        if let businessHistory { businessHistory.replace(port) }
+        else { businessHistory = .init(port: port, workspace: self) }
+    }
+}
+
+/// 只跟踪原请求和当前投影。分支与前像都由同库事务保存。
+@MainActor @Observable
+final class CoreBusinessHistorySession {
+    private var port: any BusinessHistoryPersistencePort
+    private weak var workspace: CoreWorkspaceSession?
+    private(set) var snapshot: BusinessHistorySnapshot?
+    private(set) var filter = CoreBusinessHistoryQuery()
+    private(set) var pending: BusinessHistoryCommand?
+    private(set) var work: Task<Void, Never>?
+    private(set) var messageKey = "core.history.ready"
+    private var pendingInput: CoreCommandSubmission?
+    var isPresented = false
+    var isBusy: Bool { work != nil || pending != nil }
+
+    init(port: any BusinessHistoryPersistencePort, workspace: CoreWorkspaceSession) {
+        self.port = port; self.workspace = workspace
+    }
+
+    func replace(_ port: any BusinessHistoryPersistencePort) {
+        guard !isBusy else { return }
+        self.port = port; snapshot = nil; isPresented = false
+    }
+
+    func invoke(_ operation: CoreBusinessHistoryOperation, command: CoreCommandSubmission?,
+                reference: CommitRequestRef? = nil, filter: CoreBusinessHistoryQuery = .init()) -> CoreCommandResult {
+        guard work == nil, let workspace else { return .init(success: false, messageKey: "core.history.processing") }
+        guard pending == nil || operation == .history || operation == .resolve || operation == .retry else {
+            return .init(success: false, messageKey: "core.history.uncertain")
+        }
+        let port = port
+        work = Task {
+            defer { self.work = nil }
+            do {
+                switch operation {
+                case .history:
+                    self.snapshot = try await Self.io { try port.readBusinessHistory() }
+                    self.filter = filter
+                    self.isPresented = true
+                    self.report("core.history.ready", command: command, acknowledged: true)
+                case .undo, .redo:
+                    try await self.change(operation == .undo ? .undo : .redo, command: command, workspace: workspace)
+                case .resolve, .retry:
+                    try await self.recover(operation, reference: reference, submission: command)
+                }
+            } catch { self.report(self.pending == nil ? "core.history.failed" : "core.history.uncertain", command: command) }
+        }
+        messageKey = "core.history.processing"
+        return .init(success: true, messageKey: messageKey)
+    }
+
+    private func change(_ direction: BusinessHistoryDirection, command: CoreCommandSubmission?, workspace: CoreWorkspaceSession) async throws {
+        let port = port
+        let history = try await Self.io { try port.readBusinessHistory() }
+        snapshot = history
+        guard case .ready(let candidate) = history.availability(direction) else {
+            isPresented = true
+            if case .blocked(let event) = history.availability(direction) {
+                messageKey = "core.history.blocked"
+                workspace.tasks.reportFeedback(.init(success: false, messageKey: messageKey,
+                    messageArguments: [Self.effectTitle(event.kind, locale: .init(identifier: workspace.searchLocaleIdentifier))]))
+            } else { report(direction == .undo ? "core.history.noUndo" : "core.history.noRedo", command: command) }
+            return
+        }
+        guard command.map(workspace.tasks.commandBuffer.matches) ?? true else { return }
+        guard !workspace.pipeline.requiresSettlement, workspace.collections?.allowsHistoryChange(candidate.current.object) != false else {
+            report("core.history.draftConflict", command: command)
+            return
+        }
+        let request = try BusinessHistoryCommand(reference: .init(library: workspace.library, invocation: .fresh(), request: .fresh()),
+            direction: direction, candidate: candidate, newRevision: .fresh(), time: Instant(Date()))
+        pending = request
+        pendingInput = command
+        let result = try await Self.io { try port.commitBusinessHistory(request) }
+        await accept(result, reference: request.reference, expected: request, command: command)
+    }
+
+    private func recover(_ operation: CoreBusinessHistoryOperation, reference: CommitRequestRef?,
+                         submission: CoreCommandSubmission?) async throws {
+        guard let workspace, let ref = reference ?? pending?.reference, pending == nil || pending?.reference == ref else {
+            report("core.history.noRequest", command: submission); return
+        }
+        let port = port
+        if let result = try await Self.io({ try port.resolveBusinessHistory(ref) }) {
+            await accept(result, reference: ref, expected: pending, command: submission)
+        } else if operation == .retry, let request = pending, submission.map(workspace.tasks.commandBuffer.matches) ?? true {
+            guard !workspace.pipeline.requiresSettlement, workspace.collections?.allowsHistoryChange(request.candidate.current.object) != false else {
+                report("core.history.draftConflict", command: submission); return
+            }
+            let result = try await Self.io { try port.commitBusinessHistory(request) }
+            await accept(result, reference: ref, expected: request, command: submission)
+        } else { report("core.history.notRecorded", command: submission) }
+    }
+
+    private func accept(_ outcome: CommitOutcome<BusinessHistoryApplied>, reference: CommitRequestRef,
+                        expected: BusinessHistoryCommand?, command: CoreCommandSubmission?) async {
+        let receipt: CommitReceipt<BusinessHistoryApplied>
+        switch outcome {
+        case .committed(let value), .alreadyCommitted(let value): receipt = value
+        case .rejected(let reason):
+            pending = nil; pendingInput = nil
+            report(reason == .expectedStateMismatch ? "core.history.conflict" : "core.history.failed", command: command)
+            return
+        case .indeterminate, .noChange:
+            report("core.history.uncertain", command: command)
+            return
+        }
+        let value = receipt.output, request = value.command, event = value.event
+        guard request.reference == reference, receipt.request == reference, pending == nil || pending == request, expected == nil || expected == request,
+              event.request == request.reference, event.commit == receipt.commit, event.kind.rawValue == request.direction.rawValue,
+              event.source == request.candidate.source, event.object == request.candidate.current.object,
+              event.id > 0, event.id - 1 == request.candidate.head,
+              event.title?.utf8.elementsEqual(value.collection.title.utf8) == true, event.previousTitle != nil,
+              request.newRevision != request.candidate.current.revision,
+              !value.collection.isDeleted, value.collection.protection == .ordinary,
+              value.collection.reference == .init(object: request.candidate.current.object, revision: request.newRevision) else {
+            report("core.history.uncertain", command: command)
+            return
+        }
+        let original = pendingInput
+        pending = nil; pendingInput = nil
+        let currentUpdated = await workspace?.collections?.refreshAfterHistory(request.candidate.current.object) ?? true
+        let port = port
+        let fresh = try? await Self.io { try port.readBusinessHistory() }
+        if let fresh { snapshot = fresh }
+        let key = request.direction == .undo ? "core.history.undone" : "core.history.redone"
+        if let original { workspace?.tasks.commandBuffer.acknowledge(original) }
+        report(fresh != nil && currentUpdated ? key : "core.tasks.savedRefreshFailed", command: command, acknowledged: true)
+    }
+
+    private func report(_ key: String, command: CoreCommandSubmission?, acknowledged: Bool = false) {
+        messageKey = key
+        if acknowledged, let command { workspace?.tasks.commandBuffer.acknowledge(command) }
+        workspace?.tasks.reportFeedback(.init(success: acknowledged, messageKey: key))
+    }
+
+    static func effectTitle(_ kind: BusinessEffectKind, locale: Locale) -> String {
+        L10n.string(String.LocalizationValue("core.history.effect." + kind.rawValue), locale: locale)
+    }
+
+    func visibleEvents(locale: Locale) -> [BusinessHistoryEvent] {
+        let events = snapshot?.events ?? []
+        guard let keyword = filter.keyword, !keyword.isEmpty else { return Array(events.prefix(filter.limit)) }
+        return Array(events.lazy.filter { event in
+            [Self.effectTitle(event.kind, locale: locale), event.previousTitle, event.title].compactMap { $0 }.contains { value in
+                value.range(of: keyword, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) != nil
+            }
+        }.prefix(filter.limit))
+    }
+
+    private nonisolated static func io<T: Sendable>(_ operation: @escaping @Sendable () throws -> T) async throws -> T {
+        try await Task.detached(operation: operation).value
+    }
+}

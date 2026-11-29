@@ -66,5 +66,6 @@ struct TaskRequestRecord {
             """, arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                               try TaskAggregateCoding.encode(request), try baseline.map { try TaskAggregateCoding.encode($0) },
                               try TaskAggregateCoding.encode(output), commitID?.rawValue.uuidString])
+        try BusinessEffectLedger.recordRequest(reference, kind: .task, commit: commitID, in: db)
     }
 }

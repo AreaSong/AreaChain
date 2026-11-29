@@ -59,7 +59,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     public func createTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         try validatePrimitiveTask(definition, occurrence: occurrence)
         do {
-            try controlledWrite(changes: 4...4, verify: { db, _ in
+            try controlledWrite(changes: { _ in 6 }, verify: { db, _ in
                 guard try self.definition(definition.reference.object, in: db) == definition,
                       try self.occurrence(occurrence.reference, in: db) == occurrence else { throw TaskPersistenceError.corruptRecord }
                 try OccurrenceRevisionHistory.requireRecorded(occurrence, in: db)
@@ -72,7 +72,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         try validate(replacement.reference.object)
         guard replacement.reference.revision != expectedRevision else { throw DomainValidation.unchangedRevision }
         do {
-            try controlledWrite(changes: 1...1, verify: { db, _ in
+            try controlledWrite(changes: { _ in 3 }, verify: { db, _ in
                 guard try self.definition(replacement.reference.object, in: db) == replacement else { throw TaskPersistenceError.corruptRecord }
                 _ = try self.document(.init(object: replacement.reference.object, kind: .taskDescription), in: db)
             }) { db in
@@ -90,7 +90,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                                 context: OccurrenceEditContext, fact: OccurrenceFactInput) throws -> OccurrenceMutation {
         try validate(reference.task)
         do {
-            return try controlledWrite(changes: 0...2, verify: { db, result in
+            return try controlledWrite(changes: { if case .changed = $0 { 4 } else { 0 } }, verify: { db, result in
                 guard try self.occurrence(reference, in: db) == result.occurrence else { throw TaskPersistenceError.corruptRecord }
                 try OccurrenceRevisionHistory.requireRecorded(result.occurrence, in: db)
             }) { db in
@@ -98,7 +98,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let result = try current.applying(command, context: context, fact: fact)
                 guard case .changed(let changed) = result else { return result }
-                try writePrimitiveOccurrence(changed, expected: context.expectedRevision, in: db)
+                try writePrimitiveOccurrence(changed, expected: context.expectedRevision, standalone: true, in: db)
                 return result
             }
         } catch { throw Self.mapped(error) }
@@ -108,7 +108,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         guard document.owner.kind == .taskDescription else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(document.owner.object)
         do {
-            try controlledWrite(changes: 1...1, verify: { db, _ in
+            try controlledWrite(changes: { _ in 3 }, verify: { db, _ in
                 guard try self.document(document.owner, in: db) == document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
                 try insertPrimitiveDocument(document, in: db)
@@ -120,7 +120,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         guard context.owner.kind == .taskDescription else { throw DocumentPersistenceError.wrongOwnerKind }
         try validate(context.owner.object)
         do {
-            return try controlledWrite(changes: 0...1, verify: { db, result in
+            return try controlledWrite(changes: { if case .changed = $0 { 3 } else { 0 } }, verify: { db, result in
                 guard try self.document(context.owner, in: db) == result.document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
                 guard let current = try document(context.owner, in: db) else { throw ValidatedRejection(reason: .missingObject) }
@@ -163,7 +163,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         } }
         catch { throw Self.mapped(error) }
     }
-    private func controlledWrite<Value>(changes: ClosedRange<Int64>, verify: (Database, Value) throws -> Void,
+    private func controlledWrite<Value>(changes: (Value) -> Int64, verify: (Database, Value) throws -> Void,
                                         _ body: (Database) throws -> Value) throws -> Value {
         try ownedQueue.writeWithoutTransaction { db in
             var result: Value?
@@ -187,7 +187,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                     let after = try WriteAuditStamp.capture(db)
                     if audit.allowsControlledPost(before), audit.allowsControlledPost(after),
                        before.externalVersion == after.externalVersion,
-                       changes.contains(after.localChanges - before.localChanges) {
+                       changes(result!) == after.localChanges - before.localChanges {
                         try verify(db, result!)
                         audit.didControlledPostCheck()
                     } else { try fullAudit(db) }

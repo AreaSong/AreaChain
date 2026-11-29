@@ -69,6 +69,7 @@ struct BookmarkOfflineLocalStore: Sendable {
                 }
                 let commit = CommitID(rawValue: UUID())
                 try insertVersion(preparation.snapshot, request: request, commit: commit, in: db)
+                try BusinessEffectLedger.recordOffline(preparation.snapshot.version, request: request, commit: commit, in: db)
                 return .committed(.init(request: request, commit: commit, output: preparation.snapshot))
             }
         } catch {

@@ -82,6 +82,8 @@ struct MainSplitWorkspaceView: View {
         .environment(\.workspaceSearchRouter, searchRouter)
         .background(WorkspaceNavigationProbe(router: searchRouter, key: "host"))
         .background(CoreCaptureControlWindowHost(capture: coreWorkspace?.capture))
+        .background(WorkspaceBusinessHistoryKeys(workspace: coreWorkspace).id(coreWorkspace.map { ObjectIdentifier($0) }))
+        .businessHistoryPresentation(coreWorkspace)
         .unifiedSearchOverlayHost()
         .onAppear { if search != nil && presentsSearchOnAppear { navigation.searchPresentation = true } }
         .onChange(of: navigation.searchPresentation) { _, value in
@@ -183,11 +185,12 @@ struct MainSplitWorkspaceView: View {
     }
 
     private func topHeaderSlot(content: WorkspaceHeaderContent, height: CGFloat) -> some View {
-        WorkspaceHeaderBar(
+        let base = navigation.isSearching && search != nil ? WorkspaceHeaderContent() : library?.headerContent(merging: content) ?? content
+        return WorkspaceHeaderBar(
             navigation: navigation,
             tags: tags,
             searchController: search,
-            content: navigation.isSearching && search != nil ? WorkspaceHeaderContent() : library?.headerContent(merging: content) ?? content,
+            content: coreWorkspace?.businessHistoryHeader(base) ?? base,
             vault: isolatedCore == nil ? (hostContext?.vault ?? .shared) : nil,
             coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: isolatedCore?.tabs, library: library
         )

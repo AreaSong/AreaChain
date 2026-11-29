@@ -58,10 +58,11 @@ struct CollectionRequestRecord {
         }
         return history
     }
-    func insert(in db: Database) throws {
+    func insert(in db: Database, history: BusinessHistoryCommand? = nil) throws {
         try db.execute(sql: "INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id) VALUES (?,?,?,'collection',?,?,?,?)",
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,
                 request.reference.request.rawValue.uuidString, try CollectionSnapshotCoding.encode(request),
                 try baseline.map(CollectionSnapshotCoding.encode), try CollectionSnapshotCoding.encode(output), commit?.rawValue.uuidString])
+        try BusinessEffectLedger.recordCollection(self, command: history, in: db)
     }
 }

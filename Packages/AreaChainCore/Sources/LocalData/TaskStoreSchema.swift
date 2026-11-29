@@ -6,9 +6,12 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 21
+    static let format = 22
     static let statements = [
-        "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))",
+        """
+        CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
+            business_head INTEGER NOT NULL DEFAULT 0 CHECK(typeof(business_head) = 'integer' AND business_head >= 0))
+        """,
         """
         CREATE TABLE objects (
             library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'record', 'resource', 'collection', 'bookmark')),
@@ -161,7 +164,7 @@ enum TaskStoreSchema {
             payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
-    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema
+    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -192,6 +195,7 @@ enum TaskStoreSchema {
                                          "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"])
         .union(BookmarkOfflineRows.tables)
         .union(CollectionParentRows.tables)
+        .union(["business_effects"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -246,6 +250,7 @@ enum TaskStoreSchema {
             try ImageEditDraftRecord.validateAll(db, scope: scope, cancellation: cancellation)
             try CollectionStoreValidation.validateAll(db, scope: scope)
             try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
+            _ = try BusinessEffectLedger.project(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }
         catch ResourceValidation.unsupportedProtection { throw ResourceValidation.unsupportedProtection }
         catch RecordValidation.unsupportedProtection { throw RecordValidation.unsupportedProtection }

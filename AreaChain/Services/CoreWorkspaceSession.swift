@@ -29,6 +29,8 @@ final class CoreWorkspaceSession {
     let tableImport = CoreDocumentTableImport()
     let imageViewer = CoreResourceImageSession()
     let pipeline = CoreCommandPipeline()
+    var businessHistory: CoreBusinessHistorySession?
+    var appHistoryScopeAvailable = false
     var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
     let resourceSourceReader: CoreResourceSourceReader?
@@ -81,6 +83,8 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
+        installBusinessHistory(objects as? any BusinessHistoryPersistencePort)
+        registry.register(StandardActionCatalog.coreBusinessHistoryActions(workspace: self))
         if resources != nil {
             registry.register(StandardActionCatalog.coreResourceActions(workspace: self))
             registry.register(StandardActionCatalog.coreResourceImageViewActions(workspace: self))
@@ -122,8 +126,8 @@ final class CoreWorkspaceSession {
         if let searchPort {
             installSearch(searchPort)
             registry.register(StandardActionCatalog.corePipelineControls(workspace: self))
-            tasks.blocksReconnect = { [weak self] in self?.pipeline.requiresSettlement == true }
         }
+        tasks.blocksReconnect = { [weak self] in self?.pipeline.requiresSettlement == true || self?.businessHistory?.isBusy == true }
         tasks.revealTasks = { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .allItems
         }
@@ -208,6 +212,7 @@ final class CoreWorkspaceSession {
 
     func replaceObjectPort(_ port: any DocumentObjectPersistencePort) {
         tableImport.cancel(); objects = port
+        installBusinessHistory(port as? any BusinessHistoryPersistencePort)
         if let port = port as? any BookmarkPersistencePort { bookmarks?.replacePort(port) }
     }
     func draftEditor(_ word: CommandWord, owner: String) throws -> CoreDocumentEditorSession {
@@ -349,6 +354,7 @@ final class CoreWorkspaceSession {
     }
     func checkCanClose(libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
         if pipeline.requiresSettlement { tasks.reportFeedback(pipeline.messageKey); return false }
+        if let businessHistory, businessHistory.isBusy { tasks.reportFeedback(businessHistory.messageKey); return false }
         if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
         if let collections, !collections.canClose { tasks.reportFeedback(collections.closeIssue); return false }
         if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }

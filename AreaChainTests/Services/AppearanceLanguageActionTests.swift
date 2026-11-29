@@ -72,14 +72,16 @@ struct AppearanceLanguageActionTests {
         #expect(f.registry.historyStore.undoneEntries.count == 1)
     }
 
-    @Test func coreRegistrationRequiresTheSameHostInjectionAndKeepsLaterInput() throws {
+    @Test func coreRegistrationRequiresTheSameHostInjectionAndKeepsLaterInput() async throws {
         let f = try AppearanceLanguageFixture(); defer { f.close() }
         let data = try CoreTaskSessionFixture(); defer { data.close() }
         let legacy = try CoreWorkspaceAssembly(port: data.store, library: data.library,
             navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
         let isolated = try CoreWorkspaceAssembly(port: data.store, library: data.library,
             navigation: WorkspaceNavigation(boardSelection: BoardSelection()), preferences: f.prefs).makeWorkspace()
-        #expect(legacy.registry.action(for: "pref.theme") == nil && legacy.registry.action(for: .undo) == nil)
+        #expect(legacy.registry.action(for: "pref.theme") == nil && legacy.registry.action(for: .undo) is CoreBusinessHistoryAction)
+        legacy.tasks.commandDraft = "/undo --scope app"
+        #expect(!legacy.tasks.submitCommand() && f.prefs.appearance == .system)
         legacy.tasks.commandDraft = "/theme dark"
         #expect(!legacy.tasks.submitCommand() && f.prefs.appearance == .system)
         let source = "/外观 --theme 夜间"
@@ -90,8 +92,12 @@ struct AppearanceLanguageActionTests {
         #expect(isolated.registry.historyStore.appliedEntries.count == 1 && f.registry.historyStore.appliedEntries.isEmpty)
         isolated.tasks.commandDraft = "/undo"
         try #require(isolated.tasks.submitCommand())
+        await isolated.businessHistory?.work?.value
+        #expect(f.prefs.appearance == .dark && isolated.businessHistory?.messageKey == "core.history.noUndo")
+        isolated.tasks.commandDraft = "/undo --scope app"
+        try #require(isolated.tasks.submitCommand())
         #expect(f.prefs.appearance == .system && isolated.tasks.commandDraft.isEmpty)
-        isolated.tasks.commandDraft = "/redo"
+        isolated.tasks.commandDraft = "/redo --scope app"
         try #require(isolated.tasks.submitCommand())
         #expect(f.prefs.appearance == .dark && isolated.registry.historyStore.appliedEntries.count == 1)
     }
@@ -124,12 +130,12 @@ struct AppearanceLanguageActionTests {
         let undo = try #require(core.registry.action(for: .undo) as? any CoreCommandAction)
         let redo = try #require(core.registry.action(for: .redo) as? any CoreCommandAction)
         core.tasks.commandDraft = "/theme dark"
-        let oldUndo = try executeRetained(undo, source: "/undo")
+        let oldUndo = try executeRetained(undo, source: "/undo --scope app")
         #expect(!oldUndo.success && original.prefs.appearance == .light && core.registry.historyStore.appliedEntries.count == 1)
-        core.tasks.commandDraft = "/undo"
+        core.tasks.commandDraft = "/undo --scope app"
         try #require(core.tasks.submitCommand())
         core.tasks.commandDraft = "later input"
-        let oldRedo = try executeRetained(redo, source: "/redo")
+        let oldRedo = try executeRetained(redo, source: "/redo --scope app")
         #expect(!oldRedo.success && original.prefs.appearance == .system && core.registry.historyStore.undoneEntries.count == 1)
         let retained = try #require(core.registry.action(for: "pref.theme") as? any CoreCommandAction)
         core.registry.register(StandardActionCatalog.coreAppearanceLanguageActions(preferences: replaced.prefs,

@@ -57,5 +57,6 @@ struct CollectionParentRequestRecord {
             """, arguments: [ref.library.rawValue.uuidString, ref.invocation.rawValue.uuidString, ref.request.rawValue.uuidString,
                 try CollectionParentCoding.encode(request), try CollectionParentCoding.encode(baseline),
                 try CollectionParentCoding.encode(output), commit?.rawValue.uuidString])
+        try BusinessEffectLedger.recordRequest(ref, kind: .collectionParent, commit: commit, in: db)
     }
 }

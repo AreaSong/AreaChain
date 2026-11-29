@@ -476,3 +476,23 @@ private struct CoreCollectionIntent: Sendable {
         try await Task.detached { try body() }.value
     }
 }
+
+extension CoreCollectionsSession {
+    func allowsHistoryChange(_ object: ObjectRef) -> Bool { work == nil && pending[object] == nil && drafts[object]?.isDirty != true }
+
+    func refreshAfterHistory(_ object: ObjectRef) async -> Bool {
+        do {
+            let port = port
+            guard let value = try await Self.io({ try port.readCollection(object) }) else { return false }
+            try await qualify(value, deleted: true)
+            guard work == nil, pending[object] == nil else { return false }
+            remember(value)
+            if value.isDeleted { hideTombstone(value) }
+            else {
+                upsert(value)
+                if let draft = drafts[object], !draft.isDirty { drafts[object] = .init(value) }
+            }
+            return true
+        } catch { return false }
+    }
+}

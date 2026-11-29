@@ -269,8 +269,9 @@ final class PanelWindowController: BaseWindow {
 }
 
 /// 支持通顶全尺寸内容视图（fullSizeContentView）下双击顶部 50pt 栏缩放/填满窗口，并强制锁定最小窗口尺寸
-private final class WorkspacePanelWindow: NSWindow {
+final class WorkspacePanelWindow: NSWindow {
     var lockedMinSize: NSSize = DaybookMetrics.Window.workspaceMinSize
+    var businessHistoryKeys: (owner: ObjectIdentifier, perform: (NSEvent) -> Bool)?
 
     override var minSize: NSSize {
         get {
@@ -310,12 +311,17 @@ private final class WorkspacePanelWindow: NSWindow {
     ]
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, businessHistoryKeys?.perform(event) == true { return }
         if event.type == .leftMouseDown, event.clickCount == 2,
            shouldZoomOnTitlebarDoubleClick(at: event.locationInWindow) {
             performTitlebarDoubleClickAction()
             return
         }
         super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        businessHistoryKeys?.perform(event) == true || super.performKeyEquivalent(with: event)
     }
 
     private func shouldZoomOnTitlebarDoubleClick(at point: NSPoint) -> Bool {

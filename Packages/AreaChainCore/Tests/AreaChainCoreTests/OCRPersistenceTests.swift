@@ -47,12 +47,15 @@ final class OCRPersistenceTests: XCTestCase {
             edit: .recordPage(ordinal: 0, result: OCRExamples.result(initial.definition, ordinal: 0)))))
         let firstTarget = try RecordPersistenceExamples.operation(.create(RecordPersistenceExamples.snapshot()))
         let bound = try OCRStoreExamples.output(store.commitOCR(OCRStoreExamples.change(completed, edit: .bindTarget(.record(firstTarget)))))
+        let beforeRevision = try store.readBusinessHistory()
+        XCTAssertEqual(beforeRevision.events.map(\.kind), [.resource])
         let revised = try OCRStoreExamples.output(store.commitOCR(OCRStoreExamples.change(bound, edit: .revisePage(ordinal: 0, text: "later"))))
         let secondTarget = try RecordPersistenceExamples.operation(.create(RecordPersistenceExamples.snapshot(1)))
         let second = try OCRStoreExamples.output(store.commitOCR(OCRStoreExamples.change(revised, edit: .bindTarget(.record(secondTarget)))))
         XCTAssertEqual(second.bindings.first, bound.bindings.first); XCTAssertEqual(second.bindings.last?.sourceRevision, revised.revision)
         XCTAssertNil(try store.resolveRecord(firstTarget.reference)); XCTAssertNil(try store.readRecord(firstTarget.mutation.target))
         XCTAssertEqual(try store.readOCRJob(initial.definition.reference)?.bindings.count, 2)
+        XCTAssertEqual(try store.readBusinessHistory().events.map(\.kind), [.ocrRevision, .resource])
     }
 
     func testBindingCannotPublishTimingOrChangeTheTask() throws {

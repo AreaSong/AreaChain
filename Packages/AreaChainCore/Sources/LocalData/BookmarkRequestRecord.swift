@@ -38,6 +38,7 @@ enum BookmarkRequestRecord {
             arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                         try BookmarkSnapshotCoding.encode(result.request), try result.baseline.map(BookmarkSnapshotCoding.encode),
                         try BookmarkSnapshotCoding.encode(result.output), result.commitID?.rawValue.uuidString])
+        try BusinessEffectLedger.recordRequest(reference, kind: .bookmark, commit: result.commitID, in: db)
     }
 
     static func committed(in db: Database, scope: LibraryScope) throws -> [ObjectRef: [BookmarkStoredResult]] {

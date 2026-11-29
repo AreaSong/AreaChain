@@ -161,7 +161,7 @@ final class CollectionRestorationTests: XCTestCase {
             let oldScope = "CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)))"
             let oldTables = TaskStoreSchema.statements.dropFirst().filter {
                 !$0.contains("CREATE TABLE bookmarks") && !$0.contains("CREATE TABLE bookmark_offline_") &&
-                    !$0.contains("CREATE TABLE collection_parent_")
+                    !$0.contains("CREATE TABLE collection_parent_") && !$0.contains("CREATE TABLE business_effects")
             }.map {
                 $0.replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
                     .replacingOccurrences(of: ", 'collectionParent'", with: "")
