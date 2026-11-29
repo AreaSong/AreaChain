@@ -24,7 +24,7 @@ enum QuickEntryMode: String, CaseIterable {
 
 struct QuickEntryView: View {
     @State var mode: QuickEntryMode = .task
-    @State private var inputText: String = ""
+    @Bindable var draft: QuickEntryDraft
     @FocusState private var isFieldFocused: Bool
 
     var onDismiss: () -> Void
@@ -70,7 +70,7 @@ struct QuickEntryView: View {
     }
 
     private var canSubmit: Bool {
-        !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     @ViewBuilder
@@ -109,7 +109,7 @@ struct QuickEntryView: View {
     private var footerBar: some View {
         HStack {
             if mode == .task {
-                let parsed = NaturalLanguageParser.parseTaskCapture(inputText)
+                let parsed = NaturalLanguageParser.parseTaskCapture(draft.text)
                 if parsed.hasTokens {
                     HStack(spacing: DaybookSpacing.xs) {
                         if let time = parsed.timeLabel {
@@ -142,7 +142,7 @@ struct QuickEntryView: View {
                         .foregroundStyle(DaybookPalette.text.secondary)
                 }
             } else {
-                Text("\(inputText.count) 字 · 随想灵感即刻存入今日手记")
+                Text("\(draft.text.count) 字 · 随想灵感即刻存入今日手记")
                     .font(DaybookType.badge)
                     .foregroundStyle(DaybookPalette.text.secondary)
             }
@@ -176,7 +176,7 @@ struct QuickEntryView: View {
 
     @ViewBuilder
     private var taskInputField: some View {
-        TextField("输入待办标题...", text: $inputText)
+        TextField("输入待办标题...", text: $draft.text)
             .textFieldStyle(.plain)
             .font(DaybookType.bodyLarge)
             .foregroundStyle(DaybookPalette.text.primary)
@@ -189,14 +189,14 @@ struct QuickEntryView: View {
 
     @ViewBuilder
     private var diaryInputField: some View {
-        TextEditor(text: $inputText)
+        TextEditor(text: $draft.text)
             .font(DaybookType.body)
             .foregroundStyle(DaybookPalette.text.primary)
             .scrollContentBackground(.hidden)
             .focused($isFieldFocused)
             .frame(height: 90) // token-exempt: diary editor minimum height
             .overlay(alignment: .topLeading) {
-                if inputText.isEmpty {
+                if draft.text.isEmpty {
                     Text("写下此刻的灵感、反思或随笔...")
                         .font(DaybookType.body)
                         .foregroundStyle(DaybookPalette.text.tertiary)
@@ -211,15 +211,16 @@ struct QuickEntryView: View {
     }
 
     private func commitEntry() {
-        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
         let context = Persistence.session.container.mainContext
         let todayKey = DayKey.today()
 
+        let saved: Bool
         if mode == .task {
             let parsed = NaturalLanguageParser.parseTaskCapture(trimmed)
-            _ = ModelChanges.perform(in: context) {
+            saved = ModelChanges.perform(in: context) {
                 let todo = TodoItem(
                     title: parsed.cleanTitle.isEmpty ? trimmed : parsed.cleanTitle,
                     isDone: false,
@@ -233,7 +234,7 @@ struct QuickEntryView: View {
                 context.insert(todo)
             }
         } else {
-            _ = ModelChanges.perform(in: context) {
+            saved = ModelChanges.perform(in: context) {
                 let diary = DiaryEntry(
                     text: trimmed,
                     dayKey: todayKey,
@@ -243,10 +244,11 @@ struct QuickEntryView: View {
             }
         }
 
+        guard saved else { return }
         // 立即通知 WidgetKit 刷新桌面全部小组件
         WidgetCenter.shared.reloadAllTimelines()
 
-        inputText = ""
+        draft.text = ""
         onDismiss()
     }
 }

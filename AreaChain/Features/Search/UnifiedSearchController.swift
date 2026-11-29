@@ -94,6 +94,13 @@ final class UnifiedSearchController {
         return validates(source) && buffer.text.utf8.elementsEqual(source.text.utf8)
     }
 
+    func validatesWindowCloseInput(_ source: UnifiedSearchBuffer?, afterClose: Bool = false) -> Bool {
+        guard let source, source.inputRevision == buffer.inputRevision, source.lease == buffer.lease,
+              source.privacyRevision == buffer.privacyRevision, source.selectingObjects == buffer.selectingObjects,
+              buffer.text.utf8.elementsEqual(source.text.utf8), (try? coordinator.validate(buffer.lease)) != nil else { return false }
+        return source.version == buffer.version || (afterClose && session.isMasked)
+    }
+
     func accept(_ request: UnifiedSearchEdit) -> UnifiedSearchBuffer? {
         edit(request)
     }
@@ -115,7 +122,7 @@ final class UnifiedSearchController {
         }
         guard let owned = try? coordinator.host(buffer.lease.ownership.hostID) else { return nil }
         buffer = .init(lease: owned.lease, version: buffer.version + 1, text: request.text,
-                       privacyRevision: buffer.privacyRevision)
+                       privacyRevision: buffer.privacyRevision, inputRevision: buffer.inputRevision &+ 1)
         if content {
             navigationRouter?.navigation.searchPresentation = owned.session.query.showsResults
                 || cliSession.shouldPresentPanel(for: request.text)
@@ -203,7 +210,7 @@ final class UnifiedSearchController {
         guard let owned = try? coordinator.host(buffer.lease.ownership.hostID),
               owned.lease.ownership == buffer.lease.ownership else { return nil }
         buffer = .init(lease: owned.lease, version: buffer.version + 1, text: text,
-            privacyRevision: buffer.privacyRevision)
+            privacyRevision: buffer.privacyRevision, inputRevision: buffer.inputRevision &+ 1)
         if text.isEmpty, !cliSession.shouldPresentPanel(for: "") {
             navigationRouter?.navigation.searchPresentation = owned.session.query.showsResults
         } else if cliSession.shouldPresentPanel(for: text) {
@@ -215,7 +222,7 @@ final class UnifiedSearchController {
 
     func replaceOperationInputText(_ text: String) {
         buffer = .init(lease: buffer.lease, version: buffer.version, text: text,
-            privacyRevision: buffer.privacyRevision)
+            privacyRevision: buffer.privacyRevision, inputRevision: buffer.inputRevision &+ 1)
     }
 
     func refreshOperationPresentation() { revision &+= 1 }
@@ -231,13 +238,13 @@ final class UnifiedSearchController {
     func setObjectInputMode(_ selecting: Bool) {
         guard buffer.selectingObjects != selecting else { return }
         buffer = .init(lease: buffer.lease, version: buffer.version + 1, text: buffer.text,
-            privacyRevision: buffer.privacyRevision, selectingObjects: selecting)
+            privacyRevision: buffer.privacyRevision, selectingObjects: selecting, inputRevision: buffer.inputRevision &+ 1)
         revision &+= 1
     }
 
     func renewObjectCandidateSource() {
         buffer = .init(lease: buffer.lease, version: buffer.version + 1, text: buffer.text,
-            privacyRevision: buffer.privacyRevision, selectingObjects: true)
+            privacyRevision: buffer.privacyRevision, selectingObjects: true, inputRevision: buffer.inputRevision &+ 1)
         revision &+= 1
     }
 
@@ -269,13 +276,13 @@ final class UnifiedSearchController {
             let current = try? coordinator.host(buffer.lease.ownership.hostID).lease
             let lease = current?.ownership == buffer.lease.ownership ? current! : buffer.lease
             buffer = .init(lease: lease, version: buffer.version + 1, text: "",
-                           privacyRevision: buffer.privacyRevision + 1)
+                           privacyRevision: buffer.privacyRevision + 1, inputRevision: buffer.inputRevision &+ 1)
             inputReset.invalidate(buffer)
             messageKey = "unified.results.invalidated"
         } else if change == .invalidated {
             if session.isMasked {
                 buffer = .init(lease: buffer.lease, version: buffer.version + 1, text: buffer.text,
-                    privacyRevision: buffer.privacyRevision)
+                    privacyRevision: buffer.privacyRevision, inputRevision: buffer.inputRevision)
             }
             messageKey = session.isMasked ? "unified.results.masked" : "unified.results.awaiting"
         }
@@ -283,6 +290,6 @@ final class UnifiedSearchController {
 
     func renewBuffer(_ lease: CommandHostLease) {
         buffer = .init(lease: lease, version: buffer.version + 1, text: buffer.text,
-                       privacyRevision: buffer.privacyRevision, selectingObjects: buffer.selectingObjects)
+                       privacyRevision: buffer.privacyRevision, selectingObjects: buffer.selectingObjects, inputRevision: buffer.inputRevision &+ 1)
     }
 }

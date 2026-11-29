@@ -44,6 +44,7 @@ struct RoutineDetailSubtasksView: View {
 
             addSubtaskInput
         }
+        .windowCloseDraft { !newSubtaskTitle.isEmpty }
         .onAppear { if hostContext != nil { newSubtaskTitle = drafts.titles["routine-subtask-new-\(routine.id)"] ?? "" } }
         .onChange(of: newSubtaskTitle) { _, value in if hostContext != nil { drafts.titles["routine-subtask-new-\(routine.id)"] = value } }
     }
@@ -182,6 +183,7 @@ struct RoutineSubtaskRowView: View {
             }
             return onReorder(next)
         }
+        .windowCloseDraft(active: isEditing) { !draftTitle.utf8.elementsEqual(template.title.utf8) }
         .zIndex(isEditing ? 20 : 0)
         .onAppear {
             draftTitle = hostContext == nil ? template.title : drafts.titles["routine-subtask-\(template.id)"] ?? template.title

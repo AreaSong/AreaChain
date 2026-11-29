@@ -361,6 +361,7 @@ struct DiaryComposerHostSection: View {
                 )
             }
         }
+        .windowCloseDraft { draftBinding.wrappedValue.hasContent }
         .onChange(of: draftText) { _, text in
             if composerStatus != nil, !text.isEmpty { composerStatus = nil }
             let needsProtection = composerNeedsProtection

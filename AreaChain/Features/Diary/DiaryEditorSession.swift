@@ -30,30 +30,31 @@ final class DiaryEditorSession {
     let vault: PrivacyVault
     let sourceDraftID: UUID?
     let dayKey: String
-    private(set) var entryID: UUID?
-    private(set) var record: DiaryEntry?
-    private(set) var issue: Issue?
+    private(set) var entryID: UUID? { didSet { if entryID != oldValue { advanceCloseDecision() } } }
+    private(set) var record: DiaryEntry? { didSet { if record !== oldValue { advanceCloseDecision() } } }
+    private(set) var issue: Issue? { didSet { if issue != oldValue { advanceCloseDecision() } } }
     private(set) var isMasked = true
-    private(set) var pendingAttachments: [PendingAttachment] = []
-    private(set) var removedAttachmentIDs: Set<UUID> = []
+    private(set) var pendingAttachments: [PendingAttachment] = [] { didSet { advanceCloseDecision() } }
+    private(set) var removedAttachmentIDs: Set<UUID> = [] { didSet { advanceCloseDecision() } }
+    @ObservationIgnored private(set) var closeDecisionGeneration = UUID()
     var title: String {
-        didSet { if needsUnlock { vault.touch() } }
+        didSet { advanceCloseDecision(); if needsUnlock { vault.touch() } }
     }
     var text: String {
-        didSet { if needsUnlock { vault.touch() } }
+        didSet { advanceCloseDecision(); if needsUnlock { vault.touch() } }
     }
     var isWindowPinned = false
 
-    private var baselineTitle: String
-    private var baseline: String
-    private var baselineTags: String
+    private var baselineTitle: String { didSet { advanceCloseDecision() } }
+    private var baseline: String { didSet { advanceCloseDecision() } }
+    private var baselineTags: String { didSet { advanceCloseDecision() } }
     private var initialTagIDs: Set<UUID>
     private var privacyTags: [TagItem] = []
     private var privacyUnavailable = false
     private let attachmentStore: any AttachmentStorageProtocol
     private let commit: (ModelContext) throws -> Void
-    private var sealedDraft: SealedDiaryDraft?
-    private var sealedAttachments: Data?
+    private var sealedDraft: SealedDiaryDraft? { didSet { advanceCloseDecision() } }
+    private var sealedAttachments: Data? { didSet { advanceCloseDecision() } }
     @ObservationIgnored private var privacyObservers: [NSObjectProtocol] = []
 
     init(source: Source, context: ModelContext, vault: PrivacyVault? = nil,
@@ -93,6 +94,8 @@ final class DiaryEditorSession {
     }
 
     deinit { privacyObservers.forEach { NotificationCenter.default.removeObserver($0) } }
+
+    private func advanceCloseDecision() { closeDecisionGeneration = UUID() }
 
     var composedText: String {
         Self.compose(title: title, body: text)

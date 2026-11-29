@@ -25,13 +25,17 @@ struct UnifiedSearchResultsInteractionTests {
         #expect(fixture.opens.count == 1)
         try await host.key(53, "\u{1b}")
         #expect(host.window.firstResponder === (try host.editor))
-        let before = try fixture.page.snapshot.version
+        let before = try fixture.page
         (try host.editor).insertText("/", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
         try await host.settle()
-        #expect(try host.state.suggestions.isActive)
+        let suggestions = try host.state.suggestions
+        #expect(fixture.controller.isCommandInput && !suggestions.isActive)
         try await host.key(125, "\u{f701}")
-        #expect(try host.state.suggestions.selectedIndex == 1)
-        #expect(try fixture.page.snapshot.version == before)
+        #expect(try fixture.page.browse.active == before.browse.active)
+        #expect(host.window.firstResponder === editor)
+        try await host.key(48, "\t")
+        #expect(fixture.controller.buffer.text.hasPrefix("/") && fixture.controller.buffer.text.count > 1)
+        #expect(try fixture.page.snapshot.version == before.snapshot.version)
         #expect(fixture.reads == 1)
         try host.snapshot("results-command-context")
     }
@@ -182,7 +186,7 @@ struct UnifiedSearchResultsInteractionTests {
         #expect(fixture.session.isMasked && !fixture.session.hasRetainedPresentation)
         // 撤显示使旧 UI source 失效，但不续租、清查询或触发隐私清空。
         let expected = UnifiedSearchBuffer(lease: source.lease, version: source.version + 1, text: source.text,
-            privacyRevision: source.privacyRevision, selectingObjects: source.selectingObjects)
+            privacyRevision: source.privacyRevision, selectingObjects: source.selectingObjects, inputRevision: source.inputRevision)
         #expect(fixture.controller.buffer == expected && changes == [.invalidated])
         #expect(throws: ContentQueryReadSessionError.stalePermit) { try fixture.session.presentation() }
         try await expectRejectedSource(source, version: version, fixture: fixture, host: host)

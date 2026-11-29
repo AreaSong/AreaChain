@@ -50,6 +50,7 @@ struct WorkspaceFilteredListView: View {
             )
             taskList(model)
         }
+        .windowCloseDraft { !draftTitle.isEmpty || diaryDrafts.hasUnsavedChanges }
         .workspaceHeader(
             actions: [WorkspaceHeaderAction(
                 id: "tags.selectAll", title: navigation.selectedTaskIDs.isEmpty ? "batch.select.all" : "batch.exit",

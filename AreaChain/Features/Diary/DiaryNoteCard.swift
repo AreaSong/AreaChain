@@ -151,6 +151,7 @@ struct DiaryNoteCard: View {
                     .strokeBorder(DaybookPalette.accent.border, lineWidth: 1.2) // 置顶手记的第三态描边，表面选中态留给高亮
             }
         }
+        .windowCloseDraft(active: isEditing) { editingSession?.hasUnsavedChanges == true }
         .onHover { chrome.handleRowHover($0, reduceMotion: reduceMotion) }
         .onAppear { chrome.startCommandMonitor(reduceMotion: reduceMotion) }
         .onDisappear { chrome.stop() }

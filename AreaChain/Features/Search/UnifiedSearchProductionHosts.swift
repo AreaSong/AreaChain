@@ -11,6 +11,13 @@ struct UnifiedSearchWorkspaceRoot: View {
                                    menubarSearch: assembly.menubar,
                                    hostContext: assembly.hostContext, presentsSearchOnAppear: false)
                 .background { UnifiedSearchFocusShortcut(controller: controller) }
+                .windowCloseInput { submission in
+                    guard controller.isCommandInput, controller.buffer.text != "/" else { return false }
+                    if case .legacy(let origin, let input, _, _) = submission, origin === controller, controller.validatesWindowCloseInput(input) {
+                        return false
+                    }
+                    return true
+                }
                 .id(production.generation)
         } else {
             MainSplitWorkspaceView()

@@ -77,6 +77,7 @@ struct TaskRow: View {
 
     var body: some View {
         rowContent
+            .windowCloseDraft(active: editing) { !draft.utf8.elementsEqual(state.title.utf8) }
             .onHover { chrome.handleRowHover($0, reduceMotion: reduceMotion) }
             .animation(DaybookMotion.interactive(reduceMotion), value: isHovered)
             .animation(DaybookMotion.interactive(reduceMotion), value: isCommandPressed)

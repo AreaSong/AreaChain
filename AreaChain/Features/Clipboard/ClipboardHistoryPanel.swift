@@ -47,9 +47,7 @@ final class ClipboardHistoryPanel: BaseWindow {
             return
         }
         let front = NSWorkspace.shared.frontmostApplication
-        if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
-            previousApp = front
-        }
+        previousApp = front?.bundleIdentifier != Bundle.main.bundleIdentifier ? front : nil
         let window = ensurePanel()
         attachHostedWindow(window)
         registry.markActivated(self)
@@ -80,6 +78,7 @@ final class ClipboardHistoryPanel: BaseWindow {
         guard !isClosing else { return }
         isClosing = true
         let app = previousApp
+        previousApp = nil
         markWindowClosedInRegistry()
         panel?.orderOut(nil)
         if let app, app.bundleIdentifier != Bundle.main.bundleIdentifier {
@@ -87,6 +86,18 @@ final class ClipboardHistoryPanel: BaseWindow {
         }
         AppWindows.resignIfIdle(closing: panel)
         isClosing = false
+    }
+
+    override func hideForManagedClose() -> Bool {
+        closeReturning()
+        return true
+    }
+
+    override func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === hostedWindow, sender.attachedSheet == nil,
+              (sender.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
+        closeReturning()
+        return false
     }
 
     override func windowWillClose(_ notification: Notification) {

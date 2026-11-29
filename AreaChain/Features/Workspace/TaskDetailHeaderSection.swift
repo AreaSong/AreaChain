@@ -103,6 +103,7 @@ struct TaskDetailTitleEditor: View {
                     }
             }
         }
+        .windowCloseDraft(active: isEditing) { !draft.utf8.elementsEqual(title.utf8) }
         .onAppear {
             if let draftKey, let retained = drafts.titles[draftKey] {
                 draft = retained

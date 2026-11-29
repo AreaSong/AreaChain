@@ -26,7 +26,7 @@ enum WindowAndNavActions {
             RedoAction(historyStore: targetHistory),
             HistoryQueryAction(historyStore: targetHistory),
             WindowOpenAction(),
-            WindowCloseAction(),
+            WindowCloseAction.registeredAction,
         ] + WindowPinAction.registeredActions + WindowGeometryAction.registeredActions
           + navigationSpecs.map(WorkspaceTabNavigateAction.init) + [
             InspectorToggleAction(),
@@ -66,13 +66,6 @@ enum WindowAndNavActions {
         .init(id: "go.shortcuts", tab: .shortcuts, englishTitle: "Go to Shortcuts", chineseTitle: "前往快捷键说明", aliases: ["keys", "shortcuts", "快捷键"]),
         .init(id: "go.searchGuide", tab: .searchGuide, englishTitle: "Go to Search Guide", chineseTitle: "前往搜索指南", aliases: ["guide", "help", "搜索指南", "命令指南"]),
     ]
-
-    fileprivate static func resolveTargetWindows(arguments: ParsedActionArguments, context: ActionContext) -> [BaseWindow] {
-        let registry = WindowRegistry.shared
-        if arguments.hasFlag("all") { return registry.windows }
-        let target = arguments.targetQuery ?? arguments.option("target") ?? arguments.positional.first ?? context.activeWindowID
-        return registry.resolveWindows(target: target)
-    }
 }
 
 @MainActor
@@ -122,38 +115,6 @@ private final class WindowOpenAction: BaseAction {
             }
             throw ActionExecutionError.invalidParameterValue(parameter: "type", value: rawType)
         }
-    }
-}
-
-@MainActor
-private final class WindowCloseAction: BaseAction {
-    init() {
-        super.init(
-            id: "win.close", englishTitle: "Close Window", chineseTitle: "关闭窗口",
-            commandNames: ["win-close", "close-win", "close", "wclose", "关闭窗口"], iconName: "xmark.square", category: .window,
-            parameters: [ActionParameterSpec(id: "target", englishName: "Window", chineseName: "目标窗口")],
-            recordsUndo: false
-        )
-    }
-
-    override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
-        let targets = WindowAndNavActions.resolveTargetWindows(arguments: arguments, context: context)
-        guard !targets.isEmpty else { return ActionExecutionOutput(message: "当前没有打开的匹配窗口") }
-        let force = context.confirmed || arguments.hasFlag("force") || arguments.hasFlag("confirm")
-        var closedCount = 0
-        var blockedTitles: [String] = []
-        for window in targets {
-            if !force && window.hasUnsavedChanges() {
-                if window.closeWindow(force: false) { closedCount += 1 }
-                else { blockedTitles.append(window.windowTitle.isEmpty ? window.windowID : window.windowTitle) }
-            } else if window.closeWindow(force: force) {
-                closedCount += 1
-            }
-        }
-        if !blockedTitles.isEmpty {
-            return ActionExecutionOutput(message: "窗口含未保存修改，已请求确认：\(blockedTitles.joined(separator: "、"))")
-        }
-        return ActionExecutionOutput(message: "已关闭 \(closedCount) 个窗口")
     }
 }
 

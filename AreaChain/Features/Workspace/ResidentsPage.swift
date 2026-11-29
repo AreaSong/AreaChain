@@ -36,6 +36,7 @@ struct ResidentsPage: View {
                 .daybookScroll()
             }
         }
+        .windowCloseDraft { !draft.isEmpty }
     }
 
     private func close() {
@@ -79,6 +80,7 @@ private struct ResidentEditorRow: View {
         }
         .padding(10)
         .daybookSurface(.card, isSelected: isSelected, configure: { $0.radius = DaybookRadius.small })
+        .windowCloseDraft { titleFocused && !titleDraft.utf8.elementsEqual(routine.title.utf8) }
         .onAppear { titleDraft = routine.title }
         .onChange(of: routine.title) { _, value in
             if titleDraft != value { titleDraft = value }

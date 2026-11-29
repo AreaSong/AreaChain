@@ -73350,6 +73350,91 @@
         }
       }
     },
+    "window.close.blocked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish editing or dismiss the current dialog before closing the window."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先保存或明确放弃修改，或关闭当前对话框。"
+          }
+        }
+      }
+    },
+    "window.close.unsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This window cannot be closed from a command."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法通过命令关闭这个窗口。"
+          }
+        }
+      }
+    },
+    "window.close.unconfirmed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The window did not close."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口未关闭。"
+          }
+        }
+      }
+    },
+    "window.close.completed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed %@ window(s)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭 %@ 个窗口。"
+          }
+        }
+      }
+    },
+    "window.close.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed %@ window(s). %@ did not close."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭 %@ 个窗口，还有 %@ 个未关闭。"
+          }
+        }
+      }
+    },
     "window.target.changed": {
       "localizations": {
         "en": {

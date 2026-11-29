@@ -2,7 +2,7 @@ import AppKit
 import SwiftData
 import SwiftUI
 
-enum DiaryCloseChoice { case save, discard, cancel }
+enum DiaryCloseChoice: Equatable { case save, discard, cancel }
 
 @MainActor
 final class DiaryWindows {
@@ -66,6 +66,7 @@ final class DiaryWindowController: BaseWindow {
     var onClose: (() -> Void)?
     private var observers: [NSObjectProtocol] = []
     private var preferenceObservation: PreferenceObservation?
+    private var pendingCloseDecision: UUID?
 
     override var windowID: String { "window.diary.\(session.id.uuidString)" }
     override var windowCategory: String { "diary" }
@@ -142,16 +143,37 @@ final class DiaryWindowController: BaseWindow {
     }
 
     override func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window, sender.attachedSheet == nil, pendingCloseDecision == nil,
+              (sender.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
         guard session.hasUnsavedChanges else { return true }
-        guard sender.attachedSheet == nil else { return false }
-        Self.closeAlert().beginSheetModal(for: sender) { [weak self] response in
-            guard let self, Self.canClose(session, choice: Self.choice(response)) else { return }
-            window.close()
+        guard !isManagedCloseRequest, let target = ManagedWindowTarget(self) else { return false }
+        let generation = session.closeDecisionGeneration
+        let decision = UUID(), alert = Self.closeAlert()
+        let sheet = alert.window
+        pendingCloseDecision = decision
+        alert.beginSheetModal(for: sender) { [weak self, weak sheet] response in
+            // AppKit 调用完成处理时，原表单可能还在退场。
+            DispatchQueue.main.async { [weak self, weak sheet] in
+                guard let self, self.pendingCloseDecision == decision else { return }
+                self.pendingCloseDecision = nil
+                self.finishCloseDecision(Self.choice(response), target: target, generation: generation, endingSheet: sheet)
+            }
         }
         return false
     }
 
+    private func finishCloseDecision(_ choice: DiaryCloseChoice, target: ManagedWindowTarget, generation: UUID, endingSheet: NSWindow?) {
+        guard choice != .cancel, window.attachedSheet == nil || window.attachedSheet === endingSheet,
+              let original = try? target.resolve(), original.owner === self, original.window === window else { return }
+        session.refresh()
+        guard session.closeDecisionGeneration == generation, (window.firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
+              Self.canClose(session, choice: choice), (try? target.resolve()) != nil else { return }
+        if choice != .save || !session.hasUnsavedChanges { window.close() }
+    }
+
     override func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === hostedWindow else { return }
+        pendingCloseDecision = nil
         session.mask()
         preferenceObservation?.cancel()
         observers.forEach { NotificationCenter.default.removeObserver($0) }

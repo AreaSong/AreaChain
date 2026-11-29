@@ -142,6 +142,7 @@ struct DiaryPage: View {
                 }
             }
         }
+        .windowCloseDraft { cardDrafts.hasUnsavedChanges }
         .workspaceHeader(
             status: embedded && showsPageHeader ? AnyView(
                 Text("diary.page.count \(list.rows.count)")

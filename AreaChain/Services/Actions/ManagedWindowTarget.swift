@@ -96,6 +96,20 @@ enum ManagedWindowScope {
         }
         return target
     }
+
+    func closeBatch() throws -> [ManagedWindowTarget] {
+        let targets: [ManagedWindowTarget]
+        switch self {
+        case .registered(let registry):
+            targets = try registry.openWindows.map {
+                guard let target = ManagedWindowTarget($0) else { throw ManagedWindowFailure.changed }
+                return target
+            }
+        case .owned(_, let captured, _): targets = captured
+        }
+        guard !targets.isEmpty else { throw ManagedWindowFailure.missing }
+        return targets
+    }
 }
 
 struct ManagedWindowCommandTarget {

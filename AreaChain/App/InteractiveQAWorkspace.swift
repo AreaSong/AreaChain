@@ -104,6 +104,7 @@ import SwiftUI
 
     func show() {
         AppWindows.workspacePreferences = preferences
+        PanelWindowController.workspace.installManagedCloseWorkspace(workspace)
         AppWindows.workspaceViewProvider = { [self] in
             AnyView(MainSplitWorkspaceView(isolatedCore: workspace.navigation, workspace: workspace)
                 .appChrome(prefs: preferences).modelContainer(container))

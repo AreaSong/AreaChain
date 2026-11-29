@@ -44,6 +44,9 @@ import Observation
     private var ownIntent: UUID?
     private var preparing: Set<UUID> = []
     var isBusy: Bool { work != nil || session.work != nil }
+    var hasUnsettledWindowInput: Bool {
+        isBusy || !preparing.isEmpty || !name.isEmpty || !notes.isEmpty || session.captures.keys.contains { prepared[$0] == nil }
+    }
     var hasPlatformDirectory: Bool { platformDirectory != nil }
     var hasOwnWindowSource: Bool { ownWindowSource != nil }
     var canCancel: Bool { ownAwaitingTarget || session.state == .capturing }

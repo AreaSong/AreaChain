@@ -1,11 +1,17 @@
 import AppKit
+import Observation
 import SwiftUI
+
+@MainActor @Observable final class QuickEntryDraft {
+    var text = ""
+}
 
 @MainActor
 final class QuickEntryPanelController: BaseWindow {
     static let shared = QuickEntryPanelController()
 
     private var panel: NSPanel?
+    let draft = QuickEntryDraft()
     private let size = NSSize(width: 480, height: 180)
 
     var isVisible: Bool { panel?.isVisible == true }
@@ -39,6 +45,24 @@ final class QuickEntryPanelController: BaseWindow {
         AppWindows.resignIfIdle(closing: panel)
     }
 
+    override func hasUnsavedChanges() -> Bool { !draft.text.isEmpty }
+
+    override func hideForManagedClose() -> Bool {
+        hide()
+        return true
+    }
+
+    override func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === panel, (sender.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
+        dismissEntry()
+        return false
+    }
+
+    private func dismissEntry() {
+        draft.text = ""
+        hide()
+    }
+
     override func windowWillClose(_ notification: Notification) {
         super.windowWillClose(notification)
         AppWindows.resignIfIdle(closing: panel)
@@ -46,13 +70,8 @@ final class QuickEntryPanelController: BaseWindow {
 
     private func ensurePanel(initialMode: QuickEntryMode) -> NSPanel {
         if let existing = panel {
-            // 重新设置根视图以更新初始模式
-            existing.contentView = NSHostingView(
-                rootView: QuickEntryView(mode: initialMode, onDismiss: { [weak self] in
-                    self?.hide()
-                })
-                .environment(\.locale, AppPreferences.shared.resolvedLocale)
-            )
+            draft.text = ""
+            installContent(in: existing, mode: initialMode)
             return existing
         }
 
@@ -75,16 +94,17 @@ final class QuickEntryPanelController: BaseWindow {
         window.backgroundColor = .clear
         window.delegate = self
 
-        window.contentView = NSHostingView(
-            rootView: QuickEntryView(mode: initialMode, onDismiss: { [weak self] in
-                self?.hide()
-            })
-            .environment(\.locale, AppPreferences.shared.resolvedLocale)
-        )
+        installContent(in: window, mode: initialMode)
 
         panel = window
         attachHostedWindow(window)
         return window
+    }
+
+    private func installContent(in window: NSWindow, mode: QuickEntryMode) {
+        window.contentView = NSHostingView(rootView: QuickEntryView(mode: mode, draft: draft, onDismiss: { [weak self] in
+            self?.dismissEntry()
+        }).environment(\.locale, AppPreferences.shared.resolvedLocale))
     }
 
     private func positionWindow(_ window: NSPanel) {

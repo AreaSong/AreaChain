@@ -45,15 +45,12 @@ struct MainSplitWorkspaceView: View {
     @Query private var todos: [TodoItem]
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ordinaryLibraryWorkspace) private var installedLibrary
     private var library: OrdinaryLibraryWorkspaceSession? { isolatedCore != nil ? installedLibrary : nil }
-
     private var isInspectorVisible: Bool {
         isolatedCore == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
     }
-
     var body: some View {
         HStack(spacing: 0) {
             sidebarColumn
@@ -74,6 +71,9 @@ struct MainSplitWorkspaceView: View {
         }
         .sheet(isPresented: Binding(get: { coreWorkspace?.referencePicker != nil }, set: { if !$0 { coreWorkspace?.referencePicker = nil } })) {
             if let coreWorkspace { CoreReferencePickerView(workspace: coreWorkspace) }
+        }
+        .windowCloseDraft {
+            coreWorkspace == nil && hasRetainedWorkspaceDrafts(hostContext?.drafts ?? .shared, navigation: navigation, todos: todos, routines: routines)
         }
         .workspaceToolbarTitleHidden()
         .syntaxOverlayHost()

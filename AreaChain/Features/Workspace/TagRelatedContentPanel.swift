@@ -106,6 +106,7 @@ struct TagRelatedContentPanel: View {
                 Spacer(minLength: DaybookSpacing.lg)
             }
         }
+        .windowCloseDraft { diaryDrafts.hasUnsavedChanges }
         .padding(DaybookSpacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()

@@ -7,6 +7,8 @@ import SwiftData
 final class DiaryCardDrafts {
     private var sessions: [UUID: DiaryEditorSession] = [:]
 
+    var hasUnsavedChanges: Bool { sessions.values.contains(where: \.hasUnsavedChanges) }
+
     func editor(for id: UUID) -> DiaryEditorSession? { sessions[id] }
 
     @discardableResult

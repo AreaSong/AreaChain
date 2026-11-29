@@ -55,10 +55,9 @@ final class WindowRegistry {
     }
 
     func unregister(_ window: BaseWindow) {
-        for existing in windows where existing === window || existing.windowID == window.windowID {
-            existing.mountLifetime.advance()
-        }
-        windows.removeAll { $0 === window || $0.windowID == window.windowID }
+        guard let index = windows.firstIndex(where: { $0 === window }) else { return }
+        window.mountLifetime.advance()
+        windows.remove(at: index)
         if lastActivatedWindowID == window.windowID {
             lastActivatedWindowID = windows.last?.windowID
         }
@@ -189,6 +188,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
     let mountLifetime = WindowMountLifetime()
     private var isClosingInternally = false
     private var createdByBaseOpenWindow = false
+    private(set) var isManagedCloseRequest = false
 
     init(registry: WindowRegistry? = nil) {
         let resolvedRegistry = registry ?? .shared
@@ -237,6 +237,19 @@ class BaseWindow: NSObject, NSWindowDelegate {
 
     func hasUnsavedChanges() -> Bool {
         false
+    }
+
+    func hasUnsavedChangesForWindowClose(excluding submission: WindowCloseSubmission?) -> Bool { hasUnsavedChanges() }
+
+    func hideForManagedClose() -> Bool { false }
+
+    final func performManagedClose(_ window: NSWindow) -> Bool {
+        guard window === hostedWindow, !isManagedCloseRequest else { return false }
+        isManagedCloseRequest = true
+        defer { isManagedCloseRequest = false }
+        if hideForManagedClose() { return true }
+        window.performClose(nil)
+        return false
     }
 
     func confirmCloseIfUnsaved() -> Bool {
@@ -392,7 +405,9 @@ class BaseWindow: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard (sender.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
         if hasUnsavedChanges() {
+            if isManagedCloseRequest { return false }
             return confirmCloseIfUnsaved()
         }
         return true
@@ -408,6 +423,7 @@ class BaseWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard !isClosingInternally else { return }
+        if let closing = notification.object as? NSWindow, let hostedWindow, closing !== hostedWindow { return }
         isOpen = false
         mountLifetime.advance()
         if createdByBaseOpenWindow {

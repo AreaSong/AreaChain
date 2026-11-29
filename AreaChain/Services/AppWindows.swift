@@ -162,6 +162,8 @@ final class PanelWindowController: BaseWindow {
     private let root: @MainActor () -> AnyView
     private let preferences: AppPreferences
     private var preferenceObservation: PreferenceObservation?
+    private weak var managedCloseWorkspace: CoreWorkspaceSession?
+    private let windowDrafts = WorkspaceWindowDraftScope()
 
     override var windowID: String { "window.workspace" }
     override var windowCategory: String { "workspace" }
@@ -177,6 +179,7 @@ final class PanelWindowController: BaseWindow {
         size: NSSize,
         minSize: NSSize? = nil,
         preferences: AppPreferences? = nil,
+        registry: WindowRegistry? = nil,
         root: @escaping @MainActor () -> AnyView
     ) {
         self.titleKey = titleKey
@@ -184,7 +187,7 @@ final class PanelWindowController: BaseWindow {
         self.configuredMinSize = minSize
         self.root = root
         self.preferences = preferences ?? .shared
-        super.init()
+        super.init(registry: registry)
         preferenceObservation = PreferenceObservation(preferences: self.preferences,
             consumer: .windowChrome, presentation: { [weak self] in self?.refreshChrome() },
             legacy: { [weak self] in self?.refreshChrome() })
@@ -194,6 +197,24 @@ final class PanelWindowController: BaseWindow {
         show()
     }
 
+    func installManagedCloseWorkspace(_ workspace: CoreWorkspaceSession) {
+        if managedCloseWorkspace !== workspace {
+            managedCloseWorkspace = workspace
+            if isOpen { mountLifetime.advance() }
+        }
+        installManagedCloseForCurrentMount()
+    }
+
+    override func hasUnsavedChangesForWindowClose(excluding submission: WindowCloseSubmission?) -> Bool {
+        if let managedCloseWorkspace { return managedCloseWorkspace.hasWindowCloseProtection(excluding: submission) }
+        return windowDrafts.hasUnsavedWork(excluding: submission)
+    }
+
+    private func installManagedCloseForCurrentMount() {
+        guard isOpen, let managedCloseWorkspace else { return }
+        managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
+    }
+
     func show() {
         let shouldCenter = !(hostedWindow?.isVisible ?? false) && !(hostedWindow?.isMiniaturized ?? false)
         if hostedWindow == nil {
@@ -201,7 +222,7 @@ final class PanelWindowController: BaseWindow {
                 assertionFailure("AppWindows.workspaceViewProvider must be registered before showing workspace")
                 return
             }
-            let hosting = NSHostingController(rootView: provider())
+            let hosting = NSHostingController(rootView: provider().environment(\.workspaceWindowDraftScope, windowDrafts))
             // 禁止 NSHostingController 根据 GeometryReader 的 (0,0) 理想尺寸冲掉窗口 minSize
             hosting.sizingOptions = []
             hosting.view.frame = NSRect(origin: .zero, size: size)
@@ -237,6 +258,7 @@ final class PanelWindowController: BaseWindow {
         guard let window = hostedWindow else { return }
         attachHostedWindow(window)
         registry.markActivated(self)
+        installManagedCloseForCurrentMount()
         let targetSize = NSSize(
             width: max(window.frame.width, size.width),
             height: max(window.frame.height, size.height)

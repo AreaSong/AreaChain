@@ -8,6 +8,7 @@ struct UnifiedSearchBuffer: Equatable {
     let text: String
     var privacyRevision: UInt64 = 0
     var selectingObjects = false
+    var inputRevision: UInt64 = 0
 }
 
 struct UnifiedSearchEdit {

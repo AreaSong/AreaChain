@@ -230,7 +230,7 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 | `history.redo` | `/redo`, `/r`, `/重做`, `/下一步` | 前进一步 | `.normal` / `.direct` |
 | `history.query` | `/history`, `/h`, `/hist`, `/历史` | 查看修改历史 | `.normal` / `.direct` |
 | `win.open` | `/open-window`, `/win-open`, `/打开窗口` | 打开窗口 | `.normal` / `.direct` |
-| `win.close` | `/close-window`, `/win-close`, `/关闭窗口` | 关闭窗口 | `.normal` / `.direct` |
+| `win.close` | `/close-window`, `/win-close`, `/关闭窗口` | 关闭明确的自有窗口，`--all` 批量预检打开目标，有草稿或待处理对话框时拒绝 | `.normal` / `.direct` |
 | `win.pin` | `/pin-window`, `/win-pin`, `/置顶窗口` | 置顶窗口 | `.normal` / `.direct` |
 | `win.unpin` | `/unpin-window`, `/win-unpin`, `/取消置顶` | 取消置顶 | `.normal` / `.direct` |
 | `win.resize` | `/window-size`, `/win-size`, `/窗口尺寸` | 窗口尺寸档位 | `.normal` / `.direct` |

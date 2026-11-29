@@ -41,6 +41,7 @@ struct TaskDetailSubtasksView: View {
 
             addSubtaskInput
         }
+        .windowCloseDraft { !newSubtaskTitle.isEmpty }
         .onAppear { if hostContext != nil { newSubtaskTitle = drafts.titles["subtask-new-\(todo.id)"] ?? "" } }
         .onChange(of: newSubtaskTitle) { _, value in if hostContext != nil { drafts.titles["subtask-new-\(todo.id)"] = value } }
     }
@@ -179,6 +180,7 @@ struct SubtaskRowView: View {
             }
             return onReorder(next)
         }
+        .windowCloseDraft(active: isEditing) { !draftTitle.utf8.elementsEqual(subtask.title.utf8) }
         .zIndex(isEditing ? 20 : 0)
         .onAppear {
             draftTitle = hostContext == nil ? subtask.title : drafts.titles[EditDrafts.key(subtask: subtask.id)] ?? subtask.title

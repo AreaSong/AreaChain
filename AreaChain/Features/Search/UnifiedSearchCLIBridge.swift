@@ -27,12 +27,10 @@ final class UnifiedSearchCLISession {
     var pendingConfirmationInput: String?
     var showingHistory = false
     var historyKeyword = ""
-
     var lastEcho: String? {
         get { statusMessage }
         set { statusMessage = newValue }
     }
-
     private static func isPureContentSearchScope(_ trimmed: String) -> Bool {
         let lower = trimmed.lowercased()
         return lower == "/trash"
@@ -40,7 +38,6 @@ final class UnifiedSearchCLISession {
             || lower == "/clipboard"
             || lower.hasPrefix("/clipboard ")
     }
-
     /// 按命令名、别名或旧式斜杠路径（如 `todo/create`、`win/open`）解析为统一动作。
     func resolveCLIAction(_ commandName: String, registry suppliedRegistry: ActionRegistry? = nil) -> BaseAction? {
         if suppliedRegistry == nil { StandardActionCatalog.bootstrapIfNeeded() }
@@ -131,7 +128,7 @@ final class UnifiedSearchCLISession {
         context: ActionContext,
         controller: UnifiedSearchController? = nil,
         source: UnifiedSearchBuffer? = nil,
-        registry suppliedRegistry: ActionRegistry? = nil
+        registry suppliedRegistry: ActionRegistry? = nil, closeTarget: ManagedWindowTarget? = nil
     ) -> ActionExecutionStatus {
         if suppliedRegistry == nil { StandardActionCatalog.bootstrapIfNeeded() }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -141,8 +138,11 @@ final class UnifiedSearchCLISession {
         let directAction = arguments.flatMap { resolveCLIAction($0.commandName, registry: registry) }
         let matched = directAction ?? registry.action(forCommand: query) ?? registry.matchingActions(for: query).first
         let preference = matched as? AppearanceLanguageAction
-        let exactInput = matched is WindowPinAction || matched is WindowGeometryAction || preference != nil
+        let close = matched as? WindowCloseAction
+        let exactInput = matched is WindowPinAction || matched is WindowGeometryAction || close != nil || preference != nil
         let frozenInput = source ?? controller?.buffer
+        let closeInputChanged = close != nil && controller != nil && closeTarget == nil &&
+            frozenInput?.text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(trimmed.utf8) != true
         let execute = {
             if let directAction, let arguments {
                 return registry.execute(id: directAction.id, arguments: arguments, context: context)
@@ -150,8 +150,12 @@ final class UnifiedSearchCLISession {
             return registry.executeCLI(trimmed, context: context)
         }
         let result: ActionExecutionStatus
-        if exactInput && controller?.validatesExactInput(frozenInput) == false {
+        let validSource = close == nil ? controller?.validatesExactInput(frozenInput) : controller?.validatesWindowCloseInput(frozenInput)
+        if closeInputChanged || (exactInput && validSource == false) ||
+            (close.map { registry.action(for: $0.id) !== $0 } ?? false) {
             result = .failed(preference?.inputChangedFeedback ?? localizedWindowFeedback(ManagedWindowFailure.changed.messageKey))
+        } else if let close, let controller, let frozenInput {
+            result = close.withLegacyInput(.legacy(controller, frozenInput, registry, closeTarget), perform: execute)
         } else if let preference, let controller {
             result = preference.validatingInput({
                 controller.validatesExactInput(frozenInput) && registry.action(for: preference.id) === preference
@@ -159,16 +163,16 @@ final class UnifiedSearchCLISession {
         } else {
             result = execute()
         }
+        let consumesClose = close != nil && controller?.validatesWindowCloseInput(frozenInput, afterClose: true) != false
         applyResult(result, rawInput: trimmed, controller: controller,
-                    consumeInput: !exactInput || controller?.validatesExactInput(frozenInput) != false)
+                    consumeInput: close != nil ? consumesClose : !exactInput || controller?.validatesExactInput(frozenInput) != false)
         return result
     }
-
     @discardableResult
     func execute(
         input rawText: String,
         controller: UnifiedSearchController,
-        source: UnifiedSearchBuffer
+        source: UnifiedSearchBuffer, closeTarget: ManagedWindowTarget? = nil
     ) -> ActionExecutionStatus {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let isConfirmed = pendingConfirmationInput == trimmed && confirmationPrompt != nil
@@ -182,20 +186,8 @@ final class UnifiedSearchCLISession {
             allowedExternalPermission: .system,
             confirmed: isConfirmed
         )
-        return execute(text: trimmed, context: context, controller: controller, source: source)
+        return execute(text: trimmed, context: context, controller: controller, source: source, closeTarget: closeTarget)
     }
-
-    @discardableResult
-    func executeAction(
-        id: ActionID,
-        controller: UnifiedSearchController,
-        source: UnifiedSearchBuffer
-    ) -> ActionExecutionStatus {
-        StandardActionCatalog.bootstrapIfNeeded()
-        let cmdName = ActionRegistry.shared.action(for: id)?.commandNames.first ?? id.rawValue
-        return execute(input: "/\(cmdName)", controller: controller, source: source)
-    }
-
     private func applyResult(
         _ result: ActionExecutionStatus,
         rawInput: String,
@@ -474,8 +466,12 @@ struct UnifiedSearchCLIPanel: View {
             if !matched.isEmpty {
                 HStack(spacing: DaybookSpacing.xs) {
                     ForEach(Array(matched), id: \.id) { descriptor in
+                        let close = ActionRegistry.shared.action(for: descriptor.id) as? WindowCloseAction
+                        let target = close?.freezeCurrentTarget()
+                        let input = controller.buffer
                         Button {
-                            _ = session.executeAction(id: descriptor.id, controller: controller, source: controller.buffer)
+                            _ = session.executeAction(id: descriptor.id, controller: controller,
+                                source: close == nil ? controller.buffer : input, closeTarget: target)
                         } label: {
                             HStack(spacing: DaybookSpacing.xxs) {
                                 Image(systemName: descriptor.iconName)

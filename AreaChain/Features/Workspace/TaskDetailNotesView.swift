@@ -21,6 +21,7 @@ struct TaskDetailNotesView: View {
             notesEditorBox.zIndex(20)
             notesLinksView
         }
+        .windowCloseDraft { isFocused && !draft.utf8.elementsEqual(notes.utf8) }
         .onAppear {
             draft = drafts.notes[draftKey] ?? notes
         }
