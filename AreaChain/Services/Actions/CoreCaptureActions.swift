@@ -35,11 +35,13 @@ enum CoreCaptureOperation: String, CaseIterable {
         case .retry: "重试"
         }
     }
-    var registration: CommandRegistration {
+    func registration(allowsPlatform: Bool) -> CommandRegistration {
         var parameters: [CommandParameter] = []
         if [.display, .window].contains(self) { parameters = [.init(key: "target", type: .text, required: true, positional: true)] }
         if self == .region { parameters = [.init(key: "rect", type: .text, required: true, positional: true)] }
-        if [.display, .window, .region].contains(self) { parameters.append(.init(key: "source", type: .choice(["synthetic", "platform"]))) }
+        if [.display, .window, .region].contains(self) {
+            parameters.append(.init(key: "source", type: .choice(allowsPlatform ? ["synthetic", "platform"] : ["synthetic"])))
+        }
         if [.save, .discard].contains(self) { parameters = [.init(key: "capture", type: .text, positional: true)] }
         if self == .save { parameters += [.init(key: "name", type: .text), .init(key: "notes", type: .text)] }
         if [.resolve, .retry].contains(self) {
@@ -53,18 +55,28 @@ enum CoreCaptureOperation: String, CaseIterable {
 @MainActor final class CoreCaptureAction: BaseAction, CoreCommandAction {
     let operation: CoreCaptureOperation
     private weak var workspace: CoreWorkspaceSession?
-    var registration: CommandRegistration { operation.registration }
+    let registration: CommandRegistration
     init(_ operation: CoreCaptureOperation, workspace: CoreWorkspaceSession) {
         self.operation = operation; self.workspace = workspace
+        let contract = operation.registration(allowsPlatform: workspace.capture?.hasPlatformDirectory == true)
+        registration = contract
         super.init(id: .init(operation.rawValue), titleKey: "capture.action." + operation.command,
             englishTitle: operation.command, chineseTitle: operation.chinese,
-            commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
+            commandNames: contract.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
+    }
+    private var activeWorkspace: CoreWorkspaceSession? {
+        guard let workspace, let capture = workspace.capture, !capture.isRetired,
+              workspace.registry.action(for: id) === self else { return nil }
+        return workspace
     }
     func invoke(_ input: CoreCaptureActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let capture = workspace.capture else { return .init(success: false, messageKey: "capture.unavailable") }
+        guard let workspace = activeWorkspace, let capture = workspace.capture else { return .init(success: false, messageKey: "capture.unavailable") }
         do {
             switch operation {
             case .display, .window, .region:
+                guard input.origin == .platform ? capture.hasPlatformDirectory : capture.hasSyntheticSource else {
+                    throw CoreCaptureError.unavailable
+                }
                 let selected = try input.regionText.map { try Self.region($0, origin: input.origin, capture: capture) } ?? input.target
                 guard let target = selected, target.mode.rawValue == operation.command else { throw CoreCaptureError.invalidTarget }
                 try capture.capture(.init(target: target, origin: input.origin, directoryGeneration: input.directoryGeneration),
@@ -100,7 +112,9 @@ enum CoreCaptureOperation: String, CaseIterable {
         catch { return .init(success: false, messageKey: "capture.failed") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace, let capture = workspace.capture else { throw CoreCaptureError.unavailable }
+        guard let workspace = activeWorkspace, let capture = workspace.capture, step.registration == registration else {
+            throw CoreCaptureError.unavailable
+        }
         var fields: [String: String] = [:], input = CoreCaptureActionInput()
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreCaptureError.invalidTarget }
@@ -110,7 +124,10 @@ enum CoreCaptureOperation: String, CaseIterable {
             }
         }
         if let raw = fields["source"] {
-            guard let origin = CoreCaptureOrigin(rawValue: raw) else { throw CoreCaptureError.invalidTarget }; input.origin = origin
+            guard let origin = CoreCaptureOrigin(rawValue: raw), origin != .platform || capture.hasPlatformDirectory else {
+                throw CoreCaptureError.invalidTarget
+            }
+            input.origin = origin
         }
         if let id = fields["target"].flatMap(UInt32.init) {
             let matches = capture.targets(for: input.origin).filter { target in
@@ -143,7 +160,7 @@ enum CoreCaptureOperation: String, CaseIterable {
     }
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         guard case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else { throw CoreCaptureError.invalidTarget }
-        let bound = try CommandBinder.bind(syntax, registrations: CoreCaptureOperation.allCases.map(\.registration))
+        let bound = try CommandBinder.bind(syntax, registrations: [registration])
         guard bound.steps.count == 1, let step = bound.steps.first, step.registration.contract.id == operation.rawValue else {
             throw CoreCaptureError.invalidTarget
         }
@@ -155,6 +172,15 @@ enum CoreCaptureOperation: String, CaseIterable {
 
 extension StandardActionCatalog {
     static func coreCaptureActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreCaptureOperation.allCases.map { CoreCaptureAction($0, workspace: workspace) }
+        guard let capture = workspace.capture else { return [] }
+        return CoreCaptureOperation.allCases.filter { operation in
+            switch operation {
+            case .display, .window, .region: capture.hasSyntheticSource || capture.hasPlatformDirectory
+            case .ownWindow: capture.hasOwnWindowSource
+            case .platformSources: capture.hasPlatformDirectory
+            case .save, .discard, .cancel: capture.canSample
+            case .list, .more, .resolve, .retry: true
+            }
+        }.map { CoreCaptureAction($0, workspace: workspace) }
     }
 }

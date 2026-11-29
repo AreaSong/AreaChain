@@ -4,7 +4,7 @@ import Observation
 
 /// 这里只持有运行时捕获成果；重启恢复必须消费共享包journal，不能从这个内存字典推导。
 @MainActor @Observable final class CoreCaptureSession {
-    private let provider: any CoreCaptureProvider
+    private let provider: (any CoreCaptureProvider)?
     private let limits: CoreCaptureLimits
     private(set) var captures: [UUID: CoreCapturedBatch] = [:]
     private(set) var published: [UUID: [ObjectRef]] = [:]
@@ -15,16 +15,26 @@ import Observation
     @ObservationIgnored private var cancellation: CoreCaptureCancellation?
     @ObservationIgnored private var submissions: [UUID: CoreCapturePublication] = [:]
     private var generation = UUID()
+    private var isRetired = false
+    var hasSource: Bool { !isRetired && provider != nil }
     var current: CoreCapturedBatch? { active.flatMap { captures[$0] } }
-    init(provider: any CoreCaptureProvider, limits: CoreCaptureLimits) { self.provider = provider; self.limits = limits }
+    init(provider: (any CoreCaptureProvider)?, limits: CoreCaptureLimits) { self.provider = provider; self.limits = limits }
+
+    func retire() {
+        isRetired = true
+        generation = UUID()
+        cancellation?.cancel()
+        captures = [:]; published = [:]; submissions = [:]; active = nil; state = .idle
+    }
 
     func capture(target: CoreCaptureTarget, policy: CoreCapturePolicy, provider: (any CoreCaptureProvider)? = nil,
                  origin: CoreCaptureOrigin = .synthetic) throws {
+        guard !isRetired, let provider = provider ?? self.provider else { throw CoreCaptureError.unavailable }
         guard work == nil else { throw CoreCaptureError.busy }
         let request = CoreCaptureRequest(id: UUID(), target: target, policy: policy, origin: origin)
         let token = CoreCaptureCancellation(), job = UUID()
         generation = job; cancellation = token; active = request.id; diagnostic = nil; state = .capturing
-        let provider = provider ?? self.provider, limits = self.limits
+        let limits = self.limits
         work = Task { [weak self] in
             guard let self else { return }
             defer { self.work = nil; self.cancellation = nil }
@@ -43,12 +53,12 @@ import Observation
         }
     }
     func cancel() {
-        guard state == .capturing else { return }
+        guard !isRetired, state == .capturing else { return }
         generation = UUID(); cancellation?.cancel(); state = .cancelled
     }
 
     func discard(_ id: UUID) throws {
-        guard work == nil, submissions[id] == nil else { throw CoreCaptureError.busy }
+        guard !isRetired, work == nil, submissions[id] == nil else { throw CoreCaptureError.busy }
         captures.removeValue(forKey: id)
         if active == id { active = nil; state = .idle }
     }
@@ -57,14 +67,16 @@ import Observation
     func installPublication(for capture: UUID, operations: [CoreResourceSaveOperation],
                             submit: @escaping @MainActor () async throws -> [ObjectRef],
                             resolveAndRetry: @escaping @MainActor () async throws -> [ObjectRef]) throws {
-        guard work == nil, let batch = captures[capture], submissions[capture] == nil,
+        guard !isRetired, work == nil, let batch = captures[capture], submissions[capture] == nil,
               operations.count == batch.frames.count, Set(operations.map(\.object)).count == operations.count else {
             throw CoreCaptureError.unpreparedPublication
         }
         submissions[capture] = .init(operations: operations, submit: submit, retry: resolveAndRetry)
     }
     func publish(_ capture: UUID, retry: Bool = false) throws {
-        guard work == nil, var value = submissions[capture], captures[capture] != nil else { throw CoreCaptureError.unpreparedPublication }
+        guard !isRetired, work == nil, var value = submissions[capture], captures[capture] != nil else {
+            throw CoreCaptureError.unpreparedPublication
+        }
         if !retry && value.started { throw CoreCaptureError.uncertainPublication }
         value.started = true; submissions[capture] = value; state = .publishing
         let action = retry ? value.retry : value.submit
@@ -72,9 +84,10 @@ import Observation
             guard let self else { return }; defer { self.work = nil }
             do {
                 let objects = try await action()
+                guard !self.isRetired else { return }
                 guard objects == value.operations.map(\.object) else { throw CoreCaptureError.invalidResult }
                 self.published[capture] = objects; self.state = .published
-            } catch { self.state = .publicationUnknown }
+            } catch { if !self.isRetired { self.state = .publicationUnknown } }
         }
     }
     private static func failure(_ error: any Error) -> CoreCaptureError {

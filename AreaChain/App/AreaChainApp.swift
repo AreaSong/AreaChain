@@ -49,12 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
         clipboardSource: OrdinaryClipboardSource? = nil, clipboardFilesSource: OrdinaryClipboardFilesSource? = nil,
         ocrOutput: CoreResourceDeliveryPasteboard? = nil,
-        deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil
+        deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
+        captureSource: OrdinarySyntheticCaptureSource? = nil
     ) throws -> OrdinaryLibraryWorkspaceHost {
         guard AppStartup.requireAllowed() == .testing, ordinaryWorkspace == nil else { throw AppLaunchPolicy.Rejection.testRuntime }
         let candidate = try OrdinaryLibraryWorkspaceHost(slot: slot, preferences: preferences, registry: registry,
             clipboardSource: clipboardSource, clipboardFilesSource: clipboardFilesSource, ocrOutput: ocrOutput,
-            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource)
+            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource, captureSource: captureSource)
         ordinaryWorkspace = candidate
         return candidate
     }

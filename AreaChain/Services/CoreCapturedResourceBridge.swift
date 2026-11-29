@@ -6,19 +6,30 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+enum CoreCaptureWriteStage: Equatable { case preparation(CommitRequestRef), publication(CommitRequestRef) }
+
 /// App仅缓存首次准备输入；真正耐久状态直接读写CapturedImportPort，不另存App journal。
 @MainActor final class CoreCapturedResourceBridge {
     private var port: any CapturedImportPort
     let library: LibraryID
+    private let observeWrite: ((CoreCaptureWriteStage) throws -> Void)?
+    private var isRetired = false
     private var drafts: [UUID: [(input: CapturedImportInput, image: CGImage)]] = [:]
     private var protected: Set<CommitRequestRef> = []
     private var encoded: [CommitRequestRef: CaptureEncodedBytes] = [:]
     private(set) var snapshots: [CommitRequestRef: CapturedImportSnapshot] = [:]
-    init(port: any CapturedImportPort, library: LibraryID) { self.port = port; self.library = library }
+    init(port: any CapturedImportPort, library: LibraryID, observeWrite: ((CoreCaptureWriteStage) throws -> Void)? = nil) {
+        self.port = port; self.library = library; self.observeWrite = observeWrite
+    }
 
-    func replacePort(_ port: any CapturedImportPort) { self.port = port }
+    func retire() {
+        isRetired = true
+        drafts = [:]; protected = []; encoded = [:]; snapshots = [:]
+    }
+    func replacePort(_ port: any CapturedImportPort) { if !isRetired { self.port = port } }
 
     func prepare(_ batch: CoreCapturedBatch, name: String, notes: String = "") async throws -> [CapturedImportSnapshot] {
+        try requireActive()
         if drafts[batch.request.id] == nil {
             let now = try Instant(Date())
             drafts[batch.request.id] = try batch.frames.enumerated().map { index, frame in
@@ -35,21 +46,28 @@ import UniformTypeIdentifiers
         var results: [CapturedImportSnapshot] = []
         for value in values {
             let port = self.port, input = value.input
-            if let old = try await Self.io({ try port.readCapturedImport(input.reference) }) {
+            let existing = try await Self.io { try port.readCapturedImport(input.reference) }
+            try requireActive()
+            if let old = existing {
                 protected.insert(input.reference)
                 try Self.validate(old, input: input); snapshots[input.reference] = old; results.append(old); continue
             }
             if encoded[input.reference] == nil {
                 let image = value.image
                 let bytes = try await Self.io { try Self.png(image) }
+                try requireActive()
                 encoded[input.reference] = CaptureEncodedBytes(bytes)
             }
             guard let bytes = encoded[input.reference] else { throw CoreCaptureError.invalidResult }
             protected.insert(input.reference)
             let result = try await Self.io { try port.prepareCapturedImport(input, bytes: bytes) }
+            try requireActive()
             switch result {
             case .prepared(let snapshot):
-                try Self.validate(snapshot, input: input); snapshots[input.reference] = snapshot; results.append(snapshot)
+                try Self.validate(snapshot, input: input)
+                try observeWrite?(.preparation(input.reference))
+                try requireActive()
+                snapshots[input.reference] = snapshot; results.append(snapshot)
                 encoded.removeValue(forKey: input.reference)
             case .indeterminate(let reference):
                 guard reference == input.reference else { throw CoreCaptureError.invalidResult }; throw CoreCaptureError.uncertainPublication
@@ -71,12 +89,15 @@ import UniformTypeIdentifiers
         return found.count == values.count ? found : nil
     }
     func discard(_ batch: UUID) throws {
+        try requireActive()
         guard !hasProtectedPreparation(batch) else { throw CoreCaptureError.uncertainPublication }
         for value in drafts.removeValue(forKey: batch) ?? [] { encoded.removeValue(forKey: value.input.reference) }
     }
     func page(after: CommitRequestRef? = nil) async throws -> CapturedImportPage {
+        try requireActive()
         let port = self.port
         let page = try await Self.io { try port.listCapturedImports(limit: 200, after: after) }
+        try requireActive()
         for item in page.items {
             guard item.reference.library == library else { throw CoreCaptureError.invalidResult }
             snapshots[item.reference] = item
@@ -93,12 +114,22 @@ import UniformTypeIdentifiers
         return results
     }
     func publish(_ reference: CommitRequestRef, retry: Bool = true) async throws -> ResourceSnapshot? {
+        try requireActive()
         guard reference.library == library else { throw CoreCaptureError.invalidResult }
         let port = self.port
         guard let journal = try await Self.io({ try port.readCapturedImport(reference) }) else { throw CoreCaptureError.unpreparedPublication }
+        try requireActive()
         let result: CommitOutcome<ResourceSnapshot>?
-        if let found = try await Self.io({ try port.resolveCapturedImport(reference) }) { result = found }
-        else if retry { result = try await Self.io { try port.publishCapturedImport(reference) } }
+        let existing = try await Self.io { try port.resolveCapturedImport(reference) }
+        try requireActive()
+        if let existing { result = existing }
+        else if retry {
+            let published = try await Self.io { try port.publishCapturedImport(reference) }
+            try requireActive()
+            if case .committed = published { try observeWrite?(.publication(reference)) }
+            try requireActive()
+            result = published
+        }
         else { result = nil }
         guard let result else { return nil }
         let saved: ResourceSnapshot
@@ -114,6 +145,10 @@ import UniformTypeIdentifiers
         guard case .create(let prepared) = journal.request.mutation, saved == prepared else { throw CoreCaptureError.invalidResult }
         snapshots[reference] = try .init(request: journal.request, publication: result)
         return saved
+    }
+
+    private func requireActive() throws {
+        guard !isRetired else { throw CoreCaptureError.unavailable }
     }
 
     nonisolated private static func provenance(_ frame: CoreCapturePixels, mode: CoreCaptureMode) throws -> CaptureProvenance {

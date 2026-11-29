@@ -14,20 +14,9 @@ struct CoreCapturePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.md) {
             DaybookSectionHeader(title: "capture.title", icon: "camera")
-            Text(capture.hasOwnWindowSource ? "capture.scope.own-window" : "capture.synthetic")
-                .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack { targetButtons }
-                VStack(alignment: .leading, spacing: DaybookSpacing.sm) { targetButtons }
-            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            if capture.canSample { samplingControls }
             if capture.hasPlatformDirectory { platformSources }
-            DaybookInputShell(kind: .composer, focused: nameFocused, leading: { EmptyView() }, field: {
-                DaybookTextField(text: $capture.name, placeholder: L10n.string("resources.name", locale: locale),
-                    focus: $nameFocused, autocomplete: autocomplete,
-                    availableTags: [], onSubmit: { workspace.invokeCapture(.save) },
-                    onCommandReturn: { workspace.invokeCapture(.save) }, allowsShiftNewline: false)
-                    .accessibilityLabel(Text("resources.name")).accessibilityIdentifier("capture.name")
-            }, trailing: { EmptyView() })
+            if capture.canSample { nameField }
             Text(LocalizedStringKey(capture.messageKey)).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 .accessibilityIdentifier("capture.feedback")
             ForEach(capture.session.captures.values.filter { capture.session.published[$0.request.id] == nil }
@@ -47,6 +36,23 @@ struct CoreCapturePanel: View {
         }.padding(DaybookSpacing.sm).frame(maxWidth: .infinity, alignment: .leading).daybookSurface(.card)
             .accessibilityElement(children: .contain).accessibilityIdentifier("capture.panel")
             .task { workspace.invokeCapture(.list) }
+    }
+    @ViewBuilder private var samplingControls: some View {
+        Text(capture.hasOwnWindowSource ? "capture.scope.own-window" : "capture.synthetic")
+            .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack { targetButtons }
+            VStack(alignment: .leading, spacing: DaybookSpacing.sm) { targetButtons }
+        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+    }
+    private var nameField: some View {
+        DaybookInputShell(kind: .composer, focused: nameFocused, leading: { EmptyView() }, field: {
+            DaybookTextField(text: $capture.name, placeholder: L10n.string("resources.name", locale: locale),
+                focus: $nameFocused, autocomplete: autocomplete,
+                availableTags: [], onSubmit: { workspace.invokeCapture(.save) },
+                onCommandReturn: { workspace.invokeCapture(.save) }, allowsShiftNewline: false)
+                .accessibilityLabel(Text("resources.name")).accessibilityIdentifier("capture.name")
+        }, trailing: { EmptyView() })
     }
     private var targetButtons: some View {
         Group {

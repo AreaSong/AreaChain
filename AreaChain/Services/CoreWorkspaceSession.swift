@@ -33,6 +33,7 @@ final class CoreWorkspaceSession {
     var businessHistory: CoreBusinessHistorySession?
     var imageNavigationWork: Task<Void, Never>?
     let capture: CoreCaptureWorkspace?
+    var platformCaptureControls: CoreCaptureWorkspace? { capture?.hasPlatformDirectory == true ? capture : nil }
     let resourceSourceReader: CoreResourceSourceReader?
     var resourcePreview: CoreResourcePresentation?
     var resourceWork: Task<Void, Never>?
@@ -395,7 +396,7 @@ final class CoreWorkspaceSession {
     }
 
     @discardableResult func invokeCapture(_ operation: CoreCaptureOperation, input: CoreCaptureActionInput = .init()) -> Bool {
-        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreCaptureAction else { return false }
+        guard capture?.isRetired == false, let action = registry.action(for: .init(operation.rawValue)) as? CoreCaptureAction else { return false }
         let result = action.invoke(input)
         tasks.reportFeedback(result.messageKey)
         return result.success

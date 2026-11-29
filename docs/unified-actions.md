@@ -230,6 +230,8 @@ Record恢复仍使用完整request/invocation，fresh列表默认未核对；打
 
 [CoreCaptureActions](../AreaChain/Services/Actions/CoreCaptureActions.swift) 向同一registry注册12项：`capture display/window/region/platform-sources/own-window/cancel/save/discard/list/more/resolve/retry`，并有中文路径。display/window只按已注入目录的确切ID；region严格四项有限`x,y,width,height`，不丢坏token猜新目标。own-window只在interactive显式提交时创建本次opaque自绘窗并进平台候选；初始化、list和普通合成按钮不调用SCK，新的系统三模式候选仅显式platform-sources加载目录、display/window/region带--source platform才走；省略仍synthetic，未知source拒绝。初始化零IO，普通testing硬拒真实backend，权限不足停不申请；当前没有真实目录/采样证据，不构成执行授权。
 
+普通合成工作台仅在装配自绘源时提供三种采样动作，无真实平台目录或自有窗口动作。显式平台或未知来源会拒绝。已有耐久捕获请求可在未装采样源时列出、核对及继续，且只用同库原请求。
+
 按钮冻结batch/取消identity、恢复完整Invocation+RequestRef及More代次；完整命令与同typed入口一致。capture只取得像素，save明确独立资源；已捕成果保存未知仅核对/重放原bytes/request，不重拍。discard仅对未受耐久或未知提交保护的捕获可用，未知/已耐久项不可弃；取消不删除已耐久journal，prepare/list/recover确认原项后可正常关闭。异步成功才ACK自己的输入代次，后输保留；固定预览、明确OCR和Task/Record引用复用原动作，不自动把识别文字执行成命令。仅普通合成QA，不接持久业务撤销或生产权限。
 
 ## 全软件标准 `BaseAction` 动作目录（7 大族）

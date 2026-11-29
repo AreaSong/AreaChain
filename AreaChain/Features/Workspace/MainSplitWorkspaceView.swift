@@ -82,7 +82,7 @@ struct MainSplitWorkspaceView: View {
         .environment(\.workspaceHostContext, hostContext)
         .environment(\.workspaceSearchRouter, searchRouter)
         .background(WorkspaceNavigationProbe(router: searchRouter, key: "host"))
-        .background(CoreCaptureControlWindowHost(capture: coreWorkspace?.capture))
+        .background(CoreCaptureControlWindowHost(capture: coreWorkspace?.platformCaptureControls))
         .background(WorkspaceBusinessHistoryKeys(workspace: coreWorkspace).id(coreWorkspace.map { ObjectIdentifier($0) }))
         .businessHistoryPresentation(coreWorkspace)
         .pipelineRunsPresentation(coreWorkspace)

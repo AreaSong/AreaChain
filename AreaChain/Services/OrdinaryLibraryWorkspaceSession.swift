@@ -61,6 +61,16 @@ import Observation
     func client() -> CoreBookmarkHTTP? { CoreBookmarkOfflineFixture.client() }
 }
 
+@MainActor struct OrdinarySyntheticCaptureSource {
+    var observeWrite: ((CoreCaptureWriteStage) throws -> Void)?
+
+    func connect(store: TemporaryTaskStore, library: LibraryID) -> CoreCaptureWorkspace {
+        let scene = CoreSyntheticCaptureScene()
+        return .init(session: .init(provider: scene.provider(), limits: scene.limits),
+            bridge: .init(port: store, library: library, observeWrite: observeWrite), targets: scene.targets, policy: .init())
+    }
+}
+
 /// 一个工作台根保留当前会话；生命周期动作从不走全局注册表或旧库。
 @MainActor @Observable final class OrdinaryLibraryWorkspaceSession {
     private struct OpenWorkspace {
@@ -71,6 +81,7 @@ import Observation
     let preferences: AppPreferences?
     private let appHistory: ActionHistoryStore
     private let bookmarkSource: OrdinaryBookmarkSource?
+    private let captureSource: OrdinarySyntheticCaptureSource?
     private let deliveryTargets: OrdinaryDeliveryTargets?
     private let ocrOutput: CoreResourceDeliveryPasteboard?
     private let clipboardSource: OrdinaryClipboardSource?
@@ -96,7 +107,7 @@ import Observation
          clipboardSource: OrdinaryClipboardSource? = nil, clipboardFilesSource: OrdinaryClipboardFilesSource? = nil,
          ocrOutput: CoreResourceDeliveryPasteboard? = nil,
          deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
-         preferences: AppPreferences? = nil,
+         preferences: AppPreferences? = nil, captureSource: OrdinarySyntheticCaptureSource? = nil,
          closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
         self.preferences = preferences
@@ -108,6 +119,7 @@ import Observation
         self.ocrOutput = ocrOutput
         self.deliveryTargets = deliveryTargets
         self.bookmarkSource = bookmarkSource
+        self.captureSource = captureSource
         closedNavigation.selectedTab = .allItems
         registerClosedActions()
     }
@@ -146,6 +158,7 @@ import Observation
             active.workspace.ocr?.retire()
             active.workspace.resourceDelivery?.retire()
             active.workspace.bookmarks?.archive?.retire()
+            active.workspace.capture?.retire()
             active.workspace.finishClosing()
             if let command { buffer.acknowledge(command) }
             closedBuffer = CoreCommandBuffer()
@@ -188,6 +201,7 @@ import Observation
                     let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
                     let files = try self.makeClipboardFiles(store: opened.store, library: opened.library, buffer: buffer)
                     let clipboard = try self.makeClipboard(store: opened.store, library: opened.library, buffer: buffer, hasFiles: files != nil)
+                    let capture = try self.makeCapture(store: opened.store, library: opened.library)
                     let images = CoreImageEditSession(resources: opened.store, library: opened.library, commandBuffer: buffer,
                         publications: .init(port: opened.store), draftPersistence: .init(port: opened.store))
                     let ocr = CoreOCRSession(port: opened.store, resources: opened.store, library: opened.library, commandBuffer: buffer,
@@ -196,7 +210,7 @@ import Observation
                         CoreResourceDeliverySession(resources: opened.store, library: opened.library, commandBuffer: buffer, effects: targets.effects())
                     }
                     let workspace = assembly.makeWorkspace(companions: .init(
-                        resources: resources, sourceReader: self.resourceSourceReader, ocr: ocr, imageEdits: images,
+                        resources: resources, sourceReader: self.resourceSourceReader, ocr: ocr, capture: capture, imageEdits: images,
                         delivery: delivery, clipboard: clipboard, bookmarkFetch: self.bookmarkSource?.client(),
                         bookmarkArchiveWrite: self.bookmarkSource?.observeArchiveWrite))
                     if let clipboard {
@@ -217,6 +231,16 @@ import Observation
                 _ = self.feedback(true, create ? "library.created" : "library.opened")
             } catch { _ = self.feedback(false, self.message(for: error)) }
         }
+    }
+
+    private func makeCapture(store: TemporaryTaskStore, library: LibraryID) throws -> CoreCaptureWorkspace? {
+        if let captureSource {
+            guard AppStartup.requireAllowed() == .testing else { throw AppLaunchPolicy.Rejection.testRuntime }
+            return captureSource.connect(store: store, library: library)
+        }
+        guard try !store.listCapturedImports(limit: 1, after: nil).items.isEmpty else { return nil }
+        return .init(session: .init(provider: nil, limits: CoreSyntheticCaptureScene.defaultLimits),
+            bridge: .init(port: store, library: library), targets: [], policy: .init())
     }
 
     func installPreferences(for target: ManagedWindowTarget) {

@@ -9,7 +9,8 @@ struct CoreSyntheticCaptureScene: Sendable {
         .init(id: 2, bounds: CGRect(x: 20, y: -100, width: 800, height: 450), pixelWidth: 1600, pixelHeight: 900, generation: UUID())
     ]
     let window = CoreCaptureWindow(id: 500, processID: 0, bounds: CGRect(x: -700, y: 0, width: 800, height: 450), generation: UUID())
-    let limits = CoreCaptureLimits(maximumPixels: 24_000_000, maximumDimension: 12000)
+    static let defaultLimits = CoreCaptureLimits(maximumPixels: 24_000_000, maximumDimension: 12000)
+    let limits = CoreSyntheticCaptureScene.defaultLimits
     var targets: [CoreCaptureTarget] {
         displays.map(CoreCaptureTarget.display) + [.window(window), .region(bounds: CGRect(x: -800, y: -100, width: 1620, height: 450), surfaces: displays)]
     }
