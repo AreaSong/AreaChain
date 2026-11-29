@@ -13,6 +13,7 @@ enum WindowGeometryFailure: String, Error {
     private let operation: Operation
     private let scope: ManagedWindowScope
     private let buffer: CoreCommandBuffer?
+    private weak var commandRegistry: ActionRegistry?
     private let visibleFrame: @MainActor () -> NSRect?
     private static let resizeAliases = ["win-size", "resize", "size", "窗口尺寸", "窗口大小", "window-size"]
     private static let centerAliases = ["win-center", "center", "窗口居中", "center-window"]
@@ -21,9 +22,10 @@ enum WindowGeometryFailure: String, Error {
         WindowGeometryAction(.center, scope: .registered(.shared)),
     ]
 
-    init(_ operation: Operation, scope: ManagedWindowScope, buffer: CoreCommandBuffer? = nil,
+    init(_ operation: Operation, scope: ManagedWindowScope, buffer: CoreCommandBuffer? = nil, commandRegistry: ActionRegistry? = nil,
          visibleFrame: @escaping @MainActor () -> NSRect? = { AppWindows.activeScreenVisibleFrame() }) {
         self.operation = operation; self.scope = scope; self.buffer = buffer; self.visibleFrame = visibleFrame
+        self.commandRegistry = commandRegistry
         let resize = operation == .resize
         let target = ActionParameterSpec(id: "target", englishName: "Window", chineseName: "目标窗口")
         let preset = ActionParameterSpec(id: "preset", englishName: "Preset or WxH", chineseName: "预设或宽高",
@@ -57,7 +59,10 @@ enum WindowGeometryFailure: String, Error {
             let all = arguments.hasFlag("all")
             guard queries.count <= 1, !all || queries.isEmpty else { throw ManagedWindowFailure.invalid }
             let target = try scope.resolve(queries.first, all: all, activeID: context.activeWindowID)
-            let result = try apply(target, preset: preset)
+            if buffer != nil, !isRegistered { throw ManagedWindowFailure.changed }
+            let screen = visibleFrame()
+            if buffer != nil, !isRegistered { throw ManagedWindowFailure.changed }
+            let result = try apply(target, preset: preset, screen: screen)
             let locale = AppPreferences.shared.resolvedLocale
             return .init(message: L10n.format(result.messageKey, locale: locale, arguments: result.messageArguments))
         } catch let failure as ManagedWindowFailure {
@@ -68,20 +73,23 @@ enum WindowGeometryFailure: String, Error {
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let buffer, step.registration.contract.id == id.rawValue else {
+        guard let buffer, step.registration == registration else {
             return .init(success: false, messageKey: ManagedWindowFailure.missing.messageKey)
         }
         let submission = buffer.capture(source)
-        guard buffer.matches(submission) else { return .init(success: false, messageKey: ManagedWindowFailure.changed.messageKey) }
+        guard isRegistered, buffer.matches(submission) else { return .init(success: false, messageKey: ManagedWindowFailure.changed.messageKey) }
         do {
             let selection = try ManagedWindowCommandTarget(step)
             let target = try scope.resolve(selection.query, all: selection.all)
+            _ = try target.resolve()
             let preset = step.parameters["preset"]?.first.flatMap { value -> String? in
                 if case .text(let text) = value { return text }
                 return nil
             }
-            let result = try apply(target, preset: preset)
-            buffer.acknowledge(submission)
+            let screen = visibleFrame()
+            guard isRegistered, buffer.matches(submission) else { throw ManagedWindowFailure.changed }
+            let result = try apply(target, preset: preset, screen: screen)
+            if isRegistered { buffer.acknowledge(submission) }
             return result
         } catch let failure as ManagedWindowFailure {
             return .init(success: false, messageKey: failure.messageKey)
@@ -90,8 +98,16 @@ enum WindowGeometryFailure: String, Error {
         }
     }
 
-    func apply(_ target: ManagedWindowTarget, preset: String? = nil) throws -> CoreCommandResult {
-        let screen = visibleFrame()
+    private var isRegistered: Bool { commandRegistry?.action(for: id) === self }
+
+    static func install(in registry: ActionRegistry, scope: ManagedWindowScope, buffer: CoreCommandBuffer,
+                        visibleFrame: @escaping @MainActor () -> NSRect?) {
+        registry.register([.resize, .center].map {
+            WindowGeometryAction($0, scope: scope, buffer: buffer, commandRegistry: registry, visibleFrame: visibleFrame)
+        })
+    }
+
+    private func apply(_ target: ManagedWindowTarget, preset: String?, screen: NSRect?) throws -> CoreCommandResult {
         let (owner, window) = try target.resolve()
         guard scope.permits(target, owner: owner) else { throw ManagedWindowFailure.missing }
         switch operation {
@@ -106,7 +122,8 @@ enum WindowGeometryFailure: String, Error {
                 Self.dimensionText(actual.width), Self.dimensionText(actual.height)
             ])
         case .center:
-            guard let screen, !screen.isEmpty, screen.midX.isFinite, screen.midY.isFinite else {
+            guard let screen, !screen.isEmpty, screen.size.width.isFinite, screen.size.height.isFinite,
+                  screen.midX.isFinite, screen.midY.isFinite else {
                 throw WindowGeometryFailure.noScreen
             }
             let centered = AppWindows.centerWindow(window, in: screen)
@@ -158,7 +175,6 @@ extension CoreWorkspaceSession {
     func installWindowGeometry(registry: WindowRegistry, windows: [BaseWindow], current: BaseWindow? = nil,
                                visibleFrame: @escaping @MainActor () -> NSRect? = { AppWindows.activeScreenVisibleFrame() }) {
         let scope = ManagedWindowScope.capture(registry: registry, windows: windows, current: current)
-        self.registry.register([WindowGeometryAction(.resize, scope: scope, buffer: tasks.commandBuffer, visibleFrame: visibleFrame),
-                                WindowGeometryAction(.center, scope: scope, buffer: tasks.commandBuffer, visibleFrame: visibleFrame)])
+        WindowGeometryAction.install(in: self.registry, scope: scope, buffer: tasks.commandBuffer, visibleFrame: visibleFrame)
     }
 }

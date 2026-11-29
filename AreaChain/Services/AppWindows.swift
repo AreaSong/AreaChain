@@ -211,7 +211,7 @@ final class PanelWindowController: BaseWindow {
         guard ordinaryCloseSession === session else { return }
         if isOpen { mountLifetime.advance() }
         managedCloseWorkspace = session.workspace
-        installManagedCloseForCurrentMount()
+        installActionsForCurrentMount()
     }
 
     func installManagedCloseWorkspace(_ workspace: CoreWorkspaceSession) {
@@ -219,7 +219,7 @@ final class PanelWindowController: BaseWindow {
             managedCloseWorkspace = workspace
             if isOpen { mountLifetime.advance() }
         }
-        installManagedCloseForCurrentMount()
+        installActionsForCurrentMount()
     }
 
     override func hasUnsavedChangesForWindowClose(excluding submission: WindowCloseSubmission?) -> Bool {
@@ -228,14 +228,18 @@ final class PanelWindowController: BaseWindow {
         return windowDrafts.hasUnsavedWork(excluding: submission)
     }
 
-    private func installManagedCloseForCurrentMount() {
+    private func installActionsForCurrentMount() {
         guard isOpen else { return }
-        if let managedCloseWorkspace {
-            managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
-        } else if let ordinaryCloseSession {
+        if let ordinaryCloseSession {
             let scope = ManagedWindowScope.capture(registry: registry, windows: [self], current: self)
             let actions = ordinaryCloseSession.registry
-            actions.register(WindowCloseAction(scope: scope, buffer: ordinaryCloseSession.commandBuffer, commandRegistry: actions))
+            let buffer = ordinaryCloseSession.commandBuffer
+            actions.register(WindowCloseAction(scope: scope, buffer: buffer, commandRegistry: actions))
+            WindowGeometryAction.install(in: actions, scope: scope, buffer: buffer) { [weak self] in
+                self?.hostedWindow?.screen?.visibleFrame
+            }
+        } else if let managedCloseWorkspace {
+            managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
         }
     }
 
@@ -282,7 +286,7 @@ final class PanelWindowController: BaseWindow {
         guard let window = hostedWindow else { return }
         attachHostedWindow(window)
         registry.markActivated(self)
-        installManagedCloseForCurrentMount()
+        installActionsForCurrentMount()
         let targetSize = NSSize(
             width: max(window.frame.width, size.width),
             height: max(window.frame.height, size.height)

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationCore
 import Testing
 @testable import AreaChain
 
@@ -162,6 +163,35 @@ import Testing
         #expect(contentSize(window) == NSSize(width: 830, height: 620) && fixture.controller.buffer.text == "later daily input")
         #expect(!bridge.execute(text: initial.text, context: context, controller: fixture.controller, source: initial).isSuccess)
         #expect(contentSize(window) == NSSize(width: 830, height: 620))
+    }
+
+    @Test func coreGeometryRejectsChangedDeclarationAndRegistryOnTheSameMount() throws {
+        let fixture = try CoreSearchFixture(), windows = WindowRegistry(activationPolicyHandler: { _ in })
+        defer { fixture.close(); windows.reset() }
+        let owner = GeometryTestWindow("window.geometry-replaced", registry: windows)
+        let window = owner.attach(), initialFrame = window.frame, mount = owner.mountLifetime.generation
+        let command = "/window resize 880x600", workspace = fixture.workspace
+        var screenReads = 0
+        fixture.workspace.installWindowGeometry(registry: windows, windows: [owner], current: owner, visibleFrame: {
+            screenReads += 1
+            workspace.installWindowGeometry(registry: windows, windows: [owner], current: owner, visibleFrame: { nil })
+            return nil
+        })
+        let action = try #require(workspace.registry.action(for: "win.resize") as? WindowGeometryAction)
+        let registration = action.registration
+        let wrong = CommandRegistration(contract: .init(id: registration.contract.id, version: registration.contract.version + 1),
+            syntax: registration.syntax)
+        guard case .command(let parsed) = try CommandParser.parse(command) else { throw ManagedWindowFailure.invalid }
+        let incorrect = try #require(CommandBinder.bind(parsed, registrations: [wrong]).steps.first)
+        let exact = try #require(CommandBinder.bind(parsed, registrations: [registration]).steps.first)
+        workspace.tasks.commandDraft = command
+        #expect(!(try action.performCommand(incorrect, source: command)).success)
+        #expect(window.frame == initialFrame && screenReads == 0 && workspace.tasks.commandDraft == command)
+        #expect(!(try action.performCommand(exact, source: command)).success)
+        #expect(window.frame == initialFrame && screenReads == 1 && workspace.tasks.commandDraft == command)
+        #expect(!(try action.performCommand(exact, source: command)).success)
+        #expect(screenReads == 1 && owner.mountLifetime.generation == mount)
+        #expect(fixture.command(command) && contentSize(window) == NSSize(width: 880, height: 600))
     }
 
     private func makeActions(_ registry: WindowRegistry,

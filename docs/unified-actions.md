@@ -262,7 +262,7 @@ Core 宿主安装能力后可用 `/window pin --target window.clipboard` 和 `/�
 
 日用可输入 `/win-size 1120x740 --target window.workspace`、`手记窗口标题 > resize compact` 或 `/win-center --target window.workspace`。可以用原 `compact`、`standard`、`expanded`、`wide`、`tall` 及对应中文预设；省略尺寸用 `standard`。自定义宽高用逻辑点，起点为 240 × 180。输入保护上限每轴取当前可用屏幕和原预设中较大的尺寸，超限报告失败。窗口另有最小尺寸时，回显 AppKit 调整后的实际内容尺寸。
 
-Core 宿主明确登记窗口后，可用 `/window resize compact --target @current`、`/窗口 居中 @current`。目标和尺寸分开解析，目标必须唯一、已打开且属于当前装配。未登记能力的工作台不接几何命令。居中按当前屏幕可用区域移动，保持窗口尺寸，缺屏时保留原窗口与命令输入。
+Core 宿主明确登记窗口后，可用 `/window resize compact --target @current`、`/窗口 居中 @current`。目标和尺寸分开解析，目标必须唯一、已打开且属于当前装配。未登记能力的工作台不接几何命令。居中按当前屏幕可用区域移动，保持窗口尺寸，缺屏时保留原窗口与命令输入。 普通候选在空槽与已开库使用同一工作台窗口，目标限定为当前挂载，屏幕取该窗口自身所在屏幕。重新挂载或切换资料库后，旧动作不能调节现窗口。空槽与开库均回显 AppKit 的实际内容区。
 
 日用置顶和几何命令的 `--target` 必须有值，且同一命令只可写一次。已明确输入的标题或序号保留原匹配规则。
 

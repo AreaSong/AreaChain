@@ -12,9 +12,10 @@ struct OrdinaryLibraryWorkspaceRoot: View {
 
 struct OrdinaryLibraryClosedPage: View {
     @Bindable var session: OrdinaryLibraryWorkspaceSession
+    @Environment(\.locale) private var locale
 
     var body: some View {
-        Text(LocalizedStringKey(session.messageKey))
+        Text(verbatim: session.feedbackText(locale: locale))
             .font(DaybookType.body)
             .foregroundStyle(DaybookPalette.text.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

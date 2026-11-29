@@ -84,6 +84,7 @@ import Observation
     }
     private(set) var work: Task<Void, Never>?
     private(set) var messageKey = "library.choose"
+    private(set) var messageArguments: [String] = []
     var workspace: CoreWorkspaceSession? { active?.workspace }
     var commandBuffer: CoreCommandBuffer { workspace?.tasks.commandBuffer ?? closedBuffer }
     var navigation: WorkspaceNavigation { workspace?.navigation ?? closedNavigation }
@@ -110,7 +111,7 @@ import Observation
             switch try CommandParser.parse(commandBuffer.text) {
             case .command(let pipeline):
                 let result = try registry.performCoreCommand(pipeline, source: commandBuffer.text)
-                return feedback(result.success, result.messageKey).success
+                return feedback(result.success, result.messageKey, arguments: result.messageArguments).success
             case .help, .search: return feedback(false, "library.choose").success
             }
         } catch { return feedback(false, "core.tasks.invalid").success }
@@ -247,8 +248,14 @@ import Observation
         }
     }
 
-    private func feedback(_ success: Bool, _ key: String) -> CoreCommandResult {
+    func feedbackText(locale: Locale) -> String {
+        if messageArguments.isEmpty { return L10n.string(String.LocalizationValue(messageKey), locale: locale) }
+        return L10n.format(messageKey, locale: locale, arguments: messageArguments)
+    }
+
+    private func feedback(_ success: Bool, _ key: String, arguments: [String] = []) -> CoreCommandResult {
         messageKey = key
-        return .init(success: success, messageKey: key)
+        messageArguments = arguments
+        return .init(success: success, messageKey: key, messageArguments: arguments)
     }
 }
