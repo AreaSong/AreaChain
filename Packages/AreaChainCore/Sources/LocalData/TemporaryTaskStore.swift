@@ -4,7 +4,6 @@ import Domain
 import Foundation
 import GRDB
 import TaskStoreCoding
-
 private struct ValidatedRejection: Error { let reason: TaskPersistenceError }
 /// 公共临时初始化保留原位置准入，普通本地库通过独立装配复用同一存储。
 public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistencePort, Sendable {
@@ -31,6 +30,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     let scope: LibraryScope
     let listReadConnection = UUID()
     var pipelineStore: PipelineRunStore { .init(store: self, queue: ownedQueue, audit: audit) }
+    var taskCaptureStore: TaskCaptureStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var tagStore: TagStore { .init(store: self, queue: ownedQueue, audit: audit) }
     convenience init(temporaryRoot: URL, filename: String = "tasks.sqlite", scope: LibraryScope,
                      busyTimeout: TimeInterval = 0.2, journal: JournalMode = .wal, auditTrace: SQLAuditTrace?) throws {

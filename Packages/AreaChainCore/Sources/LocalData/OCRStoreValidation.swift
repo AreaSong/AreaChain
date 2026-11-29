@@ -32,11 +32,33 @@ enum OCRStoreValidation {
               try snapshot(current, scope: scope).definition == definition else { throw TaskPersistenceError.corruptRecord }
         try validateSources(definition, in: db, scope: scope)
     }
+    static func allowsCapture(
+        _ references: Set<CommitRequestRef>, creating objects: Set<ObjectRef>, in db: Database, scope: LibraryScope
+    ) throws -> Bool {
+        let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM ocr_jobs")
+        while let row = try cursor.next() {
+            for binding in try snapshot(row, scope: scope).bindings {
+                let target = binding.request
+                if references.contains(target.reference) { return false }
+                switch target {
+                case .task(let request):
+                    if case .create = request.mutation, objects.contains(request.mutation.target.task) { return false }
+                case .record(let request):
+                    if case .create(let record) = request.mutation, objects.contains(record.metadata.reference.object) { return false }
+                }
+            }
+        }
+        return true
+    }
+
     static func validate(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM ocr_jobs")
         while let row = try cursor.next() {
             try cancellation?.check()
             let value = try snapshot(row, scope: scope)
+            for binding in value.bindings {
+                guard try TaskCaptureRows.kind(binding.request.reference, in: db) == nil else { throw TaskPersistenceError.corruptRecord }
+            }
             try validateSources(value.definition, in: db, scope: scope)
             let reference = try CommitRequestRef(library: scope.library, invocation: .init(validating: row["request_invocation"]),
                 request: .init(validating: row["request_id"]))

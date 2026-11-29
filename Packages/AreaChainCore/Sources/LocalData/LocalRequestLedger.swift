@@ -5,7 +5,10 @@ import GRDB
 import TaskStoreCoding
 import Foundation
 
-enum LocalRequestKind: String { case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag }
+enum LocalRequestKind: String {
+    case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag
+    case taskCapture, captureChild
+}
 
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
@@ -17,12 +20,17 @@ enum LocalRequestLedger {
                 object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
     }
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
+        if let kind = try TaskCaptureRows.kind(reference, in: db) { return kind }
         if try PipelineRunRecord.isReserved(reference, in: db) { return .pipelineTask }
         if let recorded = try recordedKind(reference, in: db) { return recorded }
         if let pending = try preparedKind(reference, in: db) { return pending }
         if try BookmarkOfflineRows.jobReserved(reference, in: db) { return .bookmarkOffline }
         if try BookmarkOfflineRows.assetReserved(reference, in: db) { return .resource }
         return nil
+    }
+    static func reservedBeforeCapture(_ reference: CommitRequestRef, in db: Database) throws -> Bool {
+        try PipelineRunRecord.isReserved(reference, in: db) || hasPreparedOrigin(reference, in: db) ||
+            BookmarkOfflineRows.jobReserved(reference, in: db) || BookmarkOfflineRows.assetReserved(reference, in: db)
     }
     static func hasPreparedOrigin(_ reference: CommitRequestRef, in db: Database) throws -> Bool {
         try preparedKind(reference, in: db) != nil

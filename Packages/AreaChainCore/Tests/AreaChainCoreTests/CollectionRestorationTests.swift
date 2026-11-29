@@ -163,9 +163,10 @@ final class CollectionRestorationTests: XCTestCase {
                 !$0.contains("CREATE TABLE bookmarks") && !$0.contains("CREATE TABLE bookmark_offline_") &&
                     !$0.contains("CREATE TABLE collection_parent_") && !$0.contains("CREATE TABLE business_effects") &&
                     !$0.contains("CREATE TABLE issued_content_revisions") && !$0.contains("CREATE TABLE pipeline_run") &&
-                    !$0.contains("CREATE TABLE tag")
+                    !$0.contains("CREATE TABLE tag") && !$0.contains("CREATE TABLE task_capture")
             }.map {
-                $0.replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
+                $0.replacingOccurrences(of: " capture_parent TEXT,", with: "")
+                    .replacingOccurrences(of: ", 'bookmark'", with: "").replacingOccurrences(of: ",'bookmark'", with: "")
                     .replacingOccurrences(of: ", 'collectionParent'", with: "").replacingOccurrences(of: ", 'tag'", with: "")
                     .replacingOccurrences(of: ",'collectionParent','tag'", with: "")
             }

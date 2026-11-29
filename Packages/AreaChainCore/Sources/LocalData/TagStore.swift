@@ -19,12 +19,16 @@ struct TagStore: Sendable {
             case .name(let name), .recycledName(let name):
                 let recycled: Bool
                 if case .recycledName = target { recycled = true } else { recycled = false }
-                let rows = try Row.fetchAll(db, sql: "SELECT * FROM tags WHERE library=? AND name_key=? AND recycled=? LIMIT 2",
-                    arguments: [library, LibraryTag.key(for: name), recycled])
-                guard rows.count <= 1 else { throw TaskTargetLookupError.ambiguousName }
-                return try rows.first.map { try TagRows.tag($0, scope: scope) }
+                return try findName(name, recycled: recycled, in: db)
             }
         }
+    }
+
+    func findName(_ name: String, recycled: Bool = false, in db: Database) throws -> LibraryTag? {
+        let rows = try Row.fetchAll(db, sql: "SELECT * FROM tags WHERE library=? AND name_key=? AND recycled=? LIMIT 2",
+            arguments: [library, LibraryTag.key(for: name), recycled])
+        guard rows.count <= 1 else { throw TaskTargetLookupError.ambiguousName }
+        return try rows.first.map { try TagRows.tag($0, scope: scope) }
     }
 
     private func tag(_ ref: ObjectRef, in db: Database) throws -> LibraryTag? {
@@ -171,7 +175,7 @@ struct TagStore: Sendable {
         }
     }
 
-    private func apply(_ request: LocalTagRequest, in db: Database) throws -> CommitOutcome<TagStoredValue> {
+    func apply(_ request: LocalTagRequest, in db: Database) throws -> CommitOutcome<TagStoredValue> {
         let ref = request.reference
         if let kind = try LocalRequestLedger.kind(ref, in: db), kind != .tag { return .rejected(.requestIdentityMismatch) }
         let encoded = try TagCoding.encode(request)

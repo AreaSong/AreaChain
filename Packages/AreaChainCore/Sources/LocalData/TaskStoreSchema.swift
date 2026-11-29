@@ -6,12 +6,13 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 27
+    static let format = 28
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
             business_head INTEGER NOT NULL DEFAULT 0 CHECK(typeof(business_head) = 'integer' AND business_head >= 0),
-            pipeline_head INTEGER NOT NULL DEFAULT 0 CHECK(typeof(pipeline_head) = 'integer' AND pipeline_head >= 0))
+            pipeline_head INTEGER NOT NULL DEFAULT 0 CHECK(typeof(pipeline_head) = 'integer' AND pipeline_head >= 0),
+            capture_head INTEGER NOT NULL DEFAULT 0 CHECK(typeof(capture_head) = 'integer' AND capture_head >= 0))
         """,
         """
         CREATE TABLE objects (
@@ -81,7 +82,7 @@ enum TaskStoreSchema {
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
             kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag')),
-            input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT,
+            input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """
@@ -166,7 +167,7 @@ enum TaskStoreSchema {
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
     ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
-        PipelineRunRecord.schema + TagRows.schema
+        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -197,6 +198,7 @@ enum TaskStoreSchema {
                                          "occurrence_revisions", "task_parent_state", "task_parent_links", "bookmarks"])
         .union(BookmarkOfflineRows.tables)
         .union(CollectionParentRows.tables)
+        .union(TaskCaptureRows.tables)
         .union(["business_effects", "issued_content_revisions", "pipeline_runs", "pipeline_run_steps", "tags", "tag_memberships"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {
@@ -256,6 +258,7 @@ enum TaskStoreSchema {
             try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
             let tags = try TagJournalProjection.read(db, scope: scope, cancellation: cancellation)
             try tags.verifyHeads(db, scope: scope, cancellation: cancellation)
+            try TaskCaptureRows.validate(db, scope: scope, cancellation: cancellation)
             _ = try BusinessEffectLedger.project(db, scope: scope, cancellation: cancellation)
             try PipelineRunRecord.validate(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }

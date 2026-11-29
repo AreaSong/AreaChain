@@ -74,6 +74,12 @@ schema27 的非默认定义用格式 2，优先级请求和非默认优先级创
 
 聚合提交完整前后审计，不借用旧单对象固定行数快速资格；`TemporaryTaskStore` 的 ownedQueue/audit 保持 private，公开聚合入口与队列同文件，内部 SQL/编码拆文件，借出 queue 仍永久失格。该单库事务不承担跨服务一致性、生产访问/加密、Outbox、同步或整组持久提交。328例实际包证据及连接重开、COMMIT busy、分页的覆盖限制见[重构接续](redesign.md#事项聚合与本地请求结果证据)；App/交互式QA接入属于独立进行中的单元，不能据包通过宣称原生已运行。
 
+### 事项与标签的原子捕获
+
+[TaskCapturePersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/TaskCapturePersistencePort.swift) 接收已准备的事项定义、执行及说明，保留原计划、截止、提醒值和优先级。调用方显式提供文字标签名称，单次最多登记 64 个原始名称，重复拼写也计入原请求预算。以共享标签规范键按首次出现去重，并在同一写事务读取当前活跃同名标签。只存在同名墓碑时新建独立标签。普通事项可经原关联端口继续添加标签，父请求预算不限制其标签总数。
+
+schema28 以一笔 IMMEDIATE 保存事项、实际创建的标签、直接关联、原子请求及原业务历史。父请求不追加业务事件。已发出的子请求与父记录双向核对，未使用的候选子请求身份也保留。独立事项或标签写入和核对不能接管这些子请求。用原父请求重试或核对返回原来选择的标签和关联回执，当前对象及关系仍由各自读取端口返回。结果不明确时调用方保留原请求。该端口不解析自然语言，也未接入日用极速录入或系统提醒投递。
+
 ### 一次性事项的计划与截止
 
 [OccurrenceTimingPatch](../Packages/AreaChainCore/Sources/Domain/TaskPlanning.swift) 分别表达区间和截止的保留、设置或清除。领域规则保留已有日计划或时间点、提醒、完成事实、执行身份和未改字段。[TaskAggregatePreparation](../Packages/AreaChainCore/Sources/ApplicationCore/TaskAggregatePreparation.swift) 沿一次执行修订比较并交换（CAS）提交，不需要标题或正文修订。时间回执保留完整原执行结果，经校验后再从权威当前值刷新草稿和列表。
