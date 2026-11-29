@@ -50,10 +50,23 @@ struct OccurrenceBusinessHistory {
         return .taskReminders(actual, .init(reference: command.reference, mutation: .remindersHistory(edit)))
     }
 
+    func prepareSchedule(_ command: BusinessHistoryCommand, target: OccurrenceRevisionRef) throws -> BusinessHistoryWrite {
+        guard let original = originals[command.candidate.source], case .timing = original.request.mutation,
+              let baseline = original.baseline, let actual = heads[target.occurrence],
+              actual.occurrence.revision == target.revision, command.newRevision != target.revision,
+              original.output.occurrence.reference == target.occurrence else { throw TaskPersistenceError.staleRevision }
+        let expected = command.direction == .undo ? original.output : baseline
+        let desired = command.direction == .undo ? baseline : original.output
+        guard actual.occurrence.timing.schedule == expected.occurrence.timing.schedule else { throw TaskPersistenceError.staleRevision }
+        let edit = TaskScheduleHistoryEdit(reference: target.occurrence,
+            context: .init(expectedRevision: target.revision, newRevision: command.newRevision), schedule: desired.occurrence.timing.schedule)
+        return .taskSchedule(actual, .init(reference: command.reference, mutation: .scheduleHistory(edit)))
+    }
+
     mutating func observe(_ fact: BusinessEffectRecord, task: TaskRequestRecord) throws {
         let occurrence = task.output.occurrence, reference = occurrence.reference
         if let prior = heads[reference], prior != task.baseline { throw TaskPersistenceError.corruptRecord }
-        if fact.kind == .taskState || fact.kind == .taskReminders {
+        if fact.kind == .taskState || fact.kind == .taskReminders || fact.kind == .taskSchedule {
             guard task.baseline != nil else { throw TaskPersistenceError.corruptRecord }
             originals[fact.id] = task
         }

@@ -155,6 +155,43 @@ struct CoreBusinessHistoryTests {
         #expect(history.snapshot?.events.prefix(6).map(\.kind) == [.redo, .redo, .undo, .undo, .recordEdit, .taskEdit])
     }
 
+    @Test func scheduleUndoLostReplyRefreshesCurrentAndKeepsLaterInputAndFacts() async throws {
+        let f = try CoreSearchFixture()
+        defer { f.close() }
+        try #require(f.command(#"/task create "Schedule recovery" --deadline-date 2026-11-02 --deadline-zone Asia/Shanghai --remind-at 2026-11-01T15:00:00Z"#))
+        try #require(f.command(#"/task complete "Schedule recovery""#))
+        let original = try f.task.store.readTarget(.name("Schedule recovery"))
+        f.task.session.beginEditing(original)
+        try #require(f.command("/task schedule @current --deadline-at 2026-11-03T09:10:00Z"))
+        let changed = try f.task.store.readTarget(.name("Schedule recovery"))
+        #expect(changed.occurrence.timing.schedule != original.occurrence.timing.schedule)
+        let draft = try #require(f.task.session.activeEditDraft)
+        draft.title = "Still editing"
+        try await run("/undo", in: f.workspace)
+        let history = try #require(f.workspace.businessHistory)
+        #expect(history.messageKey == "core.history.draftConflict" && draft.title == "Still editing")
+        draft.title = changed.definition.title
+
+        let fault = BusinessHistoryFaultPort(store: f.task.store, loseFirstReply: true)
+        f.workspace.installBusinessHistory(fault)
+        try await run("/undo", in: f.workspace)
+        let pending = try #require(history.pending)
+        #expect(!f.workspace.checkCanClose())
+        let restored = try f.task.store.readTarget(.name("Schedule recovery"))
+        #expect(restored.occurrence.timing == original.occurrence.timing)
+        #expect(restored.occurrence.facts == original.occurrence.facts && restored.document == original.document)
+        f.task.session.commandDraft = "/undo"
+        f.workspace.invokeBusinessHistory(.resolve, reference: pending.reference)
+        await history.work?.value
+        #expect(history.pending == nil && f.task.session.commandDraft == "/undo" && fault.requests == [pending])
+        #expect(f.task.session.activeEditDraft?.baseline == restored)
+        try await run("/redo", in: f.workspace)
+        let redone = try f.task.store.readTarget(.name("Schedule recovery"))
+        #expect(f.task.session.activeEditDraft?.baseline == redone && f.task.session.commandDraft.isEmpty)
+        #expect(redone.occurrence.timing == changed.occurrence.timing && redone.occurrence.facts == original.occurrence.facts)
+        #expect(history.snapshot?.events.first?.schedule == changed.occurrence.timing.schedule)
+    }
+
     private func run(_ source: String, in workspace: CoreWorkspaceSession) async throws {
         workspace.tasks.commandDraft = source
         try #require(workspace.tasks.submitCommand())

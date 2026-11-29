@@ -26183,6 +26183,22 @@
         }
       }
     },
+    "core.task.deadline.none" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No deadline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无截止时间"
+          }
+        }
+      }
+    },
     "core.task.edit": {
       "extractionState": "manual",
       "localizations": {
@@ -73222,6 +73238,22 @@
         }
       }
     },
+    "core.task.plan.none" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No plan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未安排计划"
+          }
+        }
+      }
+    },
     "core.task.plan.point": {
       "localizations": {
         "en": {
@@ -74194,6 +74226,22 @@
         }
       }
     },
+    "core.history.effect.taskSchedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task plan or deadline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事项计划或截止"
+          }
+        }
+      }
+    },
     "core.history.effect.taskState": {
       "extractionState": "manual",
       "localizations": {
@@ -74462,6 +74510,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "重试原请求"
+          }
+        }
+      }
+    },
+    "core.history.schedule.after" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改后：%@"
+          }
+        }
+      }
+    },
+    "core.history.schedule.before" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改前：%@"
           }
         }
       }

@@ -70,12 +70,14 @@ private struct StoredOccurrenceReference: Codable {
 
 private enum StoredTaskMutation: Codable {
     case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState), timing(StoredAggregateTiming)
+    case scheduleHistory(StoredScheduleHistory)
     case reminders(StoredTaskReminders), remindersHistory(StoredTaskReminders)
     case stateHistory(StoredAggregateHistory)
     case descriptionHistory(StoredDescriptionHistory)
     case priority(StoredTaskPriority), priorityHistory(StoredTaskPriority)
     var requestFormat: Int {
         switch self {
+        case .scheduleHistory: return 8
         case .reminders, .remindersHistory: return 7
         case .priority, .priorityHistory: return 6
         case .create(let item) where item.definition.format == 2: return 6
@@ -93,6 +95,7 @@ private enum StoredTaskMutation: Codable {
         case .edit(let item): self = .edit(StoredAggregateEdit(item))
         case .state(let item): self = .state(StoredAggregateState(item))
         case .timing(let edit): self = .timing(StoredAggregateTiming(edit))
+        case .scheduleHistory(let edit): self = .scheduleHistory(.init(edit))
         case .reminders(let edit): self = .reminders(.init(edit))
         case .remindersHistory(let edit): self = .remindersHistory(.init(edit))
         case .stateHistory(let edit): self = .stateHistory(StoredAggregateHistory(edit))
@@ -107,6 +110,7 @@ private enum StoredTaskMutation: Codable {
         case .edit(let item): return try .edit(item.value())
         case .state(let item): return try .state(item.value())
         case .timing(let edit): return try .timing(edit.value())
+        case .scheduleHistory(let edit): return try .scheduleHistory(edit.value())
         case .reminders(let edit): return try .reminders(edit.value())
         case .remindersHistory(let edit): return try .remindersHistory(edit.value())
         case .stateHistory(let edit): return try .stateHistory(edit.value())
@@ -114,6 +118,29 @@ private enum StoredTaskMutation: Codable {
         case .priority(let edit): return try .priority(edit.value())
         case .priorityHistory(let edit): return try .priorityHistory(edit.value())
         }
+    }
+}
+
+private struct StoredScheduleHistory: Codable {
+    let target: StoredOccurrenceReference
+    let expected: String
+    let proposed: String
+    let plan: StoredPlan
+    let deadline: StoredDeadline?
+
+    init(_ edit: TaskScheduleHistoryEdit) {
+        target = .init(edit.reference)
+        expected = edit.context.expectedRevision.rawValue.uuidString
+        proposed = edit.context.newRevision.rawValue.uuidString
+        plan = StoredPlan(edit.schedule.plan)
+        deadline = edit.schedule.deadline.map(StoredDeadline.init)
+    }
+
+    func value() throws -> TaskScheduleHistoryEdit {
+        try .init(reference: target.value(),
+                  context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)),
+                                 newRevision: .init(rawValue: StoreCoding.uuid(proposed))),
+                  schedule: .init(plan: plan.value(), deadline: deadline?.value()))
     }
 }
 

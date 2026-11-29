@@ -5,7 +5,7 @@ public enum BusinessEffectKind: String, Equatable, Sendable {
     case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
-    case tag, taskPriority, taskReminders
+    case tag, taskPriority, taskReminders, taskSchedule
 }
 
 public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
@@ -24,17 +24,21 @@ public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
     public let priority: TaskPriority?
     public let previousReminders: [Instant]?
     public let reminders: [Instant]?
+    public let previousSchedule: OccurrenceSchedule?
+    public let schedule: OccurrenceSchedule?
 
     package init(id: Int64, kind: BusinessEffectKind, request: CommitRequestRef?, commit: CommitID?, object: ObjectRef?,
                  occurrence: OccurrenceRef? = nil, source: Int64? = nil, previousTitle: String? = nil, title: String? = nil,
                  previousState: OccurrenceState? = nil, state: OccurrenceState? = nil,
                  previousPriority: TaskPriority? = nil, priority: TaskPriority? = nil,
-                 previousReminders: [Instant]? = nil, reminders: [Instant]? = nil) {
+                 previousReminders: [Instant]? = nil, reminders: [Instant]? = nil,
+                 previousSchedule: OccurrenceSchedule? = nil, schedule: OccurrenceSchedule? = nil) {
         self.id = id; self.kind = kind; self.request = request; self.commit = commit; self.object = object
         self.occurrence = occurrence; self.source = source; self.previousTitle = previousTitle; self.title = title
         self.previousState = previousState; self.state = state
         self.previousPriority = previousPriority; self.priority = priority
         self.previousReminders = previousReminders; self.reminders = reminders
+        self.previousSchedule = previousSchedule; self.schedule = schedule
     }
 }
 
@@ -56,6 +60,7 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     case collection(ObjectRevisionRef)
     case occurrence(OccurrenceRevisionRef)
     case taskReminders(OccurrenceRevisionRef)
+    case taskSchedule(OccurrenceRevisionRef)
     case taskDescription(OccurrenceRevisionRef, EditedDocumentRevisionRef)
     case taskPriority(ObjectRevisionRef)
     case recordContent(EditedDocumentRevisionRef)
@@ -63,7 +68,7 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     public var object: ObjectRef {
         switch self {
         case .collection(let reference), .taskPriority(let reference): reference.object
-        case .occurrence(let reference), .taskReminders(let reference): reference.occurrence.task
+        case .occurrence(let reference), .taskReminders(let reference), .taskSchedule(let reference): reference.occurrence.task
         case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.object
         }
     }
@@ -71,7 +76,7 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     public var revision: ObjectRevision {
         switch self {
         case .collection(let reference), .taskPriority(let reference): reference.revision
-        case .occurrence(let reference), .taskReminders(let reference): reference.revision
+        case .occurrence(let reference), .taskReminders(let reference), .taskSchedule(let reference): reference.revision
         case .taskDescription(_, let reference), .recordContent(let reference): reference.metadata.revision
         }
     }
@@ -79,7 +84,7 @@ public enum BusinessHistoryTarget: Hashable, Sendable {
     public var document: EditedDocumentRevisionRef? {
         switch self {
         case .taskDescription(_, let value), .recordContent(let value): value
-        case .occurrence, .collection, .taskPriority, .taskReminders: nil
+        case .occurrence, .collection, .taskPriority, .taskReminders, .taskSchedule: nil
         }
     }
 }
@@ -142,6 +147,7 @@ public enum BusinessHistoryOutput: Equatable, Sendable {
     case collection(ManualCollectionSnapshot)
     case occurrence(TaskAggregateSnapshot)
     case taskReminders(TaskAggregateSnapshot)
+    case taskSchedule(TaskAggregateSnapshot)
     case taskDescription(TaskAggregateSnapshot)
     case taskPriority(TaskAggregateSnapshot)
     case recordContent(RecordAggregateSnapshot)

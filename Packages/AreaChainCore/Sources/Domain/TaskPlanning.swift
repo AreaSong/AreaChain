@@ -131,11 +131,22 @@ public enum OccurrenceDeadline: Hashable, Sendable {
     case instant(Instant)
 }
 
+public struct OccurrenceSchedule: Hashable, Sendable {
+    public let plan: OccurrencePlan
+    public let deadline: OccurrenceDeadline?
+
+    public init(plan: OccurrencePlan, deadline: OccurrenceDeadline?) {
+        self.plan = plan
+        self.deadline = deadline
+    }
+}
+
 /// 这里只表达独立绝对提醒；相对锚点规则及系统投递由后续能力接入。
 public struct OccurrenceTiming: Hashable, Sendable {
     public let plan: OccurrencePlan
     public let deadline: OccurrenceDeadline?
     public let reminders: [Instant]
+    public var schedule: OccurrenceSchedule { .init(plan: plan, deadline: deadline) }
 
     public init(plan: OccurrencePlan = .unscheduled, deadline: OccurrenceDeadline? = nil, reminders: [Instant] = []) {
         self.plan = plan

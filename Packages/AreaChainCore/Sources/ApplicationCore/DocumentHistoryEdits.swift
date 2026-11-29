@@ -43,7 +43,7 @@ public struct RecordContentHistoryEdit: Equatable, Sendable {
 extension LocalTaskMutation {
     package var isHistoryEdit: Bool {
         switch self {
-        case .stateHistory, .descriptionHistory, .priorityHistory, .remindersHistory: true
+        case .stateHistory, .descriptionHistory, .priorityHistory, .remindersHistory, .scheduleHistory: true
         case .create, .edit, .state, .timing, .priority, .reminders: false
         }
     }

@@ -124,6 +124,59 @@ struct CoreBusinessHistoryNativeTests {
         #expect(history.work == nil)
     }
 
+    @Test(arguments: ["en", "zh-Hans"])
+    func nativeScheduleCommandUndoRedoAndHistoryShareTheOpenedDetail(language: String) async throws {
+        let f = try CoreSearchFixture()
+        defer { f.close() }
+        let fields = "--plan-start 2026-11-01T01:15:00-04:00 --plan-end 2026-11-01T01:15:00-05:00 --plan-zone America/New_York"
+        try #require(f.command("/task create \"Schedule history\" \(fields) --deadline-date 2026-11-02 --deadline-zone Asia/Shanghai"))
+        let item = try f.task.store.readTarget(.name("Schedule history"))
+        f.task.session.beginEditing(item)
+        let isChinese = language == "zh-Hans"
+        let host = try CoreTaskNativeHost(data: f.task, language: language, scheme: isChinese ? .dark : .light,
+            size: isChinese ? DaybookMetrics.Window.workspaceMinSize : DaybookMetrics.Window.workspaceSize, workspace: f.workspace)
+        defer { host.close() }
+        let history = try #require(f.workspace.businessHistory)
+        let operation = isChinese ? "/事项 改期" : "/task schedule"
+        try await sendHistoryCommand(operation + " @current --clear-plan", host: host, history: history)
+        let changed = try f.task.store.readTarget(.name("Schedule history"))
+        #expect(changed.occurrence.timing.plan == .unscheduled && changed.occurrence.timing.deadline == item.occurrence.timing.deadline)
+        #expect(detailText("core.task.detail.plan", host: host).contains(isChinese ? "未安排计划" : "No plan"))
+        try await sendHistoryCommand(isChinese ? "/撤销" : "/undo", host: host, history: history)
+        #expect(f.task.session.activeEditDraft?.baseline.occurrence.timing == item.occurrence.timing)
+        #expect(detailText("core.task.detail.plan", host: host).contains("America/New_York"))
+        #expect(history.messageKey == "core.history.undone")
+        try await sendHistoryCommand(isChinese ? "/重做" : "/redo", host: host, history: history)
+        #expect(f.task.session.activeEditDraft?.baseline.occurrence.timing == changed.occurrence.timing)
+        #expect(history.messageKey == "core.history.redone")
+        try await sendHistoryCommand("/history --limit 1", host: host, history: history)
+        #expect(history.isPresented)
+        let visible = try #require(history.visibleEvents(locale: host.locale).first)
+        #expect(visible.kind == .redo && visible.previousSchedule == item.occurrence.timing.schedule)
+        #expect(visible.schedule == changed.occurrence.timing.schedule)
+        #expect(detailText("core.history.schedule.before", host: host).contains("America/New_York"))
+        #expect(detailText("core.history.schedule.after", host: host).contains(isChinese ? "未安排计划" : "No plan"))
+    }
+
+    private func sendHistoryCommand(_ source: String, host: CoreTaskNativeHost, history: CoreBusinessHistorySession) async throws {
+        let field = try await focus(host)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        enter(source, in: editor)
+        host.window.sendEvent(try host.returnEvent())
+        await history.work?.value
+        try await SystemPageHost.settle(host.window)
+    }
+
+    private func detailText(_ id: String, host: CoreTaskNativeHost) -> String {
+        let nodes = SettingsButtonTestSupport.elements(host.window.contentView)
+        guard let node = nodes.first(where: { SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == id }) else {
+            Issue.record("Missing accessibility element \(id): \(NativeSyntaxUI.identifiers(in: host.window))")
+            return ""
+        }
+        return ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"]
+            .compactMap { SettingsButtonTestSupport.value(node, $0) as? String }.joined(separator: " ")
+    }
+
     private func verifyTextUndo(_ host: CoreTaskNativeHost) async throws {
         let textField = try await focus(host)
         let editor = try #require(textField.currentEditor() as? NSTextView)

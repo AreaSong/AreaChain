@@ -23,6 +23,10 @@ extension TaskOccurrence {
         try replacingTiming(patch.applying(to: timing), context: context)
     }
 
+    public func restoringSchedule(_ schedule: OccurrenceSchedule, context: OccurrenceEditContext) throws -> OccurrenceMutation {
+        try replacingTiming(.init(plan: schedule.plan, deadline: schedule.deadline, reminders: timing.reminders), context: context)
+    }
+
     public func updatingReminders(_ reminders: [Instant], context: OccurrenceEditContext) throws -> OccurrenceMutation {
         try replacingTiming(.init(plan: timing.plan, deadline: timing.deadline, reminders: reminders), context: context)
     }

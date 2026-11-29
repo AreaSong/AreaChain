@@ -5,19 +5,27 @@ import SwiftUI
 struct CoreTaskTimingRows: View {
     @Environment(\.locale) private var locale
     let timing: OccurrenceTiming
+    var identifierPrefix = "core.task"
+    var showsEmptyFields = false
 
     var body: some View {
         if let plan = CoreTaskTimingDisplay.plan(timing.plan, locale: locale) {
-            line(plan, id: "core.task.plan")
+            line(plan, id: identifierPrefix + ".plan")
+        } else if showsEmptyFields {
+            line(CoreTaskTimingDisplay.noPlan(locale: locale), id: identifierPrefix + ".plan")
         }
         if let deadline = timing.deadline {
-            line(CoreTaskTimingDisplay.deadline(deadline, locale: locale), id: "core.task.deadline")
+            line(CoreTaskTimingDisplay.deadline(deadline, locale: locale), id: identifierPrefix + ".deadline")
+        } else if showsEmptyFields {
+            line(CoreTaskTimingDisplay.noDeadline(locale: locale), id: identifierPrefix + ".deadline")
         }
     }
 
     private func line(_ value: String, id: String) -> some View {
-        Text(value).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-            .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
+        Text(verbatim: value).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text(verbatim: value))
+            .accessibilityIdentifier(id)
     }
 }
 
@@ -48,6 +56,15 @@ enum CoreTaskTimingDisplay {
         case .instant(let value):
             L10n.format("core.task.deadline.instant", locale: locale, clock(value, zone: .gmt, locale: locale))
         }
+    }
+
+    static func noPlan(locale: Locale) -> String { L10n.string("core.task.plan.none", locale: locale) }
+    static func noDeadline(locale: Locale) -> String { L10n.string("core.task.deadline.none", locale: locale) }
+
+    static func schedule(_ value: OccurrenceSchedule, locale: Locale) -> String {
+        let planned = plan(value.plan, locale: locale) ?? noPlan(locale: locale)
+        let due = value.deadline.map { deadline($0, locale: locale) } ?? noDeadline(locale: locale)
+        return planned + " · " + due
     }
 
     static func reminder(_ instant: Instant, locale: Locale) -> String { clock(instant, zone: .gmt, locale: locale) }

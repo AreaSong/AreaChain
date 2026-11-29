@@ -1,5 +1,6 @@
 import ApplicationCore
 import CoreContracts
+import Domain
 import SwiftUI
 
 struct CoreBusinessHistoryPanel: View {
@@ -56,12 +57,25 @@ struct CoreBusinessHistoryPanel: View {
                             let target = L10n.string(String.LocalizationValue(priority.labelKey), locale: locale)
                             Text(verbatim: source + " → " + target).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                         }
+                        if let previous = event.previousSchedule, let schedule = event.schedule {
+                            scheduleLine("core.history.schedule.before", value: previous)
+                            scheduleLine("core.history.schedule.after", value: schedule)
+                        }
                     }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("core.history.event")
                 }
             }
         }
         .frame(maxHeight: DaybookMetrics.Window.popoverMaxHeight)
+    }
+
+    private func scheduleLine(_ key: String, value: OccurrenceSchedule) -> some View {
+        let text = L10n.format(key, locale: locale, CoreTaskTimingDisplay.schedule(value, locale: locale))
+        return Text(verbatim: text).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: text))
+            .accessibilityIdentifier(key)
     }
 
     private func recovery(_ operation: CoreBusinessHistoryOperation, reference: CommitRequestRef) -> some View {

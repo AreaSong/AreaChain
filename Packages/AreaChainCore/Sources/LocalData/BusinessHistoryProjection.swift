@@ -9,6 +9,7 @@ enum BusinessHistoryWrite {
     case collection(ManualCollectionSnapshot, LocalCollectionRequest)
     case occurrence(TaskAggregateSnapshot, LocalTaskRequest)
     case taskReminders(TaskAggregateSnapshot, LocalTaskRequest)
+    case taskSchedule(TaskAggregateSnapshot, LocalTaskRequest)
     case taskDescription(TaskAggregateSnapshot, LocalTaskRequest)
     case taskPriority(TaskAggregateSnapshot, LocalTaskRequest)
     case recordContent(RecordAggregateSnapshot, LocalRecordRequest)
@@ -57,6 +58,9 @@ struct BusinessHistoryProjection {
         case .taskReminders(let reference):
             guard command.newContentRevision == nil else { throw CollectionValidation.invalidMutation }
             return try tasks.prepareReminders(command, target: reference)
+        case .taskSchedule(let reference):
+            guard command.newContentRevision == nil else { throw CollectionValidation.invalidMutation }
+            return try tasks.prepareSchedule(command, target: reference)
         case .taskDescription(let occurrence, let target):
             guard let actual = tasks.head(occurrence.occurrence) else { throw TaskPersistenceError.staleRevision }
             return try editorial.prepareTask(command, occurrence: occurrence, target: target, actual: actual)
@@ -119,7 +123,8 @@ struct BusinessHistoryProjection {
         case (.collection(let current, let expected), .collection(let value)):
             guard value.request == expected, value.baseline == current, Self.isRename(value) else { throw TaskPersistenceError.corruptRecord }
         case (.occurrence(let current, let expected), .task(let value)),
-             (.taskReminders(let current, let expected), .task(let value)):
+             (.taskReminders(let current, let expected), .task(let value)),
+             (.taskSchedule(let current, let expected), .task(let value)):
             guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
         case (.taskDescription(let current, let expected), .task(let value)):
             guard value.request == expected, value.baseline == current, value.output.occurrence == current.occurrence else {
@@ -147,6 +152,8 @@ struct BusinessHistoryProjection {
         else if top.kind == .taskState, let occurrence = top.occurrence, let current = tasks.current(occurrence) { target = .occurrence(current) }
         else if top.kind == .taskReminders, let occurrence = top.occurrence, let current = tasks.current(occurrence) {
             target = .taskReminders(current)
+        } else if top.kind == .taskSchedule, let occurrence = top.occurrence, let current = tasks.current(occurrence) {
+            target = .taskSchedule(current)
         } else if top.kind == .taskEdit, let occurrence = top.occurrence, let current = tasks.current(occurrence), let actual = tasks.head(occurrence) {
             target = .taskDescription(current, DocumentBusinessHistory.reference(actual))
         } else if top.kind == .taskPriority, let occurrence = editorial.priorityOccurrence(top.id), let actual = tasks.head(occurrence) {

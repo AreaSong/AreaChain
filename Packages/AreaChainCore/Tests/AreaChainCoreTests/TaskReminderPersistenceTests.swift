@@ -84,16 +84,18 @@ final class TaskReminderPersistenceTests: XCTestCase {
         XCTAssertEqual(final.occurrence, redo.occurrence)
     }
 
-    func testTimingStaysAnUndoBarrierAndPublicAndOCRPathsRejectHistoryEdits() throws {
+    func testFormalScheduleCanBeUndoneButPrimitiveStillBlocksAndOCRRejectsReminderEdits() throws {
         let fixture = try TaskStoreExamples(), store = try fixture.open()
         defer { try? store.close() }
         let original = try seed(store)
         let job = try OCRStoreExamples.seed(store, pages: 1)
         let page = try OCRExamples.result(job.definition, ordinal: 0)
         let completed = try OCRStoreExamples.output(store.commitOCR(OCRStoreExamples.change(job, edit: .recordPage(ordinal: 0, result: page))))
+        let primitive = try store.applyOccurrence(original.occurrence.reference, command: .complete,
+            context: .init(expectedRevision: original.occurrence.revision, newRevision: .fresh()), fact: DomainExamples.fact(500))
         let timed = try TaskAggregateExamples.output(store.commit(TaskAggregateExamples.request(.timing(.init(reference: original.occurrence.reference,
             patch: .init(deadline: .set(.instant(try DomainExamples.instant(25)))),
-            context: .init(expectedRevision: original.occurrence.revision, newRevision: .fresh()))))))
+            context: .init(expectedRevision: primitive.occurrence.revision, newRevision: .fresh()))))))
         XCTAssertEqual(timed.occurrence.timing.reminders, original.occurrence.timing.reminders)
         let reminder = request(timed, [])
         let cleared = try TaskAggregateExamples.output(store.commit(reminder))
@@ -108,8 +110,12 @@ final class TaskReminderPersistenceTests: XCTestCase {
         }
         let undone = try remindersOutput(history(.undo, store))
         XCTAssertEqual(undone.occurrence.timing, timed.occurrence.timing)
-        guard case .blocked(let barrier) = try store.readBusinessHistory().undo else { return XCTFail("原改期仍须阻止跨越") }
-        XCTAssertEqual(barrier.kind, .task)
+        let schedule = try history(.undo, store)
+        guard case .taskSchedule(let restored) = schedule.output else { return XCTFail("原正式改期应能补偿") }
+        XCTAssertEqual(restored.occurrence.timing, original.occurrence.timing)
+        XCTAssertEqual(restored.occurrence.facts, primitive.occurrence.facts)
+        guard case .blocked(let barrier) = try store.readBusinessHistory().undo else { return XCTFail("缺原请求前像的写入仍须阻止跨越") }
+        XCTAssertEqual(barrier.kind, .primitiveOccurrence)
     }
 
     private func seed(_ store: TemporaryTaskStore) throws -> TaskAggregateSnapshot {

@@ -176,6 +176,7 @@ private struct CoreTaskEditor: View {
                 DaybookTextField(text: $draft.title, placeholder: L10n.string("core.tasks.title", locale: locale),
                     focus: $titleFocused, onSubmit: save, allowsShiftNewline: false)
             }, trailing: { EmptyView() })
+            CoreTaskTimingRows(timing: draft.baseline.occurrence.timing, identifierPrefix: "core.task.detail", showsEmptyFields: true)
             CoreTaskPriorityControls(session: session, draft: draft, navigation: workspace?.navigation)
             CoreTaskReminderControls(session: session, draft: draft, navigation: workspace?.navigation)
             if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }
