@@ -32,6 +32,9 @@ package enum TaskAggregatePreparation {
         case .timing(let edit):
             let current = try required(current, reference: edit.reference)
             return try changingOccurrence(current.occurrence.updatingTiming(edit.patch, context: edit.context), current: current)
+        case .stateHistory(let edit):
+            let current = try required(current, reference: edit.reference)
+            return try changingOccurrence(current.occurrence.restoringHistory(edit.restoration, context: edit.context, at: edit.time), current: current)
         }
     }
 
@@ -69,6 +72,7 @@ extension LocalTaskMutation {
         case .edit(let value): value.reference
         case .state(let value): value.reference
         case .timing(let value): value.reference
+        case .stateHistory(let value): value.reference
         }
     }
 }

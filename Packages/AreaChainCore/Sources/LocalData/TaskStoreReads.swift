@@ -34,7 +34,9 @@ extension TemporaryTaskStore {
             SELECT revision, payload FROM occurrences WHERE library = ? AND task = ? AND occurrence = ?
             """, arguments: keys(reference)) else { return nil }
         guard parent != nil else { throw TaskPersistenceError.corruptRecord }
-        return try TaskStoreRowValidation.occurrence(row, reference: reference)
+        let value = try TaskStoreRowValidation.occurrence(row, reference: reference)
+        try OccurrenceRestorationProof.require(value, in: db, scope: scope)
+        return value
     }
 
     func keys(_ reference: OccurrenceRef) -> StatementArguments {
@@ -55,7 +57,7 @@ enum TaskStoreRowValidation {
 
     static func occurrence(_ row: Row, reference: OccurrenceRef) throws -> TaskOccurrence {
         do {
-            let value = try TaskSnapshotCoding.occurrence(from: row["payload"])
+            let value = try TaskSnapshotCoding.occurrence(from: row["payload"], allowsHistory: true)
             guard value.reference == reference, value.revision.rawValue.uuidString == row["revision"] else {
                 throw TaskPersistenceError.corruptRecord
             }

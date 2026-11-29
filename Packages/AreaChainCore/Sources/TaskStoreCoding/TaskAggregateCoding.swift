@@ -70,7 +70,9 @@ private struct StoredOccurrenceReference: Codable {
 
 private enum StoredTaskMutation: Codable {
     case create(StoredTaskAggregate), edit(StoredAggregateEdit), state(StoredAggregateState), timing(StoredAggregateTiming)
+    case stateHistory(StoredAggregateHistory)
     var requestFormat: Int {
+        if case .stateHistory = self { return 4 }
         if case .timing = self { return 2 }
         if case .state(let edit) = self, edit.completionTarget != nil { return 3 }
         return 1
@@ -81,6 +83,7 @@ private enum StoredTaskMutation: Codable {
         case .edit(let item): self = .edit(StoredAggregateEdit(item))
         case .state(let item): self = .state(StoredAggregateState(item))
         case .timing(let edit): self = .timing(StoredAggregateTiming(edit))
+        case .stateHistory(let edit): self = .stateHistory(StoredAggregateHistory(edit))
         }
     }
     func value() throws -> LocalTaskMutation {
@@ -89,7 +92,28 @@ private enum StoredTaskMutation: Codable {
         case .edit(let item): return try .edit(item.value())
         case .state(let item): return try .state(item.value())
         case .timing(let edit): return try .timing(edit.value())
+        case .stateHistory(let edit): return try .stateHistory(edit.value())
         }
+    }
+}
+
+private struct StoredAggregateHistory: Codable {
+    let target: StoredOccurrenceReference
+    let expected: String
+    let new: String
+    let restoration: StoredOccurrenceHistory
+    let time: Double
+
+    init(_ edit: TaskAggregateHistoryEdit) {
+        target = .init(edit.reference); expected = edit.context.expectedRevision.rawValue.uuidString
+        new = edit.context.newRevision.rawValue.uuidString; restoration = .init(edit.restoration)
+        time = edit.time.value.timeIntervalSinceReferenceDate
+    }
+
+    func value() throws -> TaskAggregateHistoryEdit {
+        try .init(reference: target.value(), context: .init(expectedRevision: .init(rawValue: StoreCoding.uuid(expected)),
+            newRevision: .init(rawValue: StoreCoding.uuid(new))), restoration: restoration.value(),
+            time: Instant(Date(timeIntervalSinceReferenceDate: time)))
     }
 }
 
@@ -198,6 +222,7 @@ private struct StoredAggregateState: Codable {
         case .start: command = "start"
         case .skip: command = "skip"
         case .cancel: command = "cancel"
+        case .historyRestore: command = "historyRestore"
         }
         expected = value.context.expectedRevision.rawValue.uuidString; new = value.context.newRevision.rawValue.uuidString
         if case .known(let instant) = value.fact.occurredAt { occurred = instant.value.timeIntervalSinceReferenceDate } else { occurred = nil }
@@ -212,6 +237,7 @@ private struct StoredAggregateState: Codable {
         case "start": action = .start
         case "skip": action = .skip
         case "cancel": action = .cancel
+        case "historyRestore": action = .historyRestore
         default: throw TaskPersistenceError.corruptRecord
         }
         guard ["user", "imported"].contains(source) else { throw TaskPersistenceError.corruptRecord }

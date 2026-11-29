@@ -1,11 +1,11 @@
 import CoreContracts
 
-public enum OccurrenceState: Hashable, Sendable {
+public enum OccurrenceState: String, Hashable, Sendable {
     case pending, inProgress, completed, skipped, cancelled
 }
 
 public enum OccurrenceCommand: Hashable, Sendable {
-    case start, complete, skip, cancel, reopen
+    case start, complete, skip, cancel, reopen, historyRestore
 }
 
 public enum FactTime: Hashable, Sendable {
@@ -29,10 +29,12 @@ public struct OccurrenceFactInput: Hashable, Sendable {
 public struct OccurrenceFact: Hashable, Sendable {
     public let command: OccurrenceCommand
     public let time: OccurrenceFactInput
+    public let restoration: OccurrenceHistoryRestoration?
 
-    init(command: OccurrenceCommand, time: OccurrenceFactInput) {
+    init(command: OccurrenceCommand, time: OccurrenceFactInput, restoration: OccurrenceHistoryRestoration? = nil) {
         self.command = command
         self.time = time
+        self.restoration = restoration
     }
 }
 

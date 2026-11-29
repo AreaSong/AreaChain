@@ -21,7 +21,7 @@ struct CoreOCROutputProjection: Identifiable {
             switch request.mutation {
             case .create(let value): value.definition.title
             case .edit(let value): value.title
-            case .state, .timing: nil
+            case .state, .timing, .stateHistory: nil
             }
         }
     }
@@ -36,7 +36,7 @@ struct CoreOCROutputProjection: Identifiable {
             switch request.mutation {
             case .create: "ocr.action.new-task"
             case .edit, .state: "ocr.action.append-task"
-            case .timing: "ocr.output.unverified"
+            case .timing, .stateHistory: "ocr.output.unverified"
             }
         }
     }

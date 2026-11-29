@@ -43,6 +43,12 @@ struct CoreBusinessHistoryPanel: View {
                             Text(verbatim: previous + " → " + title)
                                 .font(DaybookType.body).foregroundStyle(DaybookPalette.text.secondary)
                         }
+                        if let previous = event.previousState, let state = event.state {
+                            if let title = event.title { Text(verbatim: title).font(DaybookType.body) }
+                            let source = L10n.string(String.LocalizationValue("core.history.state." + previous.rawValue), locale: locale)
+                            let target = L10n.string(String.LocalizationValue("core.history.state." + state.rawValue), locale: locale)
+                            Text(verbatim: source + " → " + target).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                        }
                     }
                     .accessibilityIdentifier("core.history.event")
                 }

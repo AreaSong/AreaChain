@@ -23,7 +23,7 @@ package enum OCRPreparation {
             guard !sawIncomplete, target.reference.library == definition.reference.library else { throw OCRValidation.invalidTarget }
             switch target {
             case .task(let request):
-                if case .timing = request.mutation { throw OCRValidation.invalidTarget }
+                guard request.mutation.acceptsOCRTargetBinding else { throw OCRValidation.invalidTarget }
                 guard request.mutation.target.task.library == definition.reference.library else { throw OCRValidation.invalidTarget }
             case .record(let request):
                 guard request.mutation.target.library == definition.reference.library else { throw OCRValidation.invalidTarget }
@@ -62,6 +62,16 @@ package enum OCRPreparation {
             }
             guard change.newRevision != current.revision else { throw DomainValidation.unchangedRevision }
             return try (.init(definition: current.definition, revision: change.newRevision, pages: pages, isStopped: stopped, bindings: bindings), true)
+        }
+    }
+}
+
+extension LocalTaskMutation {
+    /// 维护可作为 OCR 目标的原任务请求范围。历史恢复只由业务历史事务提交。
+    public var acceptsOCRTargetBinding: Bool {
+        switch self {
+        case .create, .edit, .state: true
+        case .timing, .stateHistory: false
         }
     }
 }

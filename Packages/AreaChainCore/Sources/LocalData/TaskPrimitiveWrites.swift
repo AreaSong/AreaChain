@@ -62,7 +62,8 @@ extension TemporaryTaskStore {
                 reference.occurrence.rawValue.uuidString, expected.rawValue.uuidString])
         guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
         if standalone {
-            try BusinessEffectLedger.recordPrimitive(.primitiveOccurrence, object: reference.task, revision: changed.revision.rawValue.uuidString, in: db)
+            try BusinessEffectLedger.recordPrimitive(.primitiveOccurrence, object: reference.task, revision: changed.revision.rawValue.uuidString,
+                occurrence: reference.occurrence, in: db)
         }
     }
     func writePrimitiveDocument(_ document: ContentDocument, expected: ContentRevision, in db: Database) throws {

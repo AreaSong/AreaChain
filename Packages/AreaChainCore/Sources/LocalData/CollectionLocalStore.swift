@@ -6,10 +6,13 @@ import GRDB
 import TaskStoreCoding
 
 final class CollectionLocalStore: Sendable {
+    let store: TemporaryTaskStore
     let queue: DatabaseQueue
     let scope: LibraryScope
     let audit: WriteAuditState
-    init(queue: DatabaseQueue, scope: LibraryScope, audit: WriteAuditState) { self.queue = queue; self.scope = scope; self.audit = audit }
+    init(store: TemporaryTaskStore, queue: DatabaseQueue, audit: WriteAuditState) {
+        self.store = store; self.queue = queue; scope = store.scope; self.audit = audit
+    }
     func read(_ object: ObjectRef) throws -> ManualCollectionSnapshot? {
         try queue.read { db in try validate(db); return try CollectionStoreValidation.read(object, in: db, scope: scope) }
     }
@@ -102,24 +105,35 @@ final class CollectionLocalStore: Sendable {
     func commitHistory(_ command: BusinessHistoryCommand) throws -> CommitOutcome<BusinessHistoryApplied> {
         let ref = command.reference
         guard ref.library == scope.library, command.candidate.current.object.library == scope.library else { return .rejected(.scopeMismatch) }
-        return try transaction(ref) { db in
+        let mapsTaskErrors: Bool
+        if case .occurrence = command.candidate.current { mapsTaskErrors = true } else { mapsTaskErrors = false }
+        return try transaction(ref, mapsTaskErrors: mapsTaskErrors) { db in
             if let existing = try historyResult(ref, in: db) {
                 if case .alreadyCommitted(let receipt) = existing, receipt.output.command != command { return .rejected(.requestIdentityMismatch) }
                 return existing
             }
-            let replacement = try BusinessEffectLedger.project(db, scope: scope).appendable(command)
-            let target = command.candidate.current.object
-            guard try CollectionStoreValidation.read(target, in: db, scope: scope) == replacement.current else {
-                throw CollectionValidation.staleRevision
+            switch try BusinessEffectLedger.project(db, scope: scope).appendable(command) {
+            case .collection(let before, let request):
+                guard try CollectionStoreValidation.read(before.reference.object, in: db, scope: scope) == before else {
+                    throw CollectionValidation.staleRevision
+                }
+                return try confirm(apply(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.collection, in: db)
+            case .occurrence(let before, let request):
+                guard try store.aggregate(request.mutation.target, in: db) == before else { throw TaskPersistenceError.staleRevision }
+                return try confirm(store.commitNew(request, history: command, in: db), ref: ref, wrap: BusinessHistoryOutput.occurrence, in: db)
             }
-            switch try apply(replacement.request, history: command, in: db) {
-            case .committed(let saved):
-                guard case .alreadyCommitted(let verified)? = try historyResult(ref, in: db), verified.commit == saved.commit,
-                      verified.output.collection == saved.output else { throw TaskPersistenceError.corruptRecord }
-                return .committed(verified)
-            case .rejected(let reason): return .rejected(reason)
-            default: throw TaskPersistenceError.corruptRecord
-            }
+        }
+    }
+
+    private func confirm<Value>(_ outcome: CommitOutcome<Value>, ref: CommitRequestRef, wrap: (Value) -> BusinessHistoryOutput,
+                                in db: Database) throws -> CommitOutcome<BusinessHistoryApplied> {
+        switch outcome {
+        case .committed(let saved):
+            guard case .alreadyCommitted(let verified)? = try historyResult(ref, in: db), verified.commit == saved.commit,
+                  verified.output.output == wrap(saved.output) else { throw TaskPersistenceError.corruptRecord }
+            return .committed(verified)
+        case .rejected(let reason): return .rejected(reason)
+        default: throw TaskPersistenceError.corruptRecord
         }
     }
 
@@ -133,16 +147,27 @@ final class CollectionLocalStore: Sendable {
 
     private func historyResult(_ ref: CommitRequestRef, in db: Database) throws -> CommitOutcome<BusinessHistoryApplied>? {
         if let effect = try BusinessEffectLedger.read(ref, in: db, scope: scope), let command = effect.command {
-            guard let saved = try CollectionRequestRecord.read(ref, in: db, scope: scope), let commit = effect.commit,
-                  saved.commit == commit else { throw TaskPersistenceError.corruptRecord }
-            let value = BusinessHistoryApplied(command: command, event: effect.event(collection: saved), collection: saved.output)
+            guard let commit = effect.commit else { throw TaskPersistenceError.corruptRecord }
+            let value: BusinessHistoryApplied
+            switch command.candidate.current {
+            case .collection:
+                guard let saved = try CollectionRequestRecord.read(ref, in: db, scope: scope), saved.commit == commit else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                value = .init(command: command, event: effect.event(.collection(saved)), output: .collection(saved.output))
+            case .occurrence:
+                guard let saved = try TaskRequestRecord.read(ref, in: db, scope: scope), saved.commitID == commit else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+                value = .init(command: command, event: effect.event(.task(saved)), output: .occurrence(saved.output))
+            }
             return .alreadyCommitted(.init(request: ref, commit: commit, output: value))
         }
         if try LocalRequestLedger.kind(ref, in: db) != nil { return .rejected(.requestIdentityMismatch) }
         return nil
     }
 
-    private func transaction<Value>(_ reference: CommitRequestRef,
+    private func transaction<Value>(_ reference: CommitRequestRef, mapsTaskErrors: Bool = false,
                                     _ apply: (Database) throws -> CommitOutcome<Value>) throws -> CommitOutcome<Value> {
         return try queue.writeWithoutTransaction { db in
             audit.invalidate(); var attempted = false, stamp: WriteAuditStamp?, result: CommitOutcome<Value>?
@@ -163,6 +188,7 @@ final class CollectionLocalStore: Sendable {
                     default: return .rejected(.invalidInput)
                     }
                 }
+                if mapsTaskErrors, let rejection = store.aggregateRejection(error) { return .rejected(rejection) }
                 throw TemporaryTaskStore.mapped(error)
             }
         }

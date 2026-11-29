@@ -19,7 +19,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var fileBatchStore: FileImportBatchStore { .init(queue: ownedQueue, scope: scope, audit: audit, bytes: resourceBytes, outputs: resourceOutputs) }
     var imageEditStore: ResourceOutputJournalStore { resourceOutputs }
     var collectionParentStore: CollectionParentStore { .init(store: self, queue: ownedQueue, audit: audit) }
-    var collectionStore: CollectionLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
+    var collectionStore: CollectionLocalStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var bookmarkOfflineStore: BookmarkOfflineLocalStore { .init(store: self, queue: ownedQueue, audit: audit, bytes: resourceBytes) }
     var bookmarkStore: BookmarkLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
@@ -250,7 +250,7 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
             return try ownedQueue.read { db in
                 try validateAggregateRead(db)
                 if let kind = try LocalRequestLedger.kind(request, in: db), kind != .task { return .rejected(.requestIdentityMismatch) }
-                return try TaskRequestRecord.read(request, in: db, scope: scope)?.outcome
+                return try resolveOrdinaryTask(request, in: db)
             }
         } catch { throw Self.mapped(error) }
     }
@@ -259,6 +259,7 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         guard request.reference.library == scope.library, request.mutation.target.task.library == scope.library else {
             return .rejected(.scopeMismatch)
         }
+        if case .stateHistory = request.mutation { return .rejected(.invalidInput) }
         let input = try TaskAggregateCoding.encode(request)
         // 聚合提交完整审计请求历史，不借用旧单对象固定行数的快速资格。
         return try ownedQueue.writeWithoutTransaction { db in

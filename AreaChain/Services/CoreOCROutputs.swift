@@ -69,7 +69,7 @@ enum CoreOCROutputState: Equatable {
         do {
             switch target {
             case .task(let request):
-                if case .timing = request.mutation { throw CoreOCRSessionError.invalidInput }
+                guard request.mutation.acceptsOCRTargetBinding else { throw CoreOCRSessionError.invalidInput }
                 let port = tasks
                 let found = try await Self.io { try port.resolve(request.reference) }
                 let result: CommitOutcome<TaskAggregateSnapshot>?

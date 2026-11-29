@@ -9,8 +9,9 @@ enum BusinessEffectLedger {
     static let schema = """
         CREATE TABLE business_effects (
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
-            object TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
-            UNIQUE(library,invocation,request), UNIQUE(library,commit_id), FOREIGN KEY(library) REFERENCES store_scope(library))
+            object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
+            UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
+            FOREIGN KEY(library) REFERENCES store_scope(library))
         """
 
     static func recordRequest(_ ref: CommitRequestRef, kind: BusinessEffectKind, commit: CommitID?, in db: Database) throws {
@@ -26,24 +27,47 @@ enum BusinessEffectLedger {
         }
         let ref = record.request.reference
         if let command {
-            guard ref == command.reference else { throw TaskPersistenceError.corruptRecord }
-            let target = command.candidate.current
-            try db.execute(sql: """
-                INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,revision,expected_head,source,expected_revision,occurred)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
-                """, arguments: [ref.library.rawValue.uuidString, command.direction.rawValue, ref.invocation.rawValue.uuidString,
-                    ref.request.rawValue.uuidString, commit.rawValue.uuidString, target.object.object.rawValue.uuidString,
-                    command.newRevision.rawValue.uuidString, command.candidate.head, command.candidate.source,
-                    target.revision.rawValue.uuidString, command.time.value.timeIntervalSinceReferenceDate])
-            try advance(db)
+            try recordControl(command, request: ref, commit: commit, in: db)
         } else {
             let kind: BusinessEffectKind = BusinessHistoryProjection.isRename(record) ? .collectionRename : .collection
             try recordRequest(ref, kind: kind, commit: commit, in: db)
         }
     }
 
-    static func recordPrimitive(_ kind: BusinessEffectKind, object: ObjectRef, revision: String, in db: Database) throws {
-        try insert(kind: kind, library: object.library, object: object, revision: revision, in: db)
+    static func recordTask(_ record: TaskRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
+        let ref = record.request.reference
+        if case .stateHistory = record.request.mutation {
+            guard let command, let commit = record.commitID else { throw TaskPersistenceError.corruptRecord }
+            try recordControl(command, request: ref, commit: commit, in: db)
+        } else {
+            guard command == nil else { throw TaskPersistenceError.corruptRecord }
+            try recordRequest(ref, kind: taskKind(record), commit: record.commitID, in: db)
+        }
+    }
+
+    static func taskKind(_ record: TaskRequestRecord) -> BusinessEffectKind {
+        if case .state(let edit) = record.request.mutation, edit.command == .complete || edit.command == .reopen { return .taskState }
+        return .task
+    }
+
+    private static func recordControl(_ command: BusinessHistoryCommand, request: CommitRequestRef, commit: CommitID, in db: Database) throws {
+        guard command.reference == request else { throw TaskPersistenceError.corruptRecord }
+        let target = command.candidate.current
+        let occurrence: String?
+        if case .occurrence(let ref) = target { occurrence = ref.occurrence.occurrence.rawValue.uuidString } else { occurrence = nil }
+        try db.execute(sql: """
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision,expected_head,source,expected_revision,occurred)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """, arguments: [request.library.rawValue.uuidString, command.direction.rawValue, request.invocation.rawValue.uuidString,
+                request.request.rawValue.uuidString, commit.rawValue.uuidString, target.object.object.rawValue.uuidString, occurrence,
+                command.newRevision.rawValue.uuidString, command.candidate.head, command.candidate.source,
+                target.revision.rawValue.uuidString, command.time.value.timeIntervalSinceReferenceDate])
+        try advance(db)
+    }
+
+    static func recordPrimitive(_ kind: BusinessEffectKind, object: ObjectRef, revision: String,
+                                occurrence: OccurrenceID? = nil, in db: Database) throws {
+        try insert(kind: kind, library: object.library, object: object, occurrence: occurrence, revision: revision, in: db)
     }
 
     static func recordOffline(_ version: ContentVersionRef, request: CommitRequestRef, commit: CommitID, in db: Database) throws {
@@ -52,10 +76,11 @@ enum BusinessEffectLedger {
     }
 
     private static func insert(kind: BusinessEffectKind, library: LibraryID, request: CommitRequestRef? = nil,
-                               commit: CommitID? = nil, object: ObjectRef? = nil, revision: String? = nil, in db: Database) throws {
-        try db.execute(sql: "INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,revision) VALUES (?,?,?,?,?,?,?)",
+                               commit: CommitID? = nil, object: ObjectRef? = nil, occurrence: OccurrenceID? = nil,
+                               revision: String? = nil, in db: Database) throws {
+        try db.execute(sql: "INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision) VALUES (?,?,?,?,?,?,?,?)",
             arguments: [library.rawValue.uuidString, kind.rawValue, request?.invocation.rawValue.uuidString, request?.request.rawValue.uuidString,
-                commit?.rawValue.uuidString, object?.object.rawValue.uuidString, revision])
+                commit?.rawValue.uuidString, object?.object.rawValue.uuidString, occurrence?.rawValue.uuidString, revision])
         try advance(db)
     }
 
@@ -83,13 +108,14 @@ enum BusinessEffectLedger {
         while let row = try cursor.next() {
             try cancellation?.check()
             let fact = try BusinessEffectRecord(row, scope: scope)
-            let collection = try expected.consume(fact, after: &lastRequest, in: db, scope: scope)
-            try projection.append(fact, collection: collection)
+            let evidence = try expected.consume(fact, after: &lastRequest, in: db, scope: scope)
+            try projection.append(fact, evidence: evidence)
         }
         guard expected.isEmpty, try Int.fetchOne(db, sql: "SELECT business_head FROM store_scope") == projection.count else {
             throw TaskPersistenceError.corruptRecord
         }
         try projection.validateCollectionHeads(db, scope: scope, cancellation: cancellation)
+        try projection.validateOccurrences(db, scope: scope, cancellation: cancellation)
         return projection
     }
 }

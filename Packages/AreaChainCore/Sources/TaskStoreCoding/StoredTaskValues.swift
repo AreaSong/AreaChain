@@ -112,6 +112,7 @@ struct StoredFact: Codable {
     let occurredAt: Double?
     let recordedAt: Double
     let source: String
+    let restoration: StoredOccurrenceHistory?
 
     init(_ fact: OccurrenceFact) {
         switch fact.command {
@@ -120,11 +121,13 @@ struct StoredFact: Codable {
         case .skip: command = "skip"
         case .cancel: command = "cancel"
         case .reopen: command = "reopen"
+        case .historyRestore: command = "historyRestore"
         }
         if case .known(let instant) = fact.time.occurredAt { occurredAt = instant.value.timeIntervalSinceReferenceDate }
         else { occurredAt = nil }
         recordedAt = fact.time.recordedAt.value.timeIntervalSinceReferenceDate
         source = fact.time.source == .user ? "user" : "imported"
+        restoration = fact.restoration.map(StoredOccurrenceHistory.init)
     }
 
     func value() throws -> OccurrenceSnapshot.Fact {
@@ -135,11 +138,13 @@ struct StoredFact: Codable {
         case "skip": commandValue = .skip
         case "cancel": commandValue = .cancel
         case "reopen": commandValue = .reopen
+        case "historyRestore": commandValue = .historyRestore
         default: throw TaskPersistenceError.corruptRecord
         }
         guard ["user", "imported"].contains(source) else { throw TaskPersistenceError.corruptRecord }
         let occurred: FactTime = try occurredAt.map { .known(try Instant(Date(timeIntervalSinceReferenceDate: $0))) } ?? .unknown
         return try .init(command: commandValue, time: .init(occurredAt: occurred,
-            recordedAt: Instant(Date(timeIntervalSinceReferenceDate: recordedAt)), source: source == "user" ? .user : .imported))
+            recordedAt: Instant(Date(timeIntervalSinceReferenceDate: recordedAt)), source: source == "user" ? .user : .imported),
+            restoration: restoration?.value())
     }
 }

@@ -10,8 +10,15 @@ public struct OccurrenceSnapshot: Equatable, Sendable {
     public struct Fact: Equatable, Sendable {
         public let command: OccurrenceCommand
         public let time: OccurrenceFactInput
+        public let restoration: OccurrenceHistoryRestoration?
 
-        public init(command: OccurrenceCommand, time: OccurrenceFactInput) { self.command = command; self.time = time }
+        public init(command: OccurrenceCommand, time: OccurrenceFactInput) {
+            self.init(command: command, time: time, restoration: nil)
+        }
+
+        package init(command: OccurrenceCommand, time: OccurrenceFactInput, restoration: OccurrenceHistoryRestoration?) {
+            self.command = command; self.time = time; self.restoration = restoration
+        }
     }
 
     public let reference: OccurrenceRef
@@ -38,28 +45,37 @@ public struct OccurrenceSnapshot: Equatable, Sendable {
             return
         }
         // 只校验此版本事实序列的合法性；不执行 applying 或重建任何时间、修订和事实。
-        var checkedState = OccurrenceState.pending
+        var checked = OccurrenceEffectiveState(state: .pending, completion: nil)
         for (index, fact) in facts.enumerated() {
+            if let restoration = fact.restoration {
+                guard fact.command == .historyRestore, fact.time.source == .user, fact.time.occurredAt == .known(fact.time.recordedAt) else {
+                    throw OccurrenceSnapshotValidation.invalidHistory(index)
+                }
+                do { try restoration.validate(from: checked, reference: reference, allowsSkipping: allowsSkipping) }
+                catch { throw OccurrenceSnapshotValidation.invalidHistory(index) }
+                checked = restoration.restored
+                continue
+            }
             let next: OccurrenceState
-            do { next = try OccurrenceTransitions.destination(from: checkedState, allowsSkipping: allowsSkipping, command: fact.command) }
+            do { next = try OccurrenceTransitions.destination(from: checked.state, allowsSkipping: allowsSkipping, command: fact.command) }
             catch { throw OccurrenceSnapshotValidation.invalidHistory(index) }
-            guard next != checkedState else { throw OccurrenceSnapshotValidation.redundantFact(index) }
-            checkedState = next
+            guard next != checked.state else { throw OccurrenceSnapshotValidation.redundantFact(index) }
+            checked = .init(state: next, completion: next == .completed ? fact.time : nil)
         }
-        guard checkedState == state else { throw OccurrenceSnapshotValidation.stateFactMismatch }
+        guard checked.state == state else { throw OccurrenceSnapshotValidation.stateFactMismatch }
     }
 }
 
 extension TaskOccurrence {
     public var snapshot: OccurrenceSnapshot {
         OccurrenceSnapshot(reference: reference, definitionRevision: definitionRevision, allowsSkipping: allowsSkipping,
-            revision: revision, timing: timing, state: state, facts: facts.map { .init(command: $0.command, time: $0.time) })
+            revision: revision, timing: timing, state: state, facts: facts.map { .init(command: $0.command, time: $0.time, restoration: $0.restoration) })
     }
 
     public init(restoring snapshot: OccurrenceSnapshot) throws {
         try snapshot.validate()
         reference = snapshot.reference; definitionRevision = snapshot.definitionRevision; allowsSkipping = snapshot.allowsSkipping
         revision = snapshot.revision; timing = snapshot.timing; state = snapshot.state
-        facts = snapshot.facts.map { OccurrenceFact(command: $0.command, time: $0.time) }
+        facts = snapshot.facts.map { OccurrenceFact(command: $0.command, time: $0.time, restoration: $0.restoration) }
     }
 }

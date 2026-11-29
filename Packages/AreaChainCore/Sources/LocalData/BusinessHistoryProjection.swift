@@ -5,6 +5,11 @@ import Foundation
 import GRDB
 import TaskStoreCoding
 
+enum BusinessHistoryWrite {
+    case collection(ManualCollectionSnapshot, LocalCollectionRequest)
+    case occurrence(TaskAggregateSnapshot, LocalTaskRequest)
+}
+
 /// 由事实重建当前分支。每个对象的当前物理头只从依次核验过的写入推进。
 struct BusinessHistoryProjection {
     private var events: [BusinessHistoryEvent] = []
@@ -12,6 +17,7 @@ struct BusinessHistoryProjection {
     private var redo: [BusinessHistoryEvent] = []
     private var heads: [ObjectRef: ManualCollectionSnapshot] = [:]
     private var renames: [Int64: CollectionRequestRecord] = [:]
+    private var tasks = OccurrenceBusinessHistory()
 
     var count: Int { events.count }
     var snapshot: BusinessHistorySnapshot {
@@ -30,10 +36,18 @@ struct BusinessHistoryProjection {
         guard remaining.isEmpty else { throw TaskPersistenceError.corruptRecord }
     }
 
-    func appendable(_ command: BusinessHistoryCommand) throws -> (current: ManualCollectionSnapshot, request: LocalCollectionRequest) {
-        guard case .ready(let candidate) = available(command.direction), candidate == command.candidate,
+    func validateOccurrences(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
+        try tasks.validate(db, scope: scope, cancellation: cancellation)
+    }
+
+    func appendable(_ command: BusinessHistoryCommand) throws -> BusinessHistoryWrite {
+        guard case .ready(let candidate) = available(command.direction), candidate == command.candidate else {
+            throw CollectionValidation.staleRevision
+        }
+        if case .occurrence(let reference) = candidate.current { return try tasks.prepare(command, target: reference) }
+        guard case .collection(let reference) = candidate.current,
               let original = renames[candidate.source], let baseline = original.baseline,
-              let current = heads[candidate.current.object], current.reference == candidate.current else {
+              let current = heads[reference.object], current.reference == reference else {
             throw CollectionValidation.staleRevision
         }
         let expected = command.direction == .undo ? original.output : baseline
@@ -44,21 +58,19 @@ struct BusinessHistoryProjection {
         let changed = try ManualCollectionSnapshot(reference: .init(object: current.reference.object, revision: command.newRevision),
             title: target.title, createdAt: current.createdAt, modifiedAt: max(command.time, current.modifiedAt),
             protection: current.protection, isDeleted: current.isDeleted, members: current.members)
-        return (current, .init(reference: command.reference, mutation: .replace(changed, expectedRevision: current.reference.revision)))
+        return .collection(current, .init(reference: command.reference, mutation: .replace(changed, expectedRevision: current.reference.revision)))
     }
 
-    mutating func append(_ fact: BusinessEffectRecord, collection: CollectionRequestRecord?) throws {
-        let event = fact.event(collection: collection)
+    mutating func append(_ fact: BusinessEffectRecord, evidence: BusinessEffectEvidence?) throws {
+        let event = fact.event(evidence)
         guard event.id == (events.last?.id ?? 0) + 1 else { throw TaskPersistenceError.corruptRecord }
         if let command = fact.command {
-            let expected = try appendable(command)
-            guard let collection, collection.request == expected.request, collection.baseline == expected.current,
-                  Self.isRename(collection) else { throw TaskPersistenceError.corruptRecord }
+            try validateControl(command, evidence: evidence)
             if command.direction == .undo, let original = undo.popLast() { redo.append(original) }
             else if command.direction == .redo, let original = redo.popLast() { undo.append(original) }
             else { throw TaskPersistenceError.corruptRecord }
         } else {
-            if let collection {
+            if case .collection(let collection)? = evidence {
                 guard collection.baseline == heads[collection.output.reference.object],
                       (event.kind == .collectionRename) == Self.isRename(collection) else { throw TaskPersistenceError.corruptRecord }
                 if event.kind == .collectionRename { renames[event.id] = collection }
@@ -66,8 +78,22 @@ struct BusinessHistoryProjection {
             undo.append(event)
             redo.removeAll()
         }
-        if let collection { heads[collection.output.reference.object] = collection.output }
+        switch evidence {
+        case .collection(let value): heads[value.output.reference.object] = value.output
+        case .task(let value): try tasks.observe(fact, task: value)
+        case nil: tasks.observePrimitive(fact)
+        }
         events.append(event)
+    }
+
+    private func validateControl(_ command: BusinessHistoryCommand, evidence: BusinessEffectEvidence?) throws {
+        switch (try appendable(command), evidence) {
+        case (.collection(let current, let expected), .collection(let value)):
+            guard value.request == expected, value.baseline == current, Self.isRename(value) else { throw TaskPersistenceError.corruptRecord }
+        case (.occurrence(let current, let expected), .task(let value)):
+            guard value.request == expected, value.baseline == current else { throw TaskPersistenceError.corruptRecord }
+        default: throw TaskPersistenceError.corruptRecord
+        }
     }
 
     static func isRename(_ record: CollectionRequestRecord) -> Bool {
@@ -78,8 +104,11 @@ struct BusinessHistoryProjection {
 
     private func available(_ direction: BusinessHistoryDirection) -> BusinessHistoryAvailability {
         guard let top = direction == .undo ? undo.last : redo.last else { return .empty }
-        guard top.kind == .collectionRename, let object = top.object, let current = heads[object] else { return .blocked(top) }
-        return .ready(.init(head: events.last?.id ?? 0, source: top.id, current: current.reference))
+        let target: BusinessHistoryTarget
+        if top.kind == .collectionRename, let object = top.object, let current = heads[object] { target = .collection(current.reference) }
+        else if top.kind == .taskState, let occurrence = top.occurrence, let current = tasks.current(occurrence) { target = .occurrence(current) }
+        else { return .blocked(top) }
+        return .ready(.init(head: events.last?.id ?? 0, source: top.id, current: target))
     }
 
     private static func sameContent(_ left: ManualCollectionSnapshot, _ right: ManualCollectionSnapshot) -> Bool {

@@ -85,6 +85,18 @@ public enum LocalTaskMutation: Equatable, Sendable {
     case edit(TaskAggregateEdit)
     case state(TaskAggregateStateEdit)
     case timing(TaskAggregateTimingEdit)
+    case stateHistory(TaskAggregateHistoryEdit)
+}
+
+public struct TaskAggregateHistoryEdit: Equatable, Sendable {
+    public let reference: OccurrenceRef
+    public let context: OccurrenceEditContext
+    public let restoration: OccurrenceHistoryRestoration
+    public let time: Instant
+
+    package init(reference: OccurrenceRef, context: OccurrenceEditContext, restoration: OccurrenceHistoryRestoration, time: Instant) {
+        self.reference = reference; self.context = context; self.restoration = restoration; self.time = time
+    }
 }
 
 public struct LocalTaskRequest: Equatable, Sendable {

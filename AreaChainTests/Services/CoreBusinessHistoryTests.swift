@@ -77,6 +77,56 @@ struct CoreBusinessHistoryTests {
         #expect(top.kind == .collection && state.events.map(\.kind) == [.collection, .collectionRename, .collection])
     }
 
+    @Test func pipelineCompletionUndoLostReplyThenRedoUsesOriginalEffectAndKeepsDirtyEditor() async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let item = try f.seedTask("Prepare release"), note = try f.seedRecord("Prepare note", body: "unchanged")
+        f.task.session.beginEditing(item)
+        try #require(f.command(#"/search query "Prepare" | search tasks | task complete"#))
+        await f.workspace.pipeline.work?.value
+        let initial = try f.task.store.readTask(item.occurrence.reference)
+        let completed = try #require(initial)
+        let originalRequest = try #require(f.task.port.requests.first)
+        #expect(completed.occurrence.state == .completed)
+
+        let port = BusinessHistoryFaultPort(store: f.task.store, loseFirstReply: true)
+        f.workspace.installBusinessHistory(port)
+        try await run("/undo", in: f.workspace)
+        let history = try #require(f.workspace.businessHistory), pending = try #require(history.pending)
+        let draft = try #require(f.task.session.activeEditDraft)
+        draft.title = "Untouched local draft"
+        f.task.session.commandDraft = "/undo"
+        f.workspace.invokeBusinessHistory(.resolve, reference: pending.reference)
+        await history.work?.value
+        let stored = try f.task.store.readTask(item.occurrence.reference)
+        let undone = try #require(stored)
+        #expect(history.pending == nil && port.requests == [pending] && f.task.session.commandDraft == "/undo")
+        #expect(f.task.session.activeEditDraft === draft && draft.title == "Untouched local draft")
+        #expect(undone.occurrence.state == .pending && undone.occurrence.facts.last?.restoration?.original == originalRequest.reference)
+        try await run("/redo", in: f.workspace)
+        #expect(history.messageKey == "core.history.draftConflict" && port.requests.count == 1)
+        draft.title = draft.baseline.definition.title
+        try await run("/redo", in: f.workspace)
+        let after = try f.task.store.readTask(item.occurrence.reference)
+        let preserved = try f.task.store.readRecord(note.metadata.reference.object)
+        #expect(after?.occurrence.effectiveState == completed.occurrence.effectiveState && preserved == note)
+        #expect(f.port.recordedRequests.count == 1 && f.task.port.requests == [originalRequest] && port.requests.count == 2)
+    }
+
+    @Test func directCompleteAndReopenExposeSameEffectAndDoNotRepeatNoChange() async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let item = try f.seedTask("Finish direct")
+        try #require(f.command(#"/task complete "Finish direct""#))
+        let complete = try f.task.store.readTask(item.occurrence.reference)
+        try #require(f.command(#"/task complete "Finish direct""#))
+        try #require(f.command(#"/task reopen "Finish direct""#))
+        try await run("/undo", in: f.workspace)
+        let current = try f.task.store.readTask(item.occurrence.reference)
+        let events = try f.task.store.readBusinessHistory().events
+        #expect(current?.occurrence.effectiveState == complete?.occurrence.effectiveState)
+        #expect(events.map(\.kind) == [.undo, .taskState, .taskState, .task])
+        #expect(events.first?.occurrence == item.occurrence.reference)
+    }
+
     private func run(_ source: String, in workspace: CoreWorkspaceSession) async throws {
         workspace.tasks.commandDraft = source
         try #require(workspace.tasks.submitCommand())

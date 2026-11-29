@@ -481,4 +481,18 @@ final class CoreTaskSession {
     }
 }
 
+extension CoreTaskSession {
+    func allowsHistoryChange(_ reference: OccurrenceRef) -> Bool {
+        !hasPendingWrite && editDrafts[reference]?.isDirty != true && editDrafts[reference]?.document.pending == nil
+    }
+
+    func refreshAfterHistory(_ reference: OccurrenceRef) -> Bool {
+        do {
+            try refresh()
+            try refreshCleanDraft(reference)
+            return true
+        } catch { return false }
+    }
+}
+
 enum CoreTaskFailure: Error { case invalidInput, invalidTiming, invalidPlanDay, unresolvedRequest, rejected, reportedFailure }

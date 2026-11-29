@@ -6,7 +6,16 @@ import GRDB
 import TaskStoreCoding
 
 extension TemporaryTaskStore {
-    func commitNew(_ request: LocalTaskRequest, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
+    func resolveOrdinaryTask(_ reference: CommitRequestRef, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot>? {
+        guard let record = try TaskRequestRecord.read(reference, in: db, scope: scope) else { return nil }
+        if case .stateHistory = record.request.mutation { return .rejected(.requestIdentityMismatch) }
+        return record.outcome
+    }
+
+    func commitNew(_ request: LocalTaskRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        if case .stateHistory = request.mutation {
+            guard history?.reference == request.reference else { return .rejected(.invalidInput) }
+        } else if history != nil { throw TaskPersistenceError.corruptRecord }
         let baseline: TaskAggregateSnapshot?
         if case .create = request.mutation {
             guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target.task, in: db),
@@ -24,7 +33,7 @@ extension TemporaryTaskStore {
         let change = try TaskAggregatePreparation.apply(request.mutation, current: baseline)
         if change.changed { try writeAggregate(change.snapshot, replacing: baseline, in: db) }
         let record = TaskRequestRecord(request: request, baseline: baseline, change: change)
-        try record.insert(in: db)
+        try record.insert(in: db, history: history)
         guard let persisted = try TaskRequestRecord.read(request.reference, in: db, scope: scope), try record.matches(persisted) else {
             throw TaskPersistenceError.corruptRecord
         }

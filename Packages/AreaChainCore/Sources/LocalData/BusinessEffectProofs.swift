@@ -4,6 +4,11 @@ import Domain
 import GRDB
 import TaskStoreCoding
 
+enum BusinessEffectEvidence {
+    case collection(CollectionRequestRecord)
+    case task(TaskRequestRecord)
+}
+
 struct BusinessEffectProofs {
     private struct Source {
         let kind: BusinessEffectKind
@@ -44,7 +49,7 @@ struct BusinessEffectProofs {
         return result
     }
 
-    mutating func consume(_ fact: BusinessEffectRecord, after lastRequest: inout Int64, in db: Database, scope: LibraryScope) throws -> CollectionRequestRecord? {
+    mutating func consume(_ fact: BusinessEffectRecord, after lastRequest: inout Int64, in db: Database, scope: LibraryScope) throws -> BusinessEffectEvidence? {
         guard let request = fact.request else {
             try validatePrimitive(fact, in: db)
             return nil
@@ -58,10 +63,23 @@ struct BusinessEffectProofs {
             let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .undo, .redo]
             guard kinds.contains(fact.kind), let row = try CollectionRequestRecord.read(request, in: db, scope: scope),
                   row.commit == fact.commit else { throw TaskPersistenceError.corruptRecord }
+            guard fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
             if fact.command == nil, fact.object != nil || fact.revision != nil { throw TaskPersistenceError.corruptRecord }
-            return row
+            return .collection(row)
         }
-        guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object,
+        if source.kind == .task {
+            guard let row = try TaskRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            if case .stateHistory = row.request.mutation {
+                guard fact.command != nil, fact.occurrence == row.output.occurrence.reference else { throw TaskPersistenceError.corruptRecord }
+            } else {
+                guard fact.kind == BusinessEffectLedger.taskKind(row), fact.command == nil, fact.object == nil,
+                      fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
+            }
+            return .task(row)
+        }
+        guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
         return nil
     }
@@ -72,11 +90,13 @@ struct BusinessEffectProofs {
               fact.commit == nil, fact.command == nil else { throw TaskPersistenceError.corruptRecord }
         try CollectionStoreValidation.validateHistoryRoot(object, kind: "task", in: db)
         if fact.kind == .primitiveOccurrence {
-            guard try Row.fetchOne(db, sql: "SELECT 1 FROM occurrence_revisions WHERE library=? AND task=? AND revision=?",
-                arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString, revision.uuidString]) != nil else {
+            guard let occurrence = fact.occurrence, try Row.fetchOne(db, sql: """
+                SELECT 1 FROM occurrence_revisions WHERE library=? AND task=? AND occurrence=? AND revision=?
+                """, arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString,
+                occurrence.occurrence.rawValue.uuidString, revision.uuidString]) != nil else {
                 throw TaskPersistenceError.corruptRecord
             }
-        }
+        } else if fact.occurrence != nil { throw TaskPersistenceError.corruptRecord }
     }
 
     private static func reference(_ row: Row, scope: LibraryScope) throws -> CommitRequestRef {

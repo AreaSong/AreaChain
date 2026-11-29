@@ -121,9 +121,10 @@ final class BusinessHistoryTests: XCTestCase {
         return try .init(reference: ref(), direction: direction, candidate: value, newRevision: .fresh(), time: DomainExamples.instant(200))
     }
 
-    private func apply(_ command: BusinessHistoryCommand, in store: TemporaryTaskStore) throws -> BusinessHistoryApplied {
+    private func apply(_ command: BusinessHistoryCommand, in store: TemporaryTaskStore) throws -> (collection: ManualCollectionSnapshot, event: BusinessHistoryEvent) {
         guard case .committed(let receipt) = try store.commitBusinessHistory(command) else { throw TaskPersistenceError.corruptRecord }
-        return receipt.output
+        guard case .collection(let collection) = receipt.output.output else { throw TaskPersistenceError.corruptRecord }
+        return (collection, receipt.output.event)
     }
 
     private func ref() -> CommitRequestRef { .init(library: DomainExamples.scope.library, invocation: .fresh(), request: .fresh()) }

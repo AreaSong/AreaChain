@@ -1,0 +1,116 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+import GRDB
+
+/// 只保存同一全库历史重放中的执行证据。撤销与重做的顺序仍由公共投影掌管。
+struct OccurrenceBusinessHistory {
+    private var heads: [OccurrenceRef: TaskAggregateSnapshot] = [:]
+    private var originals: [Int64: TaskRequestRecord] = [:]
+    private var restored: [OccurrenceRef: [Int: OccurrenceFact]] = [:]
+
+    func current(_ reference: OccurrenceRef) -> OccurrenceRevisionRef? {
+        heads[reference].map { .init(occurrence: reference, revision: $0.occurrence.revision) }
+    }
+
+    func prepare(_ command: BusinessHistoryCommand, target: OccurrenceRevisionRef) throws -> BusinessHistoryWrite {
+        guard let original = originals[command.candidate.source], let baseline = original.baseline,
+              let actual = heads[target.occurrence], actual.occurrence.revision == target.revision,
+              actual.occurrence.reference == original.output.occurrence.reference, command.newRevision != target.revision else {
+            throw TaskPersistenceError.staleRevision
+        }
+        let expected = command.direction == .undo ? original.output : baseline
+        let desired = command.direction == .undo ? baseline : original.output
+        guard actual.definition == expected.definition, actual.document == expected.document,
+              actual.occurrence.definitionRevision == expected.occurrence.definitionRevision,
+              actual.occurrence.timing == expected.occurrence.timing, actual.occurrence.allowsSkipping == expected.occurrence.allowsSkipping,
+              actual.occurrence.effectiveState == expected.occurrence.effectiveState else { throw TaskPersistenceError.staleRevision }
+        let edit = TaskAggregateHistoryEdit(reference: target.occurrence,
+            context: .init(expectedRevision: target.revision, newRevision: command.newRevision),
+            restoration: .init(original: original.request.reference, expected: expected.occurrence.effectiveState,
+                restored: desired.occurrence.effectiveState), time: command.time)
+        return .occurrence(actual, .init(reference: command.reference, mutation: .stateHistory(edit)))
+    }
+
+    mutating func observe(_ fact: BusinessEffectRecord, task: TaskRequestRecord) throws {
+        let occurrence = task.output.occurrence, reference = occurrence.reference
+        if let prior = heads[reference], prior != task.baseline { throw TaskPersistenceError.corruptRecord }
+        if fact.kind == .taskState {
+            guard task.baseline != nil else { throw TaskPersistenceError.corruptRecord }
+            originals[fact.id] = task
+        }
+        if fact.command != nil {
+            let index = occurrence.facts.count - 1
+            guard let last = occurrence.facts.last, last.restoration != nil,
+                  restored[reference, default: [:]].updateValue(last, forKey: index) == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        }
+        if case .edit = task.request.mutation { invalidate(reference.task) }
+        heads[reference] = task.output
+    }
+
+    mutating func observePrimitive(_ fact: BusinessEffectRecord) {
+        guard fact.request == nil, let object = fact.object else { return }
+        if let reference = fact.occurrence { heads.removeValue(forKey: reference) }
+        else { invalidate(object) }
+    }
+
+    private mutating func invalidate(_ object: ObjectRef) {
+        heads = heads.filter { $0.key.task != object }
+    }
+
+    func validate(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
+        var remaining = Set(heads.keys).union(restored.keys)
+        let rows = try Row.fetchCursor(db, sql: "SELECT * FROM occurrences")
+        while let row = try rows.next() {
+            try cancellation?.check()
+            let reference = try OccurrenceRestorationProof.reference(row, scope: scope)
+            let value = try TaskStoreRowValidation.occurrence(row, reference: reference)
+            try OccurrenceRestorationProof.require(value, expected: restored[reference, default: [:]])
+            if let head = heads[reference], head.occurrence != value { throw TaskPersistenceError.corruptRecord }
+            remaining.remove(reference)
+        }
+        guard remaining.isEmpty else { throw TaskPersistenceError.corruptRecord }
+    }
+}
+
+enum OccurrenceRestorationProof {
+    static func reference(_ row: Row, scope: LibraryScope) throws -> OccurrenceRef {
+        guard row["library"] as String == scope.library.rawValue.uuidString else { throw TaskPersistenceError.corruptRecord }
+        return try .init(task: .init(library: scope.library, object: .init(rawValue: ParentTopologyHistory.canonicalUUID(row["task"]))),
+            occurrence: .init(rawValue: ParentTopologyHistory.canonicalUUID(row["occurrence"])))
+    }
+
+    static func require(_ value: TaskOccurrence, expected: [Int: OccurrenceFact]) throws {
+        var count = 0
+        for (index, fact) in value.facts.enumerated() where fact.restoration != nil {
+            guard expected[index] == fact else { throw TaskPersistenceError.corruptRecord }
+            count += 1
+        }
+        guard count == expected.count else { throw TaskPersistenceError.corruptRecord }
+    }
+
+    static func require(_ value: TaskOccurrence, in db: Database, scope: LibraryScope) throws {
+        let reference = value.reference
+        let rows = try Row.fetchCursor(db, sql: """
+            SELECT * FROM business_effects WHERE library=? AND object=? AND occurrence=? AND kind IN ('undo','redo') ORDER BY ordinal
+            """, arguments: [scope.library.rawValue.uuidString, reference.task.object.rawValue.uuidString, reference.occurrence.rawValue.uuidString])
+        var expected: [Int: OccurrenceFact] = [:]
+        while let row = try rows.next() {
+            let effect = try BusinessEffectRecord(row, scope: scope)
+            guard let request = effect.request, let record = try TaskRequestRecord.read(request, in: db, scope: scope),
+                  record.commitID == effect.commit, let command = effect.command, case .stateHistory(let edit) = record.request.mutation,
+                  edit.reference == reference, let last = record.output.occurrence.facts.last, last.restoration == edit.restoration,
+                  command.newRevision == record.output.occurrence.revision,
+                  command.candidate.current == .occurrence(.init(occurrence: reference, revision: edit.context.expectedRevision)),
+                  command.time == edit.time,
+                  let original = try BusinessEffectLedger.read(edit.restoration.original, in: db, scope: scope),
+                  original.kind == .taskState, original.id == command.candidate.source, original.id < effect.id,
+                  expected.updateValue(last, forKey: record.output.occurrence.facts.count - 1) == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        }
+        try require(value, expected: expected)
+    }
+}

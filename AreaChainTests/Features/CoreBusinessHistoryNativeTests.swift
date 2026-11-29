@@ -6,6 +6,41 @@ import Testing
 @Suite(.serialized) @MainActor
 struct CoreBusinessHistoryNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
+    func itemButtonAndWorkspaceKeysUseTheSameExecutionHistory(language: String) async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let item = try f.seedTask("History item")
+        try f.task.session.refresh()
+        let size = language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize
+        let window = WorkspacePanelWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+            backing: .buffered, defer: false)
+        let host = try CoreTaskNativeHost(data: f.task, language: language, scheme: language == "en" ? .light : .dark,
+            size: size, workspace: f.workspace, suppliedWindow: window)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        let label = L10n.string("core.task.complete", locale: host.locale)
+        let button = try #require(SettingsButtonTestSupport.elements(window.contentView).first {
+            SettingsButtonTestSupport.value($0, "accessibilityLabel") as? String == label
+        })
+        try await SettingsButtonTestSupport.reveal(button, in: window)
+        try await SettingsButtonTestSupport.click(button, in: window)
+        let completed = try f.task.store.readTask(item.occurrence.reference)
+        #expect(completed?.occurrence.state == .completed)
+        let history = try #require(f.workspace.businessHistory)
+        try #require(window.makeFirstResponder(nil))
+        window.sendEvent(try shortcut(in: window, redo: false))
+        await history.work?.value
+        let undone = try f.task.store.readTask(item.occurrence.reference)
+        #expect(undone?.occurrence.state == .pending)
+        let redo = try shortcut(in: window, redo: true)
+        #expect(window.performKeyEquivalent(with: redo))
+        await history.work?.value
+        let redone = try f.task.store.readTask(item.occurrence.reference)
+        #expect(redone?.occurrence.effectiveState == completed?.occurrence.effectiveState)
+        #expect(history.snapshot?.events.map(\.kind) == [.redo, .undo, .taskState, .task])
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
     func nativeCommandsUseBusinessHistoryAndCommandZKeepsTextUndo(language: String) async throws {
         let f = try CollectionsAppFixture(); defer { f.close() }
         let object = try await f.create("Before")

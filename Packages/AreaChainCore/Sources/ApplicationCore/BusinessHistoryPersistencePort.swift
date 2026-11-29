@@ -2,7 +2,7 @@ import CoreContracts
 import Domain
 
 public enum BusinessEffectKind: String, Equatable, Sendable {
-    case task, record, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
+    case task, taskState, record, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
 }
@@ -13,14 +13,45 @@ public struct BusinessHistoryEvent: Equatable, Sendable, Identifiable {
     public let request: CommitRequestRef?
     public let commit: CommitID?
     public let object: ObjectRef?
+    public let occurrence: OccurrenceRef?
     public let source: Int64?
     public let previousTitle: String?
     public let title: String?
+    public let previousState: OccurrenceState?
+    public let state: OccurrenceState?
 
     package init(id: Int64, kind: BusinessEffectKind, request: CommitRequestRef?, commit: CommitID?, object: ObjectRef?,
-                 source: Int64? = nil, previousTitle: String? = nil, title: String? = nil) {
+                 occurrence: OccurrenceRef? = nil, source: Int64? = nil, previousTitle: String? = nil, title: String? = nil,
+                 previousState: OccurrenceState? = nil, state: OccurrenceState? = nil) {
         self.id = id; self.kind = kind; self.request = request; self.commit = commit; self.object = object
-        self.source = source; self.previousTitle = previousTitle; self.title = title
+        self.occurrence = occurrence; self.source = source; self.previousTitle = previousTitle; self.title = title
+        self.previousState = previousState; self.state = state
+    }
+}
+
+public struct OccurrenceRevisionRef: Hashable, Sendable {
+    public let occurrence: OccurrenceRef
+    public let revision: ObjectRevision
+
+    public init(occurrence: OccurrenceRef, revision: ObjectRevision) { self.occurrence = occurrence; self.revision = revision }
+}
+
+public enum BusinessHistoryTarget: Hashable, Sendable {
+    case collection(ObjectRevisionRef)
+    case occurrence(OccurrenceRevisionRef)
+
+    public var object: ObjectRef {
+        switch self {
+        case .collection(let reference): reference.object
+        case .occurrence(let reference): reference.occurrence.task
+        }
+    }
+
+    public var revision: ObjectRevision {
+        switch self {
+        case .collection(let reference): reference.revision
+        case .occurrence(let reference): reference.revision
+        }
     }
 }
 
@@ -29,9 +60,9 @@ public enum BusinessHistoryDirection: String, CaseIterable, Equatable, Sendable 
 public struct BusinessHistoryCandidate: Equatable, Sendable {
     public let head: Int64
     public let source: Int64
-    public let current: ObjectRevisionRef
+    public let current: BusinessHistoryTarget
 
-    public init(head: Int64, source: Int64, current: ObjectRevisionRef) {
+    public init(head: Int64, source: Int64, current: BusinessHistoryTarget) {
         self.head = head; self.source = source; self.current = current
     }
 }
@@ -69,11 +100,16 @@ public struct BusinessHistoryCommand: Equatable, Sendable {
 public struct BusinessHistoryApplied: Equatable, Sendable {
     public let command: BusinessHistoryCommand
     public let event: BusinessHistoryEvent
-    public let collection: ManualCollectionSnapshot
+    public let output: BusinessHistoryOutput
 
-    package init(command: BusinessHistoryCommand, event: BusinessHistoryEvent, collection: ManualCollectionSnapshot) {
-        self.command = command; self.event = event; self.collection = collection
+    package init(command: BusinessHistoryCommand, event: BusinessHistoryEvent, output: BusinessHistoryOutput) {
+        self.command = command; self.event = event; self.output = output
     }
+}
+
+public enum BusinessHistoryOutput: Equatable, Sendable {
+    case collection(ManualCollectionSnapshot)
+    case occurrence(TaskAggregateSnapshot)
 }
 
 /// 普通合成库的同库提交历史。操作选择和当前修订由提交事务重新检查。
