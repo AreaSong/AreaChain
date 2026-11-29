@@ -14,6 +14,23 @@ import UniformTypeIdentifiers
         changeCount = { board.changeCount }; clear = { board.clearContents() }; write = { board.writeObjects($0) }
         items = { board.pasteboardItems }; data = { $0.data(forType: $1) }
     }
+
+    func publish(_ bytes: Data, type: NSPasteboard.PasteboardType) throws -> (cleared: Int, success: Bool) {
+        let item = NSPasteboardItem()
+        guard item.setData(bytes, forType: type) else { throw CoreResourceDeliveryFailure.failed }
+        let cleared = clear()
+        return (cleared, write([item]))
+    }
+
+    func writeText(_ text: String) throws {
+        let bytes = Data(text.utf8)
+        guard bytes.count <= CoreResourceDeliveryPasteboard.maximumBytes else { throw CoreResourceDeliveryFailure.byteBudget }
+        let result = try publish(bytes, type: .string)
+        guard result.success else { throw CoreResourceDeliveryFailure.failed }
+        let written = changeCount()
+        guard let items = items(), items.count == 1, items[0].types == [.string],
+              data(items[0], .string) == bytes, changeCount() == written else { throw CoreResourceDeliveryFailure.uncertain }
+    }
 }
 
 /// 命名板是QA输出隔离，不是加密或私密存储；缺省和系统通用名称在打开前拒绝。
@@ -35,6 +52,7 @@ import UniformTypeIdentifiers
         self.name = name; self.io = io ?? .init(board: NSPasteboard(name: .init(name)))
     }
     var changeCount: Int { io.changeCount() }
+    func writeText(_ text: String) throws { try io.writeText(text) }
     func write(_ id: UUID, payload: CoreResourceDeliveryPayload, expectedChange: Int,
                text: Bool = false) async throws -> CoreResourceDeliveryReceipt {
         let type: NSPasteboard.PasteboardType = text ? .string : .init(UTType(mimeType: payload.mediaType)?.identifier ?? UTType.data.identifier)
@@ -57,9 +75,7 @@ import UniformTypeIdentifiers
         }
         try Task.checkCancellation()
         guard var intent = intents[id], changeCount == intent.originalChange else { throw CoreResourceDeliveryFailure.changed }
-        let item = NSPasteboardItem()
-        guard item.setData(bytes, forType: type) else { throw CoreResourceDeliveryFailure.failed }
-        let cleared = io.clear(), success = io.write([item])
+        let (cleared, success) = try io.publish(bytes, type: type)
         if !success, changeCount == cleared {
             intent.originalChange = cleared; intent.writtenChange = nil; intents[id] = intent
             throw CoreResourceDeliveryFailure.failed

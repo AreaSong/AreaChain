@@ -108,9 +108,12 @@ struct CoreOCRResultsPanel: View {
                     workspace.invokeOCR(.discard, input: .init(job: job, ordinal: ordinal, previewID: previewID, expectedJob: job,
                         expectedOrdinal: ordinal, selectionSource: selection))
                 }.disabled(ocr.isBusy || ocr.pending[job] != nil)
-                Button("ocr.action.copy") {
-                    workspace.invokeOCR(.copy, input: .init(job: job, ordinal: ordinal, previewID: previewID, expectedJob: job,
-                        expectedOrdinal: ordinal, selectionSource: selection))
+                if ocr.canCopy {
+                    Button("ocr.action.copy") {
+                        workspace.invokeOCR(.copy, input: .init(job: job, ordinal: ordinal, previewID: previewID, expectedJob: job,
+                            expectedOrdinal: ordinal, selectionSource: selection))
+                    }
+                    .accessibilityIdentifier("ocr.copy")
                 }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
         }.id(draft.id)

@@ -11,6 +11,10 @@ import Observation
     let library: LibraryID
     let commandBuffer: CoreCommandBuffer
     let outputs: CoreOCROutputs?
+    private let copyText: ((String) throws -> Void)?
+    private var isCopying = false
+    private(set) var isRetired = false
+    var canCopy: Bool { !isRetired && copyText != nil }
     private(set) var jobs: [OCRJobRef: OCRJobSnapshot] = [:]
     private(set) var listed: [OCRJobRef] = []
     private(set) var next: InvocationID?
@@ -39,14 +43,25 @@ import Observation
     private var completionCommands: [OCRJobRef: CoreCommandSubmission] = [:]
     private var outputCommands: [CommitRequestRef: CoreCommandSubmission] = [:]
     var activeJob: OCRJobSnapshot? { selected.flatMap { jobs[$0] } }
-    var isBusy: Bool { work != nil }
+    var isBusy: Bool { work != nil || isCopying }
     var canCancel: Bool { cancellation != nil && (phase == .preparing || phase == .recognizing) }
     var pendingJobs: [OCRJobRef] { pending.keys.sorted { $0.invocation.rawValue.uuidString < $1.invocation.rawValue.uuidString } }
 
     init(port: any OCRPersistencePort, resources: any ResourcePersistencePort, library: LibraryID, commandBuffer: CoreCommandBuffer,
-         outputs: CoreOCROutputs? = nil) {
+         outputs: CoreOCROutputs? = nil, copyText: ((String) throws -> Void)? = nil) {
         self.port = port; self.resources = resources; self.library = library; self.commandBuffer = commandBuffer; self.outputs = outputs
+        self.copyText = copyText
     }
+    func retire() { isRetired = true }
+
+    func copy(job: OCRJobRef, ordinal: Int) throws {
+        guard !isRetired, !isCopying, let copyText else { throw CoreOCRSessionError.invalidInput }
+        let value = try draft(job: job, ordinal: ordinal).text
+        isCopying = true
+        defer { isCopying = false }
+        try copyText(value)
+    }
+
     func replace(port: any OCRPersistencePort, resources: any ResourcePersistencePort) { self.port = port; self.resources = resources }
 
     func start(sources: [ContentVersionRef], pages: CoreOCRPageSelection = .all, configuration: OCRConfiguration,
@@ -389,7 +404,9 @@ import Observation
     private func qualify(_ reference: OCRJobRef) throws {
         guard reference.library == library else { throw CoreOCRSessionError.invalidInput }
     }
-    private func requireIdle() throws { guard !isBusy else { throw CoreOCRSessionError.busy } }
+    private func requireIdle() throws {
+        guard !isRetired, !isBusy else { throw CoreOCRSessionError.busy }
+    }
     private func finishWork() { work = nil; cancellation = nil; workingJob = nil; phase = .idle }
     private func report(_ error: any Error) {
         if !pending.isEmpty { messageKey = "ocr.uncertain"; return }

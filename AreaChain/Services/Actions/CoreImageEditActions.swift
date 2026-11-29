@@ -87,7 +87,9 @@ enum CoreImageEditOperation: String, CaseIterable {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreImageEditActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let images = workspace.imageEdits else { return .init(success: false, messageKey: "image.edit.unavailable") }
+        guard let workspace, let images = workspace.imageEdits, !images.isRetired, workspace.registry.action(for: id) === self else {
+            return .init(success: false, messageKey: "image.edit.unavailable")
+        }
         do {
             if let preview = input.previewID, workspace.resourcePreview?.id != preview { throw CoreImageEditSessionFailure.invalidInput }
             if let draft = input.draftID, images.activeDraft?.id != draft { throw CoreImageEditSessionFailure.invalidInput }
@@ -131,7 +133,8 @@ enum CoreImageEditOperation: String, CaseIterable {
         catch { return .init(success: false, messageKey: "image.edit.invalid") }
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace, let images = workspace.imageEdits else { throw CoreImageEditSessionFailure.invalidInput }
+        guard let workspace, let images = workspace.imageEdits, !images.isRetired,
+              workspace.registry.action(for: id) === self, step.registration == registration else { throw CoreImageEditSessionFailure.invalidInput }
         var input = CoreImageEditActionInput(), fields: [String: String] = [:]
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreImageEditSessionFailure.invalidInput }

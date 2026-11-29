@@ -171,7 +171,7 @@ struct OrdinaryWorkspaceClipboardTests {
     }
 
     func candidate(
-        preferences: AppPreferences? = nil, registry: WindowRegistry? = nil,
+        preferences: AppPreferences? = nil, registry: WindowRegistry? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
         makeRecordPort: @escaping (any ClipboardRecordPort) -> any ClipboardRecordPort = { $0 }
     ) throws -> OrdinaryLibraryWorkspaceHost {
         let prefs: AppPreferences
@@ -181,7 +181,8 @@ struct OrdinaryWorkspaceClipboardTests {
             prefs = AppPreferences(defaults: defaults)
         }
         return try delegate.installOrdinaryWorkspaceCandidate(slot: disk.slot, preferences: prefs,
-            registry: registry ?? WindowRegistry(activationPolicyHandler: { _ in }), clipboardSource: .init(reader: reader, makeRecordPort: makeRecordPort))
+            registry: registry ?? WindowRegistry(activationPolicyHandler: { _ in }),
+            clipboardSource: .init(reader: reader, makeRecordPort: makeRecordPort), ocrOutput: ocrOutput)
     }
 
     func open(_ host: OrdinaryLibraryWorkspaceHost, create: Bool) async throws -> CoreWorkspaceSession {
@@ -190,6 +191,7 @@ struct OrdinaryWorkspaceClipboardTests {
         return try #require(host.session.workspace)
     }
 
+    func seedPNG(_ data: Data) throws { try seed(data, type: .png) }
     func seedText(_ string: String) throws { try seed(Data(string.utf8), type: .string) }
     func seedOriginal(_ data: Data, format: CoreClipboardOriginalFormat) throws { try seed(data, type: format.type) }
     func shutdown() { board.releaseGlobally() }

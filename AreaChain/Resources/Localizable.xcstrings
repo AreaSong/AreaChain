@@ -33647,6 +33647,12 @@
         }
       }
     },
+    "ocr.copy.failed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not confirm the text was copied." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法确认文字已复制。" } }
+      }
+    },
     "ocr.copied": {
       "localizations": {
         "en": {

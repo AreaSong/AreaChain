@@ -21,6 +21,7 @@ import Observation
         let workspace: CoreWorkspaceSession
     }
     private let slot: OrdinaryLocalLibrary.Slot
+    private let ocrOutput: CoreResourceDeliveryPasteboard?
     private let clipboardSource: OrdinaryClipboardSource?
     private let resourceSourceReader: CoreResourceSourceReader?
     private let closeStore: (TemporaryTaskStore) throws -> Void
@@ -39,9 +40,11 @@ import Observation
     var registry: ActionRegistry { workspace?.registry ?? closedRegistry }
 
     init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
-         clipboardSource: OrdinaryClipboardSource? = nil, closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
+         clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil,
+         closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
         self.closeStore = closeStore
+        self.ocrOutput = ocrOutput
         closedNavigation.selectedTab = .allItems
         registerClosedActions()
     }
@@ -76,6 +79,8 @@ import Observation
             let buffer = active.workspace.tasks.commandBuffer
             buffer.onChange = nil
             active.workspace.clipboard?.retire()
+            active.workspace.imageEdits?.retire()
+            active.workspace.ocr?.retire()
             active.workspace.finishClosing()
             if let command { buffer.acknowledge(command) }
             closedBuffer = CoreCommandBuffer()
@@ -117,8 +122,12 @@ import Observation
                         navigation: navigation, commandBuffer: buffer)
                     let resources = CoreResourceSession(port: opened.store, library: opened.library, commandBuffer: buffer)
                     let clipboard = self.clipboardSource?.connect(store: opened.store, library: opened.library, buffer: buffer)
+                    let images = CoreImageEditSession(resources: opened.store, library: opened.library, commandBuffer: buffer,
+                        publications: .init(port: opened.store), draftPersistence: .init(port: opened.store))
+                    let ocr = CoreOCRSession(port: opened.store, resources: opened.store, library: opened.library, commandBuffer: buffer,
+                        outputs: .init(tasks: opened.store, records: opened.store), copyText: self.ocrOutput?.writeText)
                     let workspace = assembly.makeWorkspace(companions: .init(
-                        resources: resources, sourceReader: self.resourceSourceReader, clipboard: clipboard))
+                        resources: resources, sourceReader: self.resourceSourceReader, ocr: ocr, imageEdits: images, clipboard: clipboard))
                     if let clipboard {
                         workspace.installClipboardRich(.init(port: opened.store, resources: opened.store,
                             clipboard: clipboard, decoder: { try CoreClipboardRichDecoder.decode(bytes: $0, mediaType: $1) }))

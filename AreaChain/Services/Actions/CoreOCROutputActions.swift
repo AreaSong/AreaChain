@@ -38,7 +38,8 @@ extension CoreOCROutputOperation {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreOCROutputInput, command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let ocr = workspace.ocr, let reference = input.job ?? ocr.selected,
+        guard let workspace, let ocr = workspace.ocr, !ocr.isRetired, workspace.registry.action(for: id) === self,
+              let reference = input.job ?? ocr.selected,
               let job = ocr.jobs[reference], ocr.outputs != nil else { return .init(success: false, messageKey: "ocr.failed") }
         do {
             if let preview = input.previewID, workspace.resourcePreview?.id != preview { throw CoreOCRSessionError.invalidInput }
@@ -70,9 +71,9 @@ extension CoreOCROutputOperation {
                 }
             }
             if let work = ocr.work {
-                Task { [weak workspace] in
+                Task { [weak workspace, weak ocr] in
                     await work.value
-                    guard let workspace else { return }
+                    guard let workspace, ocr?.isRetired == false else { return }
                     _ = workspace.records.refresh(); try? workspace.tasks.refresh()
                 }
             }
@@ -100,7 +101,8 @@ extension CoreOCROutputOperation {
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace, let ocr = workspace.ocr else { throw CoreOCRSessionError.invalidInput }
+        guard let workspace, let ocr = workspace.ocr, !ocr.isRetired,
+              workspace.registry.action(for: id) === self, step.registration == registration else { throw CoreOCRSessionError.invalidInput }
         var input = CoreOCROutputInput()
         var requestID: UUID?, invocationID: UUID?
         for (key, values) in step.parameters {

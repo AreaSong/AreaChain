@@ -67,7 +67,9 @@ enum CoreOCROperation: String, CaseIterable {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .attachment, recordsUndo: false)
     }
     func invoke(_ input: CoreOCRActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let ocr = workspace.ocr else { return .init(success: false, messageKey: "ocr.unavailable") }
+        guard let workspace, let ocr = workspace.ocr, !ocr.isRetired, workspace.registry.action(for: id) === self else {
+            return .init(success: false, messageKey: "ocr.unavailable")
+        }
         do {
             if let id = input.previewID, workspace.resourcePreview?.id != id { throw CoreOCRSessionError.invalidInput }
             if let job = input.expectedJob, ocr.selected != job { throw CoreOCRSessionError.invalidInput }
@@ -112,8 +114,8 @@ enum CoreOCROperation: String, CaseIterable {
                 try ocr.recover(job, retry: operation == .retry, command: command)
             case .copy:
                 guard let job else { throw CoreOCRSessionError.invalidInput }
-                let text = try ocr.draft(job: job, ordinal: ordinal).text
-                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+                do { try ocr.copy(job: job, ordinal: ordinal) }
+                catch { return .init(success: false, messageKey: "ocr.copy.failed") }
                 return .init(success: true, messageKey: "ocr.copied")
             case .page:
                 guard let job else { throw CoreOCRSessionError.invalidInput }
@@ -133,7 +135,8 @@ enum CoreOCROperation: String, CaseIterable {
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
-        guard let workspace, let ocr = workspace.ocr else { throw CoreOCRSessionError.invalidInput }
+        guard let workspace, let ocr = workspace.ocr, !ocr.isRetired,
+              workspace.registry.action(for: id) === self, step.registration == registration else { throw CoreOCRSessionError.invalidInput }
         var input = CoreOCRActionInput(), fields: [String: String] = [:]
         for (key, values) in step.parameters {
             if key == "source" {
@@ -196,5 +199,8 @@ enum CoreOCROperation: String, CaseIterable {
 }
 
 extension StandardActionCatalog {
-    static func coreOCRActions(workspace: CoreWorkspaceSession) -> [BaseAction] { CoreOCROperation.allCases.map { CoreOCRAction($0, workspace: workspace) } }
+    static func coreOCRActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
+        CoreOCROperation.allCases.filter { $0 != .copy || workspace.ocr?.canCopy == true }
+            .map { CoreOCRAction($0, workspace: workspace) }
+    }
 }

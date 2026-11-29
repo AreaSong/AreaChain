@@ -199,6 +199,93 @@ struct OrdinaryLibraryWorkspaceNativeTests {
         return object
     }
 
+    @Test(arguments: ["en", "zh-Hans"])
+    func nativePublishedImageEditAndOCRUseOriginalActions(language: String) async throws {
+        let f = try OrdinaryWorkspaceClipboardFixture()
+        let prefs = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryOCRNative." + UUID().uuidString)))
+        prefs.language = language == "en" ? .english : .chinese
+        let outputName = "com.areachain.privacy-qa.delivery.native-ocr." + UUID().uuidString
+        let output = try language == "en" ? CoreResourceDeliveryPasteboard(name: outputName) : nil
+        let outputBoard = output.map { NSPasteboard(name: .init($0.name)) }
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let host = try f.candidate(preferences: prefs, registry: registry, ocrOutput: output)
+        let activation = NSApp.activationPolicy()
+        defer {
+            host.session.commandBuffer.text = ""
+            _ = host.session.prepareToTerminate()
+            if let window = host.window.hostedWindow { SystemPageHost.release(window) }
+            registry.reset()
+            NSApp.setActivationPolicy(activation)
+            outputBoard?.releaseGlobally()
+            f.shutdown()
+        }
+        f.delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        let window = try #require(host.window.hostedWindow)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        let workspace = try await f.open(host, create: true)
+        let original = try await f.retainOCRImage(in: workspace)
+        let edited = try await nativeCropAndSave(original.version, in: workspace, window: window, locale: prefs.resolvedLocale)
+        try await nativeRecognizeAndOutput(edited, in: workspace, window: window, locale: prefs.resolvedLocale, outputBoard: outputBoard)
+    }
+
+    private func nativeCropAndSave(
+        _ original: ContentVersionRef, in workspace: CoreWorkspaceSession, window: NSWindow, locale: Locale
+    ) async throws -> ContentVersionRef {
+        let images = try #require(workspace.imageEdits), resources = try #require(workspace.resources)
+        workspace.startResourcePreview(.fixed(original))
+        await workspace.resourcePreviewWork?.value
+        try await sendCandidateCommand(locale.identifier == "en" ? "/image open" : "/图片 编辑", in: window, locale: locale)
+        await images.work?.value
+        await workspace.resourcePreviewWork?.value
+        #expect(images.activeDraft?.source == original)
+        try await sendCandidateCommand("/image crop --rect 0,0,1400,800", in: window, locale: locale)
+        await images.activeDraftPersistenceWork?.value
+        try await sendCandidateCommand(locale.identifier == "en" ? "/image save --format png" : "/图片 保存 --format png",
+                                       in: window, locale: locale)
+        await images.work?.value
+        await workspace.resourcePreviewWork?.value
+        await images.activeDraftPersistenceWork?.value
+        let edited = try resources.readTarget(.reference(original.object)).content.reference
+        #expect(edited.object == original.object && edited != original)
+        workspace.startResourcePreview(.fixed(edited))
+        await workspace.resourcePreviewWork?.value
+        try await SystemPageHost.settle(window)
+        return edited
+    }
+
+    private func nativeRecognizeAndOutput(
+        _ edited: ContentVersionRef, in workspace: CoreWorkspaceSession, window: NSWindow, locale: Locale, outputBoard: NSPasteboard?
+    ) async throws {
+        let ocr = try #require(workspace.ocr)
+        let recognize = try SettingsButtonTestSupport.button("ocr.recognizePage", locale: locale.identifier, in: window)
+        try await SettingsButtonTestSupport.reveal(recognize, in: window)
+        try await SettingsButtonTestSupport.click(recognize, in: window)
+        await ocr.work?.value
+        await workspace.resourcePreviewWork?.value
+        try await SystemPageHost.settle(window)
+        let job = try #require(ocr.activeJob)
+        #expect(job.pages.first?.input.source == edited && job.pages.first?.text?.localizedCaseInsensitiveContains("ORANGE") == true)
+        if let outputBoard {
+            let copy = try SettingsButtonTestSupport.button("ocr.copy", locale: locale.identifier, in: window)
+            let before = outputBoard.changeCount
+            let press = NSSelectorFromString("accessibilityPerformPress")
+            try #require(copy.responds(to: press))
+            _ = copy.perform(press)
+            try await SystemPageHost.settle(window)
+            #expect(workspace.messageKey == "ocr.copied")
+            #expect(outputBoard.changeCount != before)
+            #expect(outputBoard.string(forType: .string) == job.pages.first?.text)
+        } else {
+            #expect(workspace.registry.action(for: "ocr.copy") == nil && !NativeSyntaxUI.identifiers(in: window).contains("ocr.copy"))
+        }
+        let operation = locale.identifier == "en" ? "/ocr new-record" : "/识别 新建记录"
+        try await sendCandidateCommand(operation + " @current --title \"Native OCR record\"", in: window, locale: locale)
+        await ocr.work?.value
+        let saved = try workspace.records.readTarget(.name("Native OCR record"))
+        #expect(saved.document.relations.first?.target == .fixed(edited))
+        #expect(workspace.tasks.commandDraft.isEmpty)
+    }
+
     private func verifyClosedCandidateGuard(
         _ candidate: OrdinaryLibraryWorkspaceHost, delegate: AppDelegate, window: NSWindow
     ) async throws {

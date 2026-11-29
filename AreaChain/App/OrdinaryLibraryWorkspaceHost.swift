@@ -9,9 +9,10 @@ import SwiftUI
 
     init(
         slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
-        clipboardSource: OrdinaryClipboardSource? = nil
+        clipboardSource: OrdinaryClipboardSource? = nil, ocrOutput: CoreResourceDeliveryPasteboard? = nil
     ) throws {
-        let session = OrdinaryLibraryWorkspaceSession(slot: slot, clipboardSource: clipboardSource)
+        if let ocrOutput, ocrOutput.name == clipboardSource?.reader.name { throw CoreResourceDeliveryFailure.invalidInput }
+        let session = OrdinaryLibraryWorkspaceSession(slot: slot, clipboardSource: clipboardSource, ocrOutput: ocrOutput)
         let container = try AppStartup.memoryContainer()
         let window = PanelWindowController(titleKey: "window.workspace", size: DaybookMetrics.Window.workspaceSize,
             minSize: DaybookMetrics.Window.workspaceMinSize, preferences: preferences, registry: registry, windowClosed: { _ in }) {

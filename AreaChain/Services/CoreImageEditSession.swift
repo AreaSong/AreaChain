@@ -39,6 +39,8 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
     private var failedDraftWrites: Set<ImageEditDraftRef> = []
     private(set) var draftPersistenceMessage = "image.edit.draft.ready"
     private var viewGeneration = UUID()
+    private(set) var isRetired = false
+
     var activeDraft: CoreImageEditDraft? { selected.flatMap { drafts[$0] } }
     var isBusy: Bool { work != nil }
     var hasDraftPersistenceWork: Bool { !draftWrites.isEmpty }
@@ -418,6 +420,7 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
         _ = enqueueDraftWrite(draft)
     }
     @discardableResult private func enqueueDraftWrite(_ draft: CoreImageEditDraft) -> Task<Void, Never>? {
+        guard !isRetired else { return nil }
         if let current = draftWrites[draft.reference] { return current }
         guard let persistence = draftPersistence, !draft.isDurable || persistence.hasReserved(draft.reference),
               !failedDraftWrites.contains(draft.reference) else { return nil }
@@ -455,6 +458,13 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
             messageKey = "image.edit.unsaved"; return false
         }
         return true
+    }
+}
+
+extension CoreImageEditSession {
+    func retire() {
+        isRetired = true
+        viewGeneration = UUID()
     }
 }
 

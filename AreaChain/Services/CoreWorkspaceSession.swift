@@ -384,7 +384,7 @@ final class CoreWorkspaceSession {
     }
 
     @discardableResult func revealOCRRead(job: OCRJobRef, previewIntent: UUID, operation: UUID) -> Bool {
-        guard previewIntentID == previewIntent, let ocr, ocr.selected == job,
+        guard previewIntentID == previewIntent, let ocr, !ocr.isRetired, ocr.selected == job,
               ocr.completedReadOperation == operation, let input = ocr.activeJob?.definition.pages.first else { return false }
         startResourcePreview(.fixed(input.source), page: input.page)
         return true

@@ -31,7 +31,7 @@ import SwiftUI
         let commandBuffer = assembly.tasks.commandBuffer
         resources = CoreResourceSession(port: opened, library: library, commandBuffer: commandBuffer)
         ocr = CoreOCRSession(port: opened, resources: opened, library: library, commandBuffer: commandBuffer,
-            outputs: CoreOCROutputs(tasks: opened, records: opened))
+            outputs: .init(tasks: opened, records: opened), copyText: { try SystemClipboardTextWriter.shared.write($0) })
         imageEdits = CoreImageEditSession(resources: opened, library: library, commandBuffer: commandBuffer,
             publications: .init(port: opened), draftPersistence: .init(port: opened))
         let captureScene = CoreSyntheticCaptureScene()
