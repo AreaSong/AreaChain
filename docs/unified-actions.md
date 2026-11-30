@@ -120,6 +120,10 @@
 
 持久控制动作共用原注册表。 `/pipeline runs`（`/管道 运行列表`）打开运行列表，可查看更早记录并选择；`/pipeline select --run <运行ID>`（`/管道 选择`）直接选择。 `/pipeline close`（`/管道 关闭列表`）只关列表。 `/pipeline status`、`pause`、`resume`、`cancel`、`resolve`、`retry` 的中文分别为「状态」「暂停」「继续」「停止」「核对」「重试」。运行控制可指定 `--run`。按钮固定渲染时的当前资料库挂载、原运行和保存修订。打开、选择、状态及核对均只读。暂停保留运行，用户明确继续时使用已保存的步骤和请求。停止后不再继续，已确认的业务效果保留。控制命令在相应操作确认后才消费其输入，运行原输入仍按原代次独立确认。见 [管道契约](architecture.md#core-命令管道) 和 [操作方法](usage.md#隔离-qa-中的命令管道)。
 
+### Core 今日
+
+`/today show`（`/今日 打开`）打开当前系统时区的今日安排。`/today refresh`、`/today more` 与刷新和更多按钮共用动作。方向键选择执行，空格完成该次执行，Return 打开原事项详情。可以使用 `/task complete @current` 和 `/task reopen @current`。原详情的「返回今日」重读当天安排。若在详情中跨日或变更显示时区，需要重新打开今日再选择执行。
+
 ### Core 计划日历
 
 计划日历使用原事项资料库。月、周、选日、前后段、今天、更多和刷新有同一套按钮和命令。可输入 `/calendar mode week`（`/日历 视图 week`）或 `/calendar day 2026-03-09 --zone Asia/Shanghai`（`/日历 选日`）。方向键移动日期，Return 进入当日清单，选中条目后可打开原事项详情。明确选择执行后，`/task complete @current` 和带原区间参数的 `/task schedule @current` 使用该次执行。返回时重读原日期范围。阅读和打开详情不生成执行记录。

@@ -119,31 +119,9 @@ struct CorePlanCalendarPage: View {
     }
 
     private func row(_ item: TaskRecurrencePlanItem, source: CorePlanBrowseSource) -> some View {
-        let title: String
-        switch item {
-        case .recorded(let snapshot): title = snapshot.definition.title
-        case .derived(let definition, _): title = definition.title
-        }
-        return HStack(spacing: DaybookSpacing.sm) {
-            VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-                Button { act(.select, .init(item: item, source: source)) } label: { Text(verbatim: title) }
-                    .buttonStyle(DaybookButtonStyle(calendar.occurrence == item.reference ? .active : .quiet, size: .compact))
-                    .accessibilityIdentifier("core.calendar.select-row")
-                if let plan = CoreTaskTimingDisplay.plan(item.plan, locale: locale) {
-                    Text(verbatim: plan).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-                }
-                if case .recorded(let snapshot) = item, snapshot.occurrence.state != .pending {
-                    Text(snapshot.occurrence.state.labelKey).font(DaybookType.caption)
-                }
-                CoreTaskStateControls(session: workspace.tasks, item: item, inRange: true,
-                    navigation: workspace.navigation, browseSource: source)
-            }
-            Spacer(minLength: 0)
-            Button("core.task.open") { act(.open, .init(item: item, source: source)) }
-                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.calendar.open-row")
-        }
-        .padding(DaybookSpacing.sm)
-        .daybookSurface(.card, isSelected: calendar.occurrence == item.reference)
+        CorePlanExecutionRow(workspace: workspace, item: item, source: source, identifier: "core.calendar",
+            onSelect: { act(.select, .init(item: item, source: source)) },
+            onOpen: { act(.open, .init(item: item, source: source)) })
     }
 
     private func listKey(_ key: UInt16, source: CorePlanBrowseSource) -> Bool {

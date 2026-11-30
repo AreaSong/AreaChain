@@ -8,6 +8,7 @@ struct IsolatedCoreWorkspace {
 
     var tabs: [WorkspaceTab] {
         var tabs: [WorkspaceTab] = []
+        if workspace?.todayAvailable == true { tabs.append(.today) }
         if tasks != nil { tabs.append(.allItems) }
         if let workspace, workspace.tasks.recurrence.isAvailable { tabs.append(.calendar) }
         if workspace?.quadrantAvailable == true { tabs.append(.quadrant) }
@@ -30,6 +31,8 @@ struct IsolatedCoreWorkspace {
             CoreSearchResultsView(workspace: workspace, search: search)
         } else {
             switch tab {
+            case .today:
+                if let workspace { CoreTodayPage(workspace: workspace) }
             case .allItems:
                 if let tasks { CoreTaskItemsView(session: tasks, workspace: workspace) }
             case .calendar:

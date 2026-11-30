@@ -26,6 +26,7 @@ final class CoreTaskSession {
     let recurrence: CoreTaskRecurrenceSession
     let calendar = CorePlanBrowseSession()
     let quadrant = CorePlanBrowseSession(tab: .quadrant)
+    let today = CorePlanBrowseSession(tab: .today)
     let planReads = CorePlanBrowseReadQueue()
     var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
@@ -85,19 +86,23 @@ final class CoreTaskSession {
     func retireDocumentEditing() {
         documentEditingAvailable = false
         documentPortGeneration = UUID()
-        calendar.invalidate()
-        quadrant.invalidate()
-        quadrantDrag = nil
+        invalidatePlanBrowsers()
     }
 
     func installReplacementPort(_ replacement: any TaskAggregatePersistencePort) {
-        port = replacement; calendar.invalidate(); quadrant.invalidate(); quadrantDrag = nil
+        port = replacement
+        invalidatePlanBrowsers()
+    }
+
+    func invalidatePlanBrowsers() {
+        calendar.invalidate(); quadrant.invalidate(); today.invalidate(); quadrantDrag = nil
     }
 
     var activePlanBrowse: CorePlanBrowseSession? {
         switch calendar.navigation?.selectedTab {
         case .calendar: calendar
         case .quadrant: quadrant
+        case .today: today
         default: nil
         }
     }

@@ -37,6 +37,7 @@ import Observation
     private(set) var messageKey: String?
     var returnedFrom: CorePlanBrowseReturn?
     @ObservationIgnored var clock: () -> Date = Date.init
+    @ObservationIgnored var displayZone: () -> TimeZone = { .autoupdatingCurrent }
     @ObservationIgnored weak var workspace: CoreWorkspaceSession?
     var navigation: WorkspaceNavigation? { workspace?.navigation }
     private var reading = UUID()
@@ -47,8 +48,8 @@ import Observation
 
     var isCurrentPage: Bool { navigation?.selectedTab == tab && workspace?.hasPreview == false && workspace?.search?.isPresented != true }
     var work: Task<Void, Never>? { workspace?.tasks.planReads.work(for: self) }
-    var canExtend: Bool { range?.next != nil && !hasCurrentRead && messageKey == nil }
-    var isComplete: Bool { range != nil && range?.next == nil && !hasCurrentRead && messageKey == nil }
+    var canExtend: Bool { range?.next != nil && hasCurrentDate(context) && !hasCurrentRead && messageKey == nil }
+    var isComplete: Bool { range != nil && range?.next == nil && hasCurrentDate(context) && !hasCurrentRead && messageKey == nil }
     var hasCurrentRead: Bool { workspace?.tasks.planReads.contains(reading) == true }
 
     fileprivate struct ReadIntent {
@@ -65,6 +66,7 @@ import Observation
     }
 
     func initial(locale: Locale, systemZone: TimeZone = .autoupdatingCurrent) throws -> Context {
+        if tab == .today { return try currentDay() }
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = locale
         let zone = try context?.zone ?? PlanningTimeZone(systemZone.identifier)
@@ -74,11 +76,34 @@ import Observation
     }
 
     func today(in zone: PlanningTimeZone) throws -> CivilDate {
+        try civilDay(at: clock(), in: zone)
+    }
+
+    private func civilDay(at now: Date, in zone: PlanningTimeZone) throws -> CivilDate {
         guard let timeZone = TimeZone(identifier: zone.identifier) else { throw DomainValidation.invalidTimeZone }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
-        let date = calendar.dateComponents([.year, .month, .day], from: clock())
+        let date = calendar.dateComponents([.year, .month, .day], from: now)
         guard let year = date.year, let month = date.month, let day = date.day else { throw DomainValidation.invalidDate }
         return try .init(year: year, month: month, day: day)
+    }
+
+    func currentDay() throws -> Context {
+        let zone = try PlanningTimeZone(displayZone().identifier)
+        return try .init(day: today(in: zone), zone: zone, span: .week, firstWeekday: 1, singleDay: true)
+    }
+
+    func hasCurrentDate(_ value: Context?) -> Bool {
+        guard tab == .today else { return true }
+        guard let value, let actual = try? currentDay() else { return false }
+        return value == actual
+    }
+
+    func timeUntilNextDay() throws -> TimeInterval {
+        let now = clock()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = displayZone()
+        guard let day = calendar.dateInterval(of: .day, for: now), day.end > now else { throw DomainValidation.invalidDate }
+        return day.end.timeIntervalSince(now)
     }
 
     func refreshToday() {
@@ -86,7 +111,7 @@ import Observation
     }
 
     func dayRows() -> (scheduled: [TaskRecurrencePlanItem], unresolved: [TaskRecurrencePlanItem]) {
-        guard let context, let range, messageKey == nil, let day = windows[context.day] else {
+        guard let context, hasCurrentDate(context), let range, messageKey == nil, let day = windows[context.day] else {
             return ([], [])
         }
         return (
@@ -96,6 +121,12 @@ import Observation
     }
 
     var rows: [TaskRecurrencePlanItem] { let day = dayRows(); return day.scheduled + day.unresolved }
+
+    var todayScheduleCounts: [OccurrenceState: Int]? {
+        guard tab == .today, isComplete else { return nil }
+        return Dictionary(grouping: dayRows().scheduled, by: \.planBrowseState).mapValues(\.count)
+    }
+
     func item(_ ref: OccurrenceRef) -> TaskRecurrencePlanItem? {
         guard isCurrentPage else { return nil }
         return rows.first { $0.reference == ref }
@@ -142,7 +173,7 @@ import Observation
               extending: Bool = false, preservingSelection: Bool = false, command: CoreCommandSubmission? = nil,
               confirmedRefresh: Bool = false) throws {
         let tasks = workspace.tasks, nav = workspace.navigation
-        guard navigation === nav, tasks.documentEditingAvailable, !confirmedRefresh || command == nil,
+        guard navigation === nav, tasks.documentEditingAvailable, hasCurrentDate(requested), !confirmedRefresh || command == nil,
               let port = tasks.port as? any TaskRecurrencePersistencePort else {
             throw CoreTaskFailure.invalidInput
         }
@@ -186,7 +217,7 @@ import Observation
     }
 
     fileprivate func accepts(_ request: ReadIntent) -> Bool {
-        guard request.job == reading, let workspace, isCurrentPage else { return false }
+        guard request.job == reading, let workspace, isCurrentPage, hasCurrentDate(context) else { return false }
         let current = workspace.planBrowseSource(self)
         guard workspace.tasks.documentEditingAvailable, request.source.hasSamePresentation(as: current) else { return false }
         // 确认写后的刷新只更新仍显示的日期范围，没有提交或清除后来输入的权限。
@@ -208,10 +239,14 @@ import Observation
     }
 
     static func isOpen(_ row: TaskRecurrencePlanItem) -> Bool {
-        if case .recorded(let snapshot) = row {
-            return snapshot.occurrence.state == .pending || snapshot.occurrence.state == .inProgress
-        }
-        return true
+        row.planBrowseState == .pending || row.planBrowseState == .inProgress
+    }
+}
+
+extension TaskRecurrencePlanItem {
+    var planBrowseState: OccurrenceState {
+        if case .recorded(let snapshot) = self { return snapshot.occurrence.state }
+        return .pending
     }
 }
 
@@ -242,7 +277,7 @@ import Observation
             guard request.lane.accepts(request.intent) else { continue }
             active = request
             let query = request.intent.query, library = request.intent.library, port = request.intent.port, previous = request.intent.previous
-            // 一次只运行一个不可抢占的范围读取；切换日历或四象限也只保留最新请求。
+            // 一次只运行一个不可抢占的范围读取，切页时也只保留最新请求。
             let result = await Task.detached(priority: .userInitiated) {
                 Result { try CoreTaskPlanRangeRead.read(query, library: library, port: port, continuing: previous) }
             }.value
@@ -283,13 +318,14 @@ extension CoreWorkspaceSession {
     }
 
     func refreshPlanBrowsersAfterChange() {
-        tasks.calendar.invalidate(); tasks.quadrant.invalidate(); tasks.quadrantDrag = nil
+        tasks.invalidatePlanBrowsers()
         guard let lane = tasks.activePlanBrowse, lane.isCurrentPage, let context = lane.context else { return }
         let generation = lane.generation, tab = navigation.tabGeneration, port = tasks.documentPortGeneration
         Task { [weak self] in
             guard let self, lane.isCurrentPage, lane.generation == generation,
                   self.navigation.tabGeneration == tab, self.tasks.documentPortGeneration == port else { return }
-            try? lane.read(context, in: self, reload: true, preservingSelection: true, confirmedRefresh: true)
+            if lane.tab == .today { self.observeToday(force: true) }
+            else { try? lane.read(context, in: self, reload: true, preservingSelection: true, confirmedRefresh: true) }
         }
     }
 
@@ -327,8 +363,20 @@ extension CoreWorkspaceSession {
 
     var currentCalendarReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.calendar) }
     var currentQuadrantReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.quadrant) }
+    var currentTodayReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.today) }
 
     private func currentPlanReturn(from lane: CorePlanBrowseSession) -> CorePlanBrowseReturn? {
+        guard let ticket = planReturnForCurrentEditor(from: lane), lane.hasCurrentDate(ticket.context) else { return nil }
+        return ticket
+    }
+
+    func todayReturnHasExpired(_ id: UUID?) -> Bool {
+        let lane = tasks.today
+        guard let ticket = planReturnForCurrentEditor(from: lane), id.map({ $0 == ticket.id }) != false else { return false }
+        return !lane.hasCurrentDate(ticket.context)
+    }
+
+    private func planReturnForCurrentEditor(from lane: CorePlanBrowseSession) -> CorePlanBrowseReturn? {
         guard let ticket = lane.returnedFrom, tasks.documentEditingAvailable, navigation.selectedTab == .allItems,
               navigation.tabGeneration == ticket.tab, tasks.documentPortGeneration == ticket.port, !hasPreview, search?.isPresented != true,
               tasks.editorSelectionGeneration == ticket.editor, tasks.activeSharedDraft?.id == ticket.draft else { return nil }
@@ -344,6 +392,6 @@ extension CoreWorkspaceSession {
         lane.returnedFrom = nil
         navigation.selectedTab = lane.tab
         try lane.read(ticket.context, in: self, reload: true, preservingSelection: true, command: command)
-        return .init(success: true, messageKey: "core.calendar.ready")
+        return .init(success: true, messageKey: lane.tab == .today ? "core.today.ready" : "core.calendar.ready")
     }
 }

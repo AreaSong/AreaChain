@@ -124,6 +124,7 @@ extension CoreWorkspaceSession {
     func installCalendar() {
         tasks.calendar.workspace = self
         tasks.quadrant.workspace = self
+        tasks.today.workspace = self
         let port = tasks.documentPortGeneration
         tasks.onConfirmedContentChange = { [weak self] in
             guard let self, self.tasks.documentEditingAvailable, self.tasks.documentPortGeneration == port else { return }
@@ -132,6 +133,7 @@ extension CoreWorkspaceSession {
         }
         if tasks.recurrence.isAvailable { registry.register(CoreCalendarOperation.allCases.map { CoreCalendarAction($0, workspace: self) }) }
         installQuadrant()
+        installToday()
     }
 
     var calendarSource: CorePlanBrowseSource { planBrowseSource(tasks.calendar) }

@@ -2901,6 +2901,30 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "移动重复事项会改变该事项所有执行的优先级。"}}
       }
     },
+    "core.today.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to Today"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回今日"}}
+      }
+    },
+    "core.today.counts %lld %lld %lld %lld": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Scheduled today: %1$lld open, %2$lld completed, %3$lld skipped, %4$lld cancelled"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "今日安排：未关闭 %1$lld 项，已完成 %2$lld 项，已跳过 %3$lld 项，已取消 %4$lld 项"}}
+      }
+    },
+    "core.today.invalid": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "This selection is unavailable in Today. Open Today and choose again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "今日页的此选择已不可用。请打开今日后重新选择。"}}
+      }
+    },
+    "core.today.ready": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Today is ready."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "今日页已就绪。"}}
+      }
+    },
     "core.quadrant.invalid": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "This quadrant selection is unavailable. Refresh and try again."}},
