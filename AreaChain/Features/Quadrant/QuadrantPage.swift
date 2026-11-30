@@ -17,8 +17,7 @@ struct QuadrantPage: View {
     @State private var dropSlot: QuadrantSlot?
     @State private var focusedID: UUID?
     @State private var floatingPreview: QuadrantFloatingPreview?
-    @State private var previewHoverID: UUID?
-    @State private var resolvedAnchor: QuadrantResolvedAnchor?
+    @State private var previewHoverID: AnyHashable?
 
     init(todayKey: String) {
         self.todayKey = todayKey
@@ -61,38 +60,8 @@ struct QuadrantPage: View {
     }
 
     private func quadrantGrid(cellHeight: CGFloat) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: DaybookSpacing.sm), count: 2)
-        return LazyVGrid(columns: columns, spacing: DaybookSpacing.sm) {
-            ForEach(QuadrantSlot.allCases) { slot in
-                cell(slot, height: cellHeight)
-            }
-        }
-        .backgroundPreferenceValue(QuadrantBubbleAnchorKey.self, resolveBubbleAnchor)
-        .onPreferenceChange(QuadrantResolvedAnchorKey.self) { resolvedAnchor = $0 }
-        .overlay(alignment: .topLeading) { floatingPreviewLayer }
-    }
-
-    private func resolveBubbleAnchor(_ anchor: Anchor<CGRect>?) -> some View {
-        GeometryReader { proxy in
-            Color.clear
-                .allowsHitTesting(false)
-                .preference(
-                    key: QuadrantResolvedAnchorKey.self,
-                    value: anchor.map { QuadrantResolvedAnchor(frame: proxy[$0], containerSize: proxy.size) }
-                )
-        }
-    }
-
-    @ViewBuilder
-    private var floatingPreviewLayer: some View {
-        if let floatingPreview, let resolvedAnchor {
-            QuadrantPreviewOverlay(
-                preview: floatingPreview,
-                anchor: resolvedAnchor.frame,
-                containerSize: resolvedAnchor.containerSize,
-                onCopy: copyPreview,
-                onHover: hoverPreview
-            )
+        QuadrantTileGrid(preview: floatingPreview, onCopy: copyPreview, onHover: hoverPreview) { slot in
+            cell(slot, height: cellHeight)
         }
     }
 
@@ -114,15 +83,7 @@ struct QuadrantPage: View {
         let rows = rows(in: slot)
         let isTargeted = dropSlot == slot
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                QuadrantMiniMark(slot: slot)
-
-                Text(LocalizedStringKey(slot.titleKeyName))
-                    .font(DaybookType.section)
-                    .foregroundStyle(DaybookPalette.text.primary)
-            }
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("quadrant.header.\(slot.rawValue)")
+            QuadrantCellHeader(slot: slot)
             if rows.isEmpty {
                 DaybookEmptyState(title: "quadrant.empty", compact: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,7 +91,7 @@ struct QuadrantPage: View {
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(rows) { row in
-                            QuadrantChip(
+                            QuadrantLegacyChip(
                                 row: row,
                                 isFocused: focusedID == row.id,
                                 previewLink: previewLink,
@@ -233,7 +194,7 @@ struct QuadrantPage: View {
     }
 }
 
-private struct QuadrantChip: View {
+private struct QuadrantLegacyChip: View {
     @Environment(\.workspaceHostContext) private var hostContext
     @Environment(AppPreferences.self) private var preferences
     var row: BoardRow
@@ -241,6 +202,43 @@ private struct QuadrantChip: View {
     var previewLink: QuadrantPreviewLink
     var onToggle: () -> Void
     var onInspect: () -> Void
+
+    var body: some View {
+        QuadrantChip(id: row.id, title: title, repeats: repeats,
+            truncation: (hostContext == nil ? AppPreferences.shared : preferences).contentTruncation.textTruncation,
+            isFocused: isFocused, previewLink: previewLink, onToggle: onToggle, onInspect: onInspect)
+            .draggable(payload)
+    }
+
+    private var title: String {
+        switch row {
+        case .resident(let item): item.title
+        case .todo(let item): item.title
+        }
+    }
+
+    private var repeats: Bool {
+        if case .resident = row { return true }
+        return false
+    }
+
+    private var payload: String {
+        switch row {
+        case .resident(let item): TodoDragToken.encodeRoutine(item.id)
+        case .todo(let item): TodoDragToken.encode(item.id)
+        }
+    }
+}
+
+struct QuadrantChip: View {
+    let id: AnyHashable
+    let title: String
+    let repeats: Bool
+    let truncation: Text.TruncationMode
+    let isFocused: Bool
+    let previewLink: QuadrantPreviewLink
+    let onToggle: () -> Void
+    let onInspect: () -> Void
 
     @State private var chrome = BoardRowChrome()
     @State private var titleOverflows = false
@@ -255,12 +253,11 @@ private struct QuadrantChip: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .daybookSurface(.card, isSelected: isFocused, configure: { $0.radius = DaybookRadius.small })
-        .accessibilityIdentifier("quadrant.task.\(row.id)")
-        .draggable(payload)
+        .accessibilityIdentifier("quadrant.task.\(id)")
         .onChange(of: showsTitleBubble) { _, show in syncPreview(show) }
         .onChange(of: previewHeld) { _, held in holdBubble(held) }
         .onDisappear {
-            if previewLink.preview.wrappedValue?.id == row.id {
+            if previewLink.preview.wrappedValue?.id == id {
                 previewLink.preview.wrappedValue = nil
             }
             chrome.stop()
@@ -274,7 +271,7 @@ private struct QuadrantChip: View {
     private var titleButton: some View {
         Button(action: onInspect) {
             HStack(spacing: 6) {
-                if isResident {
+                if repeats {
                     Image(systemName: "repeat")
                         .font(DaybookType.micro.weight(.bold))
                         .foregroundStyle(DaybookPalette.accent.base)
@@ -282,7 +279,7 @@ private struct QuadrantChip: View {
                 }
                 QuadrantSingleLineTitle(
                     text: title,
-                    truncation: (hostContext == nil ? AppPreferences.shared : preferences).contentTruncation.textTruncation,
+                    truncation: truncation,
                     overflows: $titleOverflows
                 )
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -298,18 +295,18 @@ private struct QuadrantChip: View {
         }
     }
 
-    private var previewHeld: Bool { previewLink.hoverID.wrappedValue == row.id }
+    private var previewHeld: Bool { previewLink.hoverID.wrappedValue == id }
 
     private func syncPreview(_ show: Bool) {
         guard show else {
-            if previewLink.preview.wrappedValue?.id == row.id {
+            if previewLink.preview.wrappedValue?.id == id {
                 previewLink.preview.wrappedValue = nil
             }
             return
         }
         let preview = QuadrantTitleOverflow.preview(title)
         let next = QuadrantFloatingPreview(
-            id: row.id,
+            id: id,
             title: title,
             excerpt: preview.excerpt,
             showsHint: preview.isPartial
@@ -327,24 +324,6 @@ private struct QuadrantChip: View {
         }
     }
 
-    private var title: String {
-        switch row {
-        case .resident(let item): item.title
-        case .todo(let item): item.title
-        }
-    }
-
-    private var isResident: Bool {
-        if case .resident = row { return true }
-        return false
-    }
-
-    private var payload: String {
-        switch row {
-        case .resident(let item): TodoDragToken.encodeRoutine(item.id)
-        case .todo(let item): TodoDragToken.encode(item.id)
-        }
-    }
 }
 
 private struct QuadrantSingleLineTitle: View {

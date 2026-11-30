@@ -208,7 +208,7 @@ struct CoreCalendarWorkspaceTests {
     func close() { task.close() }
 }
 
-private final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
+final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
     TaskDefinitionContentPort, @unchecked Sendable {
     private let store: TemporaryTaskStore
     private let lock = NSLock()

@@ -6,8 +6,8 @@ extension CoreTaskSession {
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
         case .open:
-            if let item = input.calendarOpening, let workspace = calendar.workspace {
-                try workspace.openCalendarItem(item, command: input.origin?.commandSubmission)
+            if let item = input.planBrowseOpening, let lane = activePlanBrowse, let workspace = lane.workspace {
+                try workspace.openPlanItem(item, from: lane, command: input.origin?.commandSubmission)
             } else { try openTaskEditor(input) }
         case .draftSave:
             try saveTaskEditor(input)
@@ -54,9 +54,9 @@ extension CoreTaskSession {
             try taskParents.replacePort(from: replacement)
             installReplacementPort(replacement)
             recurrence.replace(replacement)
-            calendar.workspace?.installCalendar()
             definitions.replace(replacement)
             recycling.replace(replacement)
+            calendar.workspace?.installCalendar()
             registry.register(StandardActionCatalog.coreTaskActions(session: self))
             try refresh()
         case .resolve, .retry:
@@ -71,6 +71,11 @@ extension CoreTaskSession {
             try recurrence.change(operation, input: input, session: self)
             return
         case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .start, .cancel, .skip, .fixRepeat:
+            if operation == .priority, let item = input.quadrantPriorityItem, let workspace = quadrant.workspace {
+                try workspace.moveQuadrantItem(item, priority: input.fields["priority"].flatMap(TaskPriority.init(rawValue:)),
+                    origin: input.origin)
+                return
+            }
             try executeWrite(operation, input: input)
         }
         if operation.occurrenceCommand == nil, ![.create, .edit, .schedule, .reminders, .priority, .parent, .unparent, .fixRepeat].contains(operation) {
@@ -170,13 +175,13 @@ extension CoreTaskSession {
 
     private func bindVisiblePlanTarget(_ word: CommandWord, operationID: String, input: inout CoreTaskActionInput) throws -> Bool {
         guard let operation = CoreTaskOperation(rawValue: operationID) else { return false }
-        if operation == .open {
-            guard let item = try calendar.taskCommandItem(word, library: library) else { return false }
-            input.calendarOpening = item
+        if operation == .open || (operation == .priority && activePlanBrowse === quadrant) {
+            guard let item = try activePlanBrowse?.taskCommandItem(word, library: library) else { return false }
+            if operation == .open { input.planBrowseOpening = item } else { input.quadrantPriorityItem = item }
             return true
         }
         guard operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation) else { return false }
-        if let item = try calendar.taskCommandItem(word, library: library) {
+        if let item = try activePlanBrowse?.taskCommandItem(word, library: library) {
             input.target = item.reference
             switch item {
             case .recorded(let snapshot): input.snapshot = snapshot

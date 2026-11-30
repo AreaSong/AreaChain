@@ -24,7 +24,10 @@ final class CoreTaskSession {
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     let recurrence: CoreTaskRecurrenceSession
-    let calendar = CorePlanCalendarSession()
+    let calendar = CorePlanBrowseSession()
+    let quadrant = CorePlanBrowseSession(tab: .quadrant)
+    let planReads = CorePlanBrowseReadQueue()
+    var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
     let recycling: CoreTaskRecyclingSession
     var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending || definitions.hasPending || recycling.hasPending }
@@ -83,15 +86,25 @@ final class CoreTaskSession {
         documentEditingAvailable = false
         documentPortGeneration = UUID()
         calendar.invalidate()
+        quadrant.invalidate()
+        quadrantDrag = nil
     }
 
     func installReplacementPort(_ replacement: any TaskAggregatePersistencePort) {
-        port = replacement; calendar.invalidate()
+        port = replacement; calendar.invalidate(); quadrant.invalidate(); quadrantDrag = nil
+    }
+
+    var activePlanBrowse: CorePlanBrowseSession? {
+        switch calendar.navigation?.selectedTab {
+        case .calendar: calendar
+        case .quadrant: quadrant
+        default: nil
+        }
     }
 
     func recurrenceSelection(_ reference: OccurrenceRef) -> TaskRecurrenceSelection? {
-        guard calendar.navigation?.selectedTab == .calendar else { return recurrence.selection(reference) }
-        if case .derived(_, let selection) = calendar.item(reference) { return selection }
+        guard let lane = activePlanBrowse else { return recurrence.selection(reference) }
+        if case .derived(_, let selection) = lane.item(reference) { return selection }
         return nil
     }
 

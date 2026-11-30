@@ -5,7 +5,7 @@ import SwiftUI
 struct CorePlanCalendarPage: View {
     let workspace: CoreWorkspaceSession
     @Environment(\.locale) private var locale
-    private var calendar: CorePlanCalendarSession { workspace.tasks.calendar }
+    private var calendar: CorePlanBrowseSession { workspace.tasks.calendar }
 
     var body: some View {
         let source = workspace.calendarSource
@@ -26,7 +26,7 @@ struct CorePlanCalendarPage: View {
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in calendar.refreshToday() }
     }
 
-    @ViewBuilder private func content(_ context: CorePlanCalendarSession.Context, size: CGSize) -> some View {
+    @ViewBuilder private func content(_ context: CorePlanBrowseSession.Context, size: CGSize) -> some View {
         let source = workspace.calendarSource
         let key = CoreRecordDates.key(context.day)
         let displayedToday = calendar.today.map(CoreRecordDates.key) ?? ""
@@ -50,7 +50,7 @@ struct CorePlanCalendarPage: View {
         .accessibilityIdentifier("core.calendar.page")
     }
 
-    private func controls(_ context: CorePlanCalendarSession.Context, source: CoreCalendarSource) -> some View {
+    private func controls(_ context: CorePlanBrowseSession.Context, source: CorePlanBrowseSource) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             DaybookSegmentedControl(selection: Binding(get: { context.span }, set: { act(.mode, .init(span: $0, source: source)) }),
                 options: CalendarSpan.allCases.map { DaybookSegmentOption($0, String.LocalizationValue($0.titleKey)) })
@@ -63,7 +63,7 @@ struct CorePlanCalendarPage: View {
         }
     }
 
-    @ViewBuilder private func dates(_ context: CorePlanCalendarSession.Context, today: String, size: CGSize, source: CoreCalendarSource) -> some View {
+    @ViewBuilder private func dates(_ context: CorePlanBrowseSession.Context, today: String, size: CGSize, source: CorePlanBrowseSource) -> some View {
         let selected = CoreRecordDates.key(context.day), days = keys(context)
         let counts = calendar.openCounts()
         let changed: (String) -> Void = { key in
@@ -78,7 +78,7 @@ struct CorePlanCalendarPage: View {
         }
     }
 
-    private func dayList(_ context: CorePlanCalendarSession.Context, source: CoreCalendarSource) -> some View {
+    private func dayList(_ context: CorePlanBrowseSession.Context, source: CorePlanBrowseSource) -> some View {
         let rows = calendar.dayRows(), key = CoreRecordDates.key(context.day)
         return VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             Text(verbatim: dateText(key, template: "yMMMdEEE") + " · " + context.zone.identifier)
@@ -118,7 +118,7 @@ struct CorePlanCalendarPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ item: TaskRecurrencePlanItem, source: CoreCalendarSource) -> some View {
+    private func row(_ item: TaskRecurrencePlanItem, source: CorePlanBrowseSource) -> some View {
         let title: String
         switch item {
         case .recorded(let snapshot): title = snapshot.definition.title
@@ -136,7 +136,7 @@ struct CorePlanCalendarPage: View {
                     Text(snapshot.occurrence.state.labelKey).font(DaybookType.caption)
                 }
                 CoreTaskStateControls(session: workspace.tasks, item: item, inRange: true,
-                    navigation: workspace.navigation, calendarSource: source)
+                    navigation: workspace.navigation, browseSource: source)
             }
             Spacer(minLength: 0)
             Button("core.task.open") { act(.open, .init(item: item, source: source)) }
@@ -146,7 +146,7 @@ struct CorePlanCalendarPage: View {
         .daybookSurface(.card, isSelected: calendar.occurrence == item.reference)
     }
 
-    private func listKey(_ key: UInt16, source: CoreCalendarSource) -> Bool {
+    private func listKey(_ key: UInt16, source: CorePlanBrowseSource) -> Bool {
         switch key {
         case ItemsListKey.escape: act(.focusDates, .init(source: source))
         case ItemsListKey.arrowUp: act(.rowStep, .init(offset: -1, source: source))
@@ -165,7 +165,7 @@ struct CorePlanCalendarPage: View {
         workspace.invokeCalendar(operation, input: input)
     }
 
-    private func keys(_ context: CorePlanCalendarSession.Context) -> [String] {
+    private func keys(_ context: CorePlanBrowseSession.Context) -> [String] {
         guard let dateRange = try? context.dates else { return [] }
         var date = dateRange.start, result: [String] = []
         while date < dateRange.endExclusive {
@@ -176,13 +176,13 @@ struct CorePlanCalendarPage: View {
         return result
     }
 
-    private func monthCells(_ context: CorePlanCalendarSession.Context, keys: [String]) -> [DaybookMonthGridDay] {
+    private func monthCells(_ context: CorePlanBrowseSession.Context, keys: [String]) -> [DaybookMonthGridDay] {
         guard let dates = try? context.dates else { return [] }
         let padding = (CivilCalendarGrid.weekday(dates.start) - context.firstWeekday + 7) % 7
         return (0..<padding).map { .init(id: "padding.\($0)", key: nil) } + keys.map { .init(id: $0, key: $0) }
     }
 
-    private func title(_ context: CorePlanCalendarSession.Context) -> String {
+    private func title(_ context: CorePlanBrowseSession.Context) -> String {
         if context.span == .month { return dateText(CoreRecordDates.key(context.day), template: "yMMMM") }
         let days = keys(context)
         guard let start = days.first, let end = days.last else { return CoreRecordDates.key(context.day) }
@@ -194,6 +194,18 @@ struct CorePlanCalendarPage: View {
     }
 
     private func dateText(_ key: String, template: String) -> String {
+        CorePlanDateLabel.text(key, template: template, locale: locale)
+    }
+
+    private func layoutCalendar(_ context: CorePlanBrowseSession.Context) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale; calendar.timeZone = .gmt; calendar.firstWeekday = context.firstWeekday
+        return calendar
+    }
+}
+
+enum CorePlanDateLabel {
+    static func text(_ key: String, template: String, locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian); formatter.timeZone = .gmt
         formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.gregorianStartDate = .distantPast
@@ -201,11 +213,5 @@ struct CorePlanCalendarPage: View {
         guard let date = formatter.date(from: key) else { return key }
         formatter.locale = locale; formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter.string(from: date)
-    }
-
-    private func layoutCalendar(_ context: CorePlanCalendarSession.Context) -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = locale; calendar.timeZone = .gmt; calendar.firstWeekday = context.firstWeekday
-        return calendar
     }
 }

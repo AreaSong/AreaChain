@@ -41,11 +41,16 @@ enum CoreCalendarOperation: String, CaseIterable {
     }
 }
 
-struct CoreCalendarSource: Equatable {
+struct CorePlanBrowseSource: Equatable {
+    let lane: WorkspaceTab
     let range: UUID
     let tab: UUID
     let port: UUID
     let input: CoreCommandSubmission
+
+    func hasSamePresentation(as other: Self) -> Bool {
+        lane == other.lane && range == other.range && tab == other.tab && port == other.port
+    }
 }
 
 struct CoreCalendarInput {
@@ -54,7 +59,7 @@ struct CoreCalendarInput {
     var span: CalendarSpan?
     var offset = 0
     var item: TaskRecurrencePlanItem?
-    var source: CoreCalendarSource?
+    var source: CorePlanBrowseSource?
     var returnID: UUID?
     var returnInput: CoreCommandSubmission?
 }
@@ -118,18 +123,22 @@ enum CoreCalendarPresentationError: Error { case staleSource }
 extension CoreWorkspaceSession {
     func installCalendar() {
         tasks.calendar.workspace = self
+        tasks.quadrant.workspace = self
         let port = tasks.documentPortGeneration
         tasks.onConfirmedContentChange = { [weak self] in
             guard let self, self.tasks.documentEditingAvailable, self.tasks.documentPortGeneration == port else { return }
-            self.refreshCalendarAfterChange()
+            self.refreshPlanBrowsersAfterChange()
             self.smartCollectionSourceChanged()
         }
         if tasks.recurrence.isAvailable { registry.register(CoreCalendarOperation.allCases.map { CoreCalendarAction($0, workspace: self) }) }
+        installQuadrant()
     }
 
-    var calendarSource: CoreCalendarSource {
+    var calendarSource: CorePlanBrowseSource { planBrowseSource(tasks.calendar) }
+
+    func planBrowseSource(_ lane: CorePlanBrowseSession) -> CorePlanBrowseSource {
         let buffer = tasks.commandBuffer
-        return .init(range: tasks.calendar.generation, tab: navigation.tabGeneration, port: tasks.documentPortGeneration,
+        return .init(lane: lane.tab, range: lane.generation, tab: navigation.tabGeneration, port: tasks.documentPortGeneration,
             input: buffer.capture(buffer.text))
     }
 
@@ -159,7 +168,7 @@ extension CoreWorkspaceSession {
                 guard let item = input.item ?? calendar.occurrence.flatMap(calendar.item), calendar.item(item.reference) == item else {
                     throw CoreTaskFailure.invalidInput
                 }
-                if operation == .open { try openCalendarItem(item, command: command) }
+                if operation == .open { try openPlanItem(item, from: calendar, command: command) }
                 else { calendar.selectOccurrence(item.reference) }
             }
             if let command { tasks.commandBuffer.acknowledge(command) }
@@ -175,8 +184,8 @@ extension CoreWorkspaceSession {
         return .init(success: true, messageKey: "core.calendar.ready")
     }
 
-    private func calendarContext(_ operation: CoreCalendarOperation, input: CoreCalendarInput, initial: CorePlanCalendarSession.Context) throws
-    -> CorePlanCalendarSession.Context {
+    private func calendarContext(_ operation: CoreCalendarOperation, input: CoreCalendarInput, initial: CorePlanBrowseSession.Context) throws
+    -> CorePlanBrowseSession.Context {
         switch operation {
         case .day:
             guard let day = input.day else { throw CoreTaskFailure.invalidInput }

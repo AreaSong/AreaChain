@@ -2895,6 +2895,48 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回日历"}}
       }
     },
+    "core.quadrant.definitionPriority": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Moving a recurring task changes the priority of all its occurrences."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "移动重复事项会改变该事项所有执行的优先级。"}}
+      }
+    },
+    "core.quadrant.invalid": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "This quadrant selection is unavailable. Refresh and try again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前四象限选择已不可用，请刷新后重试。"}}
+      }
+    },
+    "core.quadrant.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to Quadrants"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回四象限"}}
+      }
+    },
+    "core.quadrant.previous": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Previous Day"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "前一天"}}
+      }
+    },
+    "core.quadrant.next": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Next Day"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "后一天"}}
+      }
+    },
+    "core.quadrant.drag": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Drag to Change Priority"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "拖动以更改优先级"}}
+      }
+    },
+    "core.quadrant.move": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Change Task Priority"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "更改事项优先级"}}
+      }
+    },
     "calendar.add": {
       "extractionState": "manual",
       "localizations": {

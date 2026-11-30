@@ -161,7 +161,8 @@ struct CoreTaskActionInput {
     var snapshot: TaskAggregateSnapshot?
     var expectedDefinition: ObjectRevisionRef?
     var expectedOccurrenceRevision: ObjectRevision?
-    var calendarOpening: TaskRecurrencePlanItem?
+    var planBrowseOpening: TaskRecurrencePlanItem?
+    var quadrantPriorityItem: TaskRecurrencePlanItem?
     var definitionContent: TaskDefinitionContent?
     var definitionDraft: ObjectRef?
     var parent: ObjectRef?
@@ -223,7 +224,7 @@ extension CoreTaskSession {
             guard !recycling.holds(reference.object), current == content,
                   input.expectedDefinition.map({ $0 == reference }) ?? true else { throw CoreTaskFailure.invalidInput }
             try input.beforeLifecycleAction?()
-            calendar.returnedFrom = nil
+            calendar.returnedFrom = nil; quadrant.returnedFrom = nil
             beginDefinitionEditing(current); revealTasks?()
             return
         }
@@ -236,7 +237,7 @@ extension CoreTaskSession {
               input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true,
               input.expectedOccurrenceRevision.map({ $0 == current.occurrence.revision }) ?? true else { throw CoreTaskFailure.invalidInput }
         try input.beforeLifecycleAction?()
-        calendar.returnedFrom = nil
+        calendar.returnedFrom = nil; quadrant.returnedFrom = nil
         beginEditing(current); revealTasks?()
     }
 

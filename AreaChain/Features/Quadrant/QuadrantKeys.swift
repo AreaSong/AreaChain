@@ -2,15 +2,16 @@ import AppKit
 import SwiftUI
 
 /// 四象限卡片键盘：上下移动，空格完成，回车打开检查器。输入框聚焦时不接管。
-struct QuadrantKeys: ViewModifier {
+struct QuadrantKeys<ID: Hashable>: ViewModifier {
     @WorkspaceNavigationContext private var navigation
-    var ids: [UUID]
-    @Binding var focusedID: UUID?
+    var ids: [ID]
+    @Binding var focusedID: ID?
     var onToggle: () -> Void
     var onInspect: () -> Void
+    var requiresHost = false
     @State private var token: Any?
     @State private var hostWindow: NSWindow?
-    @State private var sink = QuadrantKeySink()
+    @State private var sink = QuadrantKeySink<ID>()
 
     func body(content: Content) -> some View {
         sink.ids = ids
@@ -19,8 +20,9 @@ struct QuadrantKeys: ViewModifier {
         sink.onInspect = onInspect
         sink.escapeClearsFocus = !navigation.isInspectorPresented
         sink.hostWindow = hostWindow
+        sink.requiresHost = requiresHost
         return content
-            .background(KeyWindowHost { hostWindow = $0 })
+            .background(KeyWindowHost(onResolve: { hostWindow = $0; sink.hostWindow = $0 }, observesWindowMoves: requiresHost))
             .onAppear(perform: install)
             .onDisappear {
                 BoardKeyMonitor.remove(token)
@@ -37,18 +39,25 @@ struct QuadrantKeys: ViewModifier {
     }
 }
 
-private final class QuadrantKeySink {
-    var ids: [UUID] = []
-    var focusedID: Binding<UUID?> = .constant(nil)
+private final class QuadrantKeySink<ID: Hashable> {
+    var ids: [ID] = []
+    var focusedID: Binding<ID?> = .constant(nil)
     var onToggle: () -> Void = {}
     var onInspect: () -> Void = {}
     var escapeClearsFocus = true
     weak var hostWindow: NSWindow?
+    var requiresHost = false
 
     func handle(_ event: NSEvent) -> NSEvent? {
-        guard hostWindow == nil || event.window === hostWindow else { return event }
+        guard !requiresHost || hostWindow != nil, hostWindow == nil || event.window === hostWindow else { return event }
         if NSApp.keyWindow?.firstResponder is NSTextView { return event }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+        var ignored: NSEvent.ModifierFlags = [.capsLock]
+        if requiresHost, event.keyCode == ItemsListKey.arrowDown || event.keyCode == ItemsListKey.arrowUp {
+            let arrow = event.keyCode == ItemsListKey.arrowDown ? "\u{f701}" : "\u{f700}"
+            guard event.charactersIgnoringModifiers == arrow else { return event }
+            ignored.formUnion([.numericPad, .function])
+        }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(ignored)
         guard flags.isEmpty else { return event }
         switch event.keyCode {
         case ItemsListKey.arrowDown:
@@ -85,12 +94,13 @@ private final class QuadrantKeySink {
 }
 
 extension View {
-    func quadrantKeys(
-        ids: [UUID],
-        focusedID: Binding<UUID?>,
+    func quadrantKeys<ID: Hashable>(
+        ids: [ID],
+        focusedID: Binding<ID?>,
         onToggle: @escaping () -> Void,
-        onInspect: @escaping () -> Void
+        onInspect: @escaping () -> Void,
+        requiresHost: Bool = false
     ) -> some View {
-        modifier(QuadrantKeys(ids: ids, focusedID: focusedID, onToggle: onToggle, onInspect: onInspect))
+        modifier(QuadrantKeys(ids: ids, focusedID: focusedID, onToggle: onToggle, onInspect: onInspect, requiresHost: requiresHost))
     }
 }

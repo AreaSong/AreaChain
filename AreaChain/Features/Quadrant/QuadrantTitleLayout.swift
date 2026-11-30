@@ -65,10 +65,11 @@ enum QuadrantTitleOverflow {
 }
 
 struct QuadrantFloatingPreview: Equatable {
-    var id: UUID
+    var id: AnyHashable
     var title: String
     var excerpt: String
     var showsHint: Bool
+    var accessibilityID: String { (id.base as? UUID)?.uuidString ?? String(describing: id.base) }
 }
 
 struct QuadrantResolvedAnchor: Equatable {
@@ -92,14 +93,14 @@ struct QuadrantResolvedAnchorKey: PreferenceKey {
 
 struct QuadrantPreviewLink {
     var preview: Binding<QuadrantFloatingPreview?>
-    var hoverID: Binding<UUID?>
+    var hoverID: Binding<AnyHashable?>
 }
 
 struct QuadrantPreviewOverlay: View {
     var preview: QuadrantFloatingPreview
     var anchor: CGRect
     var containerSize: CGSize
-    var onCopy: (String) -> Void
+    var onCopy: ((String) -> Void)?
     var onHover: (Bool) -> Void
 
     var body: some View {
@@ -110,13 +111,13 @@ struct QuadrantPreviewOverlay: View {
                 QuadrantTitlePreview(
                     excerpt: preview.excerpt,
                     showsHint: preview.showsHint,
-                    onCopy: { onCopy(preview.title) },
+                    onCopy: onCopy.map { copy in { copy(preview.title) } },
                     onHover: onHover
                 )
                 .frame(width: 260, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: true)
                 .offset(y: growsUpward ? -6 : 6)
-                .accessibilityIdentifier("quadrant.titleBubble.\(preview.id.uuidString)")
+                .accessibilityIdentifier("quadrant.titleBubble.\(preview.accessibilityID)")
             }
             .offset(x: originX, y: edgeY)
     }
@@ -138,7 +139,7 @@ struct QuadrantPreviewOverlay: View {
 struct QuadrantTitlePreview: View {
     var excerpt: String
     var showsHint: Bool
-    var onCopy: () -> Void
+    var onCopy: (() -> Void)?
     var onHover: (Bool) -> Void
 
     @State private var isCopied = false
@@ -152,7 +153,7 @@ struct QuadrantTitlePreview: View {
             .daybookSurface(floating: .rowBubble(isHovered: false, isCopied: false))
             .contentShape(RoundedRectangle(cornerRadius: DaybookRadius.small, style: .continuous))
             .onHover(perform: onHover)
-            .onTapGesture(perform: copyExcerpt)
+            .gesture(TapGesture().onEnded { copyExcerpt() }, including: onCopy == nil ? .none : .all)
             .task(id: isCopied) { await resetCopiedFlag() }
     }
 
@@ -172,6 +173,7 @@ struct QuadrantTitlePreview: View {
     }
 
     private func copyExcerpt() {
+        guard let onCopy else { return }
         onCopy()
         isCopied = true
     }
@@ -180,5 +182,46 @@ struct QuadrantTitlePreview: View {
         guard isCopied else { return }
         try? await Task.sleep(for: .milliseconds(1200))
         isCopied = false
+    }
+}
+
+struct QuadrantTileGrid<Cell: View>: View {
+    var preview: QuadrantFloatingPreview?
+    var onCopy: ((String) -> Void)?
+    var onHover: (Bool) -> Void
+    @ViewBuilder var cell: (QuadrantSlot) -> Cell
+    @State private var resolvedAnchor: QuadrantResolvedAnchor?
+
+    var body: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: DaybookSpacing.sm), count: 2)
+        LazyVGrid(columns: columns, spacing: DaybookSpacing.sm) {
+            ForEach(QuadrantSlot.allCases) { slot in cell(slot) }
+        }
+        .backgroundPreferenceValue(QuadrantBubbleAnchorKey.self) { anchor in
+            GeometryReader { proxy in
+                Color.clear.allowsHitTesting(false)
+                    .preference(key: QuadrantResolvedAnchorKey.self,
+                        value: anchor.map { .init(frame: proxy[$0], containerSize: proxy.size) })
+            }
+        }
+        .onPreferenceChange(QuadrantResolvedAnchorKey.self) { resolvedAnchor = $0 }
+        .overlay(alignment: .topLeading) {
+            if let preview, let resolvedAnchor {
+                QuadrantPreviewOverlay(preview: preview, anchor: resolvedAnchor.frame, containerSize: resolvedAnchor.containerSize,
+                    onCopy: onCopy, onHover: onHover)
+            }
+        }
+    }
+}
+
+struct QuadrantCellHeader: View {
+    let slot: QuadrantSlot
+    var body: some View {
+        HStack(spacing: 5) {
+            QuadrantMiniMark(slot: slot)
+            Text(LocalizedStringKey(slot.titleKeyName)).font(DaybookType.section).foregroundStyle(DaybookPalette.text.primary)
+        }
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("quadrant.header.\(slot.rawValue)")
     }
 }

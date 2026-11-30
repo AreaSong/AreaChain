@@ -143,13 +143,13 @@ final class CoreBusinessHistorySession {
         let original = pendingInput
         pending = nil; pendingInput = nil
         let currentUpdated = await refreshCurrent(request.candidate.current, occurrence: event.occurrence)
-        if case .collection = request.candidate.current {} else { workspace?.tasks.onConfirmedContentChange?() }
         let port = port
         let fresh = try? await Self.io { try port.readBusinessHistory() }
         if let fresh { snapshot = fresh }
         let key = request.direction == .undo ? "core.history.undone" : "core.history.redone"
         if let original { workspace?.tasks.commandBuffer.acknowledge(original) }
         report(fresh != nil && currentUpdated ? key : "core.tasks.savedRefreshFailed", command: command, acknowledged: true)
+        if case .collection = request.candidate.current {} else { workspace?.tasks.onConfirmedContentChange?() }
     }
 
     private func matches(_ value: BusinessHistoryApplied) -> Bool {

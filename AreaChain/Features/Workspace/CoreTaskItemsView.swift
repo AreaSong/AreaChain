@@ -197,6 +197,13 @@ private struct CoreTaskEditor: View {
                 }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.calendar.back")
             }
+            if let workspace, let origin = workspace.currentQuadrantReturn {
+                let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
+                Button("core.quadrant.back") {
+                    workspace.invokeQuadrant(.back, input: .init(returnID: origin.id, returnInput: submitted))
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.quadrant.back")
+            }
             if draft.baseline.definition.kind == .repeating {
                 HStack {
                     DaybookSectionHeader(title: "core.task.definition.shared", icon: "repeat")
