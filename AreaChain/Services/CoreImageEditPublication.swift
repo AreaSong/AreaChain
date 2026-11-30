@@ -24,7 +24,7 @@ struct CoreImageEditSaveOperation: Sendable {
         switch mode {
         case .newVersion:
             let metadata = try ResourceMetadata(reference: .init(object: old.reference.object, revision: .fresh()), name: old.name,
-                notes: old.notes, createdAt: old.createdAt, modifiedAt: instant)
+                notes: old.notes, createdAt: old.createdAt, modifiedAt: instant, lifecycleRevision: old.lifecycleRevision)
             target = .updateExisting(baseline: submission.baseline, metadata: metadata,
                 version: .init(object: old.reference.object, contentRevision: .fresh()))
         case .copy:
@@ -105,7 +105,7 @@ struct CoreImageEditSaveOperation: Sendable {
             rendererIdentifier: "com.areachain.CoreImageEditRenderer", rendererRevision: 1)
         return try .init(reference: operation.reference, definition: operation.submission.definition,
             encoding: operation.format, target: operation.target, filename: operation.filename, renderEvidence: evidence,
-            draftStamp: operation.submission.draftStamp)
+            draftStamp: operation.submission.draftStamp, sourceLifecycleRevision: operation.submission.baseline.metadata.lifecycleRevision)
     }
     func publish(_ reference: CommitRequestRef, retry: Bool, expectedInput: ImageEditPreparationInput? = nil) async throws -> ResourceSnapshot? {
         let port = self.port

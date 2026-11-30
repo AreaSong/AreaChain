@@ -100,6 +100,12 @@ struct BusinessEffectProofs {
             }
             return .record(row)
         }
+        if source.kind == .resource {
+            guard let row = try ResourceRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit,
+                  fact.kind == BusinessEffectLedger.resourceKind(row), fact.command == nil,
+                  fact.object == nil, fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
+            return nil
+        }
         if source.kind == .taskDefinitionEdit {
             return try .taskDefinition(readDefinition(fact, request: request, in: db, scope: scope))
         }

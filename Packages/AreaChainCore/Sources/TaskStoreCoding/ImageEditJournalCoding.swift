@@ -19,6 +19,7 @@ private struct StoredImageInput: Codable {
     let draft: StoredImageDraftStamp?
     let jpeg: StoredJPEGEncoding?
     let encoding: String, target: StoredImageTarget, filename: String
+    let sourceLifecycle: String?
     let orientation: UInt32, workingPixels: String, fonts: [String], renderer: String, rendererRevision: Int
     init(_ input: ImageEditPreparationInput) throws {
         let evidence = input.renderEvidence
@@ -28,6 +29,7 @@ private struct StoredImageInput: Codable {
         encoding = input.encoding.rawValue
         if case .jpeg(let options) = input.encoding { jpeg = StoredJPEGEncoding(options) } else { jpeg = nil }
         target = try StoredImageTarget(input.target); filename = input.filename
+        sourceLifecycle = input.sourceLifecycleRevision?.rawValue.uuidString
         orientation = evidence.originalOrientation; workingPixels = evidence.workingPixelFormat
         fonts = evidence.actualFontPostScriptNames; renderer = evidence.rendererIdentifier; rendererRevision = evidence.rendererRevision
     }
@@ -43,7 +45,8 @@ private struct StoredImageInput: Codable {
         return try .init(reference: .init(library: library, invocation: .init(rawValue: StoreCoding.uuid(invocation)),
             request: .init(rawValue: StoreCoding.uuid(request))), definition: definition, encoding: format, target: target.value(), filename: filename,
             renderEvidence: .init(originalOrientation: orientation, workingPixelFormat: workingPixels, actualFontPostScriptNames: fonts,
-                rendererIdentifier: renderer, rendererRevision: rendererRevision), draftStamp: draft?.value())
+                rendererIdentifier: renderer, rendererRevision: rendererRevision), draftStamp: draft?.value(),
+                sourceLifecycleRevision: sourceLifecycle.map { .init(rawValue: try StoreCoding.uuid($0)) })
     }
 }
 private struct StoredJPEGEncoding: Codable {

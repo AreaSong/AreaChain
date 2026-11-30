@@ -91,6 +91,45 @@ struct CoreResourceSessionTests {
         #expect(f.port.resolutions.allSatisfy { $0 == request.reference })
     }
 
+    @Test func delayedReceiptDoesNotRebaseOrDropLaterMetadataDraftAfterAnotherConnectionRecycles() async throws {
+        let f = try ResourceSessionFixture(); defer { f.close() }
+        let original = try await f.seed(), object = original.metadata.reference.object
+        try #require(f.session.open(object))
+        let draft = try #require(f.session.activeDraft)
+        draft.notes = "Frozen submitted text"
+        f.port.next = .lostReply
+        #expect(!(await f.session.save(draft)))
+        draft.notes = "Later retained text"
+        let peer = try TemporaryTaskStore(temporaryRoot: f.root, scope: .init(library: f.library))
+        defer { try? peer.close() }
+        let saved = try #require(try peer.readResource(object))
+        func change(_ input: ResourceSnapshot, recycled: Bool) throws -> ResourceSnapshot {
+            let edit = ResourceStatusEdit(expected: input.metadata.reference, newRevision: .fresh(),
+                modifiedAt: input.metadata.modifiedAt, recycled: recycled)
+            let reference = CommitRequestRef(library: f.library, invocation: .fresh(), request: .fresh())
+            guard case .committed(let receipt) = try peer.commitResource(.init(reference: reference, mutation: .setRecycled(edit))) else {
+                throw CoreResourceFailure.rejected
+            }
+            return receipt.output
+        }
+        let tombstone = try change(saved, recycled: true)
+        f.buffer.text = "Later command text"
+        #expect(await f.session.resolve(object))
+        #expect(f.session.pendingReferences.isEmpty && f.session.activeDraft == nil && f.session.items.isEmpty)
+        #expect(f.session.heldDrafts.contains(object) && f.session.drafts[object] === draft)
+        #expect(draft.baseline == original && draft.notes == "Later retained text")
+        #expect(f.buffer.text == "Later command text" && !f.session.prepareToClose())
+        let restored = try change(tombstone, recycled: false)
+        #expect(!f.session.open(object))
+        draft.notes = original.metadata.notes
+        #expect(!draft.isDirty && f.session.cleanDraftStamp(object) == nil)
+        let held = CoreResourceCleanDraftStamp(object: object, id: draft.id, generation: draft.generation)
+        _ = f.session.synchronizeCleanDraft(held)
+        #expect(f.session.drafts[object] === draft && draft.baseline == original && f.session.heldDrafts.contains(object))
+        #expect(f.session.discard(object) && f.session.open(object))
+        #expect(f.session.activeDraft?.baseline == restored)
+    }
+
     @Test func lostReplyCannotClearNewCreatorOrSameTextRetypedCommand() async throws {
         let f = try ResourceSessionFixture(); defer { f.close() }
         try f.select("submitted bytes", name: "Before")
@@ -365,7 +404,7 @@ private final class ResourceStageBarrier: @unchecked Sendable {
     func close() { try? store.close(); try? FileManager.default.removeItem(at: root) }
 }
 
-private final class ResourceSessionFaultPort: ResourcePersistencePort, @unchecked Sendable {
+private final class ResourceSessionFaultPort: ResourcePersistencePort, ResourceRecyclingPort, @unchecked Sendable {
     enum Mode { case normal, notWritten, lostReply, stageFailure }
     struct Stage: Equatable { let request: CommitRequestRef; let version: ContentVersionRef }
     private let store: TemporaryTaskStore
@@ -402,6 +441,11 @@ private final class ResourceSessionFaultPort: ResourcePersistencePort, @unchecke
     func readResource(_ reference: ObjectRef) throws -> ResourceSnapshot? { try store.readResource(reference) }
     func readResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot { try store.readResourceTarget(lookup) }
     func listResources(limit: Int, after: ObjectID?) throws -> ResourcePage { try store.listResources(limit: limit, after: after) }
+    func readRecycledResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot { try store.readRecycledResourceTarget(lookup) }
+    func listRecycledResources(limit: Int, after: ObjectID?) throws -> ResourcePage { try store.listRecycledResources(limit: limit, after: after) }
+    func inspectRecycledResource(_ expected: ObjectRevisionRef, version: ContentVersionRef?) throws -> ResourceRead {
+        try store.inspectRecycledResource(expected, version: version)
+    }
     func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead { try store.openResourceVersion(reference) }
     func openResource(_ reference: ContentReference) throws -> ResourceRead {
         lock.lock(); mainThreadIO = mainThreadIO || Thread.isMainThread; lock.unlock()

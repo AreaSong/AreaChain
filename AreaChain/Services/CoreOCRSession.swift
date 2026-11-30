@@ -56,19 +56,30 @@ import Observation
 
     func copy(job: OCRJobRef, ordinal: Int) throws {
         guard !isRetired, !isCopying, let copyText else { throw CoreOCRSessionError.invalidInput }
-        let value = try draft(job: job, ordinal: ordinal).text
+        guard let value = jobs[job], value.pages.indices.contains(ordinal) else { throw CoreOCRSessionError.invalidInput }
+        for page in value.definition.pages {
+            try resources.requireActiveLifecycle(.init(object: page.source.object, revision: page.sourceLifecycleRevision))
+        }
+        let text = try draft(job: job, ordinal: ordinal).text
         isCopying = true
         defer { isCopying = false }
-        try copyText(value)
+        try copyText(text)
     }
 
     func replace(port: any OCRPersistencePort, resources: any ResourcePersistencePort) { self.port = port; self.resources = resources }
 
     func start(sources: [ContentVersionRef], pages: CoreOCRPageSelection = .all, configuration: OCRConfiguration,
-               command: CoreCommandSubmission? = nil) throws {
+               command: CoreCommandSubmission? = nil, expectedSource: ResourceLifecycleWitness? = nil) throws {
         try requireIdle()
         guard !sources.isEmpty, sources.count <= 1000, Set(sources).count == sources.count else { throw CoreOCRSessionError.invalidInput }
-        for source in sources { try LibraryScope(library: library).validate(source.object) }
+        let inputs = try sources.map { source in
+            try LibraryScope(library: library).validate(source.object)
+            let witness: ResourceLifecycleWitness
+            if let expectedSource, expectedSource.object == source.object { witness = expectedSource }
+            else { witness = try resources.activeLifecycle(for: source.object) }
+            try resources.requireActiveLifecycle(witness)
+            return (source, witness)
+        }
         let firstPage: Int
         switch pages {
         case .all: firstPage = 1
@@ -78,7 +89,7 @@ import Observation
             }
             firstPage = values[0]
         }
-        let initialInput = try OCRInputPage(source: sources[0], page: firstPage)
+        let initialInput = try OCRInputPage(source: sources[0], page: firstPage, sourceLifecycleRevision: inputs[0].1.revision)
         let reference = OCRJobRef(library: library, invocation: .fresh()), now = try Instant(Date())
         if let command { completionCommands[reference] = command }
         selected = reference; selectedOrdinal = 0; visibleSource = sources[0]; listed = []; next = nil
@@ -89,9 +100,9 @@ import Observation
         work = Task { [weak self] in
             guard let self else { return }; defer { self.finishWork() }
             do {
-                let inputs = try await Self.io { try Self.inputs(sources, selection: pages, resources: port, cancellation: token) }
+                let pages = try await Self.io { try Self.inputs(inputs, selection: pages, resources: port, cancellation: token) }
                 try token.check()
-                let definition = try OCRJobDefinition(reference: reference, pages: inputs, configuration: configuration, createdAt: now)
+                let definition = try OCRJobDefinition(reference: reference, pages: pages, configuration: configuration, createdAt: now)
                 let request = self.request(.create(definition, revision: .fresh()))
                 guard try await self.commit(request, job: reference) else { return }
                 try await self.process(reference, cancellation: token)
@@ -423,12 +434,14 @@ import Observation
     nonisolated private static func io<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await Task.detached(priority: .userInitiated, operation: body).value
     }
-    nonisolated private static func inputs(_ sources: [ContentVersionRef], selection: CoreOCRPageSelection,
+    nonisolated private static func inputs(_ sources: [(ContentVersionRef, ResourceLifecycleWitness)], selection: CoreOCRPageSelection,
                                           resources: any ResourcePersistencePort, cancellation: CoreOCRCancellation) throws -> [OCRInputPage] {
         var inputs: [OCRInputPage] = []
-        for source in sources {
+        for (source, witness) in sources {
             try cancellation.check()
+            try resources.requireActiveLifecycle(witness)
             let read = try resources.openResourceVersion(source)
+            try resources.requireActiveLifecycle(witness)
             guard read.content.reference == source else { throw CoreOCRSessionError.invalidInput }
             let pages: [Int]
             switch selection {
@@ -439,7 +452,8 @@ import Observation
             case .explicit(let values): pages = values
             }
             guard !pages.isEmpty, pages.count <= 1000, inputs.count <= 1000 - pages.count else { throw CoreOCRSessionError.invalidInput }
-            inputs += try pages.map { try OCRInputPage(source: source, page: $0) }
+            try resources.requireActiveLifecycle(witness)
+            inputs += try pages.map { try OCRInputPage(source: source, page: $0, sourceLifecycleRevision: witness.revision) }
         }
         return inputs
     }

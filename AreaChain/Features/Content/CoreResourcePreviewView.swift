@@ -17,14 +17,21 @@ struct CoreResourcePreviewView: View {
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 if !read.snapshot.metadata.notes.isEmpty { Text(read.snapshot.metadata.notes).font(DaybookType.body).textSelection(.enabled) }
             }
-            ocrControls
+            if presentation.inspection != nil {
+                Text("resources.recycled.preview").font(DaybookType.caption).accessibilityIdentifier("resources.recycled.preview")
+            }
+            if presentation.history != nil {
+                retainedHistory
+            } else { ocrControls }
             if let delivery = workspace.resourceDelivery, let source = fixedSource {
                 CoreResourceDeliveryPanel(workspace: workspace, delivery: delivery, presentation: presentation, source: source)
             }
             if let images = workspace.imageEdits, let source = fixedSource, presentation.read?.content.mediaType.hasPrefix("image/") == true {
                 CoreImageEditPanel(workspace: workspace, images: images, source: source, previewID: presentation.id)
             }
-            if let key = presentation.errorKey {
+            if presentation.history != nil {
+                EmptyView()
+            } else if let key = presentation.errorKey {
                 DaybookEmptyState(title: LocalizedStringKey(key), compact: true, alignment: .leading)
             } else if let visual = presentation.visual {
                 visualContent(visual)
@@ -37,9 +44,25 @@ struct CoreResourcePreviewView: View {
     }
 
     private var fixedSource: ContentVersionRef? {
+        guard !presentation.isReadOnly else { return nil }
         if let read = presentation.read { return read.content.reference }
         if case .fixed(let version) = presentation.reference { return version }
         return nil
+    }
+
+    @ViewBuilder private var retainedHistory: some View {
+        Text("resources.history.readOnly").font(DaybookType.caption)
+        switch presentation.history {
+        case .ocr:
+            if let ocr = workspace.ocr {
+                CoreOCRResultsPanel(workspace: workspace, ocr: ocr, previewID: presentation.id, readOnly: true)
+            }
+        case .image:
+            if let images = workspace.imageEdits, let draft = images.activeDraft {
+                CoreImageEditPanel(workspace: workspace, images: images, source: draft.source, previewID: presentation.id, readOnly: true)
+            }
+        case nil: EmptyView()
+        }
     }
 
     @ViewBuilder private var ocrControls: some View {
@@ -61,7 +84,8 @@ struct CoreResourcePreviewView: View {
     @ViewBuilder private func visualContent(_ visual: CoreResourceVisual) -> some View {
         switch visual {
         case .image(let image):
-            CoreResourceImageViewport(workspace: workspace, presentation: presentation, thumbnail: image)
+            if presentation.inspection != nil { Image(decorative: image, scale: 1).resizable().scaledToFit().accessibilityLabel(Text("resources.title")) }
+            else { CoreResourceImageViewport(workspace: workspace, presentation: presentation, thumbnail: image) }
         case .pdf(let image, let page, let count):
             HStack(spacing: DaybookSpacing.sm) {
                 Button("resources.preview.previous") { open(page - 1) }.disabled(page <= 1)
@@ -71,7 +95,7 @@ struct CoreResourcePreviewView: View {
             Image(decorative: image, scale: 1).resizable().scaledToFit().accessibilityLabel(Text("resources.preview.pdf"))
         case .text(let text): Text(text).font(DaybookType.body).textSelection(.enabled)
         case .metadataOnly:
-            if presentation.read?.content.mediaType.hasPrefix("image/") == true {
+            if presentation.inspection == nil, presentation.read?.content.mediaType.hasPrefix("image/") == true {
                 CoreResourceImageViewport(workspace: workspace, presentation: presentation, thumbnail: nil)
             } else {
                 Text(presentation.read?.bytes == nil ? "resources.preview.large" : "resources.preview.unsupported")
@@ -81,6 +105,8 @@ struct CoreResourcePreviewView: View {
     }
     private func open(_ page: Int) {
         guard let read = presentation.read else { return }
-        workspace.invokeResource(.open, input: .init(reference: .fixed(read.content.reference), page: page, previewID: presentation.id))
+        let operation: CoreResourceOperation = presentation.inspection == nil ? .open : .inspect
+        workspace.invokeResource(operation, input: .init(reference: .fixed(read.content.reference), page: page,
+            previewID: presentation.id, inspection: presentation.inspection))
     }
 }

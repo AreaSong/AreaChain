@@ -38,6 +38,70 @@ struct CoreResourceDeliverySessionTests {
         #expect(data.delivery.items.count == 3 && data.delivery.items.allSatisfy { $0.status == .delivered })
     }
 
+    @Test(arguments: [true, false])
+    func olderDeliveryResolvesExistingEffectsButCannotRetryAcrossResourceLifecycle(wroteBeforeRecycle: Bool) async throws {
+        let fixture = try CoreResourceWorkspaceFixture(); defer { fixture.close() }
+        let resource = try await fixture.importFile(fixture.file("source.txt", Data("Synthetic".utf8)), name: "Archive source")
+        let store = fixture.task.store
+        var writes = 0
+        var oldReceipt: CoreResourceDeliveryReceipt?
+        let effects = CoreResourceDeliveryEffects(changeCount: { 0 }, write: { _, _, payload in
+            writes += 1
+            if wroteBeforeRecycle { oldReceipt = .init(destination: "synthetic.txt", byteCount: payload.byteCount, digest: payload.digest) }
+            throw CoreResourceDeliveryFailure.uncertain
+        }, resolve: { _, _, _ in oldReceipt })
+        let delivery = CoreResourceDeliverySession(resources: store, library: fixture.task.library,
+            commandBuffer: fixture.task.session.commandBuffer, effects: effects)
+        let id = try delivery.begin(source: resource.content.reference, filename: "synthetic.txt")
+        await delivery.work?.value
+        #expect(delivery.items.first?.status == .uncertain && writes == 1)
+        let peer = try TemporaryTaskStore(temporaryRoot: fixture.task.root, scope: .init(library: fixture.task.library))
+        defer { try? peer.close() }
+        func change(_ seen: ResourceSnapshot, recycled: Bool) throws -> ResourceSnapshot {
+            let mutation = ResourceStatusEdit(expected: seen.metadata.reference, newRevision: .fresh(),
+                modifiedAt: seen.metadata.modifiedAt, recycled: recycled)
+            let result = try peer.commitResource(.init(reference: fixture.task.request(), mutation: .setRecycled(mutation)))
+            guard case .committed(let receipt) = result else { throw CoreResourceDeliveryFailure.failed }
+            return receipt.output
+        }
+        let tombstone = try change(resource, recycled: true)
+        _ = try change(tombstone, recycled: false)
+        try delivery.recover(id, retry: true)
+        await delivery.work?.value
+        #expect(writes == 1 && delivery.items.first?.id == id)
+        #expect(delivery.items.first?.status == (wroteBeforeRecycle ? .delivered : .uncertain))
+    }
+
+    @Test func restoredResourceDoesNotUnlockAnExistingImageDraftButKeepsItsInput() async throws {
+        let fixture = try CoreResourceWorkspaceFixture(); defer { fixture.close() }
+        let resource = try await fixture.importFile(fixture.file("retained.png", fixture.image()), name: "Retained source")
+        let store = fixture.task.store
+        let images = CoreImageEditSession(resources: store, library: fixture.task.library, commandBuffer: fixture.task.session.commandBuffer,
+            draftPersistence: .init(port: store))
+        try images.open(resource.content.reference)
+        await images.work?.value
+        let draft = try #require(images.activeDraft)
+        try images.append(.rotateClockwise90)
+        #expect(await images.flushDrafts())
+        let peer = try TemporaryTaskStore(temporaryRoot: fixture.task.root, scope: .init(library: fixture.task.library))
+        defer { try? peer.close() }
+        var before = resource
+        for recycled in [true, false] {
+            let edit = ResourceStatusEdit(expected: before.metadata.reference, newRevision: .fresh(),
+                modifiedAt: before.metadata.modifiedAt, recycled: recycled)
+            let outcome = try peer.commitResource(.init(reference: fixture.task.request(), mutation: .setRecycled(edit)))
+            guard case .committed(let receipt) = outcome else { Issue.record("Missing lifecycle result"); return }
+            before = receipt.output
+        }
+        #expect(throws: ResourceValidation.unavailableLifecycle) { try images.append(.rotateClockwise90) }
+        #expect(throws: ResourceValidation.unavailableLifecycle) { try images.undo() }
+        #expect(throws: ResourceValidation.unavailableLifecycle) { try images.persistDraft() }
+        draft.setField(.text, "Keep this input")
+        #expect(await images.flushDrafts())
+        #expect(draft.field(.text) == "Keep this input" && draft.operations == [.rotateClockwise90])
+        #expect(try store.readImageEditDraft(draft.reference)?.body.fields.values[.text] == "Keep this input")
+    }
+
     @Test func fullRenderedAndJPEGSaveCommandsShareExplicitParametersAndLeaveResourcesUnchangedUntilSave() async throws {
         let data = try DeliveryWorkspaceFixture(); defer { data.close() }
         let original = try await data.fixture.importFile(data.fixture.file("edit.png", data.fixture.image()), name: "Image")

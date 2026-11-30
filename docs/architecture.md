@@ -156,6 +156,8 @@ ResourceStageInput的64MiB仅Data入口/内联处理预算，不是资源文件�
 
 仅普通显式临时合成库；private旧值/提议均不支持，CoreData2不实现Resource或新资源对象投影。398包例/391脚本及200源证据见[资源包证据](redesign.md#普通合成资源包证据)。App资源服务/界面已在下述显式QA装配完成限定本机链路，证据见[资源原生验收](redesign.md#普通合成资源的原生验收)；父回收缺真实Core API，自动清理/永久删除、真人文件迁移、密钥/云、性能与断电仍未验，不借包结果补齐。
 
+schema38 的资源回收经原资源事务和修订索引，附加独立生命周期代次。活动读取、引用注册和新输出复核资源资格，审计继续保留发行的版本、业务和回执。已发布输出按本身资源身份读取。只读回收检查需要确切墓碑，复用原查看器且不提供普通图片处理或交付权限。详见[资源回收与恢复](redesign.md#资源回收与恢复)。
+
 ### 捕获成果的耐久准备与发布
 
 [CaptureProvenance](../Packages/AreaChainCore/Sources/Domain/CaptureProvenance.swift) 可空附在ResourceContentVersion，保存模式、capturedAt、实际像素尺寸、piece来源种类/可得numeric ID、显式坐标空间、sourceRect→output像素仿射与clip、原屏scale和共同output密度。native ID只是事实，不是跨进程定位/权限；无窗口标题、正文、SC对象或授权句柄。每piece四角映射必须finite，合法裁剪可超canvas；各屏采样与输出重采样分开，不把插值当原生细节。元数据随不可变版本进入canonical编码/请求绑定，与blob去重独立，不塞用户notes。

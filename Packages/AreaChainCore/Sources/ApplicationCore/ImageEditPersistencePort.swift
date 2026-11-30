@@ -77,8 +77,10 @@ public struct ImageEditPreparationInput: Equatable, Sendable {
     public let filename: String
     public let renderEvidence: ImageRenderEvidence
     public let draftStamp: ImageEditDraftStamp?
+    public let sourceLifecycleRevision: ObjectRevision?
     public init(reference: CommitRequestRef, definition: ImageEditDefinition, encoding: ImageOutputEncoding,
-                target: ImageEditTarget, filename: String, renderEvidence: ImageRenderEvidence, draftStamp: ImageEditDraftStamp? = nil) throws {
+                target: ImageEditTarget, filename: String, renderEvidence: ImageRenderEvidence,
+                draftStamp: ImageEditDraftStamp? = nil, sourceLifecycleRevision: ObjectRevision? = nil) throws {
         if let draftStamp {
             guard draftStamp.reference.library == reference.library else { throw ResourceValidation.invalidMetadata }
             _ = try ImageEditDefinition(source: definition.source, originalSize: definition.originalSize,
@@ -99,11 +101,13 @@ public struct ImageEditPreparationInput: Equatable, Sendable {
         }
         self.reference = reference; self.definition = definition; self.encoding = encoding
         self.target = target; self.filename = filename; self.renderEvidence = renderEvidence; self.draftStamp = draftStamp
+        self.sourceLifecycleRevision = sourceLifecycleRevision
     }
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.reference == rhs.reference && lhs.definition == rhs.definition && lhs.encoding == rhs.encoding &&
             lhs.target == rhs.target && lhs.filename.utf8.elementsEqual(rhs.filename.utf8) &&
-            lhs.renderEvidence == rhs.renderEvidence && lhs.draftStamp == rhs.draftStamp
+            lhs.renderEvidence == rhs.renderEvidence && lhs.draftStamp == rhs.draftStamp &&
+            lhs.sourceLifecycleRevision == rhs.sourceLifecycleRevision
     }
 }
 public struct ImageEditSnapshot: Equatable, Sendable {
@@ -117,6 +121,7 @@ public struct ImageEditSnapshot: Equatable, Sendable {
         switch request.mutation {
         case .create(let value): content = value.content
         case .edit(let value): content = value.content
+        case .setRecycled: throw ResourceValidation.invalidMetadata
         }
         guard try ImageEditPreparation.request(input, content: content) == request else { throw ResourceValidation.invalidMetadata }
         if let publication {

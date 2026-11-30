@@ -47,9 +47,12 @@ public struct OCRInputPage: Equatable, Sendable {
     public let page: Int
     public let orientation: OCROrientation
     public let region: OCRNormalizedRect?
-    public init(source: ContentVersionRef, page: Int = 1, orientation: OCROrientation = .up, region: OCRNormalizedRect? = nil) throws {
+    public let sourceLifecycleRevision: ObjectRevision?
+    public init(source: ContentVersionRef, page: Int = 1, orientation: OCROrientation = .up, region: OCRNormalizedRect? = nil,
+                sourceLifecycleRevision: ObjectRevision? = nil) throws {
         guard page > 0 else { throw OCRValidation.invalidInput }
         self.source = source; self.page = page; self.orientation = orientation; self.region = region
+        self.sourceLifecycleRevision = sourceLifecycleRevision
     }
 }
 public struct OCRConfiguration: Equatable, Sendable {

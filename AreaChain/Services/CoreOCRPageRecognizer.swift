@@ -13,7 +13,10 @@ struct CoreOCRPageRecognizer: Sendable {
             guard configuration.engineIdentifier == "com.apple.Vision.VNRecognizeTextRequest", configuration.mode == .accurate,
                   input.orientation == .up, input.region == nil else { throw CoreOCRVisionError.invalidConfiguration }
             try cancellation.check()
+            let witness = ResourceLifecycleWitness(object: input.source.object, revision: input.sourceLifecycleRevision)
+            try resources.requireActiveLifecycle(witness)
             let read = try resources.openResourceVersion(input.source)
+            try resources.requireActiveLifecycle(witness)
             guard read.content.reference == input.source else { throw CoreOCRRasterError.invalidSource }
             let budget = CoreOCRRasterBudget(pdfDPI: configuration.raster.pdfDPI,
                 maximumPixels: configuration.raster.maximumPixelCount, maximumDimension: configuration.raster.maximumDimension)
@@ -25,6 +28,7 @@ struct CoreOCRPageRecognizer: Sendable {
                 minimumTextHeight: Float(configuration.vision.minimumTextHeight))
             let output = try CoreOCRVisionRecognizer().recognize(raster.image, configuration: options, cancellation: cancellation)
             try raster.validateSource()
+            try resources.requireActiveLifecycle(witness)
             try cancellation.check()
             let observations = try output.lines.map { line in
                 try OCRTextObservation(text: line.text, confidence: Double(line.confidence),
@@ -49,7 +53,7 @@ struct CoreOCRPageRecognizer: Sendable {
         case CoreOCRRasterError.missingPage: .invalidPage
         case CoreOCRRasterError.invalidBudget, CoreOCRRasterError.pixelBudget: .budget
         case CoreOCRRasterError.invalidSource, ResourceValidation.corruptBytes: .sourceChanged
-        case ResourceValidation.missingBytes, ResourceValidation.versionUnavailable: .missingSource
+        case ResourceValidation.missingBytes, ResourceValidation.versionUnavailable, ResourceValidation.unavailableLifecycle: .missingSource
         case CoreOCRRasterError.unsupportedFormat, CoreOCRRasterError.multipleImageFrames: .unsupportedFormat
         default: .recognitionFailed
         }

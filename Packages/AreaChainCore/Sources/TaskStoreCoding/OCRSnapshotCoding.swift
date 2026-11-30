@@ -22,15 +22,18 @@ private struct StoredOCRInput: Codable {
     let library: String, object: String, revision: String
     let page: Int, orientation: Int
     let region: [Double]?
+    let sourceLifecycle: String?
     init(_ value: OCRInputPage) {
         library = value.source.object.library.rawValue.uuidString; object = value.source.object.object.rawValue.uuidString
         revision = value.source.contentRevision.rawValue.uuidString; page = value.page; orientation = value.orientation.rawValue
         region = value.region.map { [$0.x, $0.y, $0.width, $0.height] }
+        sourceLifecycle = value.sourceLifecycleRevision?.rawValue.uuidString
     }
     func value() throws -> OCRInputPage {
         guard let orientation = OCROrientation(rawValue: orientation) else { throw OCRValidation.invalidInput }
         return try .init(source: .init(object: StoreCoding.object(library: library, object: object),
-            contentRevision: .init(rawValue: StoreCoding.uuid(revision))), page: page, orientation: orientation, region: rect(region))
+            contentRevision: .init(rawValue: StoreCoding.uuid(revision))), page: page, orientation: orientation, region: rect(region),
+            sourceLifecycleRevision: sourceLifecycle.map { .init(rawValue: try StoreCoding.uuid($0)) })
     }
 }
 private func rect(_ values: [Double]?) throws -> OCRNormalizedRect? {

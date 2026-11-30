@@ -101,6 +101,7 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreBusinessHistoryActions(workspace: self))
         if resources != nil {
             registry.register(StandardActionCatalog.coreResourceActions(workspace: self))
+            installResourceLifecycleObservation()
             registry.register(StandardActionCatalog.coreResourceImageViewActions(workspace: self))
         }
         if let imageEdits {
@@ -114,7 +115,10 @@ final class CoreWorkspaceSession {
                 return resources.refresh() && synchronized
             }
             imageEdits.onRevealDraft = { [weak self] draft in
-                self?.startResourcePreview(.fixed(draft.source), imageDraft: draft.id)
+                guard let self else { return }
+                if (try? resources?.requireActive(.init(draft.baseline.metadata))) != nil {
+                    startResourcePreview(.fixed(draft.source), imageDraft: draft.id)
+                } else { showResourceHistory(.image, source: draft.source) }
             }
         }
         if let capture {
@@ -129,11 +133,7 @@ final class CoreWorkspaceSession {
         if let ocr {
             registry.register(StandardActionCatalog.coreOCRActions(workspace: self))
             registry.register(StandardActionCatalog.coreOCROutputActions(workspace: self))
-            ocr.onReveal = { [weak self] input in
-                guard let self else { return }
-                let origin = self.resourcePreview?.reference.object == input.source.object ? self.resourcePreviewSearchSource : nil
-                self.startResourcePreview(.fixed(input.source), page: input.page, searchSource: origin)
-            }
+            installOCRSourceReveal(ocr)
             ocr.outputs?.onTaskSaved = { [weak tasks] in tasks?.synchronizeCleanDraft($0) }
             ocr.outputs?.onRecordSaved = { [weak records] in try records?.synchronizeCleanDraft($0) }
             ocr.outputs?.onTaskDescriptionSaved = { [weak tasks] in try tasks?.synchronizeSharedContent($0) }
@@ -366,73 +366,53 @@ final class CoreWorkspaceSession {
     }
     func revealResources() { dismissPreview(); navigation.selectedTab = .attachments }
 
-    @discardableResult func invokeResource(_ operation: CoreResourceOperation, input: CoreResourceActionInput = .init()) -> Bool {
-        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreResourceAction else { return false }
-        let result = action.invoke(input); tasks.reportFeedback(result.messageKey); return result.success
-    }
-
     @discardableResult func revealOCRRead(job: OCRJobRef, previewIntent: UUID, operation: UUID) -> Bool {
         guard previewIntentID == previewIntent, let ocr, !ocr.isRetired, ocr.selected == job,
               ocr.completedReadOperation == operation, let input = ocr.activeJob?.definition.pages.first else { return false }
-        startResourcePreview(.fixed(input.source), page: input.page)
+        revealOCRSource(input)
         return true
     }
 
-    @discardableResult func invokeImageEdit(_ operation: CoreImageEditOperation, input: CoreImageEditActionInput = .init()) -> Bool {
-        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreImageEditAction else { return false }
-        let result = action.invoke(input); tasks.reportFeedback(result.messageKey); return result.success
+    private func installOCRSourceReveal(_ ocr: CoreOCRSession) {
+        ocr.onReveal = { [weak self] input in
+            guard let self else { return }
+            let origin = resourcePreview?.reference.object == input.source.object ? resourcePreviewSearchSource : nil
+            revealOCRSource(input, searchSource: origin)
+        }
     }
 
-    @discardableResult func invokeCapture(_ operation: CoreCaptureOperation, input: CoreCaptureActionInput = .init()) -> Bool {
-        guard capture?.isRetired == false, let action = registry.action(for: .init(operation.rawValue)) as? CoreCaptureAction else { return false }
-        let result = action.invoke(input)
-        tasks.reportFeedback(result.messageKey)
-        return result.success
+    private func revealOCRSource(_ input: OCRInputPage, searchSource: CoreSearchSource? = nil) {
+        let witness = ResourceLifecycleWitness(object: input.source.object, revision: input.sourceLifecycleRevision)
+        guard let resources, (try? resources.requireActive(witness)) != nil else {
+            showResourceHistory(.ocr, source: input.source); return
+        }
+        startResourcePreview(.fixed(input.source), page: input.page, searchSource: searchSource)
     }
 
-    @discardableResult func invokeOCR(_ operation: CoreOCROperation, input: CoreOCRActionInput = .init()) -> Bool {
-        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreOCRAction else { return false }
-        let result = action.invoke(input); tasks.reportFeedback(result.messageKey)
-        return result.success
+    private func showResourceHistory(_ kind: CoreResourceRetainedHistory, source: ContentVersionRef) {
+        if !hasPreview { previewReturnTab = navigation.selectedTab }
+        invalidateResourcePreview()
+        preview = nil; metadataPreview = nil; backlinks = []; previewFromSearch = false
+        resourcePreview = .init(reference: .fixed(source), page: 1, history: kind)
+        navigation.selectedTab = .attachments
     }
 
-    @discardableResult func invokeOCROutput(_ operation: CoreOCROutputOperation, input: CoreOCROutputInput = .init()) -> Bool {
-        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreOCROutputAction else { return false }
-        let result = action.invoke(input); tasks.reportFeedback(result.messageKey); return result.success
-    }
-
-    func resourceTarget(_ word: CommandWord, pending: Bool = false, draft: Bool = false) throws -> ObjectRef? {
-        guard let resources else { throw CoreResourceFailure.invalidInput }
-        let selection = try CommandTargetResolver.classify(word, in: .init(library: library))
-        switch selection {
-        case .current:
-            if pending {
-                if let object = resources.editing, resources.pendingRequest(object) != nil { return object }
-                guard resources.pendingReferences.count == 1 else { throw CoreResourceFailure.invalidInput }; return resources.pendingReferences[0]
-            }
-            if draft { return resources.editing }
-            guard let object = resources.editing else { throw CoreResourceFailure.invalidInput }; return object
-        case .lookup(.definition(let object)):
-            if pending { guard resources.pendingRequest(object) != nil else { throw CoreResourceFailure.invalidInput } }
-            else if draft { guard resources.drafts[object] != nil else { throw CoreResourceFailure.invalidInput } }
-            else { _ = try resources.readTarget(.reference(object)) }
-            return object
-        case .lookup(.name(let name)):
-            if pending {
-                let matches = resources.pendingReferences.filter { resources.pendingMetadata($0)?.name == name }
-                guard matches.count == 1 else { throw CoreResourceFailure.invalidInput }; return matches[0]
-            }
-            let object = try resources.readTarget(.name(name)).metadata.reference.object
-            if draft, resources.drafts[object] == nil { throw CoreResourceFailure.invalidInput }
-            return object
-        default: throw CoreResourceFailure.invalidInput
+    private func installResourceLifecycleObservation() {
+        resources?.onLifecycleRead = { [weak self] object, active in
+            guard let self, let preview = resourcePreview, preview.reference.object == object,
+                  (preview.inspection != nil) == active, preview.history == nil else { return }
+            if !active, let draft = imageEdits?.activeDraft, draft.source.object == object {
+                showResourceHistory(.image, source: draft.source)
+            } else if !active, let source = ocr?.visibleSource, source.object == object {
+                showResourceHistory(.ocr, source: source)
+            } else { dismissPreview() }
         }
     }
 
     func startResourcePreview(_ reference: ContentReference, page: Int = 1,
                               command: CoreCommandSubmission? = nil, searchSource: CoreSearchSource? = nil,
                               searchHit: ContentSearchHit? = nil, imageDraft: UUID? = nil,
-                              imageGallery: CoreResourceImageGallery? = nil, viewingOnly: Bool = false) {
+                              imageGallery: CoreResourceImageGallery? = nil, viewingOnly: Bool = false, inspection: ObjectRevisionRef? = nil) {
         guard let resources else { tasks.reportFeedback("resources.unavailable"); return }
         if let searchSource {
             guard search?.accepts(searchSource) == true else { return }
@@ -446,25 +426,35 @@ final class CoreWorkspaceSession {
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         preview = nil; metadataPreview = nil; backlinks = []
         previewFromSearch = searchSource != nil
-        resourcePreview = .init(reference: reference, page: page)
+        resourcePreview = .init(reference: reference, page: page, inspection: inspection)
         navigation.selectedTab = .attachments
         tasks.reportFeedback("resources.processing")
         resourcePreviewWork?.cancel()
         resourcePreviewWork = Task { [weak self] in
             do {
-                let read = try await resources.openContent(reference)
+                let read: ResourceRead
+                if let inspection {
+                    let version: ContentVersionRef?
+                    if case .fixed(let fixed) = reference { version = fixed } else { version = nil }
+                    read = try await resources.inspect(inspection, version: version)
+                } else { read = try await resources.openContent(reference) }
                 if let searchHit, read.snapshot.metadata.reference != searchHit.object || read.snapshot.content.reference != searchHit.resourceVersion {
                     throw ContentSearchError.staleHit
                 }
                 let visual = try await Task.detached(priority: .userInitiated) { try CoreResourcePreviewDecoder().decode(read, page: page) }.value
                 guard let self, self.resourcePreviewGeneration == job else { return }
                 guard searchSource == nil || self.search?.source == searchSource else { self.dismissPreview(); return }
-                self.resourcePreview = .init(reference: reference, page: page, read: read, visual: visual)
-                if read.content.mediaType.hasPrefix("image/"), let presentation = self.resourcePreview {
+                if let inspection {
+                    guard try resources.readRecycled(.reference(inspection.object)).metadata.reference == inspection else {
+                        throw ResourceValidation.unavailableLifecycle
+                    }
+                } else { try resources.requireActive(.init(read.snapshot.metadata)) }
+                self.resourcePreview = .init(reference: reference, page: page, inspection: inspection, read: read, visual: visual)
+                if inspection == nil, read.content.mediaType.hasPrefix("image/"), let presentation = self.resourcePreview {
                     self.imageViewer.attach(read, previewID: presentation.id,
                         gallery: gallery.resolving(reference, displayed: read.content.reference), resources: resources)
                 }
-                self.backlinks = try self.objects.readBacklinks(to: reference.object)
+                self.backlinks = inspection == nil ? try self.objects.readBacklinks(to: reference.object) : []
                 self.referenceTitles[reference.object] = read.snapshot.metadata.name
                 self.tasks.reportFeedback("content.location.opened")
                 if let command {
@@ -475,7 +465,7 @@ final class CoreWorkspaceSession {
                 self.resourcePreviewWork = nil
             } catch {
                 guard let self, self.resourcePreviewGeneration == job else { return }
-                self.resourcePreview = .init(reference: reference, page: page, errorKey: CoreResourcePresentation.errorKey(error))
+                self.resourcePreview = .init(reference: reference, page: page, inspection: inspection, errorKey: CoreResourcePresentation.errorKey(error))
                 self.tasks.reportFeedback(CoreResourcePresentation.errorKey(error)); self.resourcePreviewWork = nil
             }
         }

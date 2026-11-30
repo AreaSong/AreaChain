@@ -39,6 +39,8 @@ extension CoreWorkspaceSession {
         imageNavigationWork = Task { [weak self] in
             do {
                 guard let self else { return }
+                guard let current = presentation.read else { throw CoreResourceFailure.invalidInput }
+                try resources.requireActive(.init(current.snapshot.metadata))
                 var position = index + direction
                 while true {
                     try Task.checkCancellation(); try self.validateImageGallery(gallery)
@@ -52,6 +54,7 @@ extension CoreWorkspaceSession {
                     let input = try await resources.openImageVersion(target)
                     guard self.imageViewer.generation == generation, self.resourcePreview?.id == previewID else { return }
                     try self.validateImageGallery(gallery)
+                    try resources.requireActive(.init(current.snapshot.metadata))
                     if !input.content.mediaType.hasPrefix("image/") { position += direction; continue }
                     self.imageNavigationWork = nil
                     self.startResourcePreview(.fixed(target), command: command, searchSource: self.resourcePreviewSearchSource,

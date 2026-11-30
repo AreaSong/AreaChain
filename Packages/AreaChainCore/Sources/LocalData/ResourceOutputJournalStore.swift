@@ -28,10 +28,14 @@ final class ResourceOutputJournalStore: Sendable {
             try bytes.validateStage(existing.content, request: input.reference)
             return .prepared(existing)
         }
-        let admissible = try queue.read { db in
-            try validate(db)
-            return try permitsOutput(input, in: db) && outputIsFree(input.version, in: db)
-        }
+        let admissible: Bool
+        do {
+            admissible = try queue.read { db in
+                try validate(db)
+                try ResourceOutputJournalRecord.requireActiveSource(input, in: db, scope: scope)
+                return try permitsOutput(input, in: db) && outputIsFree(input.version, in: db)
+            }
+        } catch ResourceValidation.unavailableLifecycle { return .rejected(.referenceUnavailable) }
         guard admissible else { return .rejected(.requestIdentityMismatch) }
         let expected: ResourceContentVersion?
         if case .fileImport(let member) = input { expected = member.resource.content } else { expected = nil }
@@ -49,6 +53,7 @@ final class ResourceOutputJournalStore: Sendable {
                     guard try permitsOutput(input, in: db), try outputIsFree(input.version, in: db) else {
                         throw OutputJournalMismatch()
                     }
+                    try proposed.requireActiveSource(in: db, scope: scope)
                     try proposed.validateSource(in: db, scope: scope)
                     try bytes.validateStage(content, request: input.reference); try proposed.insert(in: db)
                 }
@@ -64,6 +69,7 @@ final class ResourceOutputJournalStore: Sendable {
             }
         } catch {
             if error is OutputJournalMismatch { return .rejected(.requestIdentityMismatch) }
+            if error as? ResourceValidation == .unavailableLifecycle { return .rejected(.referenceUnavailable) }
             throw TemporaryTaskStore.mapped(error)
         }
     }
@@ -112,8 +118,28 @@ final class ResourceOutputJournalStore: Sendable {
         }
     }
     func open(_ reference: CommitRequestRef, purpose: String) throws -> ResourceVersionRead {
-        guard let record = try read(reference), record.input.purpose == purpose else { throw ResourceValidation.missingBytes }
-        return try bytes.openVersion(record.content)
+        try qualify(reference)
+        return try queue.read { db in
+            try validate(db)
+            guard let record = try ResourceOutputJournalRecord.read(reference, in: db, scope: scope),
+                  record.input.purpose == purpose else { throw ResourceValidation.missingBytes }
+            let checkSource = try record.publication(in: db, scope: scope) == nil
+            if checkSource { try record.requireActiveSource(in: db, scope: scope) }
+            let target = record.content.reference.object
+            let current = try ResourceStoreValidation.currentMetadata(target, in: db, scope: scope)
+            guard current?.isRecycled != true else { throw ResourceValidation.unavailableLifecycle }
+            let witness = ResourceLifecycleWitness(object: target, revision: current?.lifecycleRevision)
+            let read = try bytes.openVersion(record.content)
+            return .init(content: read.content, source: LifecycleResourceSource(source: read.source) { [self] in
+                try queue.read { db in
+                    try TaskStoreSchema.validateScope(db, scope: scope)
+                    if checkSource { try record.requireActiveSource(in: db, scope: scope) }
+                    if try ResourceStoreValidation.currentMetadata(target, in: db, scope: scope) != nil {
+                        try ResourceStoreValidation.requireActive(witness, in: db, scope: scope)
+                    }
+                }
+            })
+        }
     }
     func publication(_ record: ResourceOutputJournalRecord) throws -> CommitOutcome<ResourceSnapshot>? {
         try queue.read { db in try validate(db); return try record.publication(in: db, scope: scope) }

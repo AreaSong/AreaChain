@@ -3,10 +3,15 @@ import CoreContracts
 import Domain
 import Foundation
 
+enum CoreResourceRetainedHistory { case ocr, image }
+
 struct CoreResourcePresentation {
     let id = UUID()
     let reference: ContentReference
     let page: Int
+    var inspection: ObjectRevisionRef? = nil
+    var history: CoreResourceRetainedHistory? = nil
+    var isReadOnly: Bool { inspection != nil || history != nil }
     var read: ResourceRead?
     var visual: CoreResourceVisual?
     var errorKey: String?

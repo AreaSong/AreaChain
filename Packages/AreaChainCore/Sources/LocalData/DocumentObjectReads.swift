@@ -59,6 +59,7 @@ extension TemporaryTaskStore {
 
     func currentBacklinks(to reference: ObjectRef, in db: Database) throws -> [RelationRef] {
         if try recordIsRecycled(reference, in: db) { throw DocumentObjectReadError.missingObject }
+        if try objectKind(reference, in: db) == "resource", try activeResource(reference, in: db) == nil { throw DocumentObjectReadError.missingObject }
         var result: [RelationRef] = []
         let cursor = try Row.fetchCursor(db, sql: """
             SELECT d.payload FROM documents d LEFT JOIN records r ON r.library=d.library AND r.object=d.object

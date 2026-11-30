@@ -64,6 +64,7 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
             } catch {
                 audit.invalidate()
                 if attempted || db.isInsideTransaction { return .indeterminate(request.reference) }
+                if error as? ResourceValidation == .unavailableLifecycle { return .rejected(.referenceUnavailable) }
                 if let error = error as? OCRValidation { return .rejected(error == .staleRevision ? .expectedStateMismatch : .invalidInput) }
                 if let error = error as? TaskPersistenceError, error == .duplicateIdentity { return .rejected(.expectedStateMismatch) }
                 throw TemporaryTaskStore.mapped(error)
@@ -91,6 +92,7 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
         }
         let change = try OCRPreparation.apply(request.mutation, current: baseline)
         try OCRStoreValidation.validateSources(change.snapshot.definition, in: db, scope: scope)
+        try OCRStoreValidation.requireActiveSources(change.snapshot.definition, in: db, scope: scope)
         let record = OCRRequestRecord(request: request, baseline: baseline, change: change)
         if change.changed { try write(change.snapshot, old: baseline, request: request.reference, in: db) }
         try record.insert(in: db)

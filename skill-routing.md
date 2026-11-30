@@ -121,6 +121,7 @@
 
 - 正文规则与编码继续共用；当前 GRDB 的 DocumentPersistencePort 仅保留事项说明 primitive 写，record 创建/修改必须走 RecordPersistencePort，CoreData2只保留旧正文端口，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 - 事项与记录已发行的固定正文由 ContentRevisionHistory 提供，当前读取、固定只读预览和新增引用沿同一资料库资格。见[固定正文版本](docs/redesign.md#事项和记录的固定正文版本)。
+- 资源回收与恢复沿原资源事务；分块读取与图片、OCR、交付的来源资格见[资源回收](docs/redesign.md#资源回收与恢复)。
 - 普通记录生命周期沿原聚合事务和请求，已回收范围由同库 RecordRecyclingPort 显式读取。普通正文打开、标签成员和反链核对活动资格，审计保留原关联，详情与动作参见[记录回收接续](docs/redesign.md#普通记录的回收与恢复)。
 
 - 一次性事项聚合复用 TaskAggregatePersistencePort/TaskAggregatePreparation 与原 Domain；一致读、创建/双CAS编辑/单执行状态与时间、本地请求结果由临时GRDB同事务实现，UTF8输入绑定、重放/noChange/indeterminate/resolve分别验收。权威readTarget在一次读取事务完成显式目标/全库名称歧义及聚合，查询后仍按原编辑双CAS/执行CAS提交，不扩大为全聚合锁；显示分页与目标读取分开验收。当前 schema24 对旧库只读拒绝保原件，CoreData2不实现新聚合端口；聚合提交完整前后审计，ownedQueue/audit保持private且借出仍永久失格。具体入口与限制见[架构](docs/architecture.md#事项聚合与本地请求结果)和[组件目录](docs/component-catalog.md#共享纯值契约与包验证)，不推导生产权限、跨服务一致性或App运行已通过。

@@ -9,21 +9,22 @@ struct CoreImageEditPanel: View {
     @Bindable var images: CoreImageEditSession
     let source: ContentVersionRef
     let previewID: UUID
+    var readOnly = false
     @State private var textFocused = false
     @State private var textAutocomplete = SyntaxAutocompleteState()
     var body: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.md) {
             DaybookSectionHeader(title: "image.edit.title", icon: "crop")
-            HStack {
+            if !readOnly { HStack {
                 Button("image.action.open") { invoke(.open) }
                 Button("image.action.origin") { invoke(.origin) }
                 Button("image.action.list") { invoke(.list) }
                 Button("image.action.drafts") { invoke(.drafts) }
-            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(images.isBusy)
+            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(images.isBusy) }
             Text(LocalizedStringKey(images.messageKey)).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
             Text(LocalizedStringKey(images.draftPersistenceMessage)).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
             if let draft = images.activeDraft, draft.source == source {
-                editor(draft)
+                if readOnly { retainedDraft(draft) } else { editor(draft) }
             }
             if let origin = images.originSnapshot { originInfo(origin) }
             ForEach(images.storedDrafts, id: \.reference) { item in
@@ -50,6 +51,46 @@ struct CoreImageEditPanel: View {
             }
         }.padding(DaybookSpacing.sm).frame(maxWidth: .infinity, alignment: .leading).daybookSurface(.card)
             .accessibilityElement(children: .contain).accessibilityIdentifier("image.edit.panel")
+    }
+    private func retainedDraft(_ draft: CoreImageEditDraft) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            Text(draft.baseline.metadata.name).font(DaybookType.body)
+            ForEach(ImageEditDraftField.allCases, id: \.rawValue) { field in
+                if !draft.field(field).isEmpty {
+                    Text(LocalizedStringKey(retainedLabel(field))).font(DaybookType.caption)
+                    Text(verbatim: draft.field(field)).textSelection(.enabled)
+                }
+            }
+            ForEach(draft.operations.indices, id: \.self) { index in
+                let (label, values) = retainedOperation(draft.operations[index])
+                Text(LocalizedStringKey(label)).font(DaybookType.caption)
+                Text(verbatim: values).textSelection(.enabled)
+            }
+            if let command = draft.command { Text(verbatim: command.text).textSelection(.enabled) }
+            Button("image.action.discard") { invoke(.discard, draft: draft) }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(images.isBusy)
+        }
+    }
+
+    private func retainedLabel(_ field: ImageEditDraftField) -> String {
+        "image.edit." + (field == .size ? "fontSize" : field.rawValue)
+    }
+
+    private func retainedOperation(_ operation: ImageEditOperation) -> (String, String) {
+        func rect(_ value: ImagePixelRect) -> String { "\(value.x), \(value.y), \(value.width), \(value.height)" }
+        func color(_ value: ImageRGBA8) -> String { "\(value.red), \(value.green), \(value.blue), \(value.alpha)" }
+        switch operation {
+        case .crop(let value): return ("image.action.crop", rect(value))
+        case .rotateClockwise90: return ("image.action.rotate", "90°")
+        case .redact(let value): return ("image.action.redact", rect(value.rect) + " · \(value.red), \(value.green), \(value.blue)")
+        case .text(let value):
+            return ("image.action.text", [value.text, rect(value.rect), value.fontPostScriptName, String(value.fontSize), color(value.color)]
+                .joined(separator: "\n"))
+        case .arrow(let value):
+            let coordinates = "\(value.start.x), \(value.start.y) → \(value.end.x), \(value.end.y)"
+            let widths = "\(value.strokeWidth), \(value.headLength), \(value.headWidth)"
+            return ("image.action.arrow", [coordinates, widths, color(value.color)].joined(separator: "\n"))
+        }
     }
     private func editor(_ draft: CoreImageEditDraft) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
@@ -168,9 +209,10 @@ struct CoreImageEditPanel: View {
             HStack {
                 Button("image.action.resolve") { invoke(.resolve, extra: .init(request: reference)) }
                 Button("image.action.adopt-output") { invoke(.adoptOutput, draft: images.activeDraft, extra: .init(request: reference)) }
-                    .disabled(images.activeDraft == nil)
+                    .disabled(readOnly || images.activeDraft == nil)
                 Button("image.action.retry") { invoke(.retry, extra: .init(request: reference)) }
                     .accessibilityIdentifier("image.edit.retry." + reference.request.rawValue.uuidString)
+                    .disabled(readOnly)
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(images.isBusy)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("image.edit.output." + reference.request.rawValue.uuidString)
     }

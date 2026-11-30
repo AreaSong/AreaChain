@@ -16,6 +16,10 @@ extension TemporaryTaskStore {
         let prior = Set(old?.relations ?? [])
         for relation in updated.relations where !prior.contains(relation) {
             let target = relation.target.object
+            if try objectKind(target, in: db) == "resource" {
+                guard try activeResource(target, in: db) != nil else { throw FixedDocumentReferenceFailure.unavailable }
+                continue
+            }
             let kind = try documentTargetKind(target, after: updated, in: db)
             guard let kind else { continue }
             if kind == .record, try recordIsRecycled(target, in: db) { throw FixedDocumentReferenceFailure.unavailable }
@@ -43,7 +47,7 @@ extension TemporaryTaskStore {
         let object = target.object
         let kind = try objectKind(object, in: db)
         if type == .resource {
-            guard kind == "resource", let value = try resource(object, in: db), value.metadata.protection == .ordinary else { return false }
+            guard kind == "resource", let value = try activeResource(object, in: db), value.metadata.protection == .ordinary else { return false }
             if case .fixed(let version) = target { return try resourceVersion(version, in: db) != nil }
             return true
         }

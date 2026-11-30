@@ -74,9 +74,10 @@ struct TagStore: Sendable {
                 SELECT m.* FROM tag_memberships m LEFT JOIN bookmarks b ON b.library=m.library AND b.object=m.member
                 LEFT JOIN collections c ON c.library=m.library AND c.object=m.member
                 LEFT JOIN records r ON r.library=m.library AND r.object=m.member
+                LEFT JOIN resources f ON f.library=m.library AND f.object=m.member
                 WHERE m.library=? AND m.tag=? AND m.member>? AND m.linked=1
                   AND (m.member_kind!='bookmark' OR b.recycled=0) AND (m.member_kind!='collection' OR c.deleted=0)
-                  AND (m.member_kind!='record' OR r.recycled=0)
+                  AND (m.member_kind!='record' OR r.recycled=0) AND (m.member_kind!='resource' OR f.recycled=0)
                 ORDER BY m.member LIMIT ?
                 """, arguments: TagRows.objectKey(reference) + [afterID, limit + 1])
             var values: [TagMember] = []

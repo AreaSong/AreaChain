@@ -147,6 +147,8 @@
 提交开始返回processing而非success；确认回执才消费原命令/草稿代次，后续输入保留。resolve/retry沿原请求；只有未形成提交请求的非在途prepare可abandon并保留草稿，unknown/indeterminate不可弃。PDF页按钮绑定当前presentation，旧source/id不取消新操作，按钮与完整content.close恢复原query/结果。资源动作未宣称持久业务撤销；AppKit输入撤销、内容版本和业务历史分别验收。限定证据与未覆盖项见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 
+资源回收与恢复走原资源页与 `/resource recycle`、`/resource restore`。已回收范围用 `/resource list-recycled`，明确选定墓碑可用 `/resource inspect-recycled` 在原查看器中只读检查。旧回执核对仍可查看原效果，当前资源和新输出另验资格。见[资源回收与恢复](redesign.md#资源回收与恢复)。
+
 ### 一次性事项的计划与截止动作
 
 [CoreTaskActions](../AreaChain/Services/Actions/CoreTaskActions.swift) 在合成 Core 工作台登记 `/task schedule` 和 `/事项 改期`，共用原事项读取、请求、回执和原请求重试。创建可附时间，修改以明确事项为目标并仅写给出的时间字段。清除两类时间各有独立参数，完整指令可直接执行。用 `/undo` 或 `/redo` 恢复该次执行的原计划和截止。历史面板展示实际前后值。旧草稿或回执不能替换当前显示。见[参数示例](usage.md#隔离-qa-中的一次性事项时间)。

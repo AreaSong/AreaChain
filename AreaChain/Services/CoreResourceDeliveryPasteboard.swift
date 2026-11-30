@@ -75,6 +75,7 @@ import UniformTypeIdentifiers
         }
         try Task.checkCancellation()
         guard var intent = intents[id], changeCount == intent.originalChange else { throw CoreResourceDeliveryFailure.changed }
+        try payload.verifyLifecycle()
         let (cleared, success) = try io.publish(bytes, type: type)
         if !success, changeCount == cleared {
             intent.originalChange = cleared; intent.writtenChange = nil; intents[id] = intent

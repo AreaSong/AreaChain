@@ -10,6 +10,7 @@ struct CoreOCROutputPanel: View {
     let job: OCRJobSnapshot
     let previewID: UUID
     let selectionSource: CoreOCRSelectionSource?
+    var readOnly = false
     @State private var titleFocused = false
     @State private var targetFocused = false
     @Environment(\.locale) private var locale
@@ -33,15 +34,17 @@ struct CoreOCROutputPanel: View {
                             workspace.invokeOCROutput(.resolve, input: .init(job: job.definition.reference,
                                 request: value.id, expectedJob: job.definition.reference, previewID: previewID, selectionSource: selectionSource))
                         }
-                        Button("ocr.action.output-retry") {
-                            workspace.invokeOCROutput(.retry, input: .init(job: job.definition.reference,
-                                request: value.id, expectedJob: job.definition.reference, previewID: previewID, selectionSource: selectionSource))
+                        if !readOnly {
+                            Button("ocr.action.output-retry") {
+                                workspace.invokeOCROutput(.retry, input: .init(job: job.definition.reference,
+                                    request: value.id, expectedJob: job.definition.reference, previewID: previewID, selectionSource: selectionSource))
+                            }
                         }
                     }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(ocr.isBusy)
                 }.font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ocr.output.binding")
             }
-            if job.isComplete { outputControls }
+            if job.isComplete && !readOnly { outputControls }
         }.accessibilityElement(children: .contain)
         .accessibilityIdentifier("ocr.output.panel")
     }

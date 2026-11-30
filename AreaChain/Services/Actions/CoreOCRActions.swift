@@ -80,8 +80,10 @@ enum CoreOCROperation: String, CaseIterable {
             let ordinal = input.ordinal ?? ocr.selectedOrdinal
             switch operation {
             case .recognize:
-                try ocr.start(sources: input.sources, pages: input.pages,
-                    configuration: try input.configuration ?? Self.configuration(), command: command)
+                let preview = input.previewID == nil ? nil : workspace.resourcePreview
+                guard preview?.isReadOnly != true else { throw CoreOCRSessionError.invalidInput }
+                try ocr.start(sources: input.sources, pages: input.pages, configuration: try input.configuration ?? Self.configuration(),
+                    command: command, expectedSource: preview?.read.map { .init($0.snapshot.metadata) })
             case .results, .more:
                 guard let source = input.sources.first ?? ocr.visibleSource else { throw CoreOCRSessionError.invalidInput }
                 try ocr.showResults(source: source, more: operation == .more)

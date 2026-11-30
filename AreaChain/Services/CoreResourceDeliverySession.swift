@@ -102,26 +102,32 @@ struct CoreResourceDeliveryItem: Identifiable {
     }
     @discardableResult func begin(source: ContentVersionRef, definition: ImageEditDefinition? = nil,
                                  encoding: ImageOutputEncoding = .png, filename: String? = nil, reference: Bool = false,
-                                 command: CoreCommandSubmission? = nil) throws -> UUID {
+                                 command: CoreCommandSubmission? = nil, expected: ResourceLifecycleWitness? = nil) throws -> UUID {
         guard !isRetired, !isBusy, source.object.library == library, definition == nil || definition?.source == source,
               !reference || (definition == nil && filename == nil) else { throw CoreResourceDeliveryFailure.invalidInput }
-        let target: CoreResourceDeliveryTarget = filename.map { .file($0) } ?? .pasteboard(change: effects.changeCount(), reference: reference)
         let resources = self.resources, renderer = self.renderer, budget = self.budget
+        let witness = try expected ?? resources.activeLifecycle(for: source.object)
+        guard witness.object == source.object else { throw CoreResourceDeliveryFailure.invalidInput }
+        try resources.requireActiveLifecycle(witness)
+        let target: CoreResourceDeliveryTarget = filename.map { .file($0) } ?? .pasteboard(change: effects.changeCount(), reference: reference)
         return try start(.resource(source), target: target, encoding: definition == nil ? nil : encoding, command: command) {
-            guard let resource = try resources.readResource(source.object), resource.metadata.protection == .ordinary,
-                  resource.metadata.reference.object == source.object else { throw CoreResourceDeliveryFailure.unavailable }
+            let verify: @Sendable () throws -> Void = { try resources.requireActiveLifecycle(witness) }
+            try verify()
             let input = try resources.openResourceVersion(source)
+            try verify()
             guard input.content.reference == source, input.source.byteCount == input.content.byteCount else {
                 throw CoreResourceDeliveryFailure.integrity
             }
-            if reference { return (Self.payload(Data(Self.referenceText(source).utf8), mediaType: "text/plain"), nil) }
+            if reference {
+                return (Self.payload(Data(Self.referenceText(source).utf8), mediaType: "text/plain", verify: verify), nil)
+            }
             if let definition {
                 let rendered = try renderer(definition, input, budget)
                 let encoded = try CoreImageEditEncoder().encode(rendered, format: encoding)
-                return (Self.payload(encoded.bytes, mediaType: encoded.mediaType), encoded.pixelSize)
+                return (Self.payload(encoded.bytes, mediaType: encoded.mediaType, verify: verify), encoded.pixelSize)
             }
             return (.init(source: input.source, byteCount: input.content.byteCount, digest: input.content.digest,
-                mediaType: input.content.mediaType), nil)
+                mediaType: input.content.mediaType, verifyLifecycle: verify), nil)
         }
     }
 
@@ -189,6 +195,7 @@ struct CoreResourceDeliveryItem: Identifiable {
     }
     private func publish(_ id: UUID, target: CoreResourceDeliveryTarget, payload: CoreResourceDeliveryPayload) async throws {
         try Task.checkCancellation()
+        try payload.verifyLifecycle()
         try complete(id, await effects.write(id, target, payload), target: target, payload: payload)
     }
     private func complete(_ id: UUID, _ receipt: CoreResourceDeliveryReceipt, target: CoreResourceDeliveryTarget,
@@ -216,9 +223,10 @@ struct CoreResourceDeliveryItem: Identifiable {
     private func update(_ id: UUID, _ mutate: (inout CoreResourceDeliveryItem) -> Void) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }; mutate(&items[index])
     }
-    nonisolated private static func payload(_ bytes: Data, mediaType: String) -> CoreResourceDeliveryPayload {
+    nonisolated private static func payload(_ bytes: Data, mediaType: String,
+                                           verify: @escaping @Sendable () throws -> Void = {}) -> CoreResourceDeliveryPayload {
         .init(source: CoreResourceDeliveryData(data: bytes), byteCount: bytes.count,
-            digest: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(), mediaType: mediaType)
+            digest: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(), mediaType: mediaType, verifyLifecycle: verify)
     }
     nonisolated private static func sameDestination(_ lhs: CoreResourceDeliveryTarget, _ rhs: CoreResourceDeliveryTarget) -> Bool {
         switch (lhs, rhs) {

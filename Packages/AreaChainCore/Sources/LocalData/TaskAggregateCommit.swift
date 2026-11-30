@@ -22,6 +22,7 @@ extension TemporaryTaskStore {
     }
 
     func commitNew(_ request: LocalTaskRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        try OCRStoreValidation.requireActiveSources(forTarget: request.reference, in: db, scope: scope)
         if request.mutation.isHistoryEdit {
             guard history?.reference == request.reference else { return .rejected(.invalidInput) }
         } else if history != nil { throw TaskPersistenceError.corruptRecord }
@@ -84,7 +85,7 @@ extension TemporaryTaskStore {
     }
 
     func aggregateRejection(_ error: Error) -> CommitRejection? {
-        if error is FixedDocumentReferenceFailure { return .referenceUnavailable }
+        if error is FixedDocumentReferenceFailure || error as? ResourceValidation == .unavailableLifecycle { return .referenceUnavailable }
         if let error = error as? TaskPersistenceError {
             switch error {
             case .missingObject, .staleRevision, .duplicateIdentity: return .expectedStateMismatch

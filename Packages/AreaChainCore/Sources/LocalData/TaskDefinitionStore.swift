@@ -152,6 +152,7 @@ extension TemporaryTaskStore {
             throw TaskPersistenceError.corruptRecord
         }
         if let ocrClaim {
+            try OCRStoreValidation.requireActiveSources(forTarget: request.reference, in: db, scope: scope)
             guard history == nil, try ocrClaim.authorize(in: db, scope: scope) == request else { throw TaskPersistenceError.corruptRecord }
         }
         guard let current = try definitionContent(request.edit.expected.object, in: db) else { throw TaskPersistenceError.missingObject }

@@ -399,10 +399,22 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         try validate(reference.object)
         return try ownedQueue.read { db in
             try validateAggregateRead(db)
+            let witness = try resourceWitness(reference.object, in: db)
             guard let version = try resourceVersion(reference, in: db) else { throw ResourceValidation.versionUnavailable }
-            return try resourceBytes.openVersion(version, maximumByteCount: maximumByteCount)
+            let read = try resourceBytes.openVersion(version, maximumByteCount: maximumByteCount)
+            return guardResourceRead(read, witness: witness)
         }
     }
+
+    func guardResourceRead(_ read: ResourceVersionRead, witness: ResourceLifecycleWitness) -> ResourceVersionRead {
+        .init(content: read.content, source: LifecycleResourceSource(source: read.source) { [self] in
+            try ownedQueue.read { db in
+                try TaskStoreSchema.validateScope(db, scope: scope)
+                guard try resourceWitness(witness.object, in: db) == witness else { throw ResourceValidation.unavailableLifecycle }
+            }
+        })
+    }
+
     public func readContentObject(_ reference: ContentReference, position: BodyLocation.Position) throws -> ContentObjectRead {
         try validate(reference.object)
         return try ownedQueue.read { db in
@@ -410,12 +422,14 @@ extension TemporaryTaskStore: ResourcePersistencePort {
         }
     }
     public func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion {
-        let expected = try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input, expected: expected)
+        let expected = try validateResourceStage(input.request, version: input.version, lifecycleRevision: input.lifecycleRevision)
+        return try resourceBytes.stage(input, expected: expected)
     }
     public func stageResource(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
-        let expected = try validateResourceStage(input.request, version: input.version); return try resourceBytes.stage(input, expected: expected)
+        let expected = try validateResourceStage(input.request, version: input.version, lifecycleRevision: input.lifecycleRevision)
+        return try resourceBytes.stage(input, expected: expected)
     }
-    private func validateResourceStage(_ request: CommitRequestRef, version: ContentVersionRef) throws -> ResourceContentVersion? {
+    private func validateResourceStage(_ request: CommitRequestRef, version: ContentVersionRef, lifecycleRevision: ObjectRevision?) throws -> ResourceContentVersion? {
         try validate(version.object)
         guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
         return try ownedQueue.read { db in
@@ -425,18 +439,11 @@ extension TemporaryTaskStore: ResourcePersistencePort {
                   try FileImportReservations.allowsStage(request, version: version, in: db, scope: scope) else {
                 throw ResourceValidation.invalidVersion
             }
+            if try objectKind(version.object, in: db) == "resource" {
+                try ResourceStoreValidation.requireActive(.init(object: version.object, revision: lifecycleRevision), in: db, scope: scope)
+            }
             return try FileImportBatchJournal.member(request, in: db, scope: scope)?.resource.content
         }
-    }
-    public func readResource(_ reference: ObjectRef) throws -> ResourceSnapshot? {
-        try validate(reference)
-        return try ownedQueue.read { db in try validateAggregateRead(db); return try resource(reference, in: db) }
-    }
-    public func readResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot {
-        try ownedQueue.read { db in try validateAggregateRead(db); return try resourceTarget(lookup, in: db) }
-    }
-    public func listResources(limit: Int, after: ObjectID? = nil) throws -> ResourcePage {
-        try ownedQueue.read { db in try validateAggregateRead(db); return try resourcePage(limit: limit, after: after, in: db) }
     }
     public func openResource(_ reference: ContentReference) throws -> ResourceRead {
         try validate(reference.object)
@@ -444,6 +451,9 @@ extension TemporaryTaskStore: ResourcePersistencePort {
             try validateAggregateRead(db)
             return try resourceRead(reference, bytes: resourceBytes, in: db)
         }
+    }
+    func readResourceScope<Value>(_ body: (Database, ResourceByteStore) throws -> Value) throws -> Value {
+        try ownedQueue.read { db in try validateAggregateRead(db); return try body(db, resourceBytes) }
     }
     public func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {
         guard reference.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
@@ -479,22 +489,5 @@ extension TemporaryTaskStore: ResourcePersistencePort {
                 throw Self.mapped(error)
             }
         }
-    }
-}
-extension TemporaryTaskStore: CapturedImportPort {
-    public func prepareCapturedImport(_ input: CapturedImportInput, bytes: any ResourceByteSource) throws -> CapturedImportPreparation {
-        try resourceOutputs.prepareCapture(input, source: bytes)
-    }
-    public func readCapturedImport(_ reference: CommitRequestRef) throws -> CapturedImportSnapshot? { try resourceOutputs.readCapture(reference) }
-    public func listCapturedImports(limit: Int, after: CommitRequestRef? = nil) throws -> CapturedImportPage {
-        try resourceOutputs.capturePage(limit: limit, after: after)
-    }
-    public func openCapturedImport(_ reference: CommitRequestRef) throws -> ResourceVersionRead { try resourceOutputs.open(reference, purpose: "capture") }
-    public func publishCapturedImport(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot> {
-        guard let saved = try resourceOutputs.readCapture(reference) else { throw ResourceValidation.missingBytes }
-        if let publication = saved.publication { return publication }; return try commitResource(saved.request)
-    }
-    public func resolveCapturedImport(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {
-        try resourceOutputs.resolve(reference, purpose: "capture")
     }
 }

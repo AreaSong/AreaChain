@@ -270,6 +270,9 @@ final class CollectionLocalStore: Sendable {
             if case .record(let target) = member.target, try store.recordIsRecycled(target, in: db) {
                 throw CollectionValidation.invalidMutation
             }
+            if case .resource(let target) = member.target, try store.activeResource(target.object, in: db) == nil {
+                throw CollectionValidation.invalidMutation
+            }
         }
         if change.changed {
             // 已发布修订再次成为当前值会让过期的预期修订重新匹配。

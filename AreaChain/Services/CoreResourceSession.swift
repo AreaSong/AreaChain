@@ -10,6 +10,7 @@ enum CoreResourceFailure: Error { case invalidInput, unresolvedRequest, rejected
 private enum CoreResourceOrigin {
     case creator(id: UUID, generation: UUID)
     case editor(object: ObjectRef, id: UUID, generation: UUID, sourceID: UUID?)
+    case lifecycle(ResourceSnapshot, ResourceStatusEdit)
 }
 
 private struct CoreResourcePending {
@@ -36,6 +37,12 @@ final class CoreResourceSession {
     private(set) var items: [ResourceSnapshot] = []
     private(set) var next: ObjectID?
     private(set) var listGeneration = UUID()
+    private(set) var showsRecycled = false
+    private(set) var recycledItems: [ResourceSnapshot] = []
+    private(set) var recycledNext: ObjectID?
+    private(set) var heldDrafts: Set<ObjectRef> = []
+    private(set) var creatorIsHeld = false
+    @ObservationIgnored var onLifecycleRead: ((ObjectRef, Bool) -> Void)?
     private(set) var messageKey = "core.tasks.ready"
 
     init(port: any ResourcePersistencePort, library: LibraryID, commandBuffer: CoreCommandBuffer,
@@ -43,6 +50,7 @@ final class CoreResourceSession {
         self.port = port; self.library = library; self.commandBuffer = commandBuffer; self.clock = clock
     }
 
+    var supportsRecycling: Bool { port is any ResourceRecyclingPort }
     var activeDraft: CoreResourceEditDraft? { editing.flatMap { drafts[$0] } }
     var hasPendingRequests: Bool { !pending.isEmpty }
     var pendingReferences: [ObjectRef] {
@@ -61,13 +69,13 @@ final class CoreResourceSession {
         }
     }
     func replacePort(_ value: any ResourcePersistencePort) { port = value; listGeneration = UUID() }
-    func isDirty(_ object: ObjectRef) -> Bool { drafts[object]?.isDirty == true || pending[object] != nil }
+    func isDirty(_ object: ObjectRef) -> Bool { heldDrafts.contains(object) || drafts[object]?.isDirty == true || pending[object] != nil }
     func cleanDraftStamp(_ object: ObjectRef) -> CoreResourceCleanDraftStamp? {
-        guard let draft = drafts[object], !draft.isDirty, pending[object] == nil else { return nil }
+        guard !heldDrafts.contains(object), let draft = drafts[object], !draft.isDirty, pending[object] == nil else { return nil }
         return .init(object: object, id: draft.id, generation: draft.generation)
     }
     func synchronizeCleanDraft(_ stamp: CoreResourceCleanDraftStamp) -> Bool {
-        guard let draft = drafts[stamp.object], draft.id == stamp.id, draft.generation == stamp.generation,
+        guard !heldDrafts.contains(stamp.object), let draft = drafts[stamp.object], draft.id == stamp.id, draft.generation == stamp.generation,
               !draft.isDirty, pending[stamp.object] == nil else { return true }
         do {
             let current = try readTarget(.reference(stamp.object))
@@ -138,13 +146,15 @@ final class CoreResourceSession {
         let port = self.port
         let page = try await Self.io { try port.listResources(limit: 100, after: cursor) }
         guard listGeneration == generation else { throw CoreResourceFailure.invalidInput }
-        try page.items.forEach(qualify)
+        try page.items.forEach { try qualify($0) }
         return page
     }
 
     @discardableResult func open(_ object: ObjectRef, expected: ObjectRevisionRef? = nil) -> Bool {
         run {
             let value = try self.readTarget(.reference(object))
+            guard !self.heldDrafts.contains(object) else { throw CoreResourceFailure.dirtyDraft }
+            self.showsRecycled = false
             guard expected.map({ $0 == value.metadata.reference }) ?? true else { throw CoreResourceFailure.invalidInput }
             if let pending = self.pending[object], case .creator = pending.origin {
                 self.editing = nil; self.messageKey = "core.tasks.uncertain"; return
@@ -171,6 +181,7 @@ final class CoreResourceSession {
     func beginSaveCreator(protection: ResourceProtection = .ordinary,
                           command: CoreCommandSubmission? = nil) throws -> CoreResourceSaveOperation {
         let draft = creator
+        guard !creatorIsHeld else { throw CoreResourceFailure.dirtyDraft }
         guard !pending.values.contains(where: {
             if case .creator(let id, _) = $0.origin { return id == draft.id }; return false
         }) else { throw CoreResourceFailure.unresolvedRequest }
@@ -180,11 +191,63 @@ final class CoreResourceSession {
 
     func beginSave(_ draft: CoreResourceEditDraft, command: CoreCommandSubmission? = nil) throws -> CoreResourceSaveOperation {
         let object = draft.baseline.metadata.reference.object
-        guard drafts[object] === draft else { throw CoreResourceFailure.invalidInput }
+        guard drafts[object] === draft, !heldDrafts.contains(object) else { throw CoreResourceFailure.invalidInput }
         guard pending[object] == nil else { throw CoreResourceFailure.unresolvedRequest }
         return try register(CoreResourceRequests.edit(draft, at: clock()),
             origin: .editor(object: object, id: draft.id, generation: draft.generation, sourceID: draft.source?.id), command: command)
     }
+
+    func readRecycled(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot {
+        guard let recycler = port as? any ResourceRecyclingPort else { throw CoreResourceFailure.invalidInput }
+        let value = try recycler.readRecycledResourceTarget(lookup)
+        try qualify(value, recycled: true)
+        if case .reference(let object) = lookup, value.metadata.reference.object != object { throw CoreResourceFailure.invalidInput }
+        if case .name(let name) = lookup, value.metadata.name != name { throw CoreResourceFailure.invalidInput }
+        return value
+    }
+
+    @discardableResult func listRecycled(more: Bool = false) -> Bool {
+        run {
+            guard let recycler = self.port as? any ResourceRecyclingPort else { throw CoreResourceFailure.invalidInput }
+            let cursor = more ? self.recycledNext : nil
+            if more, cursor == nil { return }
+            let page = try recycler.listRecycledResources(limit: 100, after: cursor)
+            try page.items.forEach { try self.qualify($0, recycled: true) }
+            self.recycledItems = more ? self.recycledItems + page.items : page.items
+            self.recycledNext = page.next; self.showsRecycled = true
+        }
+    }
+
+    func showActiveList() { showsRecycled = false }
+
+    func beginLifecycle(_ expected: ResourceSnapshot, recycled: Bool, command: CoreCommandSubmission?) throws -> CoreResourceSaveOperation {
+        guard supportsRecycling else { throw CoreResourceFailure.invalidInput }
+        let object = expected.metadata.reference.object
+        guard pending[object] == nil else { throw CoreResourceFailure.unresolvedRequest }
+        if recycled, isDirty(object) { throw CoreResourceFailure.dirtyDraft }
+        let current = try recycled ? readTarget(.reference(object)) : readRecycled(.reference(object))
+        guard current == expected, current.metadata.isRecycled != recycled else { throw CoreResourceFailure.invalidInput }
+        if !recycled { holdDraft(object) }
+        let edit = ResourceStatusEdit(expected: current.metadata.reference, newRevision: .fresh(),
+            modifiedAt: try max(Instant(clock()), current.metadata.modifiedAt), recycled: recycled)
+        let prepared = CoreResourcePrepared(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
+            metadata: current.metadata, expectedRevision: current.metadata.reference.revision, version: current.content.reference,
+            source: nil, existingContent: current.content)
+        let operation = try register(prepared, origin: .lifecycle(current, edit), command: command)
+        pending[object]?.request = .init(reference: prepared.reference, mutation: .setRecycled(edit))
+        return operation
+    }
+
+    func inspect(_ expected: ObjectRevisionRef, version: ContentVersionRef?) async throws -> ResourceRead {
+        guard let recycler = port as? any ResourceRecyclingPort else { throw CoreResourceFailure.invalidInput }
+        let read = try await Self.io { try recycler.inspectRecycledResource(expected, version: version) }
+        try qualify(read.snapshot, recycled: true)
+        guard read.snapshot.metadata.reference == expected, read.content.reference.object == expected.object,
+              read.content.reference == (version ?? read.snapshot.content.reference) else { throw CoreResourceFailure.invalidInput }
+        return read
+    }
+
+    func requireActive(_ witness: ResourceLifecycleWitness) throws { try port.requireActiveLifecycle(witness) }
 
     @discardableResult func finishSave(_ operation: CoreResourceSaveOperation) async -> Bool {
         await runAsync {
@@ -221,7 +284,14 @@ final class CoreResourceSession {
         }
     }
 
-    @discardableResult func refresh() -> Bool { run { try self.load(after: nil) } }
+    @discardableResult func refresh() -> Bool {
+        run {
+            try self.load(after: nil)
+            if let editing, (try? self.readRecycled(.reference(editing))) != nil {
+                self.holdDraft(editing); self.onLifecycleRead?(editing, false)
+            }
+        }
+    }
     @discardableResult func loadMore() -> Bool {
         run { if let next = self.next { try self.load(after: next) } }
     }
@@ -234,6 +304,7 @@ final class CoreResourceSession {
             guard references.allSatisfy(self.canAbandonPending) else { throw CoreResourceFailure.unresolvedRequest }
             references.forEach { self.pending.removeValue(forKey: $0) }
             self.creator = CoreResourceCreateDraft()
+            self.creatorIsHeld = false
         }
     }
 
@@ -243,6 +314,7 @@ final class CoreResourceSession {
                 guard self.canAbandonPending(object) else { throw CoreResourceFailure.unresolvedRequest }
                 self.pending.removeValue(forKey: object)
             }
+            self.heldDrafts.remove(object)
             self.drafts.removeValue(forKey: object)
             if self.editing == object { self.editing = nil }
         }
@@ -250,7 +322,9 @@ final class CoreResourceSession {
 
     func prepareToClose() -> Bool {
         if hasPendingRequests { messageKey = "core.tasks.uncertain"; return false }
-        if creator.isDirty || drafts.values.contains(where: \.isDirty) { messageKey = "core.tasks.unsaved"; return false }
+        if creatorIsHeld || !heldDrafts.isEmpty || creator.isDirty || drafts.values.contains(where: \.isDirty) {
+            messageKey = "core.tasks.unsaved"; return false
+        }
         return true
     }
 
@@ -295,12 +369,30 @@ final class CoreResourceSession {
             pending.removeValue(forKey: object)
             throw CoreResourceFailure.rejected
         }
-        try qualify(output)
+        try qualify(output, recycled: output.metadata.isRecycled)
         guard output.metadata.reference.object == object else { throw CoreResourceFailure.invalidInput }
-        finish(submission.origin, saved: output)
+        var feedback = "core.tasks.saved"
+        if case .lifecycle(let prior, let edit) = submission.origin {
+            guard output.content == prior.content, output.metadata.reference.revision == edit.newRevision,
+                  output.metadata.isRecycled == edit.recycled, output.metadata.lifecycleRevision == edit.newRevision,
+                  output.metadata.name == prior.metadata.name, output.metadata.notes == prior.metadata.notes,
+                  output.metadata.createdAt == prior.metadata.createdAt, output.metadata.modifiedAt == edit.modifiedAt else {
+                throw CoreResourceFailure.invalidInput
+            }
+            feedback = edit.recycled ? "resources.recycled.saved" : "resources.restored.saved"
+        } else if output.metadata.isRecycled { throw CoreResourceFailure.invalidInput }
+        let current = try? readTarget(.reference(object))
+        let archived = current == nil && (try? readRecycled(.reference(object))) != nil
+        if let current, current.metadata.lifecycleRevision == output.metadata.lifecycleRevision {
+            finish(submission.origin, saved: output)
+        } else { finishUnavailable(submission.origin, object: object) }
+        if case .lifecycle = submission.origin { onLifecycleRead?(object, current != nil) }
+        else if archived { onLifecycleRead?(object, false) }
         if let command = submission.command { commandBuffer.acknowledge(command) }
         pending.removeValue(forKey: object)
-        messageKey = refresh() ? "core.tasks.saved" : "core.tasks.savedRefreshFailed"
+        let refreshed = refresh()
+        if showsRecycled { _ = listRecycled() }
+        messageKey = refreshed && (current != nil || archived) ? feedback : "core.tasks.savedRefreshFailed"
     }
 
     private func finish(_ origin: CoreResourceOrigin, saved: ResourceSnapshot) {
@@ -308,13 +400,34 @@ final class CoreResourceSession {
         case .creator(let id, let generation):
             if creator.id == id, creator.generation == generation { creator = CoreResourceCreateDraft() }
         case .editor(let object, let id, let generation, let sourceID):
-            if let draft = drafts[object], draft.id == id { draft.acknowledge(saved, generation: generation, sourceID: sourceID) }
+            if let draft = drafts[object], draft.id == id, !heldDrafts.contains(object) {
+                draft.acknowledge(saved, generation: generation, sourceID: sourceID)
+            }
+        case .lifecycle: break
         }
+    }
+
+    private func finishUnavailable(_ origin: CoreResourceOrigin, object: ObjectRef) {
+        switch origin {
+        case .creator(let id, let generation) where creator.id == id:
+            if creator.generation == generation { creator = CoreResourceCreateDraft() }
+            else { creatorIsHeld = true }
+        case .editor(let reference, let id, let generation, _) where drafts[reference]?.id == id && drafts[reference]?.generation == generation:
+            drafts.removeValue(forKey: object)
+        default: break
+        }
+        holdDraft(object)
+    }
+
+    private func holdDraft(_ object: ObjectRef) {
+        if drafts[object]?.isDirty == true { heldDrafts.insert(object) }
+        else if !heldDrafts.contains(object) { drafts.removeValue(forKey: object) }
+        if editing == object { editing = nil }
     }
 
     private func load(after cursor: ObjectID?) throws {
         let page = try port.listResources(limit: 100, after: cursor)
-        try page.items.forEach(qualify)
+        try page.items.forEach { try qualify($0) }
         if cursor == nil { items = page.items; listGeneration = UUID() }
         else {
             let known = Set(items.map { $0.metadata.reference.object })
@@ -323,8 +436,9 @@ final class CoreResourceSession {
         next = page.next
     }
 
-    private func qualify(_ value: ResourceSnapshot) throws {
+    private func qualify(_ value: ResourceSnapshot, recycled: Bool = false) throws {
         try LibraryScope(library: library).validate(value.metadata.reference.object)
+        guard value.metadata.isRecycled == recycled else { throw ResourceValidation.unavailableLifecycle }
         guard value.metadata.protection == .ordinary else { throw ResourceValidation.unsupportedProtection }
     }
 

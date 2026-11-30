@@ -54,6 +54,7 @@ extension TemporaryTaskStore {
     }
 
     func commitNewRecord(_ request: LocalRecordRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws -> CommitOutcome<RecordAggregateSnapshot> {
+        try OCRStoreValidation.requireActiveSources(forTarget: request.reference, in: db, scope: scope)
         if request.mutation.isHistoryEdit {
             guard history?.reference == request.reference else { return .rejected(.invalidInput) }
         } else if history != nil { throw TaskPersistenceError.corruptRecord }

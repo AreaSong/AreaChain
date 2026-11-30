@@ -19,10 +19,11 @@ public struct ResourceStageInput: Sendable {
     public let mediaType: String
     public let data: Data
     public let capture: CaptureProvenance?
+    public let lifecycleRevision: ObjectRevision?
     public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, data: Data,
-                capture: CaptureProvenance? = nil) {
+                capture: CaptureProvenance? = nil, lifecycleRevision: ObjectRevision? = nil) {
         self.request = request; self.version = version; self.filename = filename; self.mediaType = mediaType; self.data = data
-        self.capture = capture
+        self.capture = capture; self.lifecycleRevision = lifecycleRevision
     }
 }
 
@@ -38,10 +39,11 @@ public struct ResourceStreamStageInput: Sendable {
     public let mediaType: String
     public let source: any ResourceByteSource
     public let capture: CaptureProvenance?
+    public let lifecycleRevision: ObjectRevision?
     public init(request: CommitRequestRef, version: ContentVersionRef, filename: String, mediaType: String, source: any ResourceByteSource,
-                capture: CaptureProvenance? = nil) {
+                capture: CaptureProvenance? = nil, lifecycleRevision: ObjectRevision? = nil) {
         self.request = request; self.version = version; self.filename = filename; self.mediaType = mediaType; self.source = source
-        self.capture = capture
+        self.capture = capture; self.lifecycleRevision = lifecycleRevision
     }
 }
 
@@ -53,7 +55,32 @@ public struct ResourceEdit: Equatable, Sendable {
         self.metadata = metadata; self.expectedRevision = expectedRevision; self.content = content
     }
 }
-public enum LocalResourceMutation: Equatable, Sendable { case create(ResourceSnapshot), edit(ResourceEdit) }
+public struct ResourceStatusEdit: Equatable, Sendable {
+    public let expected: ObjectRevisionRef
+    public let newRevision: ObjectRevision
+    public let modifiedAt: Instant
+    public let recycled: Bool
+
+    public init(expected: ObjectRevisionRef, newRevision: ObjectRevision, modifiedAt: Instant, recycled: Bool) {
+        self.expected = expected; self.newRevision = newRevision; self.modifiedAt = modifiedAt; self.recycled = recycled
+    }
+}
+
+/// nil 表示资源自建立以来未经过回收，与缺少见证是不同的值。
+public struct ResourceLifecycleWitness: Equatable, Hashable, Sendable {
+    public let object: ObjectRef
+    public let revision: ObjectRevision?
+
+    public init(object: ObjectRef, revision: ObjectRevision?) {
+        self.object = object; self.revision = revision
+    }
+
+    public init(_ metadata: ResourceMetadata) { self.init(object: metadata.reference.object, revision: metadata.lifecycleRevision) }
+}
+
+public enum LocalResourceMutation: Equatable, Sendable {
+    case create(ResourceSnapshot), edit(ResourceEdit), setRecycled(ResourceStatusEdit)
+}
 public struct LocalResourceRequest: Equatable, Sendable {
     public let reference: CommitRequestRef
     public let mutation: LocalResourceMutation
@@ -98,7 +125,24 @@ public protocol ResourcePersistencePort: Sendable {
     func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>?
 }
 
+/// 回收态预览只接受所见墓碑，不授予编辑或再次读取源的能力。
+public protocol ResourceRecyclingPort: Sendable {
+    func readRecycledResourceTarget(_ lookup: ResourceTargetLookup) throws -> ResourceSnapshot
+    func listRecycledResources(limit: Int, after: ObjectID?) throws -> ResourcePage
+    func inspectRecycledResource(_ expected: ObjectRevisionRef, version: ContentVersionRef?) throws -> ResourceRead
+}
+
 extension ResourcePersistencePort {
+    public func activeLifecycle(for object: ObjectRef) throws -> ResourceLifecycleWitness {
+        guard let value = try readResource(object), value.metadata.reference.object == object,
+              value.metadata.protection == .ordinary, !value.metadata.isRecycled else { throw ResourceValidation.unavailableLifecycle }
+        return .init(value.metadata)
+    }
+
+    public func requireActiveLifecycle(_ witness: ResourceLifecycleWitness) throws {
+        guard try activeLifecycle(for: witness.object) == witness else { throw ResourceValidation.unavailableLifecycle }
+    }
+
     public func openResourceVersion(_ reference: ContentVersionRef, maximumByteCount: Int) throws -> ResourceVersionRead {
         throw ResourceValidation.versionUnavailable
     }

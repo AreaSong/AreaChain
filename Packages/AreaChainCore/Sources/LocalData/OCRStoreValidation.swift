@@ -25,6 +25,22 @@ enum OCRStoreValidation {
             }
         }
     }
+    static func requireActiveSources(_ definition: OCRJobDefinition, in db: Database, scope: LibraryScope) throws {
+        let sources = Set(definition.pages.map { ResourceLifecycleWitness(object: $0.source.object, revision: $0.sourceLifecycleRevision) })
+        for witness in sources { try ResourceStoreValidation.requireActive(witness, in: db, scope: scope) }
+    }
+
+    static func requireActiveSources(forTarget request: CommitRequestRef, in db: Database, scope: LibraryScope) throws {
+        let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM ocr_jobs WHERE library=?",
+            arguments: [scope.library.rawValue.uuidString])
+        while let row = try cursor.next() {
+            let job = try snapshot(row, scope: scope)
+            if job.bindings.contains(where: { $0.request.reference == request }) {
+                try requireActiveSources(job.definition, in: db, scope: scope)
+            }
+        }
+    }
+
     static func validateHistory(_ record: OCRRequestRecord, in db: Database, scope: LibraryScope) throws {
         let definition = record.output.definition
         guard let current = try Row.fetchOne(db, sql: "SELECT * FROM ocr_jobs WHERE library=? AND invocation=?",

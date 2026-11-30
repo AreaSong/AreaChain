@@ -21,14 +21,15 @@ enum ImageEditExamples {
         let object = copy ? DomainExamples.numberedObject(70_000 + index) : source.metadata.reference.object
         let time = try DomainExamples.instant(20)
         let metadata = try ResourceMetadata(reference: .init(object: object, revision: .fresh()), name: "Output \(index)", notes: "rendered image",
-            createdAt: copy ? time : source.metadata.createdAt, modifiedAt: time)
+            createdAt: copy ? time : source.metadata.createdAt, modifiedAt: time,
+            lifecycleRevision: copy ? nil : source.metadata.lifecycleRevision)
         let version = ContentVersionRef(object: object, contentRevision: .fresh())
         let target: ImageEditTarget = copy ? .createCopy(metadata: metadata, version: version) :
             .updateExisting(baseline: source, metadata: metadata, version: version)
         let definition = try ImageEditDefinition(source: source.content.reference, originalSize: .init(width: 4, height: 3),
             operations: [.rotateClockwise90, .redact(.init(rect: .init(x: 0, y: 0, width: 1, height: 1), red: 0, green: 0, blue: 0))])
         return try .init(reference: RecordPersistenceExamples.request(DomainExamples.scope.library), definition: definition,
-            encoding: .png, target: target, filename: "edited.png", renderEvidence: evidence())
+            encoding: .png, target: target, filename: "edited.png", renderEvidence: evidence(), sourceLifecycleRevision: source.metadata.lifecycleRevision)
     }
     static func evidence() throws -> ImageRenderEvidence {
         try .init(originalOrientation: 1, workingPixelFormat: "sRGB8-premultiplied-RGBA", actualFontPostScriptNames: [],
@@ -39,10 +40,7 @@ enum ImageEditExamples {
         return snapshot
     }
     static func content(_ snapshot: ImageEditSnapshot) -> ResourceContentVersion {
-        switch snapshot.request.mutation {
-        case .create(let value): value.content
-        case .edit(let value): value.content
-        }
+        snapshot.request.mutation.proposedContent!
     }
     final class Source: ResourceByteSource, @unchecked Sendable {
         let data: Data

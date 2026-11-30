@@ -92,11 +92,7 @@ enum LocalRequestLedger {
         if let row = try Row.fetchOne(db, sql: "SELECT payload FROM resource_outputs WHERE library=? AND invocation=? AND request=?",
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,
                 request.reference.request.rawValue.uuidString]), row["payload"] as Data != encoded { return false }
-        let content: ResourceContentVersion
-        switch request.mutation {
-        case .create(let value): content = value.content
-        case .edit(let value): content = value.content
-        }
+        guard let content = request.mutation.proposedContent else { return true }
         let output = content.reference
         let arguments: StatementArguments = [output.object.library.rawValue.uuidString, output.object.object.rawValue.uuidString,
             output.contentRevision.rawValue.uuidString]

@@ -19,6 +19,7 @@ struct CoreImageEditSourceLoader: Sendable {
         guard let baseline = try resources.readResource(reference.object), baseline.metadata.reference.object == reference.object,
               baseline.metadata.protection == .ordinary else { throw CoreImageEditError.invalidSource }
         let input = try resources.openResourceVersion(reference)
+        try resources.requireActiveLifecycle(.init(baseline.metadata))
         guard input.content.reference == reference, input.content.mediaType.hasPrefix("image/") else { throw CoreImageEditError.invalidSource }
         let context = CoreResourceImageInputContext(source: input.source, checkCancellation: { try Task.checkCancellation() })
         do {
@@ -28,9 +29,37 @@ struct CoreImageEditSourceLoader: Sendable {
             }
             let header = try CoreResourceImageDecoder.header(from: source, reference: reference, budget: budget, missingHeaderError: .unsupportedFormat)
             try context.check()
+            try resources.requireActiveLifecycle(.init(baseline.metadata))
             return .init(input: input, baseline: baseline, normalizedSize: header.pixelSize, originalOrientation: header.originalOrientation)
         } catch let error as CoreResourceImageInputError {
             throw error == .invalidSource ? CoreImageEditError.invalidSource : CoreImageEditError.renderingFailed
         }
+    }
+}
+
+struct CoreImageEditPendingProjection {
+    let reference: CommitRequestRef
+    let source: ContentVersionRef
+    let name: String
+    init(operation: CoreImageEditSaveOperation) {
+        reference = operation.reference; source = operation.submission.definition.source; name = operation.target.metadata.name
+    }
+}
+
+extension CoreImageEditSession {
+    func append(_ operation: ImageEditOperation) throws {
+        guard let draft = activeDraft else { throw CoreImageEditSessionFailure.invalidInput }
+        try requireWritableDraft(draft)
+        try draft.append(operation); reportChange()
+    }
+    func undo() throws {
+        guard let draft = activeDraft else { throw CoreImageEditSessionFailure.invalidInput }
+        try requireWritableDraft(draft)
+        draft.undo(); reportChange()
+    }
+    func redo() throws {
+        guard let draft = activeDraft else { throw CoreImageEditSessionFailure.invalidInput }
+        try requireWritableDraft(draft)
+        draft.redo(); reportChange()
     }
 }

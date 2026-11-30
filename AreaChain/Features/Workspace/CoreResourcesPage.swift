@@ -27,7 +27,9 @@ struct CoreResourcesPage: View {
         DaybookPage(title: "resources.title", systemImage: "doc", minWidth: 480, minHeight: 480) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                    if resources.activeDraft != nil || workspace.resourceSourceReader != nil { editor }
+                    if resources.supportsRecycling { scopeControls }
+                    if !resources.showsRecycled, resources.activeDraft != nil || (workspace.resourceSourceReader != nil && !resources.creatorIsHeld) { editor }
+                    retainedDrafts
                     Text(verbatim: workspace.tasks.feedbackText(locale: locale)).font(DaybookType.caption)
                         .foregroundStyle(DaybookPalette.text.secondary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("resources.feedback")
@@ -40,6 +42,47 @@ struct CoreResourcesPage: View {
         }
         .workspaceHeader(actions: headerActions)
         .accessibilityIdentifier("resources.page")
+    }
+
+    private var scopeControls: some View {
+        HStack(spacing: DaybookSpacing.sm) {
+            Button("resources.action.list-active") { workspace.invokeResource(.listActive) }
+                .buttonStyle(DaybookButtonStyle(resources.showsRecycled ? .quiet : .active, size: .compact))
+                .accessibilityIdentifier("resources.mode.active")
+            Button("resources.action.list-recycled") { workspace.invokeResource(.listRecycled) }
+                .buttonStyle(DaybookButtonStyle(resources.showsRecycled ? .active : .quiet, size: .compact))
+                .accessibilityIdentifier("resources.mode.recycled")
+        }
+    }
+
+    @ViewBuilder private var retainedDrafts: some View {
+        if resources.creatorIsHeld {
+            let draft = resources.creator
+            let ticket = draft.generation
+            VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                Text("resources.draft.retained").font(DaybookType.caption)
+                Text(verbatim: draft.name).textSelection(.enabled)
+                Text(verbatim: draft.notes).textSelection(.enabled)
+                if let source = draft.source { Text(verbatim: source.filename).textSelection(.enabled) }
+                Button("content.draft.discard") { workspace.invokeResource(.draftDiscard, input: .init(draftGeneration: ticket)) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            }
+        }
+        ForEach(resources.heldDrafts.sorted { $0.object.rawValue.uuidString < $1.object.rawValue.uuidString }, id: \.self) { object in
+            if let draft = resources.drafts[object] {
+                let ticket = draft.generation
+                VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+                    Text("resources.draft.retained").font(DaybookType.caption)
+                    Text(verbatim: draft.name).textSelection(.enabled)
+                    Text(verbatim: draft.notes).textSelection(.enabled)
+                    if let source = draft.source { Text(verbatim: source.filename).textSelection(.enabled) }
+                    Button("content.draft.discard") {
+                        workspace.invokeResource(.draftDiscard, input: .init(target: object, draftGeneration: ticket))
+                    }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+            }
+        }
     }
 
     private var headerActions: [WorkspaceHeaderAction] {
@@ -118,26 +161,44 @@ struct CoreResourcesPage: View {
         }
     }
     private var list: some View {
-        let gallery = workspace.resourceListImageGallery()
+        let images = workspace.resourceListImageGallery()
+        let items = resources.showsRecycled ? resources.recycledItems : resources.items
         return LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
-            DaybookSectionHeader(title: "resources.list", icon: "doc", count: resources.items.count)
-            if resources.items.isEmpty { DaybookEmptyState(title: "resources.empty", compact: true, alignment: .leading) }
-            ForEach(resources.items, id: \.metadata.reference.object) { item in
-                VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                    Text(item.metadata.name).font(DaybookType.body).textSelection(.enabled)
-                    if !item.metadata.notes.isEmpty { Text(item.metadata.notes).font(DaybookType.caption).textSelection(.enabled) }
-                    metadata(item)
-                    HStack {
-                        Button("resources.action.edit") { workspace.invokeResource(.edit, input: .init(target: item.metadata.reference.object)) }
-                        Button("resources.action.open") {
-                            workspace.invokeResource(.open, input: .init(target: item.metadata.reference.object, imageGallery: gallery))
-                        }
-                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
-                }.padding(DaybookSpacing.sm).frame(maxWidth: .infinity, alignment: .leading).daybookSurface(.card)
+            DaybookSectionHeader(title: "resources.list", icon: "doc", count: items.count)
+            if items.isEmpty { DaybookEmptyState(title: "resources.empty", compact: true, alignment: .leading) }
+            ForEach(items, id: \.metadata.reference.object) { item in
+                resourceRow(item, images: images)
             }
-            if resources.next != nil {
-                Button("core.task.more") { workspace.invokeResource(.more) }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            if (resources.showsRecycled ? resources.recycledNext : resources.next) != nil {
+                Button("core.task.more") { workspace.invokeResource(resources.showsRecycled ? .recycledMore : .more) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             }
         }
+    }
+
+    private func resourceRow(_ item: ResourceSnapshot, images: CoreResourceImageGallery?) -> some View {
+        let input = CoreResourceActionInput(target: item.metadata.reference.object, lifecycleSnapshot: item, generation: resources.listGeneration)
+        return VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            Text(item.metadata.name).font(DaybookType.body).textSelection(.enabled)
+            if !item.metadata.notes.isEmpty { Text(item.metadata.notes).font(DaybookType.caption).textSelection(.enabled) }
+            metadata(item)
+            HStack {
+                if item.metadata.isRecycled {
+                    Button("resources.action.inspect-recycled") { workspace.invokeResource(.inspect, input: input) }
+                        .accessibilityIdentifier("resources.recycled.inspect")
+                    Button("resources.action.restore") { workspace.invokeResource(.restore, input: input) }
+                        .accessibilityIdentifier("resources.recycled.restore")
+                } else {
+                    Button("resources.action.edit") { workspace.invokeResource(.edit, input: input) }
+                    Button("resources.action.open") {
+                        workspace.invokeResource(.open, input: .init(target: item.metadata.reference.object, imageGallery: images))
+                    }
+                    if resources.supportsRecycling {
+                        Button("resources.action.recycle") { workspace.invokeResource(.recycle, input: input) }
+                            .accessibilityIdentifier("resources.active.recycle")
+                    }
+                }
+            }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
+        }.padding(DaybookSpacing.sm).frame(maxWidth: .infinity, alignment: .leading).daybookSurface(.card)
     }
 }

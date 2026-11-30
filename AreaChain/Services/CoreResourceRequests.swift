@@ -73,8 +73,9 @@ struct CoreResourcePrepared: Sendable {
     func staged(using port: any ResourcePersistencePort) throws -> LocalResourceRequest {
         let content: ResourceContentVersion
         if let source {
+            if expectedRevision != nil { try port.requireActiveLifecycle(.init(metadata)) }
             content = try port.stageResource(ResourceStreamStageInput(request: reference, version: version,
-                filename: source.filename, mediaType: source.mediaType, source: source.bytes))
+                filename: source.filename, mediaType: source.mediaType, source: source.bytes, lifecycleRevision: metadata.lifecycleRevision))
         } else if let existingContent { content = existingContent }
         else { throw CoreResourceFailure.invalidInput }
         guard content.reference == version else { throw CoreResourceFailure.invalidInput }
@@ -101,7 +102,7 @@ struct CoreResourcePrepared: Sendable {
         let old = draft.baseline.metadata
         guard old.protection == .ordinary else { throw ResourceValidation.unsupportedProtection }
         let metadata = try ResourceMetadata(reference: .init(object: old.reference.object, revision: .fresh()),
-            name: draft.name, notes: draft.notes, createdAt: old.createdAt, modifiedAt: Instant(date))
+            name: draft.name, notes: draft.notes, createdAt: old.createdAt, modifiedAt: Instant(date), lifecycleRevision: old.lifecycleRevision)
         let version = draft.source == nil ? draft.baseline.content.reference :
             ContentVersionRef(object: old.reference.object, contentRevision: .fresh())
         return .init(reference: request(old.reference.object.library), metadata: metadata,

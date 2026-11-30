@@ -82,17 +82,10 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
             }
         }
     }
-    func append(_ operation: ImageEditOperation) throws {
-        guard let draft = activeDraft else { throw CoreImageEditSessionFailure.invalidInput }
-        try draft.append(operation); messageKey = "image.edit.changed"
-    }
-    func undo() throws {
-        guard let draft = activeDraft else { throw CoreImageEditSessionFailure.invalidInput }
-        draft.undo(); messageKey = "image.edit.changed"
-    }
-    func redo() throws {
-        guard let draft = activeDraft else { throw CoreImageEditSessionFailure.invalidInput }
-        draft.redo(); messageKey = "image.edit.changed"
+    func reportChange() { messageKey = "image.edit.changed" }
+
+    func requireWritableDraft(_ draft: CoreImageEditDraft) throws {
+        try resources.requireActiveLifecycle(.init(draft.baseline.metadata))
     }
     func preview(command: CoreCommandSubmission? = nil) throws {
         guard !isBusy else { throw CoreImageEditSessionFailure.busy }
@@ -101,7 +94,10 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
         let resources = self.resources, renderer = self.renderer, budget = self.budget
         phase = .rendering; messageKey = "image.edit.processing"
         let render = Task.detached {
+            let witness = ResourceLifecycleWitness(submission.baseline.metadata)
+            try resources.requireActiveLifecycle(witness)
             let input = try resources.openResourceVersion(submission.definition.source)
+            try resources.requireActiveLifecycle(witness)
             return try renderer(submission.definition, input, budget)
         }
         renderWork = render
@@ -109,6 +105,7 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
             guard let self else { return }; defer { self.work = nil; self.renderWork = nil; self.phase = .idle }
             do {
                 let output = try await render.value
+                try resources.requireActiveLifecycle(.init(submission.baseline.metadata))
                 guard self.viewGeneration == generation, self.selected == submission.definition.source else { return }
                 guard draft.acceptPreview(output, submission: submission) else { self.messageKey = "image.edit.changed"; return }
                 self.messageKey = "image.edit.preview.ready"
@@ -118,14 +115,6 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
                 self.messageKey = "image.edit.failed"
             }
         }
-    }
-    var pendingOutputs: [CoreImageEditPendingProjection] {
-        pendingSaves.values.map { .init(operation: $0.operation) }.sorted {
-            $0.reference.request.rawValue.uuidString < $1.reference.request.rawValue.uuidString
-        }
-    }
-    var pendingReferences: [CommitRequestRef] {
-        pendingSaves.keys.sorted { $0.request.rawValue.uuidString < $1.request.rawValue.uuidString }
     }
     func save(mode: CoreImageEditSaveMode, format: ImageOutputEncoding, name: String? = nil,
               command: CoreCommandSubmission? = nil) throws {
@@ -166,18 +155,26 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
     }
     private func renderForSave(_ operation: CoreImageEditSaveOperation) async throws -> CoreImageEditOutput {
         guard var pending = pendingSaves[operation.reference] else { throw CoreImageEditSessionFailure.invalidInput }
+        let witness = ResourceLifecycleWitness(operation.submission.baseline.metadata)
+        try resources.requireActiveLifecycle(witness)
         if let output = pending.rendered { return output }
         let resources = self.resources, renderer = self.renderer, budget = self.budget
         let output = try await Task.detached {
             let input = try resources.openResourceVersion(operation.submission.definition.source)
+            try resources.requireActiveLifecycle(witness)
             return try renderer(operation.submission.definition, input, budget)
         }.value
+        try resources.requireActiveLifecycle(witness)
         pending.rendered = output; pendingSaves[operation.reference] = pending
         return output
     }
     private func acceptSaved(_ saved: ResourceSnapshot, reference: CommitRequestRef) async throws {
         let pending = pendingSaves[reference]
-        if let pending, let draft = drafts[pending.operation.submission.definition.source], draft.id == pending.operation.submission.draftID {
+        let resources = self.resources
+        let target = saved.metadata.reference.object
+        let current = try? await Task.detached { try resources.readResource(target) }.value
+        if let pending, current == saved,
+           let draft = drafts[pending.operation.submission.definition.source], draft.id == pending.operation.submission.draftID {
             let original: Bool
             switch pending.operation.target {
             case .updateExisting: original = true
@@ -328,6 +325,7 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
     func persistDraft(command: CoreCommandSubmission? = nil) throws {
         guard !isBusy else { throw CoreImageEditSessionFailure.busy }
         guard let draft = activeDraft, draftPersistence != nil else { throw CoreImageEditSessionFailure.invalidInput }
+        try requireWritableDraft(draft)
         captureCommandInput()
         failedDraftWrites.remove(draft.reference)
         let write = enqueueDraftWrite(draft)
@@ -462,6 +460,17 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
 }
 
 extension CoreImageEditSession {
+    var pendingOutputs: [CoreImageEditPendingProjection] {
+        pendingSaves.values.map { .init(operation: $0.operation) }.sorted {
+            $0.reference.request.rawValue.uuidString < $1.reference.request.rawValue.uuidString
+        }
+    }
+    var pendingReferences: [CommitRequestRef] {
+        pendingSaves.keys.sorted { $0.request.rawValue.uuidString < $1.request.rawValue.uuidString }
+    }
+}
+
+extension CoreImageEditSession {
     func retire() {
         isRetired = true
         viewGeneration = UUID()
@@ -472,13 +481,4 @@ private struct CoreImageEditPendingSave {
     let operation: CoreImageEditSaveOperation
     let command: CoreCommandSubmission?
     var rendered: CoreImageEditOutput?
-}
-
-struct CoreImageEditPendingProjection {
-    let reference: CommitRequestRef
-    let source: ContentVersionRef
-    let name: String
-    init(operation: CoreImageEditSaveOperation) {
-        reference = operation.reference; source = operation.submission.definition.source; name = operation.target.metadata.name
-    }
 }

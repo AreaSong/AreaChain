@@ -27,8 +27,10 @@ extension TemporaryTaskStore {
                 LEFT JOIN bookmarks b ON b.library=o.library AND b.object=o.object
                 LEFT JOIN tags t ON t.library=o.library AND t.object=o.object
                 LEFT JOIN records r ON r.library=o.library AND r.object=o.object
+                LEFT JOIN resources f ON f.library=o.library AND f.object=o.object
                 WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0)
                   AND (o.kind!='tag' OR t.recycled=0) AND (o.kind!='record' OR r.recycled=0)
+                  AND (o.kind!='resource' OR f.recycled=0)
                 ORDER BY o.object
                 """,
                                             arguments: [scope.library.rawValue.uuidString])
@@ -67,7 +69,7 @@ extension TemporaryTaskStore {
             guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resources WHERE library=? AND object=?",
                 arguments: TagRows.objectKey(object)) else { throw TaskPersistenceError.corruptRecord }
             let value = try ResourceStoreValidation.metadata(row, scope: scope)
-            return (value.reference, value.name)
+            return value.isRecycled ? nil : (value.reference, value.name)
         case .bookmark:
             guard let value = try BookmarkStoreRows.read(object, in: db, scope: scope), !value.isRecycled else { return nil }
             return (value.reference, value.title)
@@ -132,7 +134,7 @@ extension TemporaryTaskStore {
             guard let value = try activeRecordAggregate(reference, in: db) else { throw ContentSearchError.staleHit }
             return .init(revision: value.metadata.reference, kind: .record, title: value.metadata.title, document: value.document)
         case "resource":
-            guard let value = try resource(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            guard let value = try activeResource(reference, in: db) else { throw ContentSearchError.staleHit }
             return .init(revision: value.metadata.reference, kind: .resource, title: value.metadata.name, document: nil, resource: value)
         case "collection":
             guard let value = try CollectionStoreValidation.read(reference, in: db, scope: scope), !value.isDeleted else {

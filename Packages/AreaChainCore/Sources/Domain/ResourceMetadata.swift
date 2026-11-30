@@ -3,7 +3,8 @@ import Foundation
 
 public enum ResourceProtection: String, Sendable { case ordinary, `private` }
 public enum ResourceValidation: Error, Equatable, Sendable {
-    case invalidMetadata, invalidVersion, unsupportedProtection, missingBytes, corruptBytes, invalidLocation, byteBudget, versionUnavailable
+    case invalidMetadata, invalidVersion, unsupportedProtection, missingBytes, corruptBytes, invalidLocation
+    case byteBudget, versionUnavailable, unavailableLifecycle
 }
 
 public struct ResourceMetadata: Equatable, Sendable {
@@ -13,17 +14,22 @@ public struct ResourceMetadata: Equatable, Sendable {
     public let createdAt: Instant
     public let modifiedAt: Instant
     public let protection: ResourceProtection
+    public let isRecycled: Bool
+    public let lifecycleRevision: ObjectRevision?
     public init(reference: ObjectRevisionRef, name: String, notes: String = "", createdAt: Instant,
-                modifiedAt: Instant, protection: ResourceProtection = .ordinary) throws {
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, modifiedAt.value >= createdAt.value else {
+                modifiedAt: Instant, protection: ResourceProtection = .ordinary, isRecycled: Bool = false,
+                lifecycleRevision: ObjectRevision? = nil) throws {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, modifiedAt.value >= createdAt.value, !isRecycled || lifecycleRevision != nil else {
             throw ResourceValidation.invalidMetadata
         }
         self.reference = reference; self.name = name; self.notes = notes
         self.createdAt = createdAt; self.modifiedAt = modifiedAt; self.protection = protection
+        self.isRecycled = isRecycled; self.lifecycleRevision = lifecycleRevision
     }
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.reference == rhs.reference && lhs.name.utf8.elementsEqual(rhs.name.utf8) && lhs.notes.utf8.elementsEqual(rhs.notes.utf8) &&
-            lhs.createdAt == rhs.createdAt && lhs.modifiedAt == rhs.modifiedAt && lhs.protection == rhs.protection
+            lhs.createdAt == rhs.createdAt && lhs.modifiedAt == rhs.modifiedAt && lhs.protection == rhs.protection &&
+            lhs.isRecycled == rhs.isRecycled && lhs.lifecycleRevision == rhs.lifecycleRevision
     }
 }
 

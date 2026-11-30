@@ -48,6 +48,7 @@ enum CoreResourceDeliveryOperation: String, CaseIterable {
 struct CoreResourceDeliveryActionInput {
     var source: ContentVersionRef?
     var previewID: UUID?
+    var witness: ResourceLifecycleWitness?
     var draftID: UUID?
     var encoding: ImageOutputEncoding = .png
     var name: String?
@@ -91,19 +92,25 @@ struct CoreResourceDeliveryActionInput {
             } else {
                 let source: ContentVersionRef
                 let definition: ImageEditDefinition?
+                let witness: ResourceLifecycleWitness?
                 if operation.isResult {
                     guard let draft = workspace.imageEdits?.activeDraft,
                           input.source == nil || input.source == draft.source, input.draftID == nil || input.draftID == draft.id else {
                         throw CoreResourceDeliveryFailure.changed
                     }
-                    source = draft.source; definition = try draft.definition()
+                    source = draft.source; definition = try draft.definition(); witness = .init(draft.baseline.metadata)
                 } else {
                     guard let fixed = input.source ?? workspace.resourcePreview?.read?.content.reference else { throw CoreResourceDeliveryFailure.invalidInput }
                     source = fixed; definition = nil
+                    if let known = input.witness { witness = known }
+                    else if let preview = workspace.resourcePreview, preview.reference.object == fixed.object {
+                        guard preview.inspection == nil else { throw CoreResourceDeliveryFailure.unavailable }
+                        witness = preview.read.map { .init($0.snapshot.metadata) }
+                    } else { witness = nil }
                 }
                 if operation.isExport, input.name == nil { throw CoreResourceDeliveryFailure.invalidInput }
                 try delivery.begin(source: source, definition: definition, encoding: input.encoding,
-                    filename: operation.isExport ? input.name : nil, reference: operation == .copyReference, command: command)
+                    filename: operation.isExport ? input.name : nil, reference: operation == .copyReference, command: command, expected: witness)
             }
             return .init(success: false, messageKey: delivery.messageKey)
         } catch CoreResourceDeliveryFailure.uncertain { return .init(success: false, messageKey: "image.delivery.uncertain") }
@@ -129,7 +136,9 @@ struct CoreResourceDeliveryActionInput {
             case .text(let value), .choice(let value): fields[key] = value
             case .target(let word):
                 let object = try workspace.objectTarget(word, owner: "resource")
-                input.source = try workspace.resources?.readTarget(.reference(object)).content.reference
+                if let target = try workspace.resources?.readTarget(.reference(object)) {
+                    input.source = target.content.reference; input.witness = .init(target.metadata)
+                }
             default: throw CoreResourceDeliveryFailure.invalidInput
             }
         }

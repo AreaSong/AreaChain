@@ -75,6 +75,11 @@ enum BusinessEffectLedger {
         return .record
     }
 
+    static func resourceKind(_ record: ResourceRequestRecord) -> BusinessEffectKind {
+        if case .setRecycled(let edit) = record.request.mutation { return edit.recycled ? .resourceRecycle : .resourceRestore }
+        return .resource
+    }
+
     static func recordTaskDefinition(_ record: TaskDefinitionRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
         let ref = record.request.reference
         if record.request.edit.restoring != nil {

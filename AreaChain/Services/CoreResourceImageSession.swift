@@ -17,6 +17,7 @@ final class CoreResourceImageSession {
     private(set) var messageKey = "image.viewer.loading"
     private(set) var isLoading = false
     private(set) var generation = UUID()
+    private var requireActive: (() throws -> Void)?
     private var viewportSize = CGSize(width: 1, height: 1)
     private var backingScale: CGFloat = 1
     @ObservationIgnored private(set) var work: Task<Void, Never>?
@@ -35,17 +36,22 @@ final class CoreResourceImageSession {
     func attach(_ read: ResourceRead, previewID: UUID, gallery: CoreResourceImageGallery, resources: CoreResourceSession) {
         close()
         source = read.content.reference; self.previewID = previewID; self.gallery = gallery
+        let witness = ResourceLifecycleWitness(read.snapshot.metadata)
+        requireActive = { try resources.requireActive(witness) }
         isLoading = true; messageKey = "image.viewer.loading"
         let job = generation, source = read.content.reference, budget = budget
         work = Task { [weak self] in
             do {
+                try resources.requireActive(witness)
                 let input = try await resources.openImageVersion(source)
+                try resources.requireActive(witness)
                 try Task.checkCancellation()
                 let decode = Task.detached(priority: .userInitiated) {
                     try CoreResourceImageDecoder().decodeForViewing(input, budget: budget)
                 }
                 let decoded = try await withTaskCancellationHandler { try await decode.value } onCancel: { decode.cancel() }
                 try Task.checkCancellation(); try decoded.validateSource()
+                try resources.requireActive(witness)
                 guard decoded.source == source else { throw CoreResourceFailure.invalidInput }
                 guard let self, self.generation == job, self.source == source, self.previewID == previewID else { return }
                 self.geometry = try .init(source: source, pixelSize: decoded.pixelSize,
@@ -62,7 +68,7 @@ final class CoreResourceImageSession {
     func close() {
         generation = UUID(); work?.cancel(); work = nil; isLoading = false
         source = nil; previewID = nil; image = nil; geometry = nil; gallery = nil
-        imageOrientation = 1
+        imageOrientation = 1; requireActive = nil
     }
     func updateViewport(size: CGSize, backingScale: CGFloat) throws {
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
@@ -73,6 +79,8 @@ final class CoreResourceImageSession {
     }
     func transform(_ operation: CoreResourceImageViewOperation, amount: CGFloat = 1,
                    point: CGPoint? = nil, delta: CGSize = .zero) throws {
+        do { try requireActive?() }
+        catch { close(); throw error }
         guard geometry != nil, image != nil, !isLoading else { throw CoreResourceFailure.invalidInput }
         switch operation {
         case .fit: try geometry?.fit()

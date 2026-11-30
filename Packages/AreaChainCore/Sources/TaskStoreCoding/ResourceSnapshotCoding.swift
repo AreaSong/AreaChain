@@ -33,17 +33,20 @@ package enum ResourceSnapshotCoding {
 private struct Metadata: Codable {
     let library: String, object: String, revision: String, name: String, notes: String, protection: String
     let created: Double, modified: Double
+    let recycled: Bool?
+    let lifecycle: String?
     init(_ value: ResourceMetadata) {
         library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
         revision = value.reference.revision.rawValue.uuidString; name = value.name; notes = value.notes; protection = value.protection.rawValue
         created = value.createdAt.value.timeIntervalSinceReferenceDate; modified = value.modifiedAt.value.timeIntervalSinceReferenceDate
+        recycled = value.isRecycled ? true : nil; lifecycle = value.lifecycleRevision?.rawValue.uuidString
     }
     func value() throws -> ResourceMetadata {
         guard let protection = ResourceProtection(rawValue: protection) else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(object: StoreCoding.object(library: library, object: object),
             revision: .init(rawValue: StoreCoding.uuid(revision))), name: name, notes: notes,
             createdAt: Instant(Date(timeIntervalSinceReferenceDate: created)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)),
-            protection: protection)
+            protection: protection, isRecycled: recycled == true, lifecycleRevision: lifecycle.map { .init(rawValue: try StoreCoding.uuid($0)) })
     }
 }
 private struct Version: Codable {
@@ -81,18 +84,40 @@ private struct Request: Codable {
     }
 }
 private enum Mutation: Codable {
-    case create(Snapshot), edit(Metadata, String, Version)
+    case create(Snapshot), edit(Metadata, String, Version), setRecycled(StatusEdit)
     init(_ value: LocalResourceMutation) {
         switch value {
         case .create(let value): self = .create(Snapshot(value))
         case .edit(let value): self = .edit(Metadata(value.metadata), value.expectedRevision.rawValue.uuidString, Version(value.content))
+        case .setRecycled(let value): self = .setRecycled(.init(value))
         }
     }
     func value() throws -> LocalResourceMutation {
         switch self {
         case .create(let value): return try .create(value.value())
+        case .setRecycled(let value): return try .setRecycled(value.value())
         case .edit(let metadata, let expected, let version):
             return try .edit(.init(metadata: metadata.value(), expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), content: version.value()))
         }
+    }
+}
+
+private struct StatusEdit: Codable {
+    let library: String, object: String, expected: String, revision: String
+    let modified: Double
+    let recycled: Bool
+
+    init(_ value: ResourceStatusEdit) {
+        library = value.expected.object.library.rawValue.uuidString
+        object = value.expected.object.object.rawValue.uuidString
+        expected = value.expected.revision.rawValue.uuidString
+        revision = value.newRevision.rawValue.uuidString
+        modified = value.modifiedAt.value.timeIntervalSinceReferenceDate
+        recycled = value.recycled
+    }
+
+    func value() throws -> ResourceStatusEdit {
+        try .init(expected: .init(object: StoreCoding.object(library: library, object: object), revision: .init(rawValue: StoreCoding.uuid(expected))),
+            newRevision: .init(rawValue: StoreCoding.uuid(revision)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled)
     }
 }

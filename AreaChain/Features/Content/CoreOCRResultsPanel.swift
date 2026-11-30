@@ -8,6 +8,7 @@ struct CoreOCRResultsPanel: View {
     @Bindable var workspace: CoreWorkspaceSession
     @Bindable var ocr: CoreOCRSession
     let previewID: UUID
+    var readOnly = false
     @Environment(\.locale) private var locale
     @State private var focused = false
     @State private var autocomplete = SyntaxAutocompleteState()
@@ -59,7 +60,7 @@ struct CoreOCRResultsPanel: View {
         let selection = ocr.selectionSource
         Text(L10n.format("ocr.progress", locale: locale, job.pages.filter { $0.result?.isSuccess == true }.count, job.pages.count))
             .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-        if !job.isComplete && !ocr.isBusy {
+        if !readOnly && !job.isComplete && !ocr.isBusy {
             Button("ocr.action.resume") { workspace.invokeOCR(.resume, input: .init(job: reference, previewID: previewID,
                         expectedJob: reference, selectionSource: selection)) }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(ocr.pending[reference] != nil)
@@ -77,12 +78,20 @@ struct CoreOCRResultsPanel: View {
                 }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
         }
-        if let outputs = ocr.outputs { CoreOCROutputPanel(workspace: workspace, ocr: ocr, outputs: outputs, job: job,
-                previewID: previewID, selectionSource: selection) }
+        if let outputs = ocr.outputs {
+            CoreOCROutputPanel(workspace: workspace, ocr: ocr, outputs: outputs, job: job,
+                previewID: previewID, selectionSource: selection, readOnly: readOnly)
+        }
         if job.pages.indices.contains(ocr.selectedOrdinal) {
             let ordinal = ocr.selectedOrdinal, page = job.pages[ordinal]
             if let result = page.result, result.isSuccess, let draft = try? ocr.draft(job: reference, ordinal: ordinal) {
-                resultEditor(draft, job: reference, ordinal: ordinal, selection: selection)
+                if readOnly {
+                    Text(verbatim: draft.text).textSelection(.enabled)
+                    Button("ocr.action.discard") {
+                        workspace.invokeOCR(.discard, input: .init(job: reference, ordinal: ordinal,
+                            previewID: previewID, expectedJob: reference, expectedOrdinal: ordinal, selectionSource: selection))
+                    }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(!draft.isDirty || ocr.isBusy)
+                } else { resultEditor(draft, job: reference, ordinal: ordinal, selection: selection) }
                 Text("ocr.original").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 Text(result.text).font(DaybookType.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 if let raster = result.rasterSize {
@@ -135,7 +144,9 @@ struct CoreOCRResultsPanel: View {
                     Text("ocr.uncertain").font(DaybookType.caption)
                     HStack {
                         Button("ocr.action.resolve") { workspace.invokeOCR(.resolve, input: .init(job: value.job, previewID: previewID)) }
-                        Button("ocr.action.retry") { workspace.invokeOCR(.retry, input: .init(job: value.job, previewID: previewID)) }
+                        if !readOnly {
+                            Button("ocr.action.retry") { workspace.invokeOCR(.retry, input: .init(job: value.job, previewID: previewID)) }
+                        }
                     }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(ocr.isBusy)
                 }
             }

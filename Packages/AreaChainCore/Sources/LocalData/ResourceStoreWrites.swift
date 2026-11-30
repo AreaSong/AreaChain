@@ -9,20 +9,21 @@ extension TemporaryTaskStore {
     func writeResource(_ value: ResourceSnapshot, old: ResourceSnapshot?, in db: Database) throws {
         let reference = value.metadata.reference.object, metadata = value.metadata
         if let old {
-            try db.execute(sql: "UPDATE resources SET revision=?,current_revision=?,payload=? WHERE library=? AND object=? AND revision=?",
+            try db.execute(sql: "UPDATE resources SET revision=?,current_revision=?,payload=?,recycled=? WHERE library=? AND object=? AND revision=?",
                 arguments: [metadata.reference.revision.rawValue.uuidString, value.content.reference.contentRevision.rawValue.uuidString,
-                    ResourceSnapshotCoding.encode(metadata), reference.library.rawValue.uuidString, reference.object.rawValue.uuidString,
+                    ResourceSnapshotCoding.encode(metadata), metadata.isRecycled, reference.library.rawValue.uuidString, reference.object.rawValue.uuidString,
                     old.metadata.reference.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
         } else {
             try db.execute(sql: "INSERT INTO objects(library,object,kind) VALUES (?,?,'resource')",
                 arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString])
             try db.execute(sql: """
-                INSERT INTO resources(library,object,revision,current_revision,created_at,payload) VALUES (?,?,?,?,?,?)
+                INSERT INTO resources(library,object,revision,current_revision,created_at,payload,recycled) VALUES (?,?,?,?,?,?,?)
                 """, arguments: [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString,
                     metadata.reference.revision.rawValue.uuidString, value.content.reference.contentRevision.rawValue.uuidString,
-                    metadata.createdAt.value.timeIntervalSinceReferenceDate, try ResourceSnapshotCoding.encode(metadata)])
+                    metadata.createdAt.value.timeIntervalSinceReferenceDate, try ResourceSnapshotCoding.encode(metadata), metadata.isRecycled])
         }
+        try ContentRevisionHistory.reserve(.resource, object: reference, revision: metadata.reference.revision.rawValue.uuidString, in: db)
         if let existing = try resourceVersion(value.content.reference, in: db) {
             guard existing == value.content else { throw ResourceValidation.invalidVersion }
         } else {
@@ -36,6 +37,9 @@ extension TemporaryTaskStore {
 
     func commitNewResource(_ request: LocalResourceRequest, bytes: ResourceByteStore,
                            in db: Database) throws -> CommitOutcome<ResourceSnapshot> {
+        if let output = try ResourceOutputJournalRecord.read(request.reference, in: db, scope: scope) {
+            try output.requireActiveSource(in: db, scope: scope)
+        }
         let baseline: ResourceSnapshot?
         if case .create = request.mutation {
             guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target, in: db) else {

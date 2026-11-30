@@ -28,6 +28,7 @@ final class ImageOutputReservationTests: XCTestCase {
         switch request.mutation {
         case .create(let value): content = value.content; metadata = value.metadata
         case .edit(let value): content = value.content; metadata = value.metadata
+        case .setRecycled: return XCTFail("资源生命周期不是输出准备")
         }
         let rival = RecordPersistenceExamples.request(DomainExamples.scope.library)
         let changed = try store.stageResource(.init(request: rival, version: content.reference,

@@ -8,14 +8,17 @@ import TaskStoreCoding
 struct ResourceOutputJournalRecord {
     let input: ResourceOutputPreparationInput
     let request: LocalResourceRequest
+    let content: ResourceContentVersion
     init(input: ResourceOutputPreparationInput, content: ResourceContentVersion) throws {
-        self.input = input; request = try input.request(content: content)
+        self.input = input; self.content = content; request = try input.request(content: content)
     }
     init(row: Row, scope: LibraryScope) throws {
         do {
             let purpose: String = row["purpose"]
             input = try Self.decode(row["input"], purpose: purpose)
             request = try ResourceSnapshotCoding.request(from: row["payload"])
+            guard let decodedContent = request.mutation.proposedContent else { throw TaskPersistenceError.corruptRecord }
+            content = decodedContent
             let ref = input.reference, output = input.version
             guard ref.library == scope.library, row["library"] as String == scope.library.rawValue.uuidString,
                   row["invocation"] as String == ref.invocation.rawValue.uuidString, row["request"] as String == ref.request.rawValue.uuidString,
@@ -28,12 +31,6 @@ struct ResourceOutputJournalRecord {
                 throw TaskPersistenceError.corruptRecord
             }
         } catch { throw TaskPersistenceError.corruptRecord }
-    }
-    var content: ResourceContentVersion {
-        switch request.mutation {
-        case .create(let value): value.content
-        case .edit(let value): value.content
-        }
     }
     static func encode(_ input: ResourceOutputPreparationInput) throws -> Data {
         switch input {
@@ -83,6 +80,17 @@ struct ResourceOutputJournalRecord {
         guard case .imageEdit(let value) = input else { throw OutputJournalMismatch() }
         return try .init(input: value, request: request, publication: publication(in: db, scope: scope))
     }
+    func requireActiveSource(in db: Database, scope: LibraryScope) throws {
+        try Self.requireActiveSource(input, in: db, scope: scope)
+    }
+
+    static func requireActiveSource(_ input: ResourceOutputPreparationInput, in db: Database, scope: LibraryScope) throws {
+        if case .imageEdit(let value) = input {
+            try ResourceStoreValidation.requireActive(.init(object: value.definition.source.object, revision: value.sourceLifecycleRevision),
+                in: db, scope: scope)
+        }
+    }
+
     func validateSource(in db: Database, scope: LibraryScope) throws {
         if case .fileImport(let member) = input {
             guard try FileImportBatchJournal.member(member.request.reference, in: db, scope: scope) == member else {
@@ -109,6 +117,7 @@ struct ResourceOutputJournalRecord {
             switch request.mutation {
             case .create(let value): expected = value
             case .edit(let value): expected = try .init(metadata: value.metadata, content: value.content)
+            case .setRecycled: throw TaskPersistenceError.corruptRecord
             }
             let baseline: ResourceSnapshot?
             if case .imageEdit(let value) = input, case .updateExisting(let old, _, _) = value.target { baseline = old } else { baseline = nil }

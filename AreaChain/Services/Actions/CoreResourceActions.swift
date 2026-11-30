@@ -11,6 +11,10 @@ struct CoreResourceActionInput {
     var page = 1
     var previewID: UUID?
     var imageGallery: CoreResourceImageGallery?
+    var lifecycleSnapshot: ResourceSnapshot?
+    var inspection: ObjectRevisionRef?
+    var generation: UUID?
+    var draftGeneration: UUID?
 }
 
 enum CoreResourceOperation: String, CaseIterable {
@@ -18,6 +22,11 @@ enum CoreResourceOperation: String, CaseIterable {
     case source = "resource.source", refresh = "resource.refresh", more = "resource.more"
     case resolve = "resource.resolve", retry = "resource.retry", abandon = "resource.abandon"
     case draftNew = "resource.draft-new", draftSave = "resource.draft-save", draftDiscard = "resource.draft-discard"
+    case recycle = "resource.recycle", restore = "resource.restore", inspect = "resource.inspect-recycled"
+    case listActive = "resource.list-active", listRecycled = "resource.list-recycled", recycledMore = "resource.recycled-more"
+
+    var needsRecycling: Bool { [.recycle, .restore, .inspect, .listActive, .listRecycled, .recycledMore].contains(self) }
+
     var command: String { String(rawValue.dropFirst("resource.".count)) }
     var chinese: String {
         switch self {
@@ -34,11 +43,17 @@ enum CoreResourceOperation: String, CaseIterable {
         case .draftNew: "新建草稿"
         case .draftSave: "保存草稿"
         case .draftDiscard: "放弃草稿"
+        case .recycle: "回收"
+        case .restore: "恢复"
+        case .inspect: "检查回收资源"
+        case .listActive: "活动资源"
+        case .listRecycled: "已回收"
+        case .recycledMore: "更多回收资源"
         }
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if [.update, .edit, .open, .resolve, .retry, .abandon].contains(self) {
+        if [.update, .edit, .open, .resolve, .retry, .abandon, .recycle, .restore, .inspect].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if [.source, .draftSave, .draftDiscard].contains(self) {
@@ -50,7 +65,7 @@ enum CoreResourceOperation: String, CaseIterable {
         if [.importFile, .update].contains(self) {
             parameters += [.init(key: "name", type: .text), .init(key: "notes", type: .text), .init(key: "private", type: .boolean)]
         }
-        if self == .open { parameters += [.init(key: "version", type: .text), .init(key: "page", type: .text)] }
+        if self == .open || self == .inspect { parameters += [.init(key: "version", type: .text), .init(key: "page", type: .text)] }
         return .init(contract: .init(id: rawValue, version: 1), syntax: .init(
             paths: [["resource", command], ["资源", chinese]], parameters: parameters, input: .none, output: .none))
     }
@@ -69,10 +84,27 @@ enum CoreResourceOperation: String, CaseIterable {
     }
 
     func invoke(_ input: CoreResourceActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let resources = workspace.resources else { return result(false, "resources.unavailable") }
+        guard let workspace, let resources = workspace.resources, workspace.registry.action(for: id) === self else {
+            return result(false, "resources.unavailable")
+        }
         do {
+            guard input.generation.map({ $0 == resources.listGeneration }) ?? true else { throw CoreResourceFailure.invalidInput }
             guard workspace.resourceWork == nil else { return result(false, "resources.processing") }
             switch operation {
+            case .listActive:
+                resources.showActiveList(); workspace.revealResources(); return result(resources.refresh(), resources.messageKey)
+            case .listRecycled, .recycledMore:
+                let success = resources.listRecycled(more: operation == .recycledMore)
+                if success { workspace.revealResources() }
+                return result(success, resources.messageKey)
+            case .inspect:
+                if let previewID = input.previewID, workspace.resourcePreview?.id != previewID {
+                    return result(false, "resources.invalid")
+                }
+                guard let expected = input.inspection ?? input.lifecycleSnapshot?.metadata.reference else { throw CoreResourceFailure.invalidInput }
+                workspace.startResourcePreview(input.reference ?? .current(expected.object), page: input.page, command: command, inspection: expected)
+                return result(false, "resources.processing")
+            case .recycle, .restore: break
             case .refresh: return result(resources.refresh(), resources.messageKey)
             case .more: return result(resources.loadMore(), resources.messageKey)
             case .draftNew:
@@ -84,7 +116,7 @@ enum CoreResourceOperation: String, CaseIterable {
             case .abandon:
                 return result(input.target.map(resources.abandonPending) ?? false, resources.messageKey)
             case .draftDiscard:
-                let success = input.target.map(resources.discard) ?? resources.discardCreator()
+                let success = try discard(input, resources: resources, command: command)
                 return result(success, resources.messageKey)
             case .source:
                 try selectSource(input, workspace: workspace, resources: resources)
@@ -107,6 +139,10 @@ enum CoreResourceOperation: String, CaseIterable {
             let operation = self.operation
             let save: CoreResourceSaveOperation?
             if [.resolve, .retry].contains(operation) { save = nil }
+            else if [.recycle, .restore].contains(operation) {
+                guard let snapshot = input.lifecycleSnapshot else { throw CoreResourceFailure.invalidInput }
+                save = try resources.beginLifecycle(snapshot, recycled: operation == .recycle, command: command)
+            }
             else if let draft { save = try resources.beginSave(draft, command: command) }
             else { save = try resources.beginSaveCreator(command: command) }
             workspace.resourceWork = Task { [weak workspace] in
@@ -125,7 +161,18 @@ enum CoreResourceOperation: String, CaseIterable {
             }
             return result(false, "resources.processing")
         } catch CoreResourceFailure.unresolvedRequest { return result(false, "core.tasks.uncertain") }
+        catch CoreResourceFailure.dirtyDraft { return result(false, "content.draft.commandBlocked") }
+        catch ResourceValidation.unavailableLifecycle { return result(false, "resources.preview.unavailable") }
         catch { return result(false, "resources.invalid") }
+    }
+
+    private func discard(_ input: CoreResourceActionInput, resources: CoreResourceSession, command: CoreCommandSubmission?) throws -> Bool {
+        if input.target == nil, resources.creatorIsHeld, command == nil,
+           input.draftGeneration != resources.creator.generation { throw CoreResourceFailure.invalidInput }
+        if let target = input.target, resources.heldDrafts.contains(target), command == nil,
+           input.draftGeneration != resources.drafts[target]?.generation { throw CoreResourceFailure.invalidInput }
+        let success = input.target.map(resources.discard) ?? resources.discardCreator()
+        return success
     }
 
     private func prepare(_ input: CoreResourceActionInput, workspace: CoreWorkspaceSession, resources: CoreResourceSession) throws {
@@ -145,7 +192,7 @@ enum CoreResourceOperation: String, CaseIterable {
     }
 
     private func selectSource(_ input: CoreResourceActionInput, workspace: CoreWorkspaceSession, resources: CoreResourceSession) throws {
-        guard let reader = workspace.resourceSourceReader else { throw CoreResourceFailure.invalidInput }
+        guard let reader = workspace.resourceSourceReader, input.target != nil || !resources.creatorIsHeld else { throw CoreResourceFailure.invalidInput }
         let url: URL
         if let path = input.fields["source"] {
             guard path.hasPrefix("/") else { throw CoreResourceFailure.invalidInput }
@@ -158,7 +205,7 @@ enum CoreResourceOperation: String, CaseIterable {
         }
         let source = CoreResourceImportSource(try reader.open(url))
         if let object = input.target {
-            guard let draft = resources.drafts[object] else { throw CoreResourceFailure.invalidInput }
+            guard let draft = resources.drafts[object], !resources.heldDrafts.contains(object) else { throw CoreResourceFailure.invalidInput }
             draft.source = source
         } else {
             resources.creator.source = source
@@ -175,8 +222,14 @@ enum CoreResourceOperation: String, CaseIterable {
             case .text(let value): input.fields[key] = value
             case .boolean(let value): guard !value else { throw ResourceValidation.unsupportedProtection }
             case .target(let word):
-                input.target = try workspace.resourceTarget(word, pending: [.resolve, .retry, .abandon].contains(operation),
-                    draft: [.source, .draftSave, .draftDiscard].contains(operation))
+                if [.recycle, .restore, .inspect].contains(operation) {
+                    let lookup = try resourceLifecycleLookup(word, library: resources.library)
+                    let item = try operation == .recycle ? resources.readTarget(lookup) : resources.readRecycled(lookup)
+                    input.lifecycleSnapshot = item; input.target = item.metadata.reference.object
+                } else {
+                    input.target = try workspace.resourceTarget(word, pending: [.resolve, .retry, .abandon].contains(operation),
+                        draft: [.source, .draftSave, .draftDiscard].contains(operation))
+                }
             default: throw CoreResourceFailure.invalidInput
             }
         }
@@ -194,6 +247,14 @@ enum CoreResourceOperation: String, CaseIterable {
         return output
     }
 
+    private func resourceLifecycleLookup(_ word: CommandWord, library: LibraryID) throws -> ResourceTargetLookup {
+        switch try CommandTargetResolver.classify(word, in: .init(library: library)) {
+        case .lookup(.name(let name)): return .name(name)
+        case .lookup(.definition(let reference)): return .reference(reference)
+        default: throw CoreResourceFailure.invalidInput
+        }
+    }
+
     override func perform(arguments: ParsedActionArguments, context: ActionContext) throws -> ActionExecutionOutput {
         guard case .command(let syntax) = try CommandParser.parse(arguments.rawInput) else { throw CoreResourceFailure.invalidInput }
         let bound = try CommandBinder.bind(syntax, registrations: CoreResourceOperation.allCases.map(\.registration))
@@ -208,7 +269,8 @@ enum CoreResourceOperation: String, CaseIterable {
 extension StandardActionCatalog {
     static func coreResourceActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
         CoreResourceOperation.allCases.filter {
-            workspace.resourceSourceReader != nil || ![.source, .importFile, .draftNew].contains($0)
+            (!$0.needsRecycling || workspace.resources?.supportsRecycling == true) &&
+                (workspace.resourceSourceReader != nil || ![.source, .importFile, .draftNew].contains($0))
         }.map { CoreResourceAction($0, workspace: workspace) }
     }
 }

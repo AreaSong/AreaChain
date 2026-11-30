@@ -6,6 +6,10 @@ import TaskStoreCoding
 
 enum ResourceStoreValidation {
     static func validateHistory(_ request: ResourceRequestRecord, in db: Database, scope: LibraryScope) throws {
+        for snapshot in [request.output] + (request.baseline.map { [$0] } ?? []) {
+            try ContentRevisionHistory.require(.resource, object: snapshot.metadata.reference.object,
+                revision: snapshot.metadata.reference.revision.rawValue.uuidString, in: db)
+        }
         let required = [request.output.content] + (request.baseline.map { [$0.content] } ?? [])
         for content in required {
             let reference = content.reference
@@ -21,11 +25,24 @@ enum ResourceStoreValidation {
         guard value.reference.object.library == scope.library, row["library"] as String == scope.library.rawValue.uuidString,
               row["object"] as String == value.reference.object.object.rawValue.uuidString,
               row["revision"] as String == value.reference.revision.rawValue.uuidString,
-              row["kind"] as String == "resource", row["created_at"] as Double == value.createdAt.value.timeIntervalSinceReferenceDate else {
+              row["recycled"] as Bool == value.isRecycled, row["kind"] as String == "resource",
+              row["created_at"] as Double == value.createdAt.value.timeIntervalSinceReferenceDate else {
             throw TaskPersistenceError.corruptRecord
         }
         guard value.protection == .ordinary else { throw ResourceValidation.unsupportedProtection }; return value
     }
+    static func currentMetadata(_ reference: ObjectRef, in db: Database, scope: LibraryScope) throws -> ResourceMetadata? {
+        try scope.validate(reference)
+        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resources WHERE library=? AND object=?",
+            arguments: [scope.library.rawValue.uuidString, reference.object.rawValue.uuidString]) else { return nil }
+        return try metadata(row, scope: scope)
+    }
+
+    static func requireActive(_ witness: ResourceLifecycleWitness, in db: Database, scope: LibraryScope) throws {
+        guard let metadata = try currentMetadata(witness.object, in: db, scope: scope), !metadata.isRecycled,
+              witness == .init(metadata) else { throw ResourceValidation.unavailableLifecycle }
+    }
+
     static func version(_ row: Row, scope: LibraryScope) throws -> ResourceContentVersion {
         let value = try ResourceSnapshotCoding.version(from: row["payload"])
         guard value.reference.object.library == scope.library, row["library"] as String == scope.library.rawValue.uuidString,

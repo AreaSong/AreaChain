@@ -93,10 +93,20 @@ enum CoreImageEditOperation: String, CaseIterable {
         do {
             if let preview = input.previewID, workspace.resourcePreview?.id != preview { throw CoreImageEditSessionFailure.invalidInput }
             if let draft = input.draftID, images.activeDraft?.id != draft { throw CoreImageEditSessionFailure.invalidInput }
+            if workspace.resourcePreview?.isReadOnly == true,
+               [.crop, .text, .arrow, .redact, .rotate, .undo, .redo, .preview, .saveCopy, .saveNewVersion, .adoptOutput].contains(operation) {
+                throw ResourceValidation.unavailableLifecycle
+            }
             switch operation {
             case .open, .origin:
                 guard let source = input.source ?? workspace.resourcePreview?.read?.content.reference else { throw CoreImageEditSessionFailure.invalidInput }
-                if operation == .open { try images.open(source, command: command) }
+                if operation == .open {
+                    if let preview = workspace.resourcePreview, preview.reference.object == source.object {
+                        guard !preview.isReadOnly else { throw ResourceValidation.unavailableLifecycle }
+                        if let metadata = preview.read?.snapshot.metadata { try workspace.resources?.requireActive(.init(metadata)) }
+                    }
+                    try images.open(source, command: command)
+                }
                 else { try images.showOrigin(source, command: command) }
             case .crop, .text, .arrow, .redact:
                 guard let edit = input.operation else { throw CoreImageEditSessionFailure.invalidInput }; try images.append(edit)

@@ -1,5 +1,6 @@
 import ApplicationCore
 import CryptoKit
+import Domain
 import Darwin
 import Foundation
 
@@ -11,8 +12,15 @@ struct CoreResourceDeliveryPayload: Sendable {
     let byteCount: Int
     let digest: String
     let mediaType: String
+    var verifyLifecycle: @Sendable () throws -> Void = {}
     func read(offset: Int, maximumByteCount: Int) throws -> Data {
-        do { return try source.read(offset: offset, maximumByteCount: maximumByteCount) }
+        do {
+            try verifyLifecycle()
+            let bytes = try source.read(offset: offset, maximumByteCount: maximumByteCount)
+            try verifyLifecycle()
+            return bytes
+        }
+        catch ResourceValidation.unavailableLifecycle { throw ResourceValidation.unavailableLifecycle }
         catch is CancellationError { throw CancellationError() }
         catch { throw CoreResourceDeliveryFailure.integrity }
     }
@@ -100,6 +108,7 @@ final class CoreResourceDeliveryFiles: @unchecked Sendable {
             guard fsync(descriptor) == 0 else { throw CoreResourceDeliveryFailure.failed }
             try Task.checkCancellation()
             try validateRoot()
+            try payload.verifyLifecycle()
             guard linkat(directory, stage, directory, name, 0) == 0 else {
                 throw errno == EEXIST ? CoreResourceDeliveryFailure.existingFile : CoreResourceDeliveryFailure.failed
             }

@@ -111,7 +111,15 @@ struct CoreResourceWorkspaceTests {
         #expect(f.resources.activeDraft?.notes == "unique edit" && f.task.session.commandDraft == edit)
         #expect(try f.resources.readTarget(.name("Saved")).metadata.notes.isEmpty)
         let ids = Set(f.workspace.registry.allActions.map(\.id.rawValue))
-        #expect(Set(CoreResourceOperation.allCases.map(\.rawValue)).isSubset(of: ids))
+        let lifecycleIDs = Set(CoreResourceOperation.allCases.filter(\.needsRecycling).map(\.rawValue))
+        let originalIDs = Set(CoreResourceOperation.allCases.filter { !$0.needsRecycling }.map(\.rawValue))
+        #expect(originalIDs.isSubset(of: ids) && lifecycleIDs.isDisjoint(with: ids))
+        let capable = CoreResourceSession(port: f.task.store, library: f.task.library, commandBuffer: .init())
+        let tasks = CoreTaskSession(port: f.task.store, library: f.task.library)
+        let sameSource = CoreWorkspaceSession(tasks: tasks, records: f.records, objects: f.task.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection()), resources: capable,
+            resourceSourceReader: f.workspace.resourceSourceReader)
+        #expect(Set(CoreResourceOperation.allCases.map(\.rawValue)).isSubset(of: Set(sameSource.registry.allActions.map(\.id.rawValue))))
         let foreign = ObjectRef(library: .fresh(), object: saved.metadata.reference.object.object)
         #expect(!f.command("/resource open id:\(foreign.library.rawValue)/\(foreign.object.rawValue)"))
     }

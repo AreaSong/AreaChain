@@ -7,11 +7,11 @@ import TaskStoreCoding
 
 /// 元数据修订避免复用旧 CAS 身份；正文修订同时冻结实际发布的内容。
 enum ContentRevisionHistory {
-    enum Kind: String { case definition, record, document }
+    enum Kind: String { case definition, record, document, resource }
 
     static let schema = """
         CREATE TABLE issued_content_revisions (
-            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('definition','record','document')),
+            library TEXT NOT NULL, object TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('definition','record','document','resource')),
             revision TEXT NOT NULL, document_payload BLOB,
             PRIMARY KEY(library,object,kind,revision),
             CHECK((kind='document' AND typeof(document_payload)='blob') OR (kind!='document' AND document_payload IS NULL)),
@@ -95,6 +95,7 @@ enum ContentRevisionHistory {
         let current = try Row.fetchCursor(db, sql: """
             SELECT library,object,revision,'definition' AS kind FROM tasks
             UNION ALL SELECT library,object,revision,'record' FROM records
+            UNION ALL SELECT library,object,revision,'resource' FROM resources
             """)
         while let row = try current.next() {
             try cancellation?.check()
