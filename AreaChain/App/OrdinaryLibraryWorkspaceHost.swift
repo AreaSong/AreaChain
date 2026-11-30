@@ -1,11 +1,25 @@
+import CoreContracts
 import LocalData
 import SwiftData
 import SwiftUI
+
+enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source, developmentSourceUnavailable }
 
 /// 既有工作台窗口和单槽会话由同一宿主持有。打开窗口只挂载内容。
 @MainActor final class OrdinaryLibraryWorkspaceHost {
     let session: OrdinaryLibraryWorkspaceSession
     let window: PanelWindowController
+
+    static func application() throws -> OrdinaryLibraryWorkspaceHost {
+        try AppStartup.requireOrdinaryApplicationSource()
+        return try assemble(slot: { try OrdinaryLocalLibrary.managedCandidate(library: .fresh()).singleSlot },
+            preferences: AppPreferences.ordinaryApplicationWindow, registry: WindowRegistry())
+    }
+
+    static func assemble(slot: () throws -> OrdinaryLocalLibrary.Slot, preferences: () throws -> AppPreferences,
+                         registry: WindowRegistry) throws -> OrdinaryLibraryWorkspaceHost {
+        try OrdinaryLibraryWorkspaceHost(slot: slot(), preferences: preferences(), registry: registry)
+    }
 
     init(
         slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
@@ -39,10 +53,34 @@ import SwiftUI
         }
     }
 
-    func show() {
-        AppWindows.revealWorkspace(opening: .init(navigation: session.navigation, dismissOverlay: {},
-            activate: AppWindows.becomeActive, show: window.show))
+    func show() { AppWindows.revealWorkspace(opening: windowOpening) }
+
+    func showSettings() { AppWindows.openSettings(opening: windowOpening) }
+
+    private var windowOpening: AppWindows.WorkspaceOpening {
+        .init(navigation: session.navigation, dismissOverlay: {}, activate: AppWindows.becomeActive, show: window.show)
     }
 
+    func reportUnavailableEntry() { session.reportUnavailableEntry() }
+
     func prepareToTerminate() -> Bool { session.prepareToTerminate() }
+}
+
+/// 确认后到 AppKit 执行退出之间，后来的输入必须获得自己的退出决策。
+@MainActor final class OrdinaryWorkspaceQuitTicket {
+    private let host: OrdinaryLibraryWorkspaceHost
+    private let session: OrdinaryLibraryWorkspaceSession
+    private let buffer: CoreCommandBuffer
+    private let input: CoreCommandSubmission
+
+    init(_ host: OrdinaryLibraryWorkspaceHost) {
+        self.host = host
+        session = host.session
+        buffer = host.session.commandBuffer
+        input = buffer.capture(buffer.text)
+    }
+
+    func matches(_ current: OrdinaryLibraryWorkspaceHost) -> Bool {
+        current === host && current.session === session && current.session.commandBuffer === buffer && buffer.matches(input)
+    }
 }

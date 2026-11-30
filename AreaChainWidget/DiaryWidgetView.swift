@@ -5,24 +5,8 @@ import WidgetKit
 // MARK: - Root View
 
 struct DiaryWidgetView: View {
-    @Environment(\.widgetFamily) var family
-    var entry: DiaryTimelineEntry
-
     var body: some View {
-        Group {
-            switch family {
-            case .systemSmall:
-                SmallDiaryView(entry: entry)
-            case .systemLarge:
-                LargeDiaryView(entry: entry)
-            default:
-                MediumDiaryView(entry: entry)
-            }
-        }
-        .containerBackground(for: .widget) {
-            WidgetDaybookTheme.paperBackground
-        }
-        .widgetURL(URL(string: entry.isDebug ? "areachain://diary?debug=1" : "areachain://diary"))
+        WidgetWorkspaceUnavailableView()
     }
 }
 

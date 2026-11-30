@@ -1,7 +1,5 @@
 import AppIntents
 import Foundation
-import SwiftData
-import WidgetKit
 
 /// 小组件中点击切换待办完成状态的交互 Intent
 struct ToggleTaskIntent: AppIntent {
@@ -24,25 +22,8 @@ struct ToggleTaskIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        guard let uuid = UUID(uuidString: taskId),
-              let container = WidgetPersistence.makeContainer(isDebug: isDebug) else {
-            return .result()
-        }
-
-        let context = ModelContext(container)
-        var descriptor = FetchDescriptor<TodoItem>(
-            predicate: #Predicate<TodoItem> { $0.id == uuid }
-        )
-        descriptor.fetchLimit = 1
-
-        if let todo = try? context.fetch(descriptor).first {
-            todo.isDone.toggle()
-            try? context.save()
-            WidgetCenter.shared.reloadAllTimelines()
-        }
-
-        return .result()
+    func perform() async throws -> WidgetUnavailableIntentResult {
+        throw WidgetWorkspaceEntryFailure.unavailable
     }
 }
 
@@ -72,39 +53,8 @@ struct ToggleRoutineIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        guard let uuid = UUID(uuidString: routineId),
-              let container = WidgetPersistence.makeContainer(isDebug: isDebug) else {
-            return .result()
-        }
-
-        let context = ModelContext(container)
-        var routineDescriptor = FetchDescriptor<DailyRoutine>(
-            predicate: #Predicate<DailyRoutine> { $0.id == uuid }
-        )
-        routineDescriptor.fetchLimit = 1
-
-        guard let routine = try? context.fetch(routineDescriptor).first else {
-            return .result()
-        }
-
-        let targetDayKey = dayKey.isEmpty ? WidgetDateHelper.todayDayKey() : dayKey
-
-        // 查找或新建今日 RoutineCheck
-        let checkDescriptor = FetchDescriptor<RoutineCheck>(
-            predicate: #Predicate<RoutineCheck> { $0.dayKey == targetDayKey }
-        )
-        let checks = (try? context.fetch(checkDescriptor)) ?? []
-        if let existing = checks.first(where: { $0.routine?.id == routine.id }) {
-            existing.isDone.toggle()
-        } else {
-            let newCheck = RoutineCheck(dayKey: targetDayKey, isDone: true, routine: routine)
-            context.insert(newCheck)
-        }
-
-        try? context.save()
-        WidgetCenter.shared.reloadAllTimelines()
-        return .result()
+    func perform() async throws -> WidgetUnavailableIntentResult {
+        throw WidgetWorkspaceEntryFailure.unavailable
     }
 }
 

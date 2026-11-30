@@ -11,7 +11,7 @@ struct AppTerminationTests {
         delegate.terminationLocale = { Locale(identifier: "en") }
         var events: [String] = []
         delegate.presentQuitConfirmation = { _ in events.append("quit"); return response }
-        delegate.confirmDiaryTermination = { events.append("diary"); return true }
+        delegate.prepareWorkspaceTermination = { events.append("diary"); return true }
 
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
         #expect(events == ["quit"])
@@ -24,7 +24,7 @@ struct AppTerminationTests {
         delegate.terminationLocale = { Locale(identifier: "en") }
         var events: [String] = []
         delegate.presentQuitConfirmation = { _ in events.append("quit"); return .alertFirstButtonReturn }
-        delegate.confirmDiaryTermination = { events.append("diary"); return diaryAllowsTermination }
+        delegate.prepareWorkspaceTermination = { events.append("diary"); return diaryAllowsTermination }
 
         let expected: NSApplication.TerminateReply = diaryAllowsTermination ? .terminateNow : .terminateCancel
         #expect(delegate.applicationShouldTerminate(NSApp) == expected)
@@ -40,7 +40,7 @@ struct AppTerminationTests {
             prompts += 1
             return prompts == 1 ? .alertSecondButtonReturn : .alertFirstButtonReturn
         }
-        delegate.confirmDiaryTermination = { true }
+        delegate.prepareWorkspaceTermination = { true }
 
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow)
@@ -53,10 +53,10 @@ struct AppTerminationTests {
         delegate.terminationLocale = { Locale(identifier: "en") }
         var prompts = 0
         delegate.presentQuitConfirmation = { _ in prompts += 1; return .alertFirstButtonReturn }
-        delegate.confirmDiaryTermination = { false }
+        delegate.prepareWorkspaceTermination = { false }
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
 
-        delegate.confirmDiaryTermination = { true }
+        delegate.prepareWorkspaceTermination = { true }
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow)
         #expect(prompts == 2)
     }
@@ -75,7 +75,7 @@ struct AppTerminationTests {
             }
             return .alertFirstButtonReturn
         }
-        delegate.confirmDiaryTermination = { [unowned delegate] in
+        delegate.prepareWorkspaceTermination = { [unowned delegate] in
             diaryChecks += 1
             if !repeatDuringQuit {
                 #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
@@ -117,7 +117,7 @@ struct AppTerminationTests {
             presentedAlert = alert
             return interactWithModal(alert, interaction: interaction, present: present)
         }
-        delegate.confirmDiaryTermination = { diaryChecks += 1; return true }
+        delegate.prepareWorkspaceTermination = { diaryChecks += 1; return true }
 
         let expected: NSApplication.TerminateReply = interaction.confirmsQuit ? .terminateNow : .terminateCancel
         #expect(delegate.applicationShouldTerminate(NSApp) == expected)

@@ -1,6 +1,5 @@
 import AppKit
 import LocalData
-import SwiftData
 import SwiftUI
 
 @main
@@ -16,34 +15,25 @@ enum AreaChainEntry {
     }
 }
 
-extension FirstLaunchSeeder {
-    @MainActor
-    static func seedIfNeeded(container: ModelContainer, defaults: UserDefaults = .standard) {
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<DailyRoutine>()
-        let count = (try? context.fetchCount(descriptor)) ?? 0
-        seedIfNeeded(context: context, existingCount: count, defaults: defaults)
-        try? context.save()
-    }
-}
-
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var terminationPolicy = AppStartup.requireAllowed()
-    /// 统一搜索 app.quit 经 confirmTerminationForCommand 走原确认；只在 application 分支设置。
-    static weak var current: AppDelegate?
-    private var terminationConfirmed = false
     private var interactiveQA: InteractiveQAWorkspace?
     private var ordinaryWorkspace: OrdinaryLibraryWorkspaceHost?
-    var terminationLocale: () -> Locale = { AppPreferences.shared.resolvedLocale }
+    var terminationLocale: () -> Locale = { AppLanguage.system.resolvedLocale }
+    private var startupFailure: OrdinaryWorkspaceLaunchFailure?
+    private var hasPendingUnsupportedEntry = false
     private var isConfirmingTermination = false
+    private var confirmedQuit: OrdinaryWorkspaceQuitTicket?
+    var scheduleTermination: (@escaping @MainActor @Sendable () -> Void) -> Void = { work in
+        DispatchQueue.main.async(execute: work)
+    }
+    var invokeTermination: () -> Void = { NSApp.terminate(nil) }
     var presentQuitConfirmation: (NSAlert) -> NSApplication.ModalResponse = { alert in
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal()
     }
-    var confirmDiaryTermination: () -> Bool = {
-        DiaryWindows.shared.confirmTermination(composer: .shared, context: Persistence.session.container.mainContext)
-    }
+    var prepareWorkspaceTermination: () -> Bool = { true }
 
     func installOrdinaryWorkspaceCandidate(
         slot: OrdinaryLocalLibrary.Slot, preferences: AppPreferences, registry: WindowRegistry,
@@ -56,8 +46,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let candidate = try OrdinaryLibraryWorkspaceHost(slot: slot, preferences: preferences, registry: registry,
             clipboardSource: clipboardSource, clipboardFilesSource: clipboardFilesSource, ocrOutput: ocrOutput,
             deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource, captureSource: captureSource)
-        ordinaryWorkspace = candidate
+        try installOrdinaryWorkspaceFixture(candidate)
         return candidate
+    }
+
+    func installOrdinaryWorkspaceFixture(_ candidate: OrdinaryLibraryWorkspaceHost) throws {
+        guard AppStartup.requireAllowed() == .testing, ordinaryWorkspace == nil else { throw AppLaunchPolicy.Rejection.testRuntime }
+        ordinaryWorkspace = candidate
+        if hasPendingUnsupportedEntry { candidate.reportUnavailableEntry(); hasPendingUnsupportedEntry = false }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -76,82 +72,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startApplicationServices() {
-        AppPreferences.shared.applyAppAppearance()
-        PrivacyVault.shared.startLifecycle()
-        NSApp.setActivationPolicy(.accessory)
-        Self.current = self
-
-        AppWindows.workspaceViewProvider = {
-            AnyView(
-                // 开关开时取唯一装配点的工作台控制器，关时与原入口相同。
-                UnifiedSearchWorkspaceRoot()
-                    .appChrome()
-                    .modelContainer(Persistence.session.container)
-            )
-        }
-        AppWindows.diaryWindowsProvider = { DiaryWindows.shared.hostedWindows }
-        AppWindows.clipboardWindowProvider = { ClipboardHistoryPanel.shared.hostedWindow.map { [$0] } ?? [] }
-
-        StatusItemController.shared.popoverViewProvider = {
-            AnyView(
-                MenuBarPopoverView()
-                    .appChrome()
-                    .modelContainer(Persistence.session.container)
-            )
-        }
-
-        FirstLaunchSeeder.seedIfNeeded(container: Persistence.session.container)
-        StatusItemController.shared.attach(container: Persistence.session.container)
-        ShortcutStore.shared.start()
-        ClipboardHistorySession.shared.start()
-        ClipboardHistoryPanel.shared.install()
-        AppWindows.quickEntryWindowProvider = {
-            [QuickEntryPanelController.shared.hostedWindow].compactMap { $0 }
-        }
-        NotificationScheduler.shared.start()
-        CompletionUndo.shared.install()
-        CalendarSync.start()
-        StandardActionCatalog.bootstrapIfNeeded()
-        // 只装配、不读库、不申请权限；装配失败时搜索框显示说明，其余功能照常。
-        UnifiedSearchProduction.shared.start(makeServices: UnifiedSearchLiveServices.make)
-        AppWindows.hideStrayWindows()
-        if Persistence.session.isFallback {
-            MutationFeedback.shared.reportMemoryFallback()
-        }
-        if CommandLine.arguments.contains("--open-workspace-shell-preview") {
-            DispatchQueue.main.async {
-                WorkspaceShellPreviewSettings.shared.isEnabled = true
-                AppWindows.revealWorkspace()
-                WorkspaceNavigation.shared.revealShellPreview()
+        guard ordinaryWorkspace == nil, startupFailure == nil else { return }
+        do {
+            let host = try OrdinaryLibraryWorkspaceHost.application()
+            ordinaryWorkspace = host
+            installOrdinaryApplicationQuit()
+            if hasPendingUnsupportedEntry || CommandLine.arguments.contains("--open-workspace-shell-preview") {
+                host.reportUnavailableEntry()
             }
+            hasPendingUnsupportedEntry = false
+            terminationLocale = { [weak host] in host?.session.preferences?.resolvedLocale ?? AppLanguage.system.resolvedLocale }
+            host.show()
+        } catch {
+            startupFailure = (error as? OrdinaryWorkspaceLaunchFailure) ?? .source
+            showOrdinaryWorkspace()
+        }
+    }
+
+    func showOrdinaryWorkspace(settings: Bool = false) {
+        if let ordinaryWorkspace {
+            if settings { ordinaryWorkspace.showSettings() } else { ordinaryWorkspace.show() }
+        } else if let startupFailure {
+            let locale = terminationLocale()
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.string("workspace.start.unavailable", locale: locale)
+            let explanation: String.LocalizationValue = switch startupFailure {
+            case .preferences: "workspace.start.preferencesUnavailable"
+            case .source: "workspace.start.sourceUnavailable"
+            case .developmentSourceUnavailable: "workspace.start.developmentSourceUnavailable"
+            }
+            alert.informativeText = L10n.string(explanation, locale: locale)
+            AppWindows.becomeActive()
+            _ = alert.runModal()
         }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        // QA 包同样注册 areachain scheme；测试分支收到 URL 时不能触发浮窗、工作台或共享导航。
         guard AppStartup.requireAllowed() == .application else { return }
-        for url in urls {
-            if url.scheme == "areachain" {
-                let target = url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                if target == "action" || target == "cli" {
-                    StandardActionCatalog.bootstrapIfNeeded()
-                    _ = ExternalActionGateway.shared.execute(url: url)
-                } else if target == "quick-task" {
-                    QuickEntryPanelController.shared.show(mode: .task)
-                } else if target == "quick-diary" {
-                    QuickEntryPanelController.shared.show(mode: .diary)
-                } else {
-                    AppWindows.revealWorkspace()
-                    if target == "quadrant" {
-                        WorkspaceNavigation.shared.revealTab(.quadrant)
-                    } else if target == "today" {
-                        WorkspaceNavigation.shared.revealTab(.today)
-                    } else if target == "diary" {
-                        WorkspaceNavigation.shared.revealTab(.diary)
-                    }
-                }
-            }
+        receiveOrdinaryWorkspaceURLs(urls)
+    }
+
+    func receiveOrdinaryWorkspaceURLs(_ urls: [URL]) {
+        let local = urls.filter { $0.scheme == "areachain" }
+        guard !local.isEmpty else { return }
+        let unsupported = local.contains { !Self.isWorkbenchURL($0) }
+        if let ordinaryWorkspace {
+            if unsupported { ordinaryWorkspace.reportUnavailableEntry() }
+            ordinaryWorkspace.show()
+        } else if startupFailure != nil {
+            showOrdinaryWorkspace()
+        } else {
+            hasPendingUnsupportedEntry = hasPendingUnsupportedEntry || unsupported
         }
+    }
+
+    static func isWorkbenchURL(_ url: URL) -> Bool {
+        guard url.scheme == "areachain", url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil else { return false }
+        return url.host == "workspace" && ["", "/"].contains(url.path)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -161,40 +140,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let ordinaryWorkspace { ordinaryWorkspace.show(); return false }
         if terminationPolicy == .interactiveQA { interactiveQA?.show(); return false }
+        if startupFailure != nil { showOrdinaryWorkspace(); return false }
         return true
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if let ordinaryWorkspace { return ordinaryWorkspace.prepareToTerminate() ? .terminateNow : .terminateCancel }
+        if let ordinaryWorkspace, terminationPolicy != .application {
+            return ordinaryWorkspace.prepareToTerminate() ? .terminateNow : .terminateCancel
+        }
         if terminationPolicy == .interactiveQA {
             do { try interactiveQA?.close(); return .terminateNow }
             catch { interactiveQA?.show(); return .terminateCancel }
         }
         guard terminationPolicy == .application else { return .terminateNow }
-        // 指令已经走过下面同一套确认并得到同意；紧随其后的 terminate 不再重复弹窗。
-        if terminationConfirmed { terminationConfirmed = false; return .terminateNow }
+        if let confirmedQuit {
+            self.confirmedQuit = nil
+            guard let ordinaryWorkspace, confirmedQuit.matches(ordinaryWorkspace) else { return .terminateCancel }
+            return ordinaryWorkspace.prepareToTerminate() ? .terminateNow : .terminateCancel
+        }
+        return confirmOrdinaryQuit(command: nil) ? .terminateNow : .terminateCancel
+    }
+
+    func installOrdinaryApplicationQuit() {
+        ordinaryWorkspace?.session.installApplicationQuit { [weak self] in self?.confirmCommandQuit($0) ?? false }
+    }
+
+    private func confirmCommandQuit(_ command: CoreCommandSubmission) -> Bool {
+        guard confirmedQuit == nil, let ordinaryWorkspace, confirmOrdinaryQuit(command: command) else { return false }
+        let ticket = OrdinaryWorkspaceQuitTicket(ordinaryWorkspace)
+        confirmedQuit = ticket
+        scheduleTermination { [weak self] in
+            guard let self, self.confirmedQuit === ticket else { return }
+            guard let current = self.ordinaryWorkspace, ticket.matches(current) else {
+                self.confirmedQuit = nil
+                return
+            }
+            self.invokeTermination()
+        }
+        return true
+    }
+
+    private func confirmOrdinaryQuit(command: CoreCommandSubmission?) -> Bool {
         // 模态框会运行嵌套事件循环，重复退出请求不能绕过确认或叠出新弹窗。
-        guard !isConfirmingTermination else { return .terminateCancel }
+        guard !isConfirmingTermination else { return false }
         isConfirmingTermination = true
         defer { isConfirmingTermination = false }
-
-        let alert = Self.quitAlert(locale: terminationLocale())
-        guard presentQuitConfirmation(alert) == .alertFirstButtonReturn else { return .terminateCancel }
-        return confirmDiaryTermination() ? .terminateNow : .terminateCancel
+        let alert = Self.quitAlert(locale: terminationLocale(), ordinary: ordinaryWorkspace != nil)
+        guard presentQuitConfirmation(alert) == .alertFirstButtonReturn else { return false }
+        if let ordinaryWorkspace { return ordinaryWorkspace.session.prepareToTerminate(command: command) }
+        return prepareWorkspaceTermination()
     }
 
-    /// 统一搜索 app.quit：沿原退出确认（含未保存手记）；同意后记一次，供随后的 NSApp.terminate 直接放行。
-    func confirmTerminationForCommand() -> NSApplication.TerminateReply {
-        let reply = applicationShouldTerminate(NSApp)
-        terminationConfirmed = reply == .terminateNow
-        return reply
-    }
-
-    static func quitAlert(locale: Locale) -> NSAlert {
+    static func quitAlert(locale: Locale, ordinary: Bool = false) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L10n.string("alert.quit.title", locale: locale)
-        alert.informativeText = L10n.string("alert.quit.message", locale: locale)
+        alert.informativeText = L10n.string(ordinary ? "workspace.quit.message" : "alert.quit.message", locale: locale)
         alert.addButton(withTitle: L10n.string("footer.quit", locale: locale))
         alert.addButton(withTitle: L10n.string("alert.cancel", locale: locale))
         alert.buttons[0].keyEquivalent = "\r"
@@ -205,19 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct AreaChainApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    private let container: ModelContainer
-
-    init() {
-        do {
-            container = try AppStartup.requireAllowed().construct(application: {
-                let session = Persistence.session
-                StoreHealth.shared.apply(session)
-                return session.container
-            }, testing: AppStartup.memoryContainer, interactiveQA: AppStartup.memoryContainer)
-        } catch {
-            fatalError("无法打开启动容器")
-        }
-    }
+    init() { AppStartup.requireAllowed() }
 
     var body: some Scene {
         // SwiftUI App 必须有 Scene。Settings 场景会单独开窗并接走 ⌘,；
@@ -225,36 +214,24 @@ struct AreaChainApp: App {
         MenuBarExtra("AreaChain", isInserted: .constant(false)) {
             Color.clear
         }
-        .modelContainer(container)
         .commands {
             if AppStartup.requireAllowed() == .application {
-                AreaChainCommands()
+                AreaChainCommands(delegate: appDelegate)
             }
         }
     }
 }
 
 private struct AreaChainCommands: Commands {
-    @Bindable private var shortcuts = ShortcutStore.shared
-    @Bindable private var historyStore = ActionHistoryStore.shared
+    let delegate: AppDelegate
 
     var body: some Commands {
-        CommandGroup(replacing: .appSettings) {
-            Button("window.settings") {
-                AppWindows.openSettings()
-            }
-            .keyboardShortcut(shortcuts.keyboardShortcut(for: .openSettings))
+        CommandGroup(after: .newItem) {
+            Button("window.workspace") { delegate.showOrdinaryWorkspace() }
         }
-        CommandGroup(after: .undoRedo) {
-            Divider()
-            Button("action.undo.menu") {
-                _ = try? historyStore.undo(isVaultUnlocked: PrivacyVault.shared.isUnlocked)
-            }
-            .disabled(!historyStore.canUndo)
-            Button("action.redo.menu") {
-                _ = try? historyStore.redo(isVaultUnlocked: PrivacyVault.shared.isUnlocked)
-            }
-            .disabled(!historyStore.canRedo)
+        CommandGroup(replacing: .appSettings) {
+            Button("window.settings") { delegate.showOrdinaryWorkspace(settings: true) }
+                .keyboardShortcut(",", modifiers: .command)
         }
     }
 }

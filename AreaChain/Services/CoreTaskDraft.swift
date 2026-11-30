@@ -236,7 +236,10 @@ extension CoreTaskSession {
                         durablePipelineCommand: CoreCommandSubmission? = nil) -> Bool {
         guard !hasPendingWrite else { reportFeedback("core.tasks.uncertain"); return false }
         let command = commandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let submittingClose = libraryCloseCommand.map { commandBuffer.matches($0) && OrdinaryLibraryOperation.isCloseCommand($0.source) } == true
+        let submittingClose = libraryCloseCommand.map {
+            commandBuffer.matches($0) && (OrdinaryLibraryOperation.isCloseCommand($0.source) ||
+                OrdinaryApplicationQuitAction.isRegisteredCommand($0.source, in: registry))
+        } == true
         guard !hasUnsubmittedDraft,
               !command.hasPrefix("/") || command == "/" || submittingClose || durablePipelineCommand.map(commandBuffer.matches) == true ||
                 durableImageCommand?.matches(commandBuffer, library: library) == true else {

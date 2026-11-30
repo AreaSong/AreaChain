@@ -4,7 +4,6 @@ import SwiftUI
 /// 现代工作台侧边导航栏组件
 struct WorkspaceSidebarView: View {
     @Bindable var navigation: WorkspaceNavigation
-    @Bindable private var shellPreviewSettings = WorkspaceShellPreviewSettings.shared
 
     var tags: [TagItem]
     var todos: [TodoItem]
@@ -14,12 +13,6 @@ struct WorkspaceSidebarView: View {
     @Query private var checks: [RoutineCheck]
 
     var body: some View {
-        let badges = WorkspaceSidebarBadges.make(
-            routines: routines,
-            checks: checks,
-            todos: todos,
-            todayKey: DayClock.shared.todayKey
-        )
         ZStack {
             // 第一层：最外层窗口底板（与右侧主画布共用同一原生灰底，消除分栏边界接缝）
             Color(nsColor: .windowBackgroundColor) // token-exempt: 侧栏外框与右侧主画布共用系统灰底以消除分界
@@ -42,12 +35,7 @@ struct WorkspaceSidebarView: View {
                             }
                         }
                     } else {
-                        overviewSection
-                        itemsSection(todayUnfinished: badges.todayUnfinished, pending: badges.pending)
-                        planningSection
-                        contentSection
-                        organizeSection
-                        systemSection
+                        legacySections
                     }
                 }
                 .listStyle(.sidebar)
@@ -68,6 +56,21 @@ struct WorkspaceSidebarView: View {
             .padding(.trailing, 8)
         }
         .background(SyntaxViewAnchor("syntax.workspace.sidebar.bounds"))
+    }
+
+    @ViewBuilder private var legacySections: some View {
+        let badges = WorkspaceSidebarBadges.make(
+            routines: routines,
+            checks: checks,
+            todos: todos,
+            todayKey: DayClock.shared.todayKey
+        )
+        overviewSection
+        itemsSection(todayUnfinished: badges.todayUnfinished, pending: badges.pending)
+        planningSection
+        contentSection
+        organizeSection
+        systemSection
     }
 
     /// 顶部红绿灯避让区：确保未滚动时首项自然呈现在红绿灯下方，向上滚动时平滑穿透滑入毛玻璃层
@@ -91,7 +94,7 @@ struct WorkspaceSidebarView: View {
     private func itemsSection(todayUnfinished: Int?, pending: Int?) -> some View {
         Section("sidebar.items") {
             tabRow(.today, badgeCount: todayUnfinished)
-            if navigation === WorkspaceNavigation.shared && AppStartup.policy == .application && shellPreviewSettings.isEnabled {
+            if navigation === WorkspaceNavigation.shared && AppStartup.policy == .application && WorkspaceShellPreviewSettings.shared.isEnabled {
                 WorkspaceSidebarRow(
                     titleKey: "重构预览（今日）",
                     systemImage: "swatchpalette",

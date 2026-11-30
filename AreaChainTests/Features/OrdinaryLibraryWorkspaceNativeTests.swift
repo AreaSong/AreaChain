@@ -7,6 +7,54 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct OrdinaryLibraryWorkspaceNativeTests {
+    @Test(arguments: ["en", "zh-Hans"])
+    func applicationAssemblyReusesOneWindowAndOnlyExplicitCommandsCreateOrOpenTheLibrary(language: String) async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let prefs = try AppPreferences.ordinaryWindow()
+        prefs.language = language == "en" ? .english : .chinese
+        let homeBefore = try FileManager.default.contentsOfDirectory(atPath: fixture.libraryRoot.path)
+        let oldActivation = NSApp.activationPolicy()
+        let host = try OrdinaryLibraryWorkspaceHost.assemble(slot: { fixture.slot }, preferences: { prefs }, registry: registry)
+        try delegate.installOrdinaryWorkspaceFixture(host)
+        defer {
+            if let window = host.window.hostedWindow { SystemPageHost.release(window) }
+            registry.reset()
+            if let suite = prefs.ordinaryWindowSuite { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+            NSApp.setActivationPolicy(oldActivation)
+        }
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        let window = try #require(host.window.hostedWindow)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        #expect(host.session.workspace == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.libraryRoot.path) == homeBefore)
+        delegate.showOrdinaryWorkspace(settings: true)
+        #expect(host.session.navigation.selectedTab == .settings && host.window.hostedWindow === window)
+        delegate.receiveOrdinaryWorkspaceURLs(try ["areachain://cli?command=delete", "areachain://quick-diary"].map { url in
+            try #require(URL(string: url))
+        })
+        #expect(host.session.messageKey == "workspace.entry.unavailable")
+        #expect(host.session.workspace == nil && host.window.hostedWindow === window)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.libraryRoot.path) == homeBefore)
+        #expect(!delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true))
+        #expect(host.window.hostedWindow === window)
+        let open = language == "en" ? "/library open" : "/资料库 打开"
+        let create = language == "en" ? "/library create" : "/资料库 创建"
+        _ = OrdinaryLibraryWorkspaceFixture.submit(open, in: host.session)
+        await host.session.work?.value
+        #expect(host.session.workspace == nil && host.session.messageKey == "library.missing")
+        _ = OrdinaryLibraryWorkspaceFixture.submit(create, in: host.session)
+        await host.session.work?.value
+        let library = try #require(host.session.workspace?.library)
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host.session))
+        _ = OrdinaryLibraryWorkspaceFixture.submit(open, in: host.session)
+        await host.session.work?.value
+        #expect(host.session.workspace?.library == library && host.window.hostedWindow === window)
+        #expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow)
+        #expect(host.session.workspace == nil)
+    }
+
     @Test(.tags(.backgroundWindow)) func chineseDarkMinimumWorkspaceShowsLocalControlsAndSharedPages() async throws {
         let f = try OrdinaryLibraryWorkspaceFixture(), session = f.makeSession()
         let prefs = AppPreferences(defaults: try #require(UserDefaults(suiteName: "AreaChain.OrdinaryWorkspace." + UUID().uuidString)))

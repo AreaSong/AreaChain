@@ -1,9 +1,9 @@
 import AppIntents
 import Foundation
-import SwiftData
-import WidgetKit
 
-/// 主应用端注册的切换待办完成状态 AppIntent，使 macOS 系统能正确派发小组件点击事件并即时更新主应用内存与 UI
+typealias OrdinaryWorkspaceIntentResult = IntentResultContainer<Never, Never, Never, Never>
+
+/// 系统仍可能向主应用投递安装前保留的小组件操作。保留意图身份，明确返回不可用。
 struct ToggleTaskIntent: AppIntent {
     static var title: LocalizedStringResource = "切换待办完成状态"
     static var description = IntentDescription("在小组件中直接标记待办事项为完成或未完成")
@@ -24,26 +24,8 @@ struct ToggleTaskIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        guard let uuid = UUID(uuidString: taskId) else {
-            return .result()
-        }
-
-        await MainActor.run {
-            let context = Persistence.session.container.mainContext
-            var descriptor = FetchDescriptor<TodoItem>(
-                predicate: #Predicate<TodoItem> { $0.id == uuid }
-            )
-            descriptor.fetchLimit = 1
-
-            if let todo = try? context.fetch(descriptor).first {
-                _ = ModelChanges.perform(in: context) {
-                    todo.isDone.toggle()
-                }
-            }
-        }
-
-        return .result()
+    func perform() async throws -> OrdinaryWorkspaceIntentResult {
+        throw OrdinaryWorkspaceEntryFailure.unavailable
     }
 }
 
@@ -73,39 +55,8 @@ struct ToggleRoutineIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        guard let uuid = UUID(uuidString: routineId) else {
-            return .result()
-        }
-
-        let targetDayKey = dayKey.isEmpty ? DayKey.today() : dayKey
-
-        await MainActor.run {
-            let context = Persistence.session.container.mainContext
-            var routineDescriptor = FetchDescriptor<DailyRoutine>(
-                predicate: #Predicate<DailyRoutine> { $0.id == uuid }
-            )
-            routineDescriptor.fetchLimit = 1
-
-            guard let routine = try? context.fetch(routineDescriptor).first else {
-                return
-            }
-
-            let checkDescriptor = FetchDescriptor<RoutineCheck>(
-                predicate: #Predicate<RoutineCheck> { $0.dayKey == targetDayKey }
-            )
-            let checks = (try? context.fetch(checkDescriptor)) ?? []
-            _ = ModelChanges.perform(in: context) {
-                if let existing = checks.first(where: { $0.routine?.id == routine.id }) {
-                    existing.isDone.toggle()
-                } else {
-                    let newCheck = RoutineCheck(dayKey: targetDayKey, isDone: true, routine: routine)
-                    context.insert(newCheck)
-                }
-            }
-        }
-
-        return .result()
+    func perform() async throws -> OrdinaryWorkspaceIntentResult {
+        throw OrdinaryWorkspaceEntryFailure.unavailable
     }
 }
 
@@ -130,32 +81,8 @@ struct DiaryPageIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        let defaults = UserDefaults(suiteName: "group.com.areachain.app")
-        let pageKey = isDebug ? "widget_diary_page_index_debug" : "widget_diary_page_index"
-        let currentIndex = defaults?.integer(forKey: pageKey) ?? 0
-
-        let fetchedCount = await MainActor.run { () -> Int in
-            let context = Persistence.session.container.mainContext
-            let todayKey = DayKey.today()
-            let descriptor = FetchDescriptor<DiaryEntry>(
-                predicate: #Predicate<DiaryEntry> { $0.deletedAt == nil && $0.dayKey == todayKey }
-            )
-            return (try? context.fetch(descriptor).count) ?? 1
-        }
-        let totalCount = max(1, fetchedCount)
-
-        let newIndex: Int
-        if direction == "next" {
-            newIndex = (currentIndex + 1) % totalCount
-        } else {
-            newIndex = (currentIndex - 1 + totalCount) % totalCount
-        }
-
-        defaults?.set(newIndex, forKey: pageKey)
-        let kind = isDebug ? "AreaChainDebugDiaryWidget" : "AreaChainDiaryWidget"
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
-        return .result()
+    func perform() async throws -> OrdinaryWorkspaceIntentResult {
+        throw OrdinaryWorkspaceEntryFailure.unavailable
     }
 }
 
@@ -180,29 +107,8 @@ struct DiaryQuickMoodIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        await MainActor.run {
-            let context = Persistence.session.container.mainContext
-            let todayKey = DayKey.today()
-            let formatter = DateFormatter()
-            formatter.dateFormat = "HH:mm"
-            let timeStr = formatter.string(from: Date())
-
-            _ = ModelChanges.perform(in: context) {
-                let entry = DiaryEntry(
-                    text: "\(timeStr) \(moodText)",
-                    dayKey: todayKey,
-                    createdAt: Date()
-                )
-                context.insert(entry)
-            }
-        }
-
-        let defaults = UserDefaults(suiteName: "group.com.areachain.app")
-        let pageKey = isDebug ? "widget_diary_page_index_debug" : "widget_diary_page_index"
-        defaults?.set(0, forKey: pageKey)
-        WidgetCenter.shared.reloadAllTimelines()
-        return .result()
+    func perform() async throws -> OrdinaryWorkspaceIntentResult {
+        throw OrdinaryWorkspaceEntryFailure.unavailable
     }
 }
 
@@ -227,12 +133,13 @@ struct TasksTabIntent: AppIntent {
         self.isDebug = isDebug
     }
 
-    func perform() async throws -> some IntentResult {
-        let defaults = UserDefaults(suiteName: "group.com.areachain.app")
-        let tabKey = isDebug ? "widget_tasks_active_tab_debug" : "widget_tasks_active_tab"
-        defaults?.set(tab, forKey: tabKey)
-        let kind = isDebug ? "AreaChainDebugTodayWidget" : "AreaChainTodayWidget"
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
-        return .result()
+    func perform() async throws -> OrdinaryWorkspaceIntentResult {
+        throw OrdinaryWorkspaceEntryFailure.unavailable
     }
+}
+
+enum OrdinaryWorkspaceEntryFailure: LocalizedError, Equatable {
+    case unavailable
+
+    var errorDescription: String? { L10n.string("workspace.entry.unavailable", locale: AppLanguage.system.resolvedLocale) }
 }

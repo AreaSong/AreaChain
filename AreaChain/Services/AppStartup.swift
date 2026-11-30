@@ -67,6 +67,20 @@ enum AppStartup {
         return try InteractiveQASessionDescriptor.request(in: ProcessInfo.processInfo.arguments, identifier: identifier)
     }
 
+    static func requireOrdinaryApplicationSource() throws {
+        #if DEBUG
+        let developmentBuild = true
+        #else
+        let developmentBuild = false
+        #endif
+        try validateOrdinaryApplicationSource(requireAllowed(), developmentBuild: developmentBuild)
+    }
+
+    static func validateOrdinaryApplicationSource(_ policy: AppLaunchPolicy, developmentBuild: Bool) throws {
+        guard policy == .application else { throw AppLaunchPolicy.Rejection.testRuntime }
+        guard !developmentBuild else { throw OrdinaryWorkspaceLaunchFailure.developmentSourceUnavailable }
+    }
+
     @MainActor static func memoryContainer() throws -> ModelContainer {
         let container = try ModelContainer(for: Schema(AreaChainSchema.models),
             configurations: ModelConfiguration(isStoredInMemoryOnly: true))

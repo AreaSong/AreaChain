@@ -55,7 +55,7 @@ struct OrdinaryLibraryStartupTests {
         let host = try candidate(f, delegate: delegate)
         var legacyCalls = 0
         delegate.presentQuitConfirmation = { _ in legacyCalls += 1; return .alertFirstButtonReturn }
-        delegate.confirmDiaryTermination = { legacyCalls += 1; return true }
+        delegate.prepareWorkspaceTermination = { legacyCalls += 1; return true }
         let session = host.session
         #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: session))
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
@@ -86,6 +86,101 @@ struct OrdinaryLibraryStartupTests {
         #expect(session.workspace == nil && legacyCalls == 0)
         let reopened = try f.slot.openExisting()
         try reopened.store.close()
+    }
+
+    @Test func applicationAssemblyDoesNotOpenOrCreateTheLibraryAndFailsBeforeMountingEitherDependency() throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture()
+        let registry = WindowRegistry(activationPolicyHandler: { _ in })
+        let before = try FileManager.default.contentsOfDirectory(atPath: fixture.libraryRoot.path)
+        var calls: [String] = []
+        #expect(throws: OrdinaryWorkspaceLaunchFailure.source) {
+            try OrdinaryLibraryWorkspaceHost.assemble(slot: {
+                calls.append("slot"); throw OrdinaryWorkspaceLaunchFailure.source
+            }, preferences: { calls.append("preferences"); return try AppPreferences.ordinaryWindow() }, registry: registry)
+        }
+        #expect(calls == ["slot"])
+        #expect(throws: OrdinaryWorkspaceLaunchFailure.preferences) {
+            try OrdinaryLibraryWorkspaceHost.assemble(slot: {
+                calls.append("slot"); return fixture.slot
+            }, preferences: { calls.append("preferences"); throw OrdinaryWorkspaceLaunchFailure.preferences }, registry: registry)
+        }
+        #expect(calls == ["slot", "slot", "preferences"])
+        #expect(registry.windows.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.libraryRoot.path) == before)
+    }
+
+    @Test func applicationQuitCommandUsesTheSameSessionAndPreservesUnsavedEdits() async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let host = try candidate(fixture, delegate: delegate)
+        let session = host.session
+        var confirmations = 0
+        session.installApplicationQuit { [weak session] command in
+            confirmations += 1
+            return session?.prepareToTerminate(command: command) ?? false
+        }
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: session))
+        await session.work?.value
+        let workspace = try #require(session.workspace)
+        workspace.tasks.createTitle = "Unsent"
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/app quit", in: session))
+        #expect(session.workspace === workspace && workspace.tasks.createTitle == "Unsent")
+        #expect(session.commandBuffer.text == "/app quit")
+        workspace.tasks.createTitle = ""
+        session.commandBuffer.text = "/task create Later"
+        #expect(!session.prepareToTerminate(command: session.commandBuffer.capture(session.commandBuffer.text)))
+        #expect(session.workspace === workspace)
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/应用 退出", in: session))
+        #expect(session.workspace == nil && session.commandBuffer.text.isEmpty && confirmations == 2)
+        session.commandBuffer.text = "/应用 退出"
+        #expect(session.submit() && session.commandBuffer.text.isEmpty && confirmations == 3)
+    }
+
+    enum QuitInterruption: CaseIterable, Sendable { case unchanged, laterQuery, retyped, reopened, afterInvocation }
+
+    @Test(arguments: QuitInterruption.allCases)
+    func scheduledApplicationQuitDoesNotConsumeNewInputOrAnotherSession(interruption: QuitInterruption) async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let host = try candidate(fixture, delegate: delegate)
+        delegate.terminationPolicy = .application
+        delegate.installOrdinaryApplicationQuit()
+        var scheduled: (@MainActor @Sendable () -> Void)?
+        var confirmed = 0
+        var replies: [NSApplication.TerminateReply] = []
+        let session = host.session
+        delegate.scheduleTermination = { scheduled = $0 }
+        delegate.presentQuitConfirmation = { _ in confirmed += 1; return .alertFirstButtonReturn }
+        delegate.invokeTermination = { [unowned delegate] in
+            if interruption == .afterInvocation { session.commandBuffer.text = "later during termination" }
+            replies.append(delegate.applicationShouldTerminate(NSApp))
+        }
+        _ = OrdinaryLibraryWorkspaceFixture.submit("/library create", in: session)
+        await session.work?.value
+        try #require(session.workspace != nil)
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/app quit", in: session))
+        #expect(session.workspace == nil && session.commandBuffer.text.isEmpty && replies.isEmpty)
+        let terminate = try #require(scheduled)
+        switch interruption {
+        case .unchanged, .afterInvocation: break
+        case .laterQuery: session.commandBuffer.text = "later plain query"
+        case .retyped: session.commandBuffer.text = "changed"; session.commandBuffer.text = ""
+        case .reopened:
+            _ = OrdinaryLibraryWorkspaceFixture.submit("/library open", in: session)
+            await session.work?.value
+            try #require(session.workspace != nil)
+        }
+        let retainedInput = interruption == .afterInvocation ? "later during termination" : session.commandBuffer.text
+        terminate()
+        terminate()
+        switch interruption {
+        case .unchanged: #expect(replies == [.terminateNow])
+        case .afterInvocation: #expect(replies == [.terminateCancel])
+        case .laterQuery, .retyped, .reopened: #expect(replies.isEmpty)
+        }
+        #expect(session.commandBuffer.text == retainedInput && confirmed == 1)
+        if interruption == .reopened {
+            #expect(session.workspace != nil)
+            #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: session))
+        }
     }
 
     private func candidate(_ f: OrdinaryLibraryWorkspaceFixture, delegate: AppDelegate) throws -> OrdinaryLibraryWorkspaceHost {

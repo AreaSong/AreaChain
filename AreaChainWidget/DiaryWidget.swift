@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import SwiftUI
 import WidgetKit
 
@@ -69,85 +68,19 @@ struct DiaryTimelineProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: DiaryConfigurationIntent, in context: Context) async -> DiaryTimelineEntry {
         let isDebug = configuration.environment == .debug
-        if context.isPreview {
-            var entry = DiaryTimelineEntry.placeholder
-            entry.isDebug = isDebug
-            return entry
-        }
         return fetchDiaryEntry(isDebug: isDebug)
     }
 
     func timeline(for configuration: DiaryConfigurationIntent, in context: Context) async -> Timeline<DiaryTimelineEntry> {
         let isDebug = configuration.environment == .debug
         let entry = fetchDiaryEntry(isDebug: isDebug)
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: Date())
-            ?? Date().addingTimeInterval(1800)
-        return Timeline(entries: [entry], policy: .after(nextUpdate))
+        return Timeline(entries: [entry], policy: .never)
     }
 
     private func fetchDiaryEntry(isDebug: Bool) -> DiaryTimelineEntry {
-        guard let container = WidgetPersistence.makeContainer(isDebug: isDebug) else {
-            var entry = DiaryTimelineEntry.empty
-            entry.isDebug = isDebug
-            return entry
-        }
-
-        let context = ModelContext(container)
-        let todayKey = WidgetDateHelper.todayDayKey()
-        let descriptor = FetchDescriptor<DiaryEntry>(
-            predicate: #Predicate<DiaryEntry> { $0.deletedAt == nil && $0.dayKey == todayKey },
-            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
-        )
-
-        let allNotes = (try? context.fetch(descriptor)) ?? []
-
-        // 置顶排前面，其次创建时间倒序
-        let sortedNotes = allNotes.sorted { a, b in
-            if a.isPinned != b.isPinned { return a.isPinned }
-            return a.createdAt > b.createdAt
-        }
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-
-        var totalChars = 0
-        let items: [WidgetDiaryItem] = sortedNotes.map { note in
-            let isProtected = note.hasProtectedContent
-            let displayText: String
-            let count: Int
-
-            if isProtected {
-                displayText = WidgetL10n.privateDiaryLocked
-                count = 0
-            } else {
-                displayText = note.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                count = displayText.count
-                totalChars += count
-            }
-
-            return WidgetDiaryItem(
-                id: note.id,
-                text: displayText,
-                timeText: formatter.string(from: note.createdAt),
-                isPinned: note.isPinned,
-                isPrivate: isProtected,
-                charCount: count
-            )
-        }
-
-        let defaults = UserDefaults(suiteName: "group.com.areachain.app")
-        let pageKey = isDebug ? "widget_diary_page_index_debug" : "widget_diary_page_index"
-        let rawIndex = defaults?.integer(forKey: pageKey) ?? 0
-        let validIndex = items.isEmpty ? 0 : max(0, min(rawIndex, items.count - 1))
-
-        return DiaryTimelineEntry(
-            date: Date(),
-            notes: items,
-            totalWordCount: totalChars,
-            activePageIndex: validIndex,
-            isDebug: isDebug,
-            isPlaceholder: false
-        )
+        var entry = DiaryTimelineEntry.empty
+        entry.isDebug = isDebug
+        return entry
     }
 }
 
@@ -161,12 +94,11 @@ struct DiaryWidget: Widget {
             kind: kind,
             intent: DiaryConfigurationIntent.self,
             provider: DiaryTimelineProvider()
-        ) { entry in
-            DiaryWidgetView(entry: entry)
+        ) { _ in
+            DiaryWidgetView()
         }
         .configurationDisplayName(WidgetL10n.diaryWidgetDisplayName)
-        .description(WidgetL10n.diaryWidgetDescription)
+        .description(WidgetWorkspaceEntryFailure.message)
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
-

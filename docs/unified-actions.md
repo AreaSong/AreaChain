@@ -89,6 +89,10 @@
 
 报告只包含版本、运行环境、界面语言、已观察的存储、日历同步和通知权限类别。外部 URL 与外部 CLI 均在动作分派前拒绝；命令不接受目的路径。原「报告问题」继续独立进行。
 
+## 普通工作台的启动动作
+
+非 Debug 的正式应用启动时显示原单槽工作台。尚无独立工作台来源的 Debug 会提示暂不能启动。显式创建、打开和关闭资料库仍使用 `/library create`、`/library open`、`/library close` 和原按钮。 `/app quit` 或 `/应用 退出` 经同一会话确认和检查草稿，应用菜单与 Dock 重开沿该宿主。旧外部 URL 指令与极速录入暂不可用，`areachain://workspace` 只打开工作台。见[正式应用的普通工作台启动](redesign.md#正式应用的普通工作台启动)。
+
 ## 显式交互 QA 的共享内容适配
 
 显式 QA 与搜索测试都由 [CoreWorkspaceAssembly](../AreaChain/Services/CoreWorkspaceAssembly.swift) 把已打开的端口接到既有工作台内容会话。事项、记录和搜索沿同一个输入缓冲与动作注册表，侧栏和正文按实际装配的页面能力显示。

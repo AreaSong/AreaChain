@@ -16,6 +16,47 @@ struct AppStartupTests {
         }
     }
 
+    @Test func onlyTheNonDebugApplicationBuildCanUseTheFormalWorkspaceSource() throws {
+        try AppStartup.validateOrdinaryApplicationSource(.application, developmentBuild: false)
+        #expect(throws: OrdinaryWorkspaceLaunchFailure.developmentSourceUnavailable) {
+            try AppStartup.validateOrdinaryApplicationSource(.application, developmentBuild: true)
+        }
+        for policy in [AppLaunchPolicy.testing, .interactiveQA, .rejected(.buildIdentity)] {
+            for development in [true, false] {
+                #expect(throws: AppLaunchPolicy.Rejection.testRuntime) {
+                    try AppStartup.validateOrdinaryApplicationSource(policy, developmentBuild: development)
+                }
+            }
+        }
+    }
+
+    @Test func applicationSourceAndPreferencesCannotBeOpenedFromTheRunningQATestHost() {
+        #expect(!Persistence.permitsLegacySession(for: .application))
+        #expect(Persistence.permitsLegacySession(for: .testing))
+        #expect(throws: AppLaunchPolicy.Rejection.testRuntime) { try AppPreferences.ordinaryApplicationWindow() }
+        #expect(throws: AppLaunchPolicy.Rejection.testRuntime) { try OrdinaryLibraryWorkspaceHost.application() }
+    }
+
+    @Test func locallyDispatchedWidgetIntentsAllReportAnUnavailableEntry() async throws {
+        await #expect(throws: OrdinaryWorkspaceEntryFailure.unavailable) { try await ToggleTaskIntent(taskId: UUID().uuidString).perform() }
+        await #expect(throws: OrdinaryWorkspaceEntryFailure.unavailable) {
+            try await ToggleRoutineIntent(routineId: UUID().uuidString, dayKey: "2026-11-30", isDebug: true).perform()
+        }
+        await #expect(throws: OrdinaryWorkspaceEntryFailure.unavailable) { try await DiaryPageIntent(direction: "next").perform() }
+        await #expect(throws: OrdinaryWorkspaceEntryFailure.unavailable) { try await DiaryQuickMoodIntent(moodText: "Test").perform() }
+        await #expect(throws: OrdinaryWorkspaceEntryFailure.unavailable) { try await TasksTabIntent(tab: "routines").perform() }
+    }
+
+    @Test func externalEntryClassificationOnlyAcceptsAnUnparameterizedWorkspaceURL() throws {
+        for raw in ["areachain://workspace", "areachain://workspace/"] {
+            #expect(AppDelegate.isWorkbenchURL(try #require(URL(string: raw))))
+        }
+        for raw in ["areachain://cli", "areachain://action", "areachain://quick-task", "areachain://today",
+                    "areachain://workspace?create=1", "areachain://workspace/import", "areachain://workspace#settings"] {
+            #expect(!AppDelegate.isWorkbenchURL(try #require(URL(string: raw))))
+        }
+    }
+
     private func evidence(qa: Bool = true, marker: Bool = true, injection: Bool = true) -> AppLaunchPolicy.Evidence {
         .init(compiledForQA: qa, schema: "1", role: qa ? "qa" : "application",
               qaIdentifier: qa ? "com.areachain.privacy-qa.test" : "",
@@ -107,7 +148,7 @@ struct AppStartupTests {
         var calls = 0
         delegate.terminationLocale = { calls += 1; return Locale(identifier: "en") }
         delegate.presentQuitConfirmation = { _ in calls += 1; return .alertFirstButtonReturn }
-        delegate.confirmDiaryTermination = { calls += 1; return true }
+        delegate.prepareWorkspaceTermination = { calls += 1; return true }
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateNow)
         #expect(calls == 0)

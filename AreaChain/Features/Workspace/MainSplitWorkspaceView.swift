@@ -74,7 +74,7 @@ struct MainSplitWorkspaceView: View {
             if let coreWorkspace { CoreReferencePickerView(workspace: coreWorkspace, picker: picker) }
         }
         .windowCloseDraft {
-            coreWorkspace == nil && hasRetainedWorkspaceDrafts(hostContext?.drafts ?? .shared, navigation: navigation, todos: todos, routines: routines)
+            isolatedCore == nil && hasRetainedWorkspaceDrafts(hostContext?.drafts ?? .shared, navigation: navigation, todos: todos, routines: routines)
         }
         .workspaceToolbarTitleHidden()
         .syntaxOverlayHost()

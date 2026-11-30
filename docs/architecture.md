@@ -55,7 +55,7 @@ LocalData完整正文验证用精确LEFT JOIN批取父Task，保留每Doc/父载
 
 [OrdinaryLibraryWorkspaceRoot](../AreaChain/Features/Workspace/OrdinaryLibraryWorkspaceRoot.swift) 与 [OrdinaryLibraryWorkspaceSession](../AreaChain/Services/OrdinaryLibraryWorkspaceSession.swift) 在合成 App 宿主共用原工作台、顶栏、命令输入和内容页。成功打开后才装配同一个已打开库的事项、记录、资源与搜索；无资源来源只开放现有资源的读取和元数据编辑。每代会话持有自己的注册表与输入缓冲，转场只转移当前尚未消费的文本。关闭先核草稿、未确认请求及原关闭命令，再关闭 SQLite；完成后才清显示并退役会话。失败保留当前页、输入和预览。
 
-[OrdinaryLibraryWorkspaceHost](../AreaChain/App/OrdinaryLibraryWorkspaceHost.swift) 由实际 testing 启动身份下的 AppDelegate 显式注入合成单槽。由原受管工作台窗口挂载相同根视图。共享界面的 SwiftData 内存容器只服务视图环境，合成库业务始终走注入的 SQLite 会话。创建或打开失败保留空槽和命令输入。挂载来源变化时旧关窗动作失效。空槽建库和打开在途、未提交命令会挡关闭，普通查询文字可保留在同一窗口会话。关窗与关库分开，退出沿会话保护实际关闭资料库。正式应用与交互 QA 仍按原身份选择各自工厂。
+[OrdinaryLibraryWorkspaceHost](../AreaChain/App/OrdinaryLibraryWorkspaceHost.swift) 由实际 testing 启动身份下的 AppDelegate 显式注入合成单槽。由原受管工作台窗口挂载相同根视图。共享界面的 SwiftData 内存容器只服务视图环境，合成库业务始终走注入的 SQLite 会话。创建或打开失败保留空槽和命令输入。挂载来源变化时旧关窗动作失效。空槽建库和打开在途、未提交命令会挡关闭，普通查询文字可保留在同一窗口会话。关窗与关库分开，退出沿会话保护实际关闭资料库。生产启动源码由[正式应用的普通工作台启动](redesign.md#正式应用的普通工作台启动)接续，交互 QA 继续沿既有独立工厂。
 
 普通候选可显式注入已受限的命名合成剪贴板读取器。打开后用同一个库、命令缓冲和原剪贴板会话提供 PNG 资源保留、文字记录、HTML 与 RTF 原件归档及转换。文件来源仍需原受控根及专用读取器。可耐久追回的保留请求按原规则恢复，无法确认准备已耐久时仍阻止关库和退出。已完成库关闭后才退役旧观察与操作能力。保留请求只确认原创建，打开记录重新读取当前正文。
 
@@ -378,7 +378,7 @@ ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳�
 
 隔离 Core 工作台使用 [IsolatedCoreWorkspace](../AreaChain/Features/Workspace/IsolatedCoreWorkspace.swift) 按已装配能力提供侧栏、页头和正文。事项只在「全部事项」显示；记录、集合、资源和剪贴板分别依赖对应会话。未提供或程序化跳至不支持的页签显示不可用，也不显示旧任务检查器或隐私入口。日用工作台仍沿原宿主与 SwiftData 路由。
 
-同一 App 的 [InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 只在通过早期身份门禁的交互 QA 分支构造：显式合成会话供 LocalData 使用，旧 SwiftData 只建立无自动保存的内存外壳。不经过生产启动服务、App Group 资料库、钥匙串、云、通知或日历。App/测试链接本地共享包，工程部署下限为15；生产运行路径仍沿旧实现，不能把编译链接或 QA 接入写成已迁移生产。
+同一 App 的 [InteractiveQAWorkspace](../AreaChain/App/InteractiveQAWorkspace.swift) 只在通过早期身份门禁的交互 QA 分支构造：显式合成会话供 LocalData 使用，旧 SwiftData 只建立无自动保存的内存外壳。不经过生产启动服务、App Group 资料库、钥匙串、云、通知或日历。App/测试链接本地共享包，工程部署下限为15；正式应用源码已接现有普通工作台启动装配。编译链接与 QA 接入只提供隔离证据。
 
 现有“全部事项”宿主注入 [CoreTaskSession](../AreaChain/Services/CoreTaskSession.swift)，按钮与顶栏命令共用 `StandardActionCatalog.coreTaskActions` / `CoreTaskAction`，文本走共享 parser/binder/目标 resolver 与 Domain freeze，再提交真实聚合端口。`CoreTaskEditDraft` 按对象保留输入和双 CAS 基线；原请求身份与来源保留到结果确定，resolve/retry 只结束对应提交，期间新输入按 UTF-8 字面比较保留。未提交命令与唯一草稿阻止正常退出并显示反馈，窗口关闭不销毁会话；不宣称拦截强杀或实现草稿灾难恢复。
 

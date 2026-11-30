@@ -199,6 +199,18 @@ final class AppPreferences {
         return .init(defaults: defaults, localStorage: nil, effects: nil, ordinaryWindowSuite: suite)
     }
 
+    static func ordinaryApplicationWindow() throws -> AppPreferences {
+        try AppStartup.requireOrdinaryApplicationSource()
+        guard let identifier = AppStartup.evidence.bundleIdentifier else { throw AppLaunchPolicy.Rejection.buildIdentity }
+        let suite = identifier + ".OrdinaryWorkspace"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw OrdinaryWorkspaceLaunchFailure.preferences }
+        let storage = LocalPreferenceStorage(defaults: defaults, persistentDomain: suite)
+        guard try LocalPreferenceField.allCases.allSatisfy({ try storage.read($0).canonicalValue(for: $0) != nil }) else {
+            throw OrdinaryWorkspaceLaunchFailure.preferences
+        }
+        return .init(defaults: defaults, localStorage: storage, effects: .isolated, ordinaryWindowSuite: suite)
+    }
+
     convenience init(defaults: UserDefaults = .standard, localStorage: LocalPreferenceStorage? = nil,
                      effects: LocalPreferenceEffects? = nil) {
         self.init(defaults: defaults, localStorage: localStorage, effects: effects, ordinaryWindowSuite: nil)
@@ -467,30 +479,5 @@ final class AppPreferences {
 
     private func notifyChange() {
         try? effects.post(Notification(name: .appPreferencesDidChange, object: nil))
-    }
-}
-
-/// 外观只由 `LocalPreferenceEffects.applyAppearance` 写到 `NSApp.appearance`，这里不叠加 `preferredColorScheme`：
-/// SwiftUI 的 preferredColorScheme 从具体值变成 nil（跟随系统）时，窗口外观已恢复，环境里的 colorScheme
-/// 却要等窗口下一次激活才更新，界面会停在旧的深浅色。
-@MainActor
-struct AppChrome: ViewModifier {
-    @Bindable var prefs: AppPreferences
-
-    init(prefs: AppPreferences? = nil) {
-        self.prefs = prefs ?? .shared
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .environment(prefs)
-            .environment(\.locale, prefs.resolvedLocale)
-    }
-}
-
-extension View {
-    @MainActor
-    func appChrome(prefs: AppPreferences? = nil) -> some View {
-        modifier(AppChrome(prefs: prefs))
     }
 }

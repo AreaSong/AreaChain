@@ -67203,6 +67203,125 @@
         }
       }
     },
+    "workspace.entry.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This shortcut is not available in the new workspace yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此快捷入口暂未接入新工作台。"
+          }
+        }
+      }
+    },
+    "workspace.start.sourceUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace location isn’t available. Your library has not been changed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作台位置不可用，资料库未发生变更。"
+          }
+        }
+      }
+    },
+    "workspace.start.preferencesUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace settings couldn’t be read. Your library has not been changed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取工作台设置，资料库未发生变更。"
+          }
+        }
+      }
+    },
+    "workspace.quit.cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit cancelled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消退出。"
+          }
+        }
+      }
+    },
+    "workspace.quit.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This will close the workspace and quit AreaChain. Unsaved edits will keep the workspace open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将关闭工作台并退出 AreaChain。若还有未保存的编辑，工作台会保持打开。"
+          }
+        }
+      }
+    },
+    "workspace.start.developmentSourceUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This development build needs a separate workspace location. Your libraries have not been changed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前开发版本需要独立的工作台位置。你的资料库未发生变更。"
+          }
+        }
+      }
+    },
+    "workspace.start.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The workspace couldn’t start"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启动工作台"
+          }
+        }
+      }
+    },
     "window.workspace": {
       "extractionState": "manual",
       "localizations": {

@@ -67,6 +67,35 @@ enum OrdinaryLibraryOperation: String, CaseIterable {
     }
 }
 
+@MainActor final class OrdinaryApplicationQuitAction: BaseAction, CoreCommandAction {
+    private weak var workspace: OrdinaryLibraryWorkspaceSession?
+    var registration: CommandRegistration {
+        .init(contract: .init(id: id.rawValue, version: 1), syntax: .init(
+            paths: [["app", "quit"], ["应用", "退出"]], parameters: [], input: .none, output: .none))
+    }
+
+    init(workspace: OrdinaryLibraryWorkspaceSession) {
+        self.workspace = workspace
+        super.init(id: "app.quit", titleKey: "footer.quit", englishTitle: "Quit Application", chineseTitle: "退出应用",
+            commandNames: ["app quit", "应用 退出"], iconName: "power", category: .window,
+            permissionLevel: .system, riskLevel: .confirm, recordsUndo: false)
+    }
+
+    static func isRegisteredCommand(_ source: String, in registry: ActionRegistry) -> Bool {
+        guard let action = registry.action(for: "app.quit") as? Self,
+              case .command(let pipeline) = try? CommandParser.parse(source),
+              let bound = try? CommandBinder.bind(pipeline, registrations: [action.registration]) else { return false }
+        return bound.steps.count == 1
+    }
+
+    func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
+        guard let workspace, workspace.registry.action(for: id) === self, step.registration == registration else {
+            throw CoreContentFailure.invalidTarget
+        }
+        return workspace.requestApplicationQuit(workspace.commandBuffer.capture(source))
+    }
+}
+
 extension StandardActionCatalog {
     static func ordinaryLibraryActions(_ operations: [OrdinaryLibraryOperation], workspace: OrdinaryLibraryWorkspaceSession) -> [BaseAction] {
         operations.map { OrdinaryLibraryAction($0, workspace: workspace) }

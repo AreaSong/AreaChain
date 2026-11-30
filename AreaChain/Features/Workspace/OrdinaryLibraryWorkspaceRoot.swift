@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 同一个工作台根随会话变化；当前只由隔离合成宿主装配。
+/// 同一个工作台根随显式资料库会话变化。
 struct OrdinaryLibraryWorkspaceRoot: View {
     @Bindable var session: OrdinaryLibraryWorkspaceSession
 

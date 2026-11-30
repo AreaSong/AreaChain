@@ -92,6 +92,7 @@ import Observation
     private let closedNavigation = WorkspaceNavigation(boardSelection: BoardSelection())
     private var closedBuffer = CoreCommandBuffer()
     @ObservationIgnored var workspaceDidChange: (() -> Void)?
+    @ObservationIgnored private var confirmApplicationQuit: ((CoreCommandSubmission) -> Bool)?
     private var active: OpenWorkspace? {
         didSet { workspaceDidChange?() }
     }
@@ -171,9 +172,32 @@ import Observation
         }
     }
 
-    func prepareToTerminate() -> Bool {
-        guard !blocksWindowClosing(excluding: nil) else { return false }
-        return active == nil || execute(.close, command: nil).success
+    func prepareToTerminate(command: CoreCommandSubmission? = nil) -> Bool {
+        if let command, !commandBuffer.matches(command) || !OrdinaryApplicationQuitAction.isRegisteredCommand(command.source, in: registry) {
+            return false
+        }
+        let exclusion = command.map { WindowCloseSubmission.core(commandBuffer, $0) }
+        guard !blocksWindowClosing(excluding: exclusion) else { return false }
+        if active != nil { return execute(.close, command: command).success }
+        if let command { commandBuffer.acknowledge(command) }
+        return true
+    }
+
+    func installApplicationQuit(_ confirm: @escaping (CoreCommandSubmission) -> Bool) {
+        confirmApplicationQuit = confirm
+        installQuitAction(in: registry)
+    }
+
+    func requestApplicationQuit(_ command: CoreCommandSubmission) -> CoreCommandResult {
+        guard commandBuffer.matches(command), let confirmApplicationQuit else { return feedback(false, "library.sessionChanged") }
+        let prior = messageKey
+        return confirmApplicationQuit(command)
+            ? .init(success: true, messageKey: "core.tasks.ready")
+            : .init(success: false, messageKey: messageKey == prior ? "workspace.quit.cancelled" : messageKey)
+    }
+
+    private func installQuitAction(in registry: ActionRegistry) {
+        if confirmApplicationQuit != nil { registry.register(OrdinaryApplicationQuitAction(workspace: self)) }
     }
 
     func blocksWindowClosing(excluding submission: WindowCloseSubmission?) -> Bool {
@@ -223,6 +247,7 @@ import Observation
                     try workspace.tasks.refresh()
                     guard workspace.records.refresh(), resources.refresh() else { throw CoreContentFailure.invalidTarget }
                     workspace.registry.register(StandardActionCatalog.ordinaryLibraryActions([.close], workspace: self))
+                    self.installQuitAction(in: workspace.registry)
                     self.active = .init(store: opened.store, workspace: workspace)
                 } catch {
                     try? opened.store.close()
@@ -292,6 +317,7 @@ import Observation
 
     private func registerClosedActions() {
         closedRegistry.register(StandardActionCatalog.ordinaryLibraryActions([.create, .open], workspace: self))
+        installQuitAction(in: closedRegistry)
     }
 
     private func message(for error: Error) -> String {
@@ -304,6 +330,8 @@ import Observation
         default: "library.failed"
         }
     }
+
+    func reportUnavailableEntry() { _ = feedback(false, "workspace.entry.unavailable") }
 
     func feedbackText(locale: Locale) -> String {
         if messageArguments.isEmpty { return L10n.string(String.LocalizationValue(messageKey), locale: locale) }

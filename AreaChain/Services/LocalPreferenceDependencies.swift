@@ -8,10 +8,12 @@ struct LocalPreferenceStorage {
     var read: (LocalPreferenceField) throws -> LocalPreferenceRawValue
     var write: (LocalPreferenceValue) throws -> Void
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, persistentDomain: String? = nil) {
         identity = ObjectIdentifier(defaults)
         read = { field in
-            guard let value = defaults.object(forKey: field.key) else { return .missing }
+            let stored = if let persistentDomain { defaults.persistentDomain(forName: persistentDomain)?[field.key] }
+                else { defaults.object(forKey: field.key) }
+            guard let value = stored else { return .missing }
             if let number = value as? NSNumber {
                 if CFGetTypeID(number) == CFBooleanGetTypeID() { return .bool(number.boolValue) }
                 return .number(number.stringValue)

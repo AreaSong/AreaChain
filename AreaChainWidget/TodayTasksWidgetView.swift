@@ -74,15 +74,6 @@ enum WidgetDaybookTheme {
 
 enum WidgetL10n {
     static var isChinese: Bool {
-        if let pref = WidgetPersistence.readLanguagePreference() {
-            if pref == "chinese" { return true }
-            if pref == "english" { return false }
-        }
-        if let groupDefaults = UserDefaults(suiteName: "group.com.areachain.app"),
-           let pref = groupDefaults.string(forKey: "areachain.prefs.language") {
-            if pref == "chinese" { return true }
-            if pref == "english" { return false }
-        }
         if Locale.preferredLanguages.contains(where: { $0.hasPrefix("zh") }) {
             return true
         }
@@ -103,7 +94,6 @@ enum WidgetL10n {
     static var statusOverdue: String { isChinese ? "逾期" : "Overdue" }
     static var titleDiary: String { isChinese ? "今日手记" : "Today's Notes" }
     static var diaryWidgetDisplayName: String { isChinese ? "今日手记" : "Today's Notes" }
-    static var diaryWidgetDescription: String { isChinese ? "在桌面随时阅览今日随想与手记灵感，一键快速记录。" : "Read your notes and inspirations on desktop, and capture thoughts instantly." }
     static var emptyDiary: String { isChinese ? "今日暂无手记，点击记录此刻灵感..." : "No notes for today yet. Click to capture your thoughts..." }
     static var privateDiaryLocked: String { isChinese ? "🔒 私密手记已锁定" : "🔒 Private note is locked" }
     static func formatWordsCount(_ count: Int) -> String {
@@ -128,24 +118,8 @@ struct WidgetDebugBadgeView: View {
 // MARK: - Root View
 
 struct TodayTasksWidgetView: View {
-    @Environment(\.widgetFamily) var family
-    var entry: TodayTasksEntry
-
     var body: some View {
-        Group {
-            switch family {
-            case .systemSmall:
-                SmallWidgetView(entry: entry)
-            case .systemLarge:
-                LargeWidgetView(entry: entry)
-            default:
-                MediumWidgetView(entry: entry)
-            }
-        }
-        .containerBackground(for: .widget) {
-            WidgetDaybookTheme.paperBackground
-        }
-        .widgetURL(URL(string: entry.isDebug ? "areachain://today?debug=1" : "areachain://today"))
+        WidgetWorkspaceUnavailableView()
     }
 }
 
