@@ -118,6 +118,37 @@ final class BookmarkOfflinePersistenceTests: XCTestCase {
         XCTAssertEqual(try commit(store, archive), archive.snapshot)
     }
 
+    func testOfflineAssetReceiptCannotBecomeAnIndependentResourceEffect() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open()
+        defer { try? store.close() }
+        let bookmark = try createBookmark(store)
+        let archive = try prepared(store, bookmark, body: "Offline asset evidence", time: 200, withImage: true)
+        let child = try XCTUnwrap(archive.assets.first)
+        _ = try commit(store, archive)
+        XCTAssertNotNil(try store.resolveResource(child.reference))
+        XCTAssertEqual(try store.readBusinessHistory().events.map(\.kind), [.bookmarkOffline, .bookmark])
+
+        try store.queue.read { db in
+            var resourceReads = 0
+            db.trace { event in
+                if case .statement(let statement) = event,
+                   statement.sql.hasPrefix("SELECT * FROM requests WHERE library = ?") { resourceReads += 1 }
+            }
+            defer { db.trace(nil) }
+            let full = try TaskStoreSchema.validateRelations(db, scope: DomainExamples.scope).snapshot
+            XCTAssertEqual(resourceReads, 1)
+            XCTAssertEqual(try BusinessEffectLedger.project(db, scope: DomainExamples.scope).snapshot, full)
+            XCTAssertEqual(resourceReads, 1)
+        }
+
+        try fixture.sql("""
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id)
+            SELECT library,'resource',invocation,request,commit_id FROM requests WHERE kind='resource';
+            UPDATE store_scope SET business_head=business_head+1;
+            """)
+        XCTAssertThrowsError(try store.readBusinessHistory()) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
+    }
+
     private func createBookmark(_ store: TemporaryTaskStore) throws -> BookmarkSnapshot {
         let time = try DomainExamples.instant(100)
         let bookmark = try BookmarkSnapshot(reference: .init(object: DomainExamples.numberedObject(7), revision: .fresh()),

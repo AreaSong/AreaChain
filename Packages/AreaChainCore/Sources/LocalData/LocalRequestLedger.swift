@@ -16,6 +16,7 @@ struct ValidatedEffectRequests {
     fileprivate enum Request {
         case task(TaskRequestRecord)
         case record(RecordRequestRecord)
+        case resource(ResourceRequestRecord)
     }
 
     fileprivate struct Entry {
@@ -34,6 +35,13 @@ struct ValidatedEffectRequests {
 
     func record(_ reference: CommitRequestRef, rowID: Int64?) throws -> RecordRequestRecord {
         guard let entry = entries[reference], entry.rowID == rowID, case .record(let record) = entry.request else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return record
+    }
+
+    func resource(_ reference: CommitRequestRef, rowID: Int64?) throws -> ResourceRequestRecord {
+        guard let entry = entries[reference], entry.rowID == rowID, case .resource(let record) = entry.request else {
             throw TaskPersistenceError.corruptRecord
         }
         return record
@@ -171,6 +179,14 @@ enum LocalRequestLedger {
 
     private static func validateEffectRequest(_ row: Row, lifecycle: TaskLifecycleReplay, in db: Database, scope: LibraryScope)
         throws -> (CommitRequestRef, ValidatedEffectRequests.Entry)? {
+        if row["kind"] as String == "resource" {
+            let record = try ResourceRequestRecord(row: row, scope: scope)
+            try ResourceStoreValidation.validateHistory(record, in: db, scope: scope)
+            try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "resource", in: db)
+            let reference = record.request.reference
+            guard record.commitID != nil, try !BookmarkOfflineRows.assetReserved(reference, in: db) else { return nil }
+            return (reference, .init(rowID: row["sequence"], request: .resource(record)))
+        }
         if row["kind"] as String == "task" {
             let record = try TaskRequestRecord(row: row, scope: scope)
             try validateTaskHistory(record, lifecycle: lifecycle, in: db)
@@ -214,14 +230,10 @@ enum LocalRequestLedger {
                     throw TaskPersistenceError.corruptRecord
                 }
                 collectionParentRequests.append(record)
-            case "task", "record":
+            case "task", "record", "resource":
                 if let (reference, entry) = try validateEffectRequest(row, lifecycle: taskLifecycles, in: db, scope: scope) {
                     effectRequests[reference] = entry
                 }
-            case "resource":
-                let record = try ResourceRequestRecord(row: row, scope: scope)
-                try ResourceStoreValidation.validateHistory(record, in: db, scope: scope)
-                try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "resource", in: db)
             case "collection":
                 let record = try CollectionRequestRecord(row: row, scope: scope)
                 if record.commit != nil {
