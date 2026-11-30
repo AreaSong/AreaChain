@@ -25,11 +25,6 @@ extension TemporaryTaskStore {
         return try .init(definition: definition, occurrence: occurrence, document: document)
     }
 
-    func validateAggregateRead(_ db: Database) throws {
-        try WriteAuditStamp.validateNamespace(db)
-        try TaskStoreSchema.validateExisting(db, scope: scope)
-    }
-
     func listReadStamp(in db: Database) throws -> ListReadStamp {
         let changes = try WriteAuditStamp.changeCounters(db)
         return .init(connection: listReadConnection, externalVersion: changes.external, localChanges: changes.local)

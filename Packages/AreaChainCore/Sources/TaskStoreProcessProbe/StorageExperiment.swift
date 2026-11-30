@@ -44,6 +44,7 @@ struct StorageExperimentEvidence: Encodable {
     var cells = 0
     var references = 0
     var seedAPICalls = 0
+    var recordWriteAudits: RecordWriteAuditCounts?
     var payloadBytes = 0
     var diskBytes: Int64 = 0
     var phase = "start"

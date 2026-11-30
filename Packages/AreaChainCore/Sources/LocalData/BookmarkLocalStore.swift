@@ -11,8 +11,7 @@ struct BookmarkLocalStore: Sendable {
     let audit: WriteAuditState
 
     private func validate(_ db: Database) throws {
-        try WriteAuditStamp.validateNamespace(db)
-        try TaskStoreSchema.validateExisting(db, scope: scope)
+        try audit.validateExisting(db, scope: scope)
     }
 
     func read(_ object: ObjectRef) throws -> BookmarkSnapshot? {

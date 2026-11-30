@@ -7,6 +7,7 @@ final class SQLAuditTrace: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Entry] = []
     private var truncated = false
+    private var observer: (@Sendable (Entry) -> Void)?
 
     var snapshot: Snapshot {
         lock.lock(); defer { lock.unlock() }
@@ -14,9 +15,18 @@ final class SQLAuditTrace: @unchecked Sendable {
     }
 
     func record(_ sql: String, role: Role) {
+        let entry = Entry(role: role, sql: sql)
+        lock.lock()
+        if entries.count < 10_000 { entries.append(entry) }
+        else { truncated = true }
+        let observer = self.observer
+        lock.unlock()
+        observer?(entry)
+    }
+
+    func observe(_ callback: (@Sendable (Entry) -> Void)?) {
         lock.lock(); defer { lock.unlock() }
-        guard entries.count < 10_000 else { truncated = true; return }
-        entries.append(.init(role: role, sql: sql))
+        observer = callback
     }
 }
 

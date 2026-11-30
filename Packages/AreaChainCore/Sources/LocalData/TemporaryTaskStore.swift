@@ -27,6 +27,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         return ownedQueue
     }
     var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
+    package var recordWriteAuditCounts: RecordWriteAuditCounts { audit.recordCounts }
     let scope: LibraryScope
     let listReadConnection = UUID()
     var pipelineStore: PipelineRunStore { .init(store: self, queue: ownedQueue, audit: audit) }
@@ -219,6 +220,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             return result!
         }
     }
+    func validateAggregateRead(_ db: Database) throws { try audit.validateExisting(db, scope: scope) }
+
     private func fullAudit(_ db: Database) throws {
         try TaskStoreSchema.validateRelations(db, scope: scope)
         audit.didFullAudit()
@@ -322,23 +325,19 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
         guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
         guard let input = try encodeOrdinaryRecordRequest(request) else { return .rejected(.invalidInput) }
         return try ownedQueue.writeWithoutTransaction { db in
-            audit.invalidate()
             var result: CommitOutcome<RecordAggregateSnapshot>?
             var commitAttempted = false
             var stamp: WriteAuditStamp?
+            var qualification: RecordCommitAuditQualification?
             do {
                 try db.inTransaction(.immediate) {
-                    try validateAggregateRead(db); audit.didFullAudit()
-                    if try !LocalRequestLedger.acceptsRecord(request, in: db) {
-                        result = .rejected(.requestIdentityMismatch)
-                    } else if let old = try RecordRequestRecord.read(request.reference, in: db, scope: scope) {
-                        result = try RecordSnapshotCoding.encode(old.request) == input ? old.outcome : .rejected(.requestIdentityMismatch)
-                    } else { result = try commitNewRecord(request, in: db) }
-                    try validateAggregateRead(db); audit.didFullAudit()
-                    stamp = try WriteAuditStamp.capture(db); commitAttempted = true
+                    let verified = try writeRecordRequest(request, input: input, audit: audit, in: db)
+                    result = verified.outcome; stamp = verified.stamp; qualification = verified.qualification
+                    commitAttempted = true
                     return .commit
                 }
-                audit.committed(stamp)
+                if let stamp, let qualification { audit.committedRecord(stamp, qualification: qualification) }
+                else { audit.invalidate() }
                 return result!
             } catch {
                 audit.invalidate()
@@ -375,8 +374,8 @@ extension TemporaryTaskStore: ContentSearchPort {
               !request.query.localeIdentifier.isEmpty else { throw ContentSearchError.invalidQuery }
         guard request.budget.maxObjects >= 0, request.budget.maxMatches >= 0 else { throw ContentSearchError.invalidBudget }
         do { return try ownedQueue.read { db in
-            try cancellation.check(); try WriteAuditStamp.validateNamespace(db)
-            try TaskStoreSchema.validateExisting(db, scope: scope, cancellation: cancellation)
+            try cancellation.check()
+            try audit.validateExisting(db, scope: scope, cancellation: cancellation)
             return try searchSnapshot(request, cancellation: cancellation, in: db)
         } } catch ContentSearchError.cancelled { return .init(query: request.query, hits: [], status: .cancelled, scannedObjects: 0) }
         catch { throw Self.mapped(error) }

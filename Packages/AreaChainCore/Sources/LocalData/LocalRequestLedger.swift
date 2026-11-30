@@ -49,6 +49,15 @@ enum LocalRequestLedger {
             """, arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString,
                 object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
     }
+    static func importReservesObject(_ object: ObjectRef, in db: Database) throws -> Bool {
+        try clipboardRecordReserves(object, in: db) || FileImportBatchJournal.reserves(object, in: db) ||
+            Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=?", arguments:
+                [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
+    }
+
+    static func preparedTargetReservesObject(_ object: ObjectRef, in db: Database) throws -> Bool {
+        try importReservesObject(object, in: db) || BookmarkOfflineRows.objectReserved(object, in: db)
+    }
     static func kind(_ reference: CommitRequestRef, in db: Database) throws -> LocalRequestKind? {
         if let kind = try TaskCaptureRows.kind(reference, in: db) { return kind }
         if try PipelineRunRecord.isReserved(reference, in: db) { return .pipelineTask }

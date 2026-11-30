@@ -1,4 +1,5 @@
 import ApplicationCore
+import CoreContracts
 import Foundation
 import GRDB
 
@@ -55,10 +56,22 @@ struct WriteAuditStamp: Equatable {
 struct WriteAuditSnapshot: Equatable {
     let connectionExposed: Bool
     let hasCommittedRecord: Bool
+    let hasOrdinaryRecordStamp: Bool
     let admissionFullAudits: Int
     let initialFullAudits: Int
     let fullAudits: Int
     let controlledPostChecks: Int
+}
+
+package struct RecordWriteAuditCounts: Encodable, Sendable {
+    package let full: Int
+    package let reusedBefore: Int
+    package let verifiedAfter: Int
+}
+
+enum RecordCommitAuditQualification {
+    case full(redoIsEmpty: Bool)
+    case ordinaryDelta
 }
 
 /// 连接借出标记只允许单向变化；快照不提供句柄、回调或可执行访问入口。
@@ -72,10 +85,32 @@ final class WriteAuditState: @unchecked Sendable {
     private var fullAudits = 0
     private var controlledPostChecks = 0
     private var baseline: WriteAuditStamp?
+    private var ordinaryRecordStamp: WriteAuditStamp?
+    private var recordFullAudits = 0
+    private var recordReusedBefore = 0
+    private var recordVerifiedAfter = 0
+
+    func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+        try withValidatedHistory(db, scope: scope, cancellation: cancellation) { _ in }
+    }
+
+    func withValidatedHistory<Value>(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil,
+                                    _ use: (BusinessHistoryProjection) throws -> Value) throws -> Value {
+        let projection: BusinessHistoryProjection
+        do {
+            try WriteAuditStamp.validateNamespace(db)
+            projection = try TaskStoreSchema.withValidatedHistory(db, scope: scope, cancellation: cancellation) { $0 }
+        } catch {
+            invalidateOrdinaryRecord()
+            throw error
+        }
+        return try use(projection)
+    }
 
     var snapshot: WriteAuditSnapshot {
         lock.lock(); defer { lock.unlock() }
-        return .init(connectionExposed: exposed, hasCommittedRecord: record != nil,
+        return .init(connectionExposed: exposed, hasCommittedRecord: record != nil || ordinaryRecordStamp != nil,
+                     hasOrdinaryRecordStamp: ordinaryRecordStamp != nil,
                      admissionFullAudits: admissionFullAudits, initialFullAudits: initialFullAudits,
                      fullAudits: fullAudits, controlledPostChecks: controlledPostChecks)
     }
@@ -88,6 +123,33 @@ final class WriteAuditState: @unchecked Sendable {
     func matches(_ stamp: WriteAuditStamp) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return eligible(stamp) && record == stamp
+    }
+
+    var recordCounts: RecordWriteAuditCounts {
+        lock.lock(); defer { lock.unlock() }
+        return .init(full: recordFullAudits, reusedBefore: recordReusedBefore, verifiedAfter: recordVerifiedAfter)
+    }
+
+    func matchesRecordAudit(_ stamp: WriteAuditStamp) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return eligible(stamp) && ordinaryRecordStamp == stamp
+    }
+
+    func didRecordFullAudit() {
+        lock.lock(); defer { lock.unlock() }
+        fullAudits += 1
+        recordFullAudits += 1
+    }
+
+    func didReuseRecordBefore() {
+        lock.lock(); defer { lock.unlock() }
+        recordReusedBefore += 1
+    }
+
+    func didVerifyRecordAfter() {
+        lock.lock(); defer { lock.unlock() }
+        controlledPostChecks += 1
+        recordVerifiedAfter += 1
     }
 
     func allowsControlledPost(_ stamp: WriteAuditStamp) -> Bool {
@@ -109,6 +171,7 @@ final class WriteAuditState: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         exposed = true
         record = nil
+        ordinaryRecordStamp = nil
     }
 
     func didAdmissionAudits(_ count: Int) {
@@ -129,16 +192,37 @@ final class WriteAuditState: @unchecked Sendable {
     func committed(_ stamp: WriteAuditStamp?) {
         lock.lock(); defer { lock.unlock() }
         record = stamp.flatMap { eligible($0) ? $0 : nil }
+        ordinaryRecordStamp = nil
+    }
+
+    func committedRecord(_ stamp: WriteAuditStamp, qualification: RecordCommitAuditQualification) {
+        lock.lock(); defer { lock.unlock() }
+        let admitted = eligible(stamp) ? stamp : nil
+        switch qualification {
+        case .full(let redoIsEmpty):
+            record = admitted
+            ordinaryRecordStamp = redoIsEmpty ? admitted : nil
+        case .ordinaryDelta:
+            record = nil
+            ordinaryRecordStamp = admitted
+        }
     }
 
     func close() {
         lock.lock(); defer { lock.unlock() }
         closed = true
         record = nil
+        ordinaryRecordStamp = nil
     }
 
     func invalidate() {
         lock.lock(); defer { lock.unlock() }
         record = nil
+        ordinaryRecordStamp = nil
+    }
+
+    private func invalidateOrdinaryRecord() {
+        lock.lock(); defer { lock.unlock() }
+        ordinaryRecordStamp = nil
     }
 }

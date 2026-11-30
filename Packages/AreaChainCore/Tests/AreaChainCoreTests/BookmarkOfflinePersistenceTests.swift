@@ -77,6 +77,32 @@ final class BookmarkOfflinePersistenceTests: XCTestCase {
         }
     }
 
+    func testPreparedOfflineAssetRejectsIndependentRecordCreationOnTheAuditedWriter() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open()
+        defer { try? store.close() }
+        let bookmark = try createBookmark(store)
+        let archive = try prepared(store, bookmark, body: "Prepared body", time: 200, withImage: true)
+        let safe = try RecordPersistenceExamples.snapshot(88)
+        _ = try store.commitRecord(RecordPersistenceExamples.operation(.create(safe)))
+        XCTAssertTrue(store.auditSnapshot.hasCommittedRecord)
+        let asset = try XCTUnwrap(archive.assets.first)
+        let object = asset.mutation.target
+        let document = try ContentDocument(owner: .init(object: object, kind: .record), revision: .fresh(),
+            blocks: [DocumentExamples.paragraph(0, "Independent record")])
+        let record = try RecordAggregateSnapshot(metadata: RecordPersistenceExamples.metadata(object), document: document)
+        let rival = LocalRecordRequest(reference: ref(), mutation: .create(record))
+        let counts = store.recordWriteAuditCounts
+        XCTAssertNotEqual(rival.reference, asset.reference)
+        XCTAssertThrowsError(try store.commitRecord(rival)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
+        XCTAssertEqual(store.recordWriteAuditCounts.full, counts.full + 1)
+        XCTAssertEqual(store.recordWriteAuditCounts.reusedBefore, counts.reusedBefore)
+        XCTAssertEqual(store.recordWriteAuditCounts.verifiedAfter, counts.verifiedAfter)
+        XCTAssertNil(try store.resolveRecord(rival.reference))
+        XCTAssertNil(try store.readRecord(object))
+        XCTAssertEqual(try store.readBookmarkOfflineJournal(archive.intent.request), .prepared(archive))
+        XCTAssertEqual(try commit(store, archive), archive.snapshot)
+    }
+
     private func createBookmark(_ store: TemporaryTaskStore) throws -> BookmarkSnapshot {
         let time = try DomainExamples.instant(100)
         let bookmark = try BookmarkSnapshot(reference: .init(object: DomainExamples.numberedObject(7), revision: .fresh()),

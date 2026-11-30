@@ -166,7 +166,7 @@ final class ResourceOutputJournalStore: Sendable {
         guard reference.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
     }
     private func validate(_ db: Database) throws {
-        try WriteAuditStamp.validateNamespace(db); try TaskStoreSchema.validateExisting(db, scope: scope)
+        try audit.validateExisting(db, scope: scope)
     }
 }
 enum OutputPreparation {

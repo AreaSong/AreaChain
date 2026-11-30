@@ -97,8 +97,7 @@ final class CollectionLocalStore: Sendable {
 
     func history() throws -> BusinessHistorySnapshot {
         try queue.read { db in
-            try WriteAuditStamp.validateNamespace(db)
-            return try TaskStoreSchema.withValidatedHistory(db, scope: scope) { $0.snapshot }
+            try audit.withValidatedHistory(db, scope: scope) { $0.snapshot }
         }
     }
 
@@ -220,8 +219,7 @@ final class CollectionLocalStore: Sendable {
             audit.invalidate(); var attempted = false, stamp: WriteAuditStamp?, result: CommitOutcome<Value>?
             do {
                 try db.inTransaction(.immediate) {
-                    try WriteAuditStamp.validateNamespace(db)
-                    result = try TaskStoreSchema.withValidatedHistory(db, scope: scope) { history in
+                    result = try audit.withValidatedHistory(db, scope: scope) { history in
                         audit.didFullAudit()
                         return try apply(db, history)
                     }
@@ -321,7 +319,7 @@ final class CollectionLocalStore: Sendable {
                     member.target.object.object.rawValue.uuidString, CollectionStoreValidation.version(member.target)])
         }
     }
-    private func validate(_ db: Database) throws { try WriteAuditStamp.validateNamespace(db); try TaskStoreSchema.validateExisting(db, scope: scope) }
+    private func validate(_ db: Database) throws { try audit.validateExisting(db, scope: scope) }
 }
 
 extension TemporaryTaskStore: BusinessHistoryPersistencePort {

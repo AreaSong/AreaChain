@@ -72,7 +72,7 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
         }
     }
     private func validate(_ db: Database) throws {
-        try WriteAuditStamp.validateNamespace(db); try TaskStoreSchema.validateExisting(db, scope: scope)
+        try audit.validateExisting(db, scope: scope)
     }
     private func job(_ reference: OCRJobRef, in db: Database) throws -> OCRJobSnapshot? {
         guard let row = try Row.fetchOne(db, sql: "SELECT * FROM ocr_jobs WHERE library=? AND invocation=?",

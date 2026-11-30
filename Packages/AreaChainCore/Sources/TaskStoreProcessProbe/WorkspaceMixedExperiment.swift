@@ -20,6 +20,7 @@ enum WorkspaceMixedExperiment {
             try seed(store, fingerprints: fingerprints, library: library, monitor: monitor, evidence: &evidence)
             try read(store, input: input, library: library, monitor: monitor, evidence: &evidence)
             let edited = try edit(store, library: library, monitor: monitor, evidence: &evidence)
+            evidence.recordWriteAudits = store.recordWriteAuditCounts
             try lease.close()
             try reopen(input, edited: edited, library: library, monitor: monitor, evidence: &evidence)
             if evidence.searchCoverage == "partial" {
@@ -99,6 +100,7 @@ enum WorkspaceMixedExperiment {
                     recordCreation(item.kind, report: &report)
                     report.seedAPICalls += 1
                     report.seededPayloadBytes += fingerprint.encodedBytes
+                    report.recordWriteAudits = store.recordWriteAuditCounts
                     // 高档若停在下一次写入，最后完成数量来自已核回执。
                     try StorageExperiment.emit("seedProgress", evidence: report)
                     try monitor.checkWrite(seconds, evidence: &report)
@@ -109,6 +111,7 @@ enum WorkspaceMixedExperiment {
                         report.seedCommitSeconds = (report.seedCommitSeconds ?? 0) + seconds
                         report.seedAPICalls += 1
                         if index % 100 != 96 { report.recycled = (report.recycled ?? 0) + 1 }
+                        report.recordWriteAudits = store.recordWriteAuditCounts
                         try StorageExperiment.emit("seedProgress", evidence: report)
                         try monitor.checkWrite(seconds, evidence: &report)
                     }

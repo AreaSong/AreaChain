@@ -94,9 +94,7 @@ enum BookmarkStoreRows {
     }
 
     static func isReserved(_ object: ObjectRef, in db: Database) throws -> Bool {
-        if try LocalRequestLedger.clipboardRecordReserves(object, in: db) || FileImportBatchJournal.reserves(object, in: db) { return true }
-        return try Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=?",
-            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) != nil
+        try LocalRequestLedger.importReservesObject(object, in: db)
     }
 
     static func validateHeads(_ history: [ObjectRef: [BookmarkStoredResult]], in db: Database, scope: LibraryScope,

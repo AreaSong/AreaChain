@@ -29,9 +29,7 @@ enum TagRows {
     }
 
     static func reservesObject(_ object: ObjectRef, in db: Database) throws -> Bool {
-        try LocalRequestLedger.clipboardRecordReserves(object, in: db) || FileImportBatchJournal.reserves(object, in: db) ||
-            BookmarkOfflineRows.objectReserved(object, in: db) ||
-            Row.fetchOne(db, sql: "SELECT 1 FROM resource_outputs WHERE library=? AND object=?", arguments: objectKey(object)) != nil
+        try LocalRequestLedger.preparedTargetReservesObject(object, in: db)
     }
 
     static func tag(_ row: Row, scope: LibraryScope) throws -> LibraryTag {
