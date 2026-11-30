@@ -22,6 +22,7 @@ struct PipelineRunStore: Sendable {
                 return
             }
             try PipelineRunRecord.validateIntent(intent)
+            try verifyInitialTags(intent, in: db)
             try db.execute(sql: "INSERT INTO pipeline_runs(library,run,revision,phase,intent) VALUES (?,?,1,'waiting',?)",
                 arguments: PipelineRunRecord.keys(intent.id, scope: scope) + [try PipelineRunCoding.encode(intent)])
             let ordinal = db.lastInsertedRowID
@@ -66,6 +67,10 @@ struct PipelineRunStore: Sendable {
         try write(version.id) { db in
             guard let run = try PipelineRunRecord.read(version.id, in: db, scope: scope) else { throw PipelineRunError.staleVersion }
             if case .commit = update, run.phase == .completed, version.revision == run.version.revision - 1 { return }
+            if case .search(let supplied) = update, let saved = run.search, saved.pipelineWitness?.version == version {
+                guard supplied == saved else { throw PipelineRunError.invalidOutput }
+                return
+            }
             guard run.version == version, version.revision < Int64.max else { throw PipelineRunError.staleVersion }
             try apply(update, to: run, in: db)
         }
@@ -94,11 +99,19 @@ struct PipelineRunStore: Sendable {
         switch update {
         case .search(let value):
             guard run.search == nil else { throw PipelineRunError.invalidTransition }
+            guard value.pipelineWitness.map({ $0.version == run.version && $0.connection == store.listReadConnection }) != false else {
+                throw PipelineRunError.invalidOutput
+            }
             try seal(.contentSearch, data: PipelineRunRecord.encodeSearch(value, for: run.intent), run: run, in: db)
         case .tasks(let value):
             guard run.search != nil, run.tasks == nil else { throw PipelineRunError.invalidTransition }
-            try seal(.taskSearchMatches, data: PipelineRunRecord.encodeTasks(value, search: run.search), run: run, in: db)
-        case .prepare: try prepare(run, in: db)
+            try seal(.taskSearchMatches, data: PipelineRunRecord.encodeTasks(value, search: run.search,
+                current: run.intent.usesCurrentQuery), run: run, in: db)
+        case .prepare:
+            do { try prepare(run, in: db) }
+            catch PipelineRunError.staleTarget where run.intent.query.query.hasFilters {
+                try changePhase(.rejected, run: run, reason: .expectedStateMismatch, in: db)
+            }
         case .commit: try commit(run, in: db)
         default: throw PipelineRunError.invalidTransition
         }
@@ -126,10 +139,8 @@ struct PipelineRunStore: Sendable {
         guard run.prepared == nil, let tasks = run.tasks, tasks.count == 1, let hit = tasks.first, let body = hit.documentVersion else {
             throw PipelineRunError.invalidTransition
         }
-        let actual: TaskAggregateSnapshot
-        do { actual = try store.targetAggregate(.definition(hit.object.object), in: db) }
-        catch is TaskTargetLookupError { throw PipelineRunError.staleTarget }
-        guard actual.definition.reference == hit.object, actual.document.version == body else { throw PipelineRunError.staleTarget }
+        try qualifyFilteredTarget(run, in: db)
+        let actual = try currentTarget(hit, in: db)
         let now = try Instant(Date())
         let reference = CommitRequestRef(library: scope.library, invocation: run.intent.id, request: .fresh())
         guard try LocalRequestLedger.kind(reference, in: db) == nil else { throw PipelineRunError.mismatchedIntent }
@@ -146,15 +157,33 @@ struct PipelineRunStore: Sendable {
         try advance(run, at: index, in: db)
     }
 
+    private func currentTarget(_ hit: ContentSearchHit, in db: Database) throws -> TaskAggregateSnapshot {
+        let actual: TaskAggregateSnapshot
+        do { actual = try store.targetAggregate(.definition(hit.object.object), in: db) }
+        catch is TaskTargetLookupError { throw PipelineRunError.staleTarget }
+        guard actual.definition.reference == hit.object, actual.document.version == hit.documentVersion else {
+            throw PipelineRunError.staleTarget
+        }
+        return actual
+    }
+
     private func commit(_ run: PipelineRunSnapshot, in db: Database) throws {
         guard let request = run.prepared else { throw PipelineRunError.invalidTransition }
         var outcome: CommitOutcome<TaskAggregateSnapshot>?
         do {
+            if run.intent.query.query.hasFilters {
+                try qualifyFilteredTarget(run, in: db)
+                guard let hit = run.tasks?.first, try currentTarget(hit, in: db).occurrence.reference == request.mutation.target else {
+                    throw PipelineRunError.staleTarget
+                }
+            }
             try db.inSavepoint {
                 outcome = try store.commitNew(request, in: db)
                 if case .rejected = outcome { return .rollback }
                 return .commit
             }
+        } catch PipelineRunError.staleTarget {
+            outcome = .rejected(.expectedStateMismatch)
         } catch {
             guard let rejection = store.aggregateRejection(error), rejection != .unavailable else { throw error }
             outcome = .rejected(rejection)
@@ -220,6 +249,9 @@ extension TemporaryTaskStore: PipelineRunPersistencePort {
     public func beginPipelineRun(_ intent: PipelineRunIntent) throws -> PipelineRunWrite { try pipelineStore.begin(intent) }
     public func readPipelineRun(_ id: InvocationID) throws -> PipelineRunSnapshot? { try pipelineStore.read(id) }
     public func listPipelineRuns(limit: Int, before: Int64?) throws -> [PipelineRunSummary] { try pipelineStore.list(limit: limit, before: before) }
+    public func readPipelineSearch(_ version: PipelineRunVersion, cancellation: ContentSearchCancellation) throws -> ContentSearchSnapshot {
+        try pipelineStore.readSearch(version, cancellation: cancellation)
+    }
     public func updatePipelineRun(_ version: PipelineRunVersion, _ update: PipelineRunUpdate) throws -> PipelineRunWrite {
         try pipelineStore.update(version, update)
     }

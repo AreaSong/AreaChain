@@ -10,9 +10,10 @@ struct CorePipelineContext {
     let library: LibraryID
     let taskPort: UUID
     let searchPort: UUID
-    let locale: String
+    let query: ContentSearchQuery
     let time: Instant
     var searchBudget: ContentSearchBudget?
+    var durableSearch: (() async throws -> ContentSearchSnapshot)?
     var durableWrite: (() async throws -> CoreTaskWriteConfirmation)?
 }
 
@@ -111,18 +112,23 @@ final class CoreCommandPipeline {
             throw CorePipelineFailure.sessionChanged
         }
         let actions = try actions(for: plan.steps, in: workspace)
+        guard let first = plan.steps.first, first.registration == PipelineCompletionContract.query else { throw CorePipelineFailure.invalidPlan }
+        let input: CoreSearchCommandInput
+        do { input = try CoreSearchCommandInput(first, workspace: workspace) }
+        catch LibraryTagError.unavailable { return .init(success: false, messageKey: "content.search.unavailableTag") }
+        guard let query = input.value.query else { throw CorePipelineFailure.invalidPlan }
+        guard workspace.tasks.commandBuffer.matches(submission) else { throw CorePipelineFailure.sessionChanged }
         if let journal, plan.steps.count == PipelineCompletionContract.registrations.count {
-            guard plan.steps.map(\.registration) == PipelineCompletionContract.registrations,
-                  case .text(let text)? = plan.steps.first?.parameters["text"]?.first else { throw CorePipelineFailure.invalidPlan }
+            guard plan.steps.map(\.registration) == PipelineCompletionContract.registrations else { throw CorePipelineFailure.invalidPlan }
             let intent = try PipelineRunIntent(id: .fresh(), source: plan.syntax.source, steps: plan.steps,
-                query: .init(query: .init(library: workspace.library, text: text, localeIdentifier: workspace.searchLocaleIdentifier),
-                    budget: search.budget), submittedAt: Instant(Date()))
+                query: .init(query: query, budget: search.budget), submittedAt: Instant(Date()), tagBindings: input.tagBindings)
             startJournal(intent, submission: submission, journal: journal, in: workspace)
             return feedback(success: true)
         }
+        guard !query.hasFilters else { throw CorePipelineFailure.invalidPlan }
         let run = try CorePipelineContext(id: .fresh(), submission: submission, library: workspace.library,
             taskPort: workspace.tasks.documentPortGeneration, searchPort: search.portGeneration,
-            locale: workspace.searchLocaleIdentifier, time: Instant(Date()))
+            query: query, time: Instant(Date()))
         context = run; completedSteps = 0; write = nil
         if let step = plan.steps.last, let action = actions.last { terminalAction = (step.registration, action) }
         phase = .running; messageKey = "core.pipeline.running"
@@ -141,9 +147,14 @@ final class CoreCommandPipeline {
     func actions(for steps: [BoundCommandStep], in workspace: CoreWorkspaceSession) throws -> [any CorePipelineAction] {
         try steps.map { step in
             guard let action = workspace.registry.action(for: .init(step.registration.contract.id)) as? any CorePipelineAction,
-                  action.supportsPipeline, action.pipelineRegistration == step.registration else { throw CorePipelineFailure.invalidPlan }
+                  accepts(step.registration, for: action) else { throw CorePipelineFailure.invalidPlan }
             return action
         }
+    }
+
+    private func accepts(_ registration: CommandRegistration, for action: any CorePipelineAction) -> Bool {
+        action.supportsPipeline && (action.pipelineRegistration == registration ||
+            (registration == PipelineCompletionContract.legacyQuery && action.pipelineRegistration == PipelineCompletionContract.query))
     }
 
     func execute(_ steps: [BoundCommandStep], actions: [any CorePipelineAction], context: CorePipelineContext,
@@ -153,7 +164,7 @@ final class CoreCommandPipeline {
             try Task.checkCancellation()
             guard matches(context, in: workspace),
                   workspace.registry.action(for: .init(step.registration.contract.id)) === action,
-                  action.pipelineRegistration == step.registration, action.supportsPipeline else { throw CorePipelineFailure.sessionChanged }
+                  accepts(step.registration, for: action) else { throw CorePipelineFailure.sessionChanged }
             guard value.port == step.registration.syntax.input else { throw CorePipelineFailure.invalidPlan }
             if context.durableWrite != nil, let stored = journal?.selected, stored.intent.id == context.id,
                let output = sealedOutput(step.registration.syntax.output, in: stored) {

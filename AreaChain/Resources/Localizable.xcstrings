@@ -77983,6 +77983,23 @@
         }
       }
     },
+    "core.pipeline.staleFiltered": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected task no longer matches the saved filters. Start a new run."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选事项的筛选资格已变化，请重新发起管道。"
+          }
+        }
+      }
+    },
     "core.pipeline.staleMatch": {
       "extractionState": "manual",
       "localizations": {

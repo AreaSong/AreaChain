@@ -23,8 +23,17 @@ extension CoreCommandPipeline {
         guard let search = workspace.search else { return nil }
         let live = CorePipelineContext(id: intent.id, submission: submission, library: intent.query.query.library,
             taskPort: workspace.tasks.documentPortGeneration, searchPort: search.portGeneration,
-            locale: intent.query.query.localeIdentifier, time: intent.submittedAt, searchBudget: intent.query.budget)
+            query: intent.query.query, time: intent.submittedAt, searchBudget: intent.query.budget)
         var context = live
+        if intent.query.query.hasFilters {
+            context.durableSearch = { [weak self, weak workspace] in
+                guard let self, let workspace, self.matches(live, in: workspace),
+                      let journal = self.journal, let run = journal.selected, run.intent == intent else {
+                    throw CorePipelineFailure.sessionChanged
+                }
+                return try await journal.readSearch(run.version)
+            }
+        }
         context.durableWrite = { [weak self, weak workspace] in
             guard let self, let workspace, let terminal else { throw CorePipelineFailure.sessionChanged }
             return try await self.commitSaved(live, terminal: terminal, in: workspace)
@@ -40,6 +49,7 @@ extension CoreCommandPipeline {
         }
         try Task.checkCancellation()
         if saved.prepared == nil { saved = try await journal.update(.prepare, from: saved) }
+        if saved.phase == .rejected { throw PipelineRunError.staleTarget }
         try Task.checkCancellation()
         guard matches(live, in: workspace), matchesTerminal(terminal, in: workspace),
               let prepared = saved.prepared, !workspace.tasks.hasPendingWrite else {
@@ -227,7 +237,10 @@ extension CoreCommandPipeline {
                 finish(.write(.init(outcome: result, refreshed: refreshed)), in: workspace)
                 return
             }
-        case .rejected: phase = .failed; messageKey = "core.tasks.conflict"
+        case .rejected:
+            phase = .failed
+            messageKey = saved.intent.query.query.hasFilters && saved.result == .rejected(.expectedStateMismatch)
+                ? "core.pipeline.staleFiltered" : "core.tasks.conflict"
         }
         workspace.tasks.reportFeedback(feedback(success: saved.phase == .completed))
     }
@@ -262,6 +275,10 @@ extension CoreCommandPipeline {
         }
         if (error as? PipelineRunError) == .staleVersion {
             messageKey = "core.pipeline.sessionChanged"
+            workspace.tasks.reportFeedback(feedback(success: false))
+        }
+        if (error as? PipelineRunError) == .unavailableTag {
+            messageKey = "content.search.unavailableTag"
             workspace.tasks.reportFeedback(feedback(success: false))
         }
     }

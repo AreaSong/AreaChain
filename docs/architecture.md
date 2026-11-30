@@ -354,13 +354,17 @@ schema24 的普通事项说明与记录编辑撤销从原请求提取完整前�
 
 ### Core 命令管道
 
-[CommandBinder](../Packages/AreaChainCore/Sources/ApplicationCore/CommandBinding.swift) 按原词法树和实际已登记声明检查最多 32 步。`search.query` 和 App `task.complete` 的类型化端口使用契约版本 2。历史纯值完成预览的声明和调用保持原契约。[CoreCommandPipeline](../AreaChain/Services/CoreCommandPipeline.swift) 捕获界面输入代次、运行和库身份、端口世代、时间及实际登记动作，按序等待该次类型化结果。搜索界面与管道复用 [CoreSearchSession](../AreaChain/Services/CoreSearchSession.swift) 的同一可取消读取。管道结果独立于当前搜索页的状态及显示分页。`search tasks` 只从完整搜索快照筛选，结果为零或不唯一时完成步骤拒绝。
+[CommandBinder](../Packages/AreaChainCore/Sources/ApplicationCore/CommandBinding.swift) 按原词法树和实际已登记声明检查最多 32 步。`search.query` 的当前契约为 v3，供独立查询、帮助和新管道共用。App `task.complete` 保留原 v2。[CoreCommandPipeline](../AreaChain/Services/CoreCommandPipeline.swift) 捕获界面输入代次、运行和库身份、端口世代、时间及实际登记动作，按序等待该次类型化结果。旧管道的 v2 查询只从原持久绑定进入兼容执行。管道使用与界面相同的查询条件、正文匹配和直接标签谓词，结果独立于当前搜索页和显示分页。`search tasks` 只从完整搜索快照筛选，结果为零或不唯一时完成步骤拒绝。
 
 事项完成先权威读取命中的定义和唯一执行，核对定义与正文版本。schema21 引入把这两个版本纳入原状态请求 format 3 的一部分，沿同一完成事务再次核对这些版本、唯一执行与原执行修订。普通直接状态请求沿用 format 1，时间请求沿用 format 2。相同请求身份下有无版本条件或条件不同均拒绝。写入后按完整领域变化、回执类型和原请求身份核对，刷新失败仍保留已经提交的结果。
 
-普通合成资料库 schema25 在同库保存运行描述、有序步骤和运行修订，见 [PipelineRunPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/PipelineRunPersistencePort.swift)。登记先于第一步，保存原输入、完整绑定声明及参数、库、locale、提交时间和预算。步骤保存完整查询快照及显式事项筛选结果；两者各有 32 MiB 编码上限。运行列表只取轻量摘要、每页至多 100 项，选中后读取校验后的完整运行。冷打开、选择和核对均无业务写。继续使用该次已有步骤结果，缺少耐久记录的读步骤才可重做。读取旧回执能沿其保存的契约；恢复执行须取得当前同库端口和完全匹配的动作注册契约。
+普通合成资料库 schema 25 开始保存运行描述、有序步骤和运行修订，见 [PipelineRunPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/PipelineRunPersistencePort.swift)。登记先于第一步，保存原输入、完整绑定声明及参数、库、匹配语言、提交时间和预算。步骤保存完整查询快照及事项筛选结果，两者各有 32 MiB 编码上限。运行列表只取轻量摘要、每页至多 100 项，选中后读取完整运行。冷打开、选择和核对均无业务写。恢复时使用已封存的结果，仅未取得耐久记录的读步骤可重做。
+
+schema 42 为 v3 查询及阶段结果使用带版本编码，旧 v2 编码保留。首次登记在同库事务内核对输入中名称或显式标签 ID 与提议身份的映射。筛选读取使用保存的查询，不重新解析名称。查询与唯一待完成事项的标签边身份、边修订和标签生命周期见证取自同一读取。临时连接身份只用于首次封存。准备和提交只复核该次选定事项、查询和见证，不以界面所有内容的读版本作为写资格。无关写入不会使筛选失效，后来新增的命中也不会加入。
 
 最后一步先在写事务复核唯一执行、定义和正文版本，再耐久准备原任务请求，并固定当时的完成时间。普通事项及 OCR 入口拒绝占用此请求身份。业务效果、原请求回执、业务历史与运行完成在同一 IMMEDIATE 事务提交。提交按执行及正文等修订检查，首次准备之后的重试沿原请求和时间。暂停和停止与提交竞争同一运行修订；已提交效果保留。异步工作或结果未明时阻止关闭和重连，已核对的耐久运行可安全留待用户在新会话继续。当前只实现两读一步本地写，多次业务写入或跨服务流程另外维护。
+
+标签只改名可继续。查询后已选关系解绑重绑，或已选标签回收恢复，则旧运行的写资格失效。拒绝会保留前两步和已有准备请求，准备前拒绝不会产生任务请求。跑完的运行按历史回执核对，条件后来变化不会重新执行它。智能集合的查询来源不进入管道。
 
 ### 同库标签目录与直接关系
 

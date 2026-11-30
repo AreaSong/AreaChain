@@ -28,6 +28,20 @@ import Testing
         }
         return receipt.output
     }
+    func seedPipelineTag(_ name: String, for item: TaskAggregateSnapshot) throws -> LibraryTag {
+        let object = ObjectRef(library: task.library, object: .fresh())
+        let tag = try LibraryTag(reference: .init(object: object, revision: .fresh()), name: name)
+        guard case .committed = try task.store.commitTag(.init(reference: task.request(), mutation: .create(tag))) else {
+            throw CoreSearchFixtureError.unexpectedOutcome
+        }
+        let edge = TagMembership(tag: object, member: .init(object: item.definition.reference.object, kind: .task),
+            id: .fresh(), revision: .fresh(), isLinked: true)
+        let edit = TagMembershipEdit(tag: tag.reference, expectedRevision: nil, proposed: edge)
+        guard case .committed = try task.store.commitTag(.init(reference: task.request(), mutation: .membership(edit))) else {
+            throw CoreSearchFixtureError.unexpectedOutcome
+        }
+        return tag
+    }
     func seedRecord(_ title: String, body: String, table: String? = nil) throws -> RecordAggregateSnapshot {
         let draft = try CoreRecordCreateDraft(library: task.library); draft.title = title
         try CoreDocumentOperations.apply(.insertText(.paragraph, text: body, before: nil), to: draft.document)

@@ -25,11 +25,7 @@ enum CoreSearchOperation: String, CaseIterable {
         }
     }
     var registration: CommandRegistration {
-        if self == .query {
-            return .init(contract: .init(id: rawValue, version: 3), syntax: .init(paths: PipelineCompletionContract.query.syntax.paths,
-                parameters: [.init(key: "text", type: .text, positional: true), .init(key: "types", type: .text), .init(key: "tags", type: .text)],
-                input: .none, output: .contentSearch))
-        }
+        if self == .query { return PipelineCompletionContract.query }
         if self == .tasks { return PipelineCompletionContract.tasks }
         var parameters: [CommandParameter] = []
         if self == .open {
@@ -47,7 +43,6 @@ enum CoreSearchOperation: String, CaseIterable {
     private weak var workspace: CoreWorkspaceSession?
     var registration: CommandRegistration { operation.registration }
     var supportsPipeline: Bool { operation == .query || operation == .tasks }
-    var pipelineRegistration: CommandRegistration { operation == .query ? PipelineCompletionContract.query : registration }
     init(_ operation: CoreSearchOperation, workspace: CoreWorkspaceSession) {
         self.operation = operation; self.workspace = workspace
         super.init(id: .init(operation.rawValue), titleKey: "content.search.action." + operation.names[0],
@@ -119,10 +114,9 @@ enum CoreSearchOperation: String, CaseIterable {
         guard let workspace, let search = workspace.search else { throw CorePipelineFailure.sessionChanged }
         switch (operation, input) {
         case (.query, .none):
-            let input = try CoreSearchCommandInput(step, workspace: workspace)
-            guard let text = input.value.text else { throw CorePipelineFailure.invalidPlan }
-            let value = try await search.readForPipeline(.init(library: context.library, text: text, localeIdentifier: context.locale),
-                budget: context.searchBudget)
+            let value: ContentSearchSnapshot
+            if let read = context.durableSearch { value = try await read() }
+            else { value = try await search.readForPipeline(context.query, budget: context.searchBudget) }
             switch value.status {
             case .complete: return .search(value)
             case .partial: throw CorePipelineFailure.partialSearch

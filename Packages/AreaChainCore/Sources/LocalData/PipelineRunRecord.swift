@@ -60,9 +60,16 @@ enum PipelineRunRecord {
         guard row["library"] as String == scope.library.rawValue.uuidString, intent.query.query.library == scope.library,
               intent.id == id else { throw TaskPersistenceError.corruptRecord }
         try validateIntent(intent, supported: false)
-        let search = try steps[0].output(.contentSearch).map { try PipelineRunCoding.search(from: $0, query: intent.query.query) }
-        if let search { try validateSearch(search, for: intent) }
-        let tasks = try steps[1].output(.taskSearchMatches).map { try PipelineRunCoding.hits(from: $0, library: scope.library) }
+        let search = try steps[0].output(.contentSearch).map {
+            try PipelineRunCoding.search(from: $0, query: intent.query.query, current: intent.usesCurrentQuery)
+        }
+        if let search {
+            try validateSearch(search, for: intent)
+            guard search.pipelineWitness.map({ $0.version.revision < revision }) != false else { throw TaskPersistenceError.corruptRecord }
+        }
+        let tasks = try steps[1].output(.taskSearchMatches).map {
+            try PipelineRunCoding.hits(from: $0, library: scope.library, current: intent.usesCurrentQuery)
+        }
         if let tasks, tasks != search?.completeHits(of: .task) { throw TaskPersistenceError.corruptRecord }
         let prepared = try steps[2].prepared.map(TaskAggregateCoding.request(from:))
         let proposed = steps[2].writeRequest
@@ -72,7 +79,8 @@ enum PipelineRunRecord {
             throw TaskPersistenceError.corruptRecord
         }
         if let prepared { try validatePrepared(prepared, intent: intent, tasks: tasks, in: db) }
-        let result = try readResult(row["rejection"], phase: phase, prepared: prepared, in: db, scope: scope)
+        let deniedBeforeWrite = intent.usesCurrentQuery && intent.query.query.hasFilters && tasks?.count == 1 && tasks?.first?.documentVersion != nil
+        let result = try readResult(row["rejection"], phase: phase, prepared: prepared, deniedBeforeWrite: deniedBeforeWrite, in: db, scope: scope)
         return .init(intent: intent, ordinal: ordinal, revision: revision, phase: phase, search: search, tasks: tasks,
             prepared: prepared, result: result)
     }
@@ -109,48 +117,71 @@ enum PipelineRunRecord {
 
     static func validateIntent(_ intent: PipelineRunIntent, supported: Bool = true) throws {
         let query = intent.query.query, budget = intent.query.budget
-        guard !query.hasFilters, intent.source.utf8.count <= 16 * 1024, query.text.utf8.count <= 16 * 1024, query.localeIdentifier.utf8.count <= 128,
-              !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !query.localeIdentifier.isEmpty,
+        guard intent.usesCurrentQuery || (!query.hasFilters && intent.tagBindings.isEmpty),
+              intent.source.utf8.count <= 16 * 1024, query.text.utf8.count <= 16 * 1024, query.localeIdentifier.utf8.count <= 128,
+              query.hasConditions, !query.localeIdentifier.isEmpty,
               (1...10_000).contains(budget.maxObjects), (1...2_000).contains(budget.maxMatches),
               intent.registrations.map(\.contract.id) == formatOneActions,
               intent.registrations.map(\.syntax.output) == [.contentSearch, .taskSearchMatches, .none],
-              !supported || intent.registrations == PipelineCompletionContract.registrations else { throw PipelineRunError.unsupportedPlan }
+              !supported || intent.registrations == PipelineCompletionContract.registrations ||
+                  intent.registrations == PipelineCompletionContract.legacyRegistrations else { throw PipelineRunError.unsupportedPlan }
         // 这里仅核对原文和已绑定参数相符。执行和冷恢复都直接使用保存的类型化值。
         guard case .command(let syntax)? = try? CommandParser.parse(intent.source),
               let bound = try? CommandBinder.bind(syntax, registrations: intent.registrations), bound.steps.count == intent.steps.count,
               try zip(bound.steps, intent.steps).allSatisfy({ try PipelineRunCoding.encode($0) == PipelineRunCoding.encode($1) }),
-              case .text(let original)? = bound.steps.first?.parameters["text"]?.first,
-              original.utf8.elementsEqual(query.text.utf8) else { throw PipelineRunError.unsupportedPlan }
+              let first = bound.steps.first, let literal = try? ContentSearchFilterInput(first),
+              literal.text.utf8.elementsEqual(query.text.utf8), literal.types == query.types,
+              Set(intent.tagBindings) == query.directTags, intent.tagBindings.count == literal.tags.count else {
+            throw PipelineRunError.unsupportedPlan
+        }
+        for (operand, binding) in zip(literal.tags, intent.tagBindings) {
+            guard binding.library == query.library else { throw PipelineRunError.unsupportedPlan }
+            if case .reference(let id) = operand, id != binding.object { throw PipelineRunError.unsupportedPlan }
+        }
     }
 
     static func encodeSearch(_ value: ContentSearchSnapshot, for intent: PipelineRunIntent) throws -> Data {
         try validateSearch(value, for: intent)
-        let encoded = try PipelineRunCoding.encode(value)
+        let encoded = try PipelineRunCoding.encode(value, current: intent.usesCurrentQuery)
         guard encoded.count <= maximumOutputBytes else { throw PipelineRunError.invalidOutput }
         return encoded
     }
 
-    static func encodeTasks(_ value: [ContentSearchHit], search: ContentSearchSnapshot?) throws -> Data {
+    static func encodeTasks(_ value: [ContentSearchHit], search: ContentSearchSnapshot?, current: Bool) throws -> Data {
         guard value == search?.completeHits(of: .task) else { throw PipelineRunError.invalidOutput }
-        let encoded = try PipelineRunCoding.encode(value)
+        let encoded = try PipelineRunCoding.encode(value, current: current)
         guard encoded.count <= maximumOutputBytes else { throw PipelineRunError.invalidOutput }
         return encoded
     }
 
     private static func validateSearch(_ value: ContentSearchSnapshot, for intent: PipelineRunIntent) throws {
-        guard value.collectionOrigin == nil, value.query == intent.query.query, value.status == .complete,
+        guard value.collectionOrigin == nil, value.readStamp == nil, value.query == intent.query.query, value.status == .complete,
               (0...intent.query.budget.maxObjects).contains(value.scannedObjects),
               value.knownCount <= min(intent.query.budget.maxMatches, value.scannedObjects) else { throw PipelineRunError.invalidOutput }
+        try validateWitness(value, intent: intent)
         var previous = ""
         for hit in value.hits {
             let object = hit.object.object, key = object.object.rawValue.uuidString
             guard key > previous, object.library == value.query.library, !hit.locations.isEmpty,
+                  value.query.types?.contains(hit.kind) != false,
+                  value.query.hasText ? !hit.locations.contains(.object) : hit.locations == [.object],
                   hit.documentVersion.map({ $0.object == object }) != false, hit.resourceVersion.map({ $0.object == object }) != false,
                   hit.locations.allSatisfy({ if case .body(let position) = $0 { position.owner == object } else { true } }) else {
                 throw PipelineRunError.invalidOutput
             }
             previous = key
         }
+    }
+
+    private static func validateWitness(_ value: ContentSearchSnapshot, intent: PipelineRunIntent) throws {
+        guard intent.query.query.hasFilters else {
+            guard value.pipelineWitness == nil else { throw PipelineRunError.invalidOutput }
+            return
+        }
+        let expected = value.completeHits(of: .task)?.count == 1 ? value.query.directTags : []
+        guard let witness = value.pipelineWitness, witness.version.id == intent.id, witness.version.revision > 0,
+              witness.tags.map(\.tag) == expected.sorted(by: { $0.object.rawValue.uuidString < $1.object.rawValue.uuidString }),
+              Set(witness.tags.map(\.relation)).count == witness.tags.count else { throw PipelineRunError.invalidOutput }
     }
 
     private static func validatePrepared(_ request: LocalTaskRequest, intent: PipelineRunIntent, tasks: [ContentSearchHit]?, in db: Database) throws {
@@ -167,7 +198,7 @@ enum PipelineRunRecord {
         }
     }
 
-    private static func readResult(_ rejected: String?, phase: PipelineRunPhase, prepared: LocalTaskRequest?,
+    private static func readResult(_ rejected: String?, phase: PipelineRunPhase, prepared: LocalTaskRequest?, deniedBeforeWrite: Bool,
                                    in db: Database, scope: LibraryScope) throws -> CommitOutcome<TaskAggregateSnapshot>? {
         let record = try prepared.flatMap { value in
             if let kind = try LocalRequestLedger.recordedKind(value.reference, in: db), kind != .task { throw TaskPersistenceError.corruptRecord }
@@ -178,7 +209,8 @@ enum PipelineRunRecord {
             guard rejected == nil, let record, record.request == prepared else { throw TaskPersistenceError.corruptRecord }
             return record.outcome
         case .rejected:
-            guard record == nil, prepared != nil, let rejected, let reason = CommitRejection(rawValue: rejected) else {
+            guard record == nil, let rejected, let reason = CommitRejection(rawValue: rejected),
+                  prepared != nil || (deniedBeforeWrite && reason == .expectedStateMismatch) else {
                 throw TaskPersistenceError.corruptRecord
             }
             return .rejected(reason)

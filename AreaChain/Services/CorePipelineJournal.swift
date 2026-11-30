@@ -88,6 +88,14 @@ final class CorePipelineJournal {
         return try confirm(result, id: run.intent.id, intent: run.intent) { self.matches($0, after: update, from: run) }
     }
 
+    func readSearch(_ version: PipelineRunVersion) async throws -> ContentSearchSnapshot {
+        let port = port, cancellation = ContentSearchCancellation()
+        let read = Task.detached { try port.readPipelineSearch(version, cancellation: cancellation) }
+        do {
+            return try await withTaskCancellationHandler { try await read.value } onCancel: { cancellation.cancel(); read.cancel() }
+        } catch ContentSearchError.cancelled { throw CancellationError() }
+    }
+
     private func mutation(id: InvocationID, _ operation: @escaping @Sendable () throws -> PipelineRunWrite) async throws -> PipelineRunWrite {
         unresolved = id
         do { return try await Self.io(operation) }
@@ -122,7 +130,9 @@ final class CorePipelineJournal {
     private func validResult(_ run: PipelineRunSnapshot) -> Bool {
         switch run.result {
         case .none: return run.phase != .completed && run.phase != .rejected
-        case .rejected: return run.phase == .rejected && run.prepared != nil
+        case .rejected(let reason):
+            return run.phase == .rejected && (run.prepared != nil ||
+                (run.intent.query.query.hasFilters && run.tasks?.count == 1 && reason == .expectedStateMismatch))
         case .indeterminate: return false
         case .committed(let receipt), .alreadyCommitted(let receipt):
             return run.phase == .completed && matchesOutput(receipt.output, reference: receipt.request, run: run, changed: true)
@@ -153,6 +163,9 @@ final class CorePipelineJournal {
         case .search(let value): return saved.phase == run.phase && saved.search == value && tasks && prepared && result
         case .tasks(let value): return saved.phase == run.phase && search && saved.tasks == value && prepared && result
         case .prepare:
+            if saved.phase == .rejected, run.intent.query.query.hasFilters {
+                return search && tasks && prepared && saved.result == .rejected(.expectedStateMismatch)
+            }
             guard let request = saved.prepared, let hit = run.tasks?.first, let document = hit.documentVersion,
                   request.reference.library == library, request.reference.invocation == run.intent.id,
                   case .state(let edit) = request.mutation, edit.command == .complete, edit.reference.task == hit.object.object,

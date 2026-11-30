@@ -5,6 +5,7 @@ import Foundation
 
 @MainActor struct CoreSearchCommandInput {
     let value: CoreSearchActionInput
+    let tagBindings: [ObjectRef]
     init(_ step: BoundCommandStep, workspace: CoreWorkspaceSession) throws {
         var input = CoreSearchActionInput(), block: UUID?, row: UUID?, column: UUID?
         var metadata: [ContentSearchLocation] = []
@@ -37,39 +38,35 @@ import Foundation
             } else if block != nil || row != nil || column != nil { throw CoreContentFailure.invalidTarget }
         }
         if step.registration.contract.id == CoreSearchOperation.query.rawValue, step.registration.contract.version == 3 {
-            input.query = try Self.criteria(text: input.text ?? "", types: types, tags: tags, workspace: workspace)
-        } else if types != nil || tags != nil { throw CoreContentFailure.invalidTarget }
+            let prepared = try Self.prepare(text: input.text ?? "", types: types, tags: tags, workspace: workspace)
+            input.query = prepared.query; tagBindings = prepared.tags
+        } else {
+            guard types == nil, tags == nil else { throw CoreContentFailure.invalidTarget }
+            tagBindings = []
+        }
         value = input
     }
 
     static func criteria(text: String, types: String?, tags: String?, workspace: CoreWorkspaceSession,
                          defaultTypes: Set<ContentSearchObjectKind>? = nil) throws -> ContentSearchQuery {
-        let selectedTypes = try types.map { raw in
-            try terms(raw).map {
-                guard let kind = ContentSearchObjectKind(rawValue: $0.lowercased()) else { throw CoreContentFailure.invalidTarget }
-                return kind
-            }
-        }
-        let selectedTags = try tags.map { raw in
-            try terms(raw).map { text -> ObjectRef in
-                if text.hasPrefix("tag:") {
-                    guard let id = UUID(uuidString: String(text.dropFirst(4))) else { throw CoreContentFailure.invalidTarget }
-                    return .init(library: workspace.library, object: .init(rawValue: id))
-                }
-                guard let tag = try workspace.tags?.port.readTag(.name(text)), !tag.isRecycled else { throw LibraryTagError.unavailable }
-                return tag.reference.object
-            }
-        } ?? []
-        let query = ContentSearchQuery(library: workspace.library, text: text, localeIdentifier: workspace.searchLocaleIdentifier,
-            types: selectedTypes.map(Set.init) ?? defaultTypes, directTags: Set(selectedTags))
-        guard query.hasConditions, selectedTags.count <= ContentSearchQuery.maximumDirectTags else { throw CoreContentFailure.invalidTarget }
-        return query
+        try prepare(text: text, types: types, tags: tags, workspace: workspace, defaultTypes: defaultTypes).query
     }
 
-    private static func terms(_ raw: String) throws -> [String] {
-        let values = raw.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard !values.isEmpty, values.allSatisfy({ !$0.isEmpty }) else { throw CoreContentFailure.invalidTarget }
-        return values
+    private static func prepare(text: String, types: String?, tags: String?, workspace: CoreWorkspaceSession,
+                                defaultTypes: Set<ContentSearchObjectKind>? = nil) throws -> (query: ContentSearchQuery, tags: [ObjectRef]) {
+        let literal = try ContentSearchFilterInput(text: text, types: types, tags: tags)
+        let selectedTags = try literal.tags.map { operand -> ObjectRef in
+            switch operand {
+            case .reference(let id): return .init(library: workspace.library, object: id)
+            case .name(let name):
+                guard let tag = try workspace.tags?.port.readTag(.name(name)), !tag.isRecycled else { throw LibraryTagError.unavailable }
+                return tag.reference.object
+            }
+        }
+        let query = ContentSearchQuery(library: workspace.library, text: text, localeIdentifier: workspace.searchLocaleIdentifier,
+            types: literal.types ?? defaultTypes, directTags: Set(selectedTags))
+        guard query.hasConditions else { throw CoreContentFailure.invalidTarget }
+        return (query, selectedTags)
     }
 
     private static func uuid(_ value: String) throws -> UUID {

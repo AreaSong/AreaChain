@@ -118,7 +118,7 @@ final class ContentSearchFilterTests: XCTestCase {
         let criteria = query(types: [.task]), filtered = try search(criteria, in: store)
         let source = "/search query needle | search tasks | task complete"
         guard case .command(let syntax) = try CommandParser.parse(source) else { return XCTFail("Expected pipeline syntax") }
-        let bound = try CommandBinder.bind(syntax, registrations: PipelineCompletionContract.registrations)
+        let bound = try CommandBinder.bind(syntax, registrations: PipelineCompletionContract.legacyRegistrations)
         let id = InvocationID.fresh(), time = try DomainExamples.instant(100)
         let filteredIntent = PipelineRunIntent(id: id, source: source, steps: bound.steps, query: .init(query: criteria), submittedAt: time)
         XCTAssertThrowsError(try PipelineRunCoding.encode(filteredIntent)) { XCTAssertEqual($0 as? PipelineRunError, .unsupportedPlan) }

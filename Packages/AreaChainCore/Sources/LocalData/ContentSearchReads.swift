@@ -152,24 +152,32 @@ extension TemporaryTaskStore {
         guard snapshot.status != .cancelled else { throw ContentSearchError.cancelled }
         guard let hit = snapshot.hit(for: object) else { throw ContentSearchError.unknownHit }
         guard hit.locations.contains(location) else { throw ContentSearchError.invalidLocation }
-        if snapshot.query.hasFilters {
-            let predicate = try SearchPredicate(snapshot.query, in: db, scope: scope)
-            guard snapshot.readStamp == (try listReadStamp(in: db)), try predicate.contains(object, in: db) else {
-                throw ContentSearchError.staleHit
-            }
-        }
+        let predicate = try snapshot.query.hasFilters ? SearchPredicate(snapshot.query, in: db, scope: scope) : nil
+        if predicate != nil, snapshot.readStamp != (try listReadStamp(in: db)) { throw ContentSearchError.staleHit }
+        return (hit, try qualifiedSearchValue(hit, query: snapshot.query, predicate: predicate, in: db))
+    }
+
+    func validatePipelineSearchHit(_ hit: ContentSearchHit, query: ContentSearchQuery, in db: Database) throws {
+        let predicate = try SearchPredicate(query, in: db, scope: scope)
+        _ = try qualifiedSearchValue(hit, query: query, predicate: predicate, in: db)
+    }
+
+    private func qualifiedSearchValue(_ hit: ContentSearchHit, query: ContentSearchQuery,
+                                      predicate: SearchPredicate?, in db: Database) throws -> SearchObjectValue {
+        let object = hit.object.object
+        guard try predicate?.contains(object, in: db) != false else { throw ContentSearchError.staleHit }
         guard let value = try searchObject(object, in: db), value.revision == hit.object, value.kind == hit.kind,
               RecordMetadata.literalTitleEqual(value.title, hit.title), value.document?.version == hit.documentVersion,
               value.resource?.content.reference == hit.resourceVersion else {
             throw ContentSearchError.staleHit
         }
-        if snapshot.query.hasFilters,
-           try searchHit(value, query: snapshot.query, cancellation: .init()) != hit { throw ContentSearchError.staleHit }
-        if let bookmark = value.bookmark, !snapshot.query.hasFilters,
-           try bookmarkHit(bookmark, offline: value.offline, query: snapshot.query, cancellation: .init()) != hit {
+        if query.hasFilters,
+           try searchHit(value, query: query, cancellation: .init()) != hit { throw ContentSearchError.staleHit }
+        if let bookmark = value.bookmark, !query.hasFilters,
+           try bookmarkHit(bookmark, offline: value.offline, query: query, cancellation: .init()) != hit {
             throw ContentSearchError.staleHit
         }
-        return (hit, value)
+        return value
     }
 
     func openedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,

@@ -93,6 +93,29 @@ struct CoreSearchNativeInputTests {
     }
 
     @Test(arguments: ["en", "zh-Hans"])
+    func filteredPipelineUsesTheSameNativeInputAndCompletesOnlyTheTaggedTask(language: String) async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let target = try f.seedTask("准备讲稿已选"), other = try f.seedTask("准备讲稿未选")
+        let first = try f.seedPipelineTag("Scope", for: target), second = try f.seedPipelineTag("Ready", for: target)
+        let host = try CoreTaskNativeHost(data: f.task, language: language, scheme: language == "en" ? .light : .dark,
+            size: language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize, workspace: f.workspace)
+        defer { host.close() }
+        let source = language == "en" ? #"/search query "准备讲稿" --types task --tags Scope,Ready | search tasks | task complete"#
+            : #"/搜索 查询 "准备讲稿" --types task --tags Scope,Ready | 搜索 筛选事项 | 事项 完成"#
+        try await submitPipeline(source, in: host)
+        await f.workspace.pipeline.work?.value
+        try await SystemPageHost.settle(host.window)
+        let run = try #require(f.workspace.pipeline.journal?.selected)
+        #expect(run.intent.tagBindings == [first.reference.object, second.reference.object])
+        #expect(run.tasks?.map(\.object) == [target.definition.reference] && run.phase == .completed)
+        #expect(try f.task.store.readTask(target.occurrence.reference)?.occurrence.state == .completed)
+        #expect(try f.task.store.readTask(other.occurrence.reference)?.occurrence == other.occurrence)
+        #expect(f.task.session.commandDraft.isEmpty && f.port.recordedRequests.isEmpty)
+        let feedback = try host.strings(identifier: "core.tasks.feedback")
+        #expect(feedback.contains(L10n.string("core.pipeline.completed", locale: host.locale)))
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
     func pipelineRunsViaNativeReturnAndReportsItsFinalEffect(language: String) async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         let item = try f.seedTask("准备讲稿"), record = try f.seedRecord("准备讲稿记录", body: "original")
