@@ -8,8 +8,8 @@ extension TemporaryTaskStore {
     func objectDocument(_ reference: ObjectRef, in db: Database) throws -> ObjectDocumentSnapshot? {
         switch try objectKind(reference, in: db) {
         case "task":
-            guard let task = try definition(reference, in: db),
-                  let document = try document(.init(object: reference, kind: .taskDescription), in: db) else {
+            guard let task = try definition(reference, in: db), !task.isRecycled else { return nil }
+            guard let document = try document(.init(object: reference, kind: .taskDescription), in: db) else {
                 throw TaskAggregateError.incompleteAggregate
             }
             return .init(owner: document.owner, title: task.title, document: document)
@@ -58,12 +58,14 @@ extension TemporaryTaskStore {
     }
 
     func currentBacklinks(to reference: ObjectRef, in db: Database) throws -> [RelationRef] {
-        if try recordIsRecycled(reference, in: db) { throw DocumentObjectReadError.missingObject }
+        if try recordIsRecycled(reference, in: db) || taskIsRecycled(reference, in: db) { throw DocumentObjectReadError.missingObject }
         if try objectKind(reference, in: db) == "resource", try activeResource(reference, in: db) == nil { throw DocumentObjectReadError.missingObject }
         var result: [RelationRef] = []
         let cursor = try Row.fetchCursor(db, sql: """
             SELECT d.payload FROM documents d LEFT JOIN records r ON r.library=d.library AND r.object=d.object
-            WHERE d.library=? AND (d.kind!='record' OR r.recycled=0) ORDER BY d.object
+            LEFT JOIN tasks t ON t.library=d.library AND t.object=d.object
+            WHERE d.library=? AND (d.kind!='record' OR r.recycled=0)
+              AND (d.kind!='taskDescription' OR t.recycled=0) ORDER BY d.object
             """, arguments: [scope.library.rawValue.uuidString])
         while let row = try cursor.next() {
             let document = try TaskSnapshotCoding.document(from: row["payload"])

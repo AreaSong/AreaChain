@@ -5,6 +5,17 @@ import Foundation
 import GRDB
 
 extension TemporaryTaskStore {
+    public func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? {
+        try validate(reference.task)
+        do {
+            return try taskDefinitionStore.queue.read { db in
+                try validateAggregateRead(db)
+                let value = try aggregate(reference, in: db)
+                return value?.definition.isRecycled == true ? nil : value
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
     func aggregate(_ reference: OccurrenceRef, in db: Database) throws -> TaskAggregateSnapshot? {
         guard let occurrence = try occurrence(reference, in: db) else { return nil }
         guard let definition = try definition(reference.task, in: db),
@@ -88,6 +99,7 @@ extension TemporaryTaskStore {
             """ : ""
         let sql = """
             FROM occurrences WHERE library = ? AND (task > ? OR (task = ? AND occurrence > ?))
+            AND EXISTS (SELECT 1 FROM tasks t WHERE t.library=occurrences.library AND t.object=occurrences.task AND t.recycled=0)
             \(recurringFilter)
             ORDER BY task, occurrence
             """

@@ -140,6 +140,34 @@ final class OCRTaskDescriptionTests: XCTestCase {
         XCTAssertNil(try store.resolveOCRTaskDescription(job: job.definition.reference, request: valid.reference))
     }
 
+    func testPreviouslyBoundAppendCannotFirstPublishAcrossTaskRecycleAndRestore() throws {
+        let fixture = try TaskStoreExamples(), first = try fixture.open(), second = try fixture.open()
+        defer { try? first.close(); try? second.close() }
+        let active = try seedTask(first)
+        let object = active.definition.reference.object
+        let job = try correctedJob(first), jobRef = job.definition.reference
+        let bound = try prepared(job, target: active)
+        _ = try OCRStoreExamples.output(first.commitOCR(OCRStoreExamples.change(job, edit: .bindTarget(.taskDescription(bound)))))
+        let archived = try committed(second.commitTaskLifecycle(.init(reference: ref(), expected: active.definition.reference,
+            revision: .fresh(), recycled: true, effectiveAt: DomainExamples.instant(500)))).output
+        XCTAssertEqual(try first.commitOCRTaskDescription(job: jobRef, request: bound.reference), .rejected(.expectedStateMismatch))
+        let renewed = try committed(second.commitTaskLifecycle(.init(reference: ref(), expected: archived.definition.reference,
+            revision: .fresh(), recycled: false, effectiveAt: DomainExamples.instant(600)))).output
+        XCTAssertEqual(try first.commitOCRTaskDescription(job: jobRef, request: bound.reference), .rejected(.expectedStateMismatch))
+        XCTAssertNil(try first.resolveOCRTaskDescription(job: jobRef, request: bound.reference))
+        XCTAssertEqual(renewed.document, active.document)
+
+        let nextJob = try correctedJob(first, source: job.pages[0].input.source)
+        let next = try prepared(nextJob, target: renewed)
+        let nextRef = nextJob.definition.reference
+        _ = try OCRStoreExamples.output(first.commitOCR(OCRStoreExamples.change(nextJob, edit: .bindTarget(.taskDescription(next)))))
+        let completed = try committed(first.commitOCRTaskDescription(job: nextRef, request: next.reference))
+        _ = try committed(second.commitTaskLifecycle(.init(reference: ref(), expected: completed.output.definition.reference,
+            revision: .fresh(), recycled: true, effectiveAt: DomainExamples.instant(700))))
+        XCTAssertEqual(try first.resolveOCRTaskDescription(job: nextRef, request: next.reference), .alreadyCommitted(completed))
+        XCTAssertThrowsError(try first.readTaskDefinitionContent(.definition(object)))
+    }
+
     private func seedTask(_ store: TemporaryTaskStore) throws -> TaskDefinitionContent {
         let object = ObjectRef(library: DomainExamples.scope.library, object: .fresh())
         let definition = try TaskDefinition(reference: .init(object: object, revision: .fresh()), title: "Review",

@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 38
+    static let format = 39
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -34,6 +34,7 @@ enum TaskStoreSchema {
         """
         CREATE TABLE tasks (
             library TEXT NOT NULL, object TEXT NOT NULL, revision TEXT NOT NULL, payload BLOB NOT NULL,
+            recycled INTEGER NOT NULL DEFAULT 0 CHECK(typeof(recycled)='integer' AND recycled IN (0,1)),
             kind TEXT NOT NULL DEFAULT 'task' CHECK(kind = 'task'), PRIMARY KEY(library, object),
             FOREIGN KEY(library, object, kind) REFERENCES objects(library, object, kind))
         """,
@@ -85,7 +86,7 @@ enum TaskStoreSchema {
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
             kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag'
-                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription')),
+                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription','taskLifecycle')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
@@ -170,14 +171,18 @@ enum TaskStoreSchema {
             payload BLOB NOT NULL, kind TEXT NOT NULL DEFAULT 'bookmark' CHECK(kind = 'bookmark'), PRIMARY KEY(library,object),
             FOREIGN KEY(library,object,kind) REFERENCES objects(library,object,kind))
         """
-    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema + [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
+    ] + BookmarkOfflineRows.schema + CollectionParentRows.schema +
+        [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
         PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema + [OCRTaskDescriptionClaim.schema]
+
+    static let indexes = ["task_lifecycle_boundaries": BusinessEffectLedger.taskLifecycleIndex]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         if tables.isEmpty {
             guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { throw TaskPersistenceError.unsupportedStore }
             for statement in statements { try db.execute(sql: statement) }
+            for statement in indexes.values { try db.execute(sql: statement) }
             try db.execute(sql: "PRAGMA user_version = \(format)")
             try db.execute(sql: "INSERT INTO store_scope(library, format) VALUES (?, ?)", arguments: [scope.library.rawValue.uuidString, format])
             let revision = UUID().uuidString
@@ -225,6 +230,10 @@ enum TaskStoreSchema {
         let normalize: (String) -> String = { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         guard Set(sql.map(normalize)) == Set(statements.map(normalize)) else {
             throw TaskPersistenceError.unsupportedStore
+        }
+        for (name, expected) in indexes {
+            let actual = try String.fetchOne(db, sql: "SELECT sql FROM sqlite_master WHERE type='index' AND name=?", arguments: [name])
+            guard actual.map(normalize) == normalize(expected) else { throw TaskPersistenceError.unsupportedStore }
         }
     }
 

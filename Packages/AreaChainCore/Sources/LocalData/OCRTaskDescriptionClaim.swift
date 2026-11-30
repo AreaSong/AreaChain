@@ -77,13 +77,13 @@ struct OCRTaskDescriptionClaim {
         let target = append.target
         let keys: StatementArguments = [target.library.rawValue.uuidString, target.object.rawValue.uuidString]
         guard let row = try Row.fetchOne(db, sql: """
-            SELECT t.revision,t.payload,d.payload AS description FROM tasks t
+            SELECT t.revision,t.payload,t.recycled,d.payload AS description FROM tasks t
             JOIN documents d ON d.library=t.library AND d.object=t.object AND d.kind='taskDescription'
             WHERE t.library=? AND t.object=?
             """, arguments: keys) else { throw OCRValidation.invalidTarget }
         let definition = try TaskStoreRowValidation.definition(row, reference: target)
         let document = try TaskSnapshotCoding.document(from: row["description"])
-        guard definition.kind == .repeating else { throw OCRValidation.invalidTarget }
+        guard definition.kind == .repeating, !definition.isRecycled else { throw OCRValidation.invalidTarget }
         guard definition.reference == append.request.edit.expected,
               document.revision == append.request.edit.documentContext.expectedRevision else { throw OCRValidation.staleRevision }
         let content = try TaskDefinitionContent(definition: definition, document: document)

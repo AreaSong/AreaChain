@@ -11,6 +11,7 @@ final class CoreTaskDefinitionsSession {
         let submission: CoreDocumentSubmission?
         let draft: CoreTaskSharedDraft?
         let command: CoreCommandSubmission?
+        let generation: CoreTaskDraftGeneration?
     }
 
     private var port: (any TaskDefinitionContentPort)?
@@ -35,7 +36,7 @@ final class CoreTaskDefinitionsSession {
         guard let port else { throw CoreTaskFailure.invalidInput }
         let value = try port.readTaskDefinitionContent(lookup)
         let object = value.definition.reference.object
-        guard object.library == library else { throw CoreTaskFailure.invalidInput }
+        guard !value.definition.isRecycled, object.library == library else { throw CoreTaskFailure.invalidInput }
         switch lookup {
         case .definition(let expected): guard object == expected else { throw CoreTaskFailure.invalidInput }
         case .occurrence(let expected): guard object == expected.task else { throw CoreTaskFailure.invalidInput }
@@ -65,6 +66,8 @@ final class CoreTaskDefinitionsSession {
         return draft
     }
 
+    func removeDraft(_ object: ObjectRef) { drafts.removeValue(forKey: object) }
+
     func hasDirtyDraft(_ object: ObjectRef) -> Bool {
         guard let draft = drafts[object] else { return false }
         return draft.isDirty || draft.document.pending != nil
@@ -75,7 +78,7 @@ final class CoreTaskDefinitionsSession {
             throw CoreTaskFailure.invalidInput
         }
         let object = baseline.definition.reference.object
-        guard draft != nil || !hasDirtyDraft(object) else { throw CoreContentFailure.dirtyDraft }
+        guard !session.recycling.holds(object), draft != nil || !hasDirtyDraft(object) else { throw CoreContentFailure.dirtyDraft }
         guard draft?.rejectedPlainText == nil else { throw CoreContentFailure.invalidTarget }
         let title = draft?.title ?? input.fields["title"]
         let priority = input.fields["priority"].flatMap(TaskPriority.init(rawValue:))
@@ -88,7 +91,7 @@ final class CoreTaskDefinitionsSession {
         let request = TaskDefinitionRequest(reference: reference, edit: .init(expected: baseline.definition.reference,
             newRevision: .fresh(), title: title, priority: priority, documentContext: context, documentEdits: edits))
         let command = input.commandSubmission ?? input.origin?.commandSubmission
-        pending = .init(request: request, baseline: baseline, submission: submission, draft: draft, command: command)
+        pending = .init(request: request, baseline: baseline, submission: submission, draft: draft, command: command, generation: draft?.generation)
         try accept(port.commitTaskDefinition(request), session: session)
     }
 
@@ -121,7 +124,23 @@ final class CoreTaskDefinitionsSession {
         guard try pending.baseline.applying(pending.request.edit) == output, changed == (pending.baseline != output) else {
             throw CoreTaskFailure.unresolvedRequest
         }
-        let latest = try read(.definition(output.definition.reference.object), library: session.library)
+        let object = output.definition.reference.object
+        let latest: TaskDefinitionContent
+        if session.recycling.isAvailable {
+            guard let current = session.refreshLifecycleAfterReceipt(object, witness: output.definition.lifecycle?.revision) else {
+                if let draft = pending.draft, let submission = pending.submission, let generation = pending.generation {
+                    session.finishUnusableDraft(draft, submission: submission, generation: generation)
+                }
+                self.pending = nil
+                if let command = pending.command { session.commandBuffer.acknowledge(command) }
+                try? session.refresh()
+                session.reportFeedback("core.tasks.savedRefreshFailed")
+                return
+            }
+            latest = current
+        } else {
+            latest = try read(.definition(object), library: session.library)
+        }
         if let draft = pending.draft, let submission = pending.submission {
             try draft.acknowledge(output, submission: submission)
             if let title = pending.request.edit.title, draft.title.utf8.elementsEqual(title.utf8) { draft.title = output.definition.title }

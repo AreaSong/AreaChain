@@ -100,6 +100,13 @@ struct DocumentBusinessHistory {
         definitionWrites.insert(object)
     }
 
+    mutating func observeLifecycle(_ record: TaskLifecycleRequestRecord) throws {
+        let object = record.request.expected.object
+        if let known = definitions[object], known != record.baseline { throw TaskPersistenceError.corruptRecord }
+        definitions[object] = record.output
+        definitionWrites.insert(object)
+    }
+
     func definition(_ object: ObjectRef) -> EditedDocumentRevisionRef? { definitions[object].map { Self.reference($0) } }
 
     func prepareDefinition(_ command: BusinessHistoryCommand, target: EditedDocumentRevisionRef) throws -> BusinessHistoryWrite {

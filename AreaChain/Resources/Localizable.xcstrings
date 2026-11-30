@@ -74179,6 +74179,228 @@
         }
       }
     },
+    "core.task.recycle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recycle Task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到回收站"
+          }
+        }
+      }
+    },
+    "core.task.restore" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原事项"
+          }
+        }
+      }
+    },
+    "core.task.inspect-recycled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspect Recycled Task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查回收事项"
+          }
+        }
+      }
+    },
+    "core.task.recycled-list" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recycled Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回收站"
+          }
+        }
+      }
+    },
+    "core.task.recycled-more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Recycled Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多回收事项"
+          }
+        }
+      }
+    },
+    "core.task.lifecycle.changed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "The task was recycled or restored after this editor opened." }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "事项在此编辑器打开后被回收或还原。" }
+        }
+      }
+    },
+    "core.task.lifecycle.unknown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "The task’s current status could not be confirmed." }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "无法确认事项当前状态。" }
+        }
+      }
+    },
+    "core.task.recycled.clockConflict" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "The current time precedes the last recycle or restore time." }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "当前时间早于上次回收或还原时间。" }
+        }
+      }
+    },
+    "core.task.recycled.done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task recycled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事项已回收。"
+          }
+        }
+      }
+    },
+    "core.task.recycled.restored" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task restored."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事项已还原。"
+          }
+        }
+      }
+    },
+    "core.task.recycled.preview" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recycled task · Read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回收事项 · 只读"
+          }
+        }
+      }
+    },
+    "core.task.recycled.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recycled tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有已回收的事项"
+          }
+        }
+      }
+    },
+    "core.task.recycled.inspected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opened the recycled task for inspection."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已打开回收事项供检查。"
+          }
+        }
+      }
+    },
+    "core.task.recycled.unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This task is in the recycle bin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此事项已回收。"
+          }
+        }
+      }
+    },
+    "core.task.recycled.heldDraft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retained task draft · Read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留的事项草稿 · 只读"
+          }
+        }
+      }
+    },
     "core.task.recurrence.changed": {
       "extractionState": "manual",
       "localizations": {
@@ -75963,6 +76185,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "事项修改"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskRecycle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recycle Task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回收事项"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskRestore" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原事项"
           }
         }
       }
@@ -77964,6 +78218,16 @@
             "state": "translated",
             "value": "父事项"
           }
+        }
+      }
+    },
+    "core.task.parent.recycled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Parent task in the recycle bin" }
+        },
+        "zh-Hans" : {
+          "stringUnit" : { "state" : "translated", "value" : "父事项已回收" }
         }
       }
     },

@@ -43,11 +43,13 @@ struct CoreObjectPreviewView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DaybookSpacing.md) {
                         if preview.isRecycledRecord { Text("records.recycled.preview").font(DaybookType.caption) }
+                        if preview.isRecycledTask { Text("core.task.recycled.preview").font(DaybookType.caption) }
                         if preview.isFixed {
                             Text("content.preview.fixed").font(DaybookType.caption)
                                 .accessibilityIdentifier("content.preview.fixed")
                         }
-                        CoreDocumentEditor(editor: preview.document, actions: previewActions(preview), readOnly: true)
+                        CoreDocumentEditor(editor: preview.document, actions: previewActions(preview), readOnly: true,
+                            allowsLocationOpen: !preview.isRecycledTask)
                             .id(BodyLocation.Position.object)
                         backlinkList
                     }

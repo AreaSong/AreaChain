@@ -27,6 +27,28 @@ extension TaskRecurrenceRule {
         return plan.map { .init(key: .init(track: track, coordinate: coordinate), ruleRevision: revision, plan: $0) }
     }
 
+    /// 用原规则和槽确定开始，不读取可能已移动的执行计划。
+    package func originalStart(of slot: DerivedTaskRecurrenceSlot) throws -> Instant? {
+        switch slot.key.coordinate {
+        case .elapsed(let ordinal): return try originalInstant(at: ordinal)
+        case .civil(let day):
+            guard let zone = TimeZone(identifier: timeZone.identifier) else { throw DomainValidation.invalidTimeZone }
+            switch slot.plan {
+            case .point(let value): return value.instant
+            case .interval(let interval): return interval.start
+            case .allDay:
+                guard let start = try CivilTimeZoneDay(day, in: zone).segments.first?.absolute.lowerBound else {
+                    throw TaskRecurrenceValidation.invalidSlot
+                }
+                return try Instant(start)
+            case .unresolved(let unresolved):
+                guard case .interval(let clock, _, _) = unresolved.timing else { throw TaskRecurrenceValidation.invalidSlot }
+                return try CivilTimeZoneDay(day, in: zone).firstOrNext(clock)
+            case .unscheduled: throw TaskRecurrenceValidation.invalidSlot
+            }
+        }
+    }
+
     private func calendarPlan(_ day: CivilDate, timing: CalendarRecurrenceTiming, zone: TimeZone) throws -> OccurrencePlan? {
         let actualDay = try CivilTimeZoneDay(day, in: zone)
         guard !actualDay.segments.isEmpty else { return nil }

@@ -40,7 +40,11 @@ final class CoreTaskEditDraft {
 final class CoreTaskSharedDraft {
     let id = UUID()
     private(set) var baseline: TaskDefinitionContent
-    var title: String
+    var title: String { didSet { titleGeneration = UUID() } }
+    private(set) var titleGeneration = UUID()
+    var generation: CoreTaskDraftGeneration {
+        .init(title: titleGeneration, document: document.editGeneration)
+    }
     private(set) var document: CoreDocumentEditorSession
     private(set) var rejectedPlainText: String?
 
@@ -88,6 +92,11 @@ final class CoreTaskSharedDraft {
     }
 }
 
+struct CoreTaskDraftGeneration: Equatable {
+    let title: UUID
+    let document: UUID
+}
+
 struct CoreTaskDetailTicket {
     let snapshot: TaskAggregateSnapshot
     let selection: UUID
@@ -106,7 +115,7 @@ struct CoreTaskDetailTicket {
     }
 
     @MainActor func currentDraft(in session: CoreTaskSession) -> CoreTaskEditDraft? {
-        guard let active = session.activeEditDraft, active.id == draft,
+        guard let active = session.activeEditDraft, active.id == draft, !session.recycling.holds(active.shared.object),
               session.editorSelectionGeneration == selection, session.documentPortGeneration == port,
               navigation?.tabGeneration == page else { return nil }
         return active
@@ -128,7 +137,8 @@ struct CoreTaskDetailTicket {
     }
 
     func matches(in session: CoreTaskSession) -> Bool {
-        session.documentEditingAvailable && session.activeSharedDraft === draft && session.editorSelectionGeneration == selection &&
+        session.documentEditingAvailable && !session.recycling.holds(draft.object) && session.activeSharedDraft === draft &&
+            session.editorSelectionGeneration == selection &&
             session.documentPortGeneration == port && navigation?.tabGeneration == page && draft.baseline == content
     }
 }
@@ -152,10 +162,12 @@ struct CoreTaskActionInput {
     var definitionContent: TaskDefinitionContent?
     var definitionDraft: ObjectRef?
     var parent: ObjectRef?
+    var parentLifecycle: ObjectRevision?
     var documentSubmission: CoreDocumentSubmission?
     var commandSubmission: CoreCommandSubmission?
     var origin: CoreTaskDraftOrigin?
     var reminderDiscard: CoreTaskReminderDiscardTicket?
+    var retainedDraft: CoreTaskRetainedDraftTicket?
 }
 
 extension CoreTaskSession {
@@ -167,7 +179,8 @@ extension CoreTaskSession {
         guard documentEditingAvailable else { return [:] }
         let attached = Set(editDrafts.keys.map(\.task))
         return definitions.drafts.filter { object, draft in
-            definitionEditing == object || attached.contains(object) || draft.isDirty || draft.document.pending != nil
+            !recycling.holds(object) &&
+                (definitionEditing == object || attached.contains(object) || draft.isDirty || draft.document.pending != nil)
         }
     }
 
@@ -204,7 +217,8 @@ extension CoreTaskSession {
         if let content = input.definitionContent {
             let reference = content.definition.reference
             let current = try definitions.read(.definition(reference.object), library: library)
-            guard current == content, input.expectedDefinition.map({ $0 == reference }) ?? true else { throw CoreTaskFailure.invalidInput }
+            guard !recycling.holds(reference.object), current == content,
+                  input.expectedDefinition.map({ $0 == reference }) ?? true else { throw CoreTaskFailure.invalidInput }
             beginDefinitionEditing(current); revealTasks?()
             return
         }
@@ -212,7 +226,9 @@ extension CoreTaskSession {
         let current: TaskAggregateSnapshot
         if case .command = input.origin { current = item }
         else { current = try readTarget(.occurrence(item.occurrence.reference)) }
-        guard input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true else { throw CoreTaskFailure.invalidInput }
+        guard !recycling.holds(current.definition.reference.object),
+              current.definition.lifecycle?.revision == item.definition.lifecycle?.revision,
+              input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true else { throw CoreTaskFailure.invalidInput }
         beginEditing(current); revealTasks?()
     }
 
@@ -228,7 +244,7 @@ extension CoreTaskSession {
     }
 
     var hasUnsubmittedDraft: Bool {
-        createDraft.isDirty || definitions.hasUnsubmittedContent ||
+        createDraft.isDirty || definitions.hasUnsubmittedContent || recycling.hasHeldDrafts ||
             reminderDrafts.values.contains { $0.isDirty }
     }
 
@@ -258,7 +274,7 @@ extension CoreTaskSession {
 
     func synchronizeSharedContent(_ content: TaskDefinitionContent) throws {
         let object = content.definition.reference.object
-        definitions.drafts[object]?.refresh(content)
+        if !recycling.holds(object) { definitions.drafts[object]?.refresh(content) }
         try refreshDefinitionDrafts(object)
         try refresh()
     }

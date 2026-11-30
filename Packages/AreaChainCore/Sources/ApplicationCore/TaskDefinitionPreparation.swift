@@ -21,6 +21,6 @@ package enum TaskDefinitionPreparation {
         guard !current.title.utf8.elementsEqual(title.utf8) || current.priority != priority else { return current }
         guard revision != current.reference.revision else { throw DomainValidation.unchangedRevision }
         return try .init(reference: .init(object: current.reference.object, revision: revision), title: title, kind: current.kind,
-            availability: current.availability, allowsSkipping: current.allowsSkipping, priority: priority)
+            availability: current.availability, allowsSkipping: current.allowsSkipping, priority: priority, lifecycle: current.lifecycle)
     }
 }

@@ -16,14 +16,14 @@ extension TemporaryTaskStore {
     func targetAggregate(_ lookup: TaskTargetLookup, in db: Database) throws -> TaskAggregateSnapshot {
         switch lookup {
         case .occurrence(let reference):
-            guard let value = try aggregate(reference, in: db) else { throw TaskTargetLookupError.missingTarget }
+            guard let value = try aggregate(reference, in: db), !value.definition.isRecycled else { throw TaskTargetLookupError.missingTarget }
             if value.occurrence.recurrence != nil, !value.occurrence.isProtectedFromRecurrenceChanges {
                 throw TaskTargetLookupError.missingTarget
             }
             _ = try FrozenOccurrenceSelection.freeze([.occurrence(value.occurrence)], in: scope)
             return value
         case .definition(let reference):
-            guard let definition = try definition(reference, in: db) else { throw TaskTargetLookupError.missingTarget }
+            guard let definition = try definition(reference, in: db), !definition.isRecycled else { throw TaskTargetLookupError.missingTarget }
             return try aggregateForDefinition(definition, in: db)
         case .name(let name):
             guard let definition = try uniqueDefinition(named: name, in: db) else { throw TaskTargetLookupError.missingTarget }
@@ -31,9 +31,9 @@ extension TemporaryTaskStore {
         }
     }
 
-    func uniqueDefinition(named name: String, in db: Database) throws -> TaskDefinition? {
-        let cursor = try Row.fetchCursor(db, sql: "SELECT library, object FROM tasks WHERE library = ? ORDER BY object",
-                                         arguments: [scope.library.rawValue.uuidString])
+    func uniqueDefinition(named name: String, recycled: Bool = false, in db: Database) throws -> TaskDefinition? {
+        let cursor = try Row.fetchCursor(db, sql: "SELECT library, object FROM tasks WHERE library = ? AND recycled=? ORDER BY object",
+                                         arguments: [scope.library.rawValue.uuidString, recycled ? 1 : 0])
         var match: TaskDefinition?
         while let row = try cursor.next() {
             let object = try targetDefinitionReference(row)
@@ -63,28 +63,28 @@ extension TemporaryTaskStore {
         case .occurrence:
             return try targetAggregate(lookup, in: db).sharedDefinitionContent
         }
-        guard let object, let value = try definitionContent(object, in: db) else { throw TaskTargetLookupError.missingTarget }
+        guard let object, let value = try definitionContent(object, in: db), !value.definition.isRecycled else { throw TaskTargetLookupError.missingTarget }
         return value
     }
 
-    func taskDefinitionPage(limit: Int, after: TaskDefinitionCursor?, in db: Database) throws -> TaskDefinitionPage {
+    func taskDefinitionPage(limit: Int, after: TaskDefinitionCursor?, recycled: Bool = false, in db: Database) throws -> TaskDefinitionPage {
         let stamp = try listReadStamp(in: db)
         if let after {
             try validate(after.after)
-            guard after.stamp == stamp else { throw TaskPlanDayQueryError.staleCursor }
+            guard after.stamp == stamp, after.recycled == recycled else { throw TaskPlanDayQueryError.staleCursor }
         }
         let rows = try Row.fetchAll(db, sql: """
-            SELECT t.library,t.object,t.revision,t.payload,d.revision AS content_revision
+            SELECT t.library,t.object,t.revision,t.payload,t.recycled,d.revision AS content_revision
             FROM tasks t JOIN documents d ON d.library=t.library AND d.object=t.object AND d.kind='taskDescription'
-            WHERE t.library=? AND t.object>? ORDER BY t.object LIMIT ?
-            """, arguments: [scope.library.rawValue.uuidString, after?.after.object.rawValue.uuidString ?? "", limit + 1])
+            WHERE t.library=? AND t.recycled=? AND t.object>? ORDER BY t.object LIMIT ?
+            """, arguments: [scope.library.rawValue.uuidString, recycled ? 1 : 0, after?.after.object.rawValue.uuidString ?? "", limit + 1])
         let items = try rows.prefix(limit).map { row -> TaskDefinitionPage.Candidate in
             let reference = try targetDefinitionReference(row)
             return try .init(definition: TaskStoreRowValidation.definition(row, reference: reference),
                 content: .init(object: reference, contentRevision: .init(validating: row["content_revision"])))
         }
         guard try listReadStamp(in: db) == stamp else { throw TaskPlanDayQueryError.staleCursor }
-        let next = rows.count > limit ? items.last.map { TaskDefinitionCursor(after: $0.definition.reference.object, stamp: stamp) } : nil
+        let next = rows.count > limit ? items.last.map { TaskDefinitionCursor(after: $0.definition.reference.object, stamp: stamp, recycled: recycled) } : nil
         return .init(items: items, next: next)
     }
 

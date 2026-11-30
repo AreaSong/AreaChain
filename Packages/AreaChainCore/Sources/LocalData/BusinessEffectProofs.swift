@@ -8,6 +8,7 @@ enum BusinessEffectEvidence {
     case collection(CollectionRequestRecord)
     case task(TaskRequestRecord)
     case taskDefinition(TaskDefinitionRequestRecord)
+    case taskLifecycle(TaskLifecycleRequestRecord)
     case recurringDefinition(TaskDefinitionContent)
     case record(RecordRequestRecord)
     case tag(TagRequestRecord)
@@ -106,12 +107,24 @@ struct BusinessEffectProofs {
                   fact.object == nil, fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
             return nil
         }
+        if source.kind == .taskLifecycle { return try readLifecycle(fact, request: request, in: db, scope: scope) }
         if source.kind == .taskDefinitionEdit {
             return try .taskDefinition(readDefinition(fact, request: request, in: db, scope: scope))
         }
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
         return try readDefinitionSources(fact, request: request, in: db, scope: scope)
+    }
+
+    private func readLifecycle(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)
+        throws -> BusinessEffectEvidence {
+        guard let record = try TaskLifecycleRequestRecord.read(request, in: db, scope: scope),
+              fact.kind == record.kind, fact.commit == record.commit, fact.command == nil, fact.occurrence == nil,
+              fact.object == record.request.expected.object, fact.revision == record.request.revision.rawValue,
+              fact.lifecycleTime == record.request.effectiveAt else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return .taskLifecycle(record)
     }
 
     private func readDefinitionSources(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)

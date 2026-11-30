@@ -29,8 +29,12 @@ extension TemporaryTaskStore {
         let rule = application.rule
         guard
               rule.revision == selected.slot.ruleRevision, try rule.slot(at: key.coordinate) == selected.slot,
-              let definition = try definition(ref.task, in: db), definition.kind == .repeating,
+              let definition = try definition(ref.task, in: db), definition.kind == .repeating, !definition.isRecycled,
+              definition.lifecycle?.revision == selected.lifecycleRevision,
               let document = try document(.init(object: ref.task, kind: .taskDescription), in: db) else {
+            throw TaskPersistenceError.staleRevision
+        }
+        if definition.lifecycle != nil, try wasRecycled(at: selected.slot, rule: rule, task: ref.task, in: db) {
             throw TaskPersistenceError.staleRevision
         }
         let existing = try occurrence(ref, in: db)

@@ -43,12 +43,15 @@ public struct TaskRecurrenceSelection: Equatable, Sendable {
     public let slot: DerivedTaskRecurrenceSlot
     public let basis: Basis
     package let application: Int
+    public let lifecycleRevision: ObjectRevision?
 
-    package init(reference: OccurrenceRef, slot: DerivedTaskRecurrenceSlot, basis: Basis, application: Int = 0) {
+    package init(reference: OccurrenceRef, slot: DerivedTaskRecurrenceSlot, basis: Basis, application: Int = 0,
+                 lifecycleRevision: ObjectRevision? = nil) {
         self.reference = reference
         self.slot = slot
         self.basis = basis
         self.application = application
+        self.lifecycleRevision = lifecycleRevision
     }
 
     public func matchesOrigin(of occurrence: TaskOccurrence) -> Bool {

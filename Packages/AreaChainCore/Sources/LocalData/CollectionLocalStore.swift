@@ -267,6 +267,9 @@ final class CollectionLocalStore: Sendable {
         try CollectionStoreValidation.validateTargets(change.snapshot, in: db, scope: scope)
         let prior = Dictionary(uniqueKeysWithValues: (baseline?.members ?? []).map { ($0.id, $0.target) })
         for member in change.snapshot.members where prior[member.id] != member.target {
+            if case .task(let target) = member.target, try store.taskIsRecycled(target, in: db) {
+                throw CollectionValidation.invalidMutation
+            }
             if case .record(let target) = member.target, try store.recordIsRecycled(target, in: db) {
                 throw CollectionValidation.invalidMutation
             }

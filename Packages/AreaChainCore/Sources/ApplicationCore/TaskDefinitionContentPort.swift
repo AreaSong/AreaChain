@@ -71,7 +71,11 @@ public struct TaskDefinitionCursor: Equatable, Sendable {
     package let after: ObjectRef
     package let stamp: ListReadStamp
 
-    package init(after: ObjectRef, stamp: ListReadStamp) { self.after = after; self.stamp = stamp }
+    package let recycled: Bool
+
+    package init(after: ObjectRef, stamp: ListReadStamp, recycled: Bool = false) {
+        self.after = after; self.stamp = stamp; self.recycled = recycled
+    }
 }
 
 public struct TaskDefinitionPage: Equatable, Sendable {

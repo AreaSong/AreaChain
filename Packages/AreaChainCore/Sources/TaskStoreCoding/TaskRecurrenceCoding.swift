@@ -282,6 +282,7 @@ private struct StoredRecurrenceChange: Codable {
     let coordinate: StoredRecurrenceCoordinate
     let edit: Edit
     let newTrackStart: NewTrackStart?
+    let lifecycleRevision: String?
 
     init(_ value: TaskRecurrenceChange) {
         format = 1
@@ -298,6 +299,7 @@ private struct StoredRecurrenceChange: Codable {
         case .resume: .resume
         case .end: .end
         }
+        lifecycleRevision = value.lifecycleRevision?.rawValue.uuidString
         newTrackStart = switch value.newTrackStart {
         case .civilDay(let day, let zone): .civilDay(.init(day), zone.identifier)
         case .instant(let instant): .instant(instant.value.timeIntervalSinceReferenceDate)
@@ -321,7 +323,7 @@ private struct StoredRecurrenceChange: Codable {
         return try .init(reference: .init(library: .init(validating: library), invocation: .init(validating: invocation),
             request: .init(validating: request)), task: StoreCoding.object(library: library, object: task),
             expected: .init(validating: expected), boundary: .init(track: .init(validating: track), coordinate: coordinate.value()),
-            edit: action, newTrackStart: start)
+            edit: action, newTrackStart: start, lifecycleRevision: lifecycleRevision.map { try .init(validating: $0) })
     }
 }
 

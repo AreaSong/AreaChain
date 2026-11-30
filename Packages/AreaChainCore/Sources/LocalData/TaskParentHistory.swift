@@ -15,7 +15,7 @@ enum TaskParentHistory {
             nodes: Set(TaskParentStore.nodes(db, scope: scope)), cancellation: cancellation)
         for endpoint in Set(links.flatMap { [$0.parent, $0.child] }) {
             try cancellation?.check()
-            _ = try TaskParentStore.eligible(endpoint, in: db)
+            _ = try TaskParentStore.eligible(endpoint, in: db, permitsRecycled: true)
         }
     }
 }

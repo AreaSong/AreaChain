@@ -30,6 +30,7 @@ extension TemporaryTaskStore {
            try !OCRStoreValidation.allowsCapture([request.reference], creating: [], in: db, scope: scope) {
             return .rejected(.requestIdentityMismatch)
         }
+        try validateTaskLifecycle(for: request, isHistory: history != nil, in: db)
         let baseline: TaskAggregateSnapshot?
         if case .create = request.mutation {
             guard try !LocalRequestLedger.clipboardRecordReserves(request.mutation.target.task, in: db),
@@ -82,6 +83,22 @@ extension TemporaryTaskStore {
             return .committed(.init(request: request.reference, commit: commit, output: record.output))
         }
         return record.outcome
+    }
+
+    private func validateTaskLifecycle(for request: LocalTaskRequest, isHistory: Bool, in db: Database) throws {
+        if case .create(let snapshot) = request.mutation {
+            guard snapshot.definition.lifecycle == nil, request.lifecycleRevision == nil else { throw TaskAggregateError.invalidAggregate }
+        } else {
+            let selected = request.mutation.recurrenceSelection
+            if let selected, let witness = request.lifecycleRevision, witness != selected.lifecycleRevision {
+                throw TaskPersistenceError.staleRevision
+            }
+            let current = try definition(request.mutation.target.task, in: db)
+            guard let current, !current.isRecycled,
+                  isHistory || current.lifecycle?.revision == (selected?.lifecycleRevision ?? request.lifecycleRevision) else {
+                throw TaskPersistenceError.staleRevision
+            }
+        }
     }
 
     func aggregateRejection(_ error: Error) -> CommitRejection? {

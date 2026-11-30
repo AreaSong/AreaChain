@@ -10,6 +10,7 @@ struct CoreTaskParentDetails: View {
                 HStack(spacing: DaybookSpacing.sm) {
                     Text("core.task.parent.label")
                     if let parent = relations.parent { related(parent) }
+                    else if relations.hasRecycledParent { Text("core.task.parent.recycled") }
                     else { Text("core.task.parent.none") }
                 }
                 if !relations.children.isEmpty {

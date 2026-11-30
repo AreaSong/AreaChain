@@ -61,7 +61,7 @@ final class CoreTaskParentSession {
             try validate(next, owner: cursor.owner, after: cursor, limit: pageSize)
             guard next.assignment == original.assignment else { throw CoreTaskFailure.invalidInput }
             relations = .init(assignment: next.assignment, parent: next.parent,
-                              children: original.children + next.children, next: next.next)
+                              children: original.children + next.children, next: next.next, hasRecycledParent: next.hasRecycledParent)
         } catch {
             if refreshRelations(cursor.owner, session: session) { session.reportFeedback("core.task.parent.pageChanged") }
             throw CoreTaskFailure.reportedFailure
@@ -80,7 +80,9 @@ final class CoreTaskParentSession {
         let changed = baseline.assignment.parent != parent
         let revision = ObjectRevision.fresh()
         let request = TaskParentRequest(reference: .init(library: session.library, invocation: .fresh(), request: .fresh()),
-            child: child, parent: parent, context: .init(expectedRevision: baseline.assignment.revision, newRevision: revision))
+            child: child, parent: parent, context: .init(expectedRevision: baseline.assignment.revision, newRevision: revision),
+            childLifecycle: input.snapshot?.definition.lifecycle?.revision,
+            parentLifecycle: input.parentLifecycle)
         pending = .init(request: request,
             expected: .init(child: child, parent: parent, revision: changed ? revision : baseline.assignment.revision),
             changed: changed, submission: submission)
@@ -128,11 +130,13 @@ final class CoreTaskParentSession {
     private func validate(_ page: TaskParentRelations, owner: ObjectRef, after: TaskChildrenCursor?, limit: Int) throws {
         let scope = LibraryScope(library: owner.library)
         let children = page.children.map(\.reference.object)
-        guard page.assignment.child == owner, page.assignment.parent == page.parent?.reference.object,
+        guard page.assignment.child == owner,
+              page.hasRecycledParent ? (page.assignment.parent != nil && page.parent == nil) :
+                  (page.assignment.parent == page.parent?.reference.object),
               page.parent?.kind != .repeating, page.assignment.parent != owner,
               children.count <= limit, children.count == Set(children).count, !children.contains(owner),
               page.assignment.parent.map({ !children.contains($0) }) ?? true,
-              page.children.allSatisfy({ $0.kind == .oneTime }),
+              page.children.allSatisfy({ $0.kind == .oneTime && !$0.isRecycled }),
               after.map({ $0.revision == page.assignment.revision }) ?? true else { throw CoreTaskFailure.invalidInput }
         if let parent = page.assignment.parent { try scope.validate(parent) }
         for child in children { try scope.validate(child) }

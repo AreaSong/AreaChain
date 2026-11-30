@@ -3,6 +3,90 @@ import CoreContracts
 import Domain
 
 extension CoreTaskSession {
+    func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
+        switch operation {
+        case .open: try openTaskEditor(input)
+        case .draftSave:
+            try saveTaskEditor(input)
+            if input.definitionDraft != nil { return }
+        case .draftDiscard:
+            guard documentEditingAvailable, !definitions.hasPending else { throw CoreTaskFailure.unresolvedRequest }
+            if let ticket = input.reminderDiscard { try discardReminderDraft(ticket); break }
+            if let object = input.definitionDraft, recycling.holds(object) {
+                try discardHeldDraft(object, input: input)
+                break
+            }
+            if let object = input.definitionDraft {
+                guard !hasPendingWrite, editableSharedDrafts[object] != nil else { throw CoreTaskFailure.invalidInput }
+                discardDefinitionDraft(object); break
+            }
+            guard let ref = input.target else { throw CoreTaskFailure.invalidInput }
+            try discardOccurrenceDraft(ref)
+        case .recycle, .restore, .inspectRecycled, .recycledList, .recycledMore:
+            try recycling.execute(operation, input: input, session: self)
+            if operation != .recycle && operation != .restore { finishCommand(input.origin) }
+            return
+        case .list:
+            recycling.showActive()
+            if CoreTaskRecurrenceInput.rangeKeys.contains(where: { input.fields[$0] != nil }) {
+                try recurrence.list(CoreTaskRecurrenceInput.range(input.fields)); planDayList = nil; reportListRefresh()
+            } else {
+                try list(planDay: input.fields["plan-day"], zone: input.fields["zone"]); recurrence.clearRange()
+            }
+            revealTasks?()
+        case .refresh:
+            if recycling.showingRecycled, input.listScope == .tasks {
+                try recycling.showRecycled(library: library)
+                refreshSelectedTaskLifecycle()
+            }
+            else { try refresh(scope: input.listScope) }
+        case .more: try loadMore(scope: input.listScope)
+        case .reconnect:
+            guard pipelineRequest == nil, !recurrence.hasPending, !definitions.hasPending, !recycling.hasPending,
+                  !hasPendingReminder, blocksReconnect?() != true else {
+                throw CorePipelineFailure.sessionChanged
+            }
+            guard let reconnect else { throw CoreTaskFailure.invalidInput }
+            let replacement = try reconnect()
+            try taskParents.replacePort(from: replacement)
+            installReplacementPort(replacement)
+            recurrence.replace(replacement)
+            definitions.replace(replacement)
+            recycling.replace(replacement)
+            registry.register(StandardActionCatalog.coreTaskActions(session: self))
+            try refresh()
+        case .resolve, .retry:
+            try settleTaskOperation(retry: operation == .retry)
+        case .parent, .unparent:
+            guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
+            guard let target = input.target, operation != .parent || input.parent != nil else { throw CoreTaskFailure.invalidInput }
+            try taskParents.change(target.task, to: operation == .parent ? input.parent : nil, input: input, session: self)
+        case .childrenMore:
+            try taskParents.loadMore(session: self)
+        case .repeatRule, .pauseRepeat, .resumeRepeat, .endRepeat:
+            try recurrence.change(operation, input: input, session: self)
+            return
+        case .create, .edit, .schedule, .reminders, .priority, .complete, .reopen, .start, .cancel, .skip, .fixRepeat:
+            try executeWrite(operation, input: input)
+        }
+        if operation.occurrenceCommand == nil, ![.create, .edit, .schedule, .reminders, .priority, .parent, .unparent, .fixRepeat].contains(operation) {
+            finishCommand(input.origin)
+        }
+    }
+
+    private func settleTaskOperation(retry: Bool) throws {
+        guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
+        if recycling.hasPending { try recycling.recover(retry: retry, session: self) }
+        else if definitions.hasPending { try definitions.recover(retry: retry, session: self) }
+        else if recurrence.hasPending { try recurrence.recover(retry: retry, session: self) }
+        else if taskParents.pending != nil {
+            if retry { try taskParents.retry(session: self) } else { try taskParents.resolve(session: self) }
+        } else if retry {
+            guard let request = pendingRequest else { throw CoreTaskFailure.invalidInput }
+            try accept(port.commit(request), recovering: true)
+        } else { try resolve() }
+    }
+
     func documentCommandTarget(_ word: CommandWord) throws -> TaskAggregateSnapshot { try target(word, context: nil) }
     /// 保留词法器的引号与引用信息；解析和领域冻结使用共享实现。
     func input(for step: BoundCommandStep, context: CommandTargetContext? = nil) throws -> CoreTaskActionInput {
@@ -37,10 +121,16 @@ extension CoreTaskSession {
                     continue
                 }
                 if key == "parent" {
-                    input.parent = try target(word, context: frozen).definition.reference.object
+                    let parent = try target(word, context: frozen).definition
+                    input.parent = parent.reference.object
+                    input.parentLifecycle = parent.lifecycle?.revision
                     continue
                 }
                 guard key == "target" else { throw CoreTaskFailure.invalidInput }
+                if let operation = CoreTaskOperation(rawValue: step.registration.contract.id), operation.requiresRecycling {
+                    input.expectedDefinition = try lifecycleTarget(word, operation: operation)
+                    continue
+                }
                 if [CoreTaskOperation.draftSave.rawValue, CoreTaskOperation.draftDiscard.rawValue].contains(step.registration.contract.id) {
                     if step.registration.contract.id == CoreTaskOperation.draftDiscard.rawValue,
                        step.parameters["scope"] == [.choice("reminders")] {
@@ -48,7 +138,7 @@ extension CoreTaskSession {
                         continue
                     }
                     let draft = try documentDraftTarget(word)
-                    if draft.baseline.definition.kind == .repeating || definitionEditing == draft.object {
+                    if recycling.holds(draft.object) || draft.baseline.definition.kind == .repeating || definitionEditing == draft.object {
                         input.definitionDraft = draft.object
                     } else {
                         let executions = editDrafts.filter { $0.value.shared === draft }.keys
@@ -81,6 +171,15 @@ extension CoreTaskSession {
         return input
     }
 
+    private func lifecycleTarget(_ word: CommandWord, operation: CoreTaskOperation) throws -> ObjectRevisionRef {
+        guard case .lookup(let lookup) = try CommandTargetResolver.classify(word, in: .init(library: library)) else {
+            throw CoreTaskFailure.invalidInput
+        }
+        if case .occurrence = lookup { throw CoreTaskFailure.invalidInput }
+        let content = try operation == .recycle ? definitions.read(lookup, library: library) : recycling.archived(lookup, library: library)
+        return content.definition.reference
+    }
+
     private func reminderDiscardTarget(_ word: CommandWord) throws -> CoreTaskReminderDiscardTicket {
         guard case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
               let draft = reminderDrafts[reference], draft.isDirty else { throw CoreTaskFailure.invalidInput }
@@ -95,9 +194,9 @@ extension CoreTaskSession {
         case .current: matches = activeSharedDraft.map { [$0] } ?? []
         case .selected: throw CoreTaskFailure.invalidInput
         case .lookup(.occurrence(let ref)): matches = editDrafts[ref].map { [$0.shared] } ?? []
-        case .lookup(.definition(let ref)): matches = editableSharedDrafts[ref].map { [$0] } ?? []
+        case .lookup(.definition(let ref)): matches = definitions.drafts[ref].map { [$0] } ?? []
         case .lookup(.name(let title)):
-            matches = editableSharedDrafts.values.filter { $0.title == title || $0.baseline.definition.title == title }
+            matches = definitions.drafts.values.filter { $0.title == title || $0.baseline.definition.title == title }
         }
         guard matches.count == 1, let draft = matches.first else { throw CoreTaskFailure.invalidInput }
         return draft
@@ -133,7 +232,14 @@ extension CoreTaskSession {
         let candidates: [TaskTargetCandidate]
         switch try CommandTargetResolver.classify(word, in: scope) {
         case .lookup(let lookup): return try readTarget(lookup)
-        case .current: candidates = context.current
+        case .current:
+            if let draft = activeEditDraft {
+                let actual = try readTarget(.occurrence(draft.baseline.occurrence.reference))
+                guard actual.definition.lifecycle?.revision == draft.baseline.definition.lifecycle?.revision else {
+                    throw CoreTaskFailure.invalidInput
+                }
+            }
+            candidates = context.current
         case .selected: candidates = context.selected
         }
         let selected = try FrozenOccurrenceSelection.freeze(candidates, in: scope)

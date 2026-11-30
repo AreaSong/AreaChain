@@ -37,7 +37,12 @@ struct CoreTaskItemsView: View {
             if let draft = session.activeSharedDraft {
                 CoreTaskEditor(session: session, draft: draft, execution: session.activeEditDraft, workspace: workspace)
             }
+            CoreTaskRetainedDrafts(session: session, workspace: workspace)
             CoreDetachedReminderDrafts(session: session, navigation: workspace?.navigation)
+            if session.recycling.isAvailable { CoreTaskRecycleScopes(session: session) }
+            if session.recycling.showingRecycled {
+                CoreTaskRecycledRows(session: session, navigation: workspace?.navigation)
+            } else {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                     CoreTaskPlanDayFilter(session: session)
                     if session.recurrence.isAvailable { CoreTaskPlanRangeControls(session: session) }
@@ -56,6 +61,7 @@ struct CoreTaskItemsView: View {
                         Button("core.task.more") { session.invoke(.more) }
                     }
                 }
+            }
               }
             }
         }
@@ -149,6 +155,7 @@ struct CoreTaskItemRow: View {
             Spacer()
             Button("core.task.edit") { session.invoke(.open, input: .init(target: item.occurrence.reference, snapshot: item)) }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                .accessibilityIdentifier("core.task.edit")
         }
         .padding(DaybookSpacing.sm)
         .background(DaybookPalette.fill.surface, in: RoundedRectangle(cornerRadius: DaybookRadius.card))
@@ -205,6 +212,14 @@ private struct CoreTaskEditor: View {
             }
             CoreTaskPriorityControls(session: session, shared: draft, execution: execution, navigation: workspace?.navigation)
             if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }
+            if session.recycling.isAvailable {
+                Button("core.task.recycle") {
+                    guard ticket.matches(in: session) else { return }
+                    session.invoke(.recycle, input: .init(expectedDefinition: ticket.content.definition.reference))
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                .accessibilityIdentifier("core.task.recycle")
+            }
             if let workspace { workspace.tagControls(for: draft.baseline.definition.reference.object, kind: .task) }
             CoreDocumentEditor(editor: draft.document, actions: editorActions(ticket))
 

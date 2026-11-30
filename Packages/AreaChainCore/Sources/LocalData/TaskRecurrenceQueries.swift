@@ -73,6 +73,7 @@ private struct TaskRecurrencePlanRead {
         position = .recorded(after: reference)
         let found = try TaskStoreRowValidation.occurrence(row, reference: reference)
         guard let definition = try store.definition(reference.task, in: db) else { throw TaskPersistenceError.corruptRecord }
+        guard !definition.isRecycled else { return }
         if definition.kind == .repeating, !found.isProtectedFromRecurrenceChanges { return }
         guard query.contains(found.timing.plan) || query.includesUnresolved(found.timing.plan) else { return }
         guard let snapshot = try store.aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
@@ -96,20 +97,26 @@ private struct TaskRecurrencePlanRead {
         let object = try ObjectRef(library: store.scope.library, object: .init(validating: row["task"]))
         let application = try TaskRecurrenceRows.application(row)
         let rule = application.rule
-        // 候选前置的时区转换也先占预算，预算耗尽时保旧位置供下页继续。
-        guard remainingTimeZoneWork >= rule.rangeTimeZoneWork + rule.slotTimeZoneWork else { remainingWork = 0; return }
-        remainingTimeZoneWork -= rule.rangeTimeZoneWork
-        position = .derived(task: object, application: application.ordinal, after: nil)
         guard let definition = try store.definition(object, in: db), definition.kind == .repeating else {
             throw TaskPersistenceError.corruptRecord
         }
+        if definition.isRecycled {
+            position = .derived(task: object, application: application.ordinal, after: nil)
+            return
+        }
+        // 候选前置的时区转换也先占预算，预算耗尽时保旧位置供下页继续。
+        let slotWork = rule.slotTimeZoneWork * (definition.lifecycle == nil ? 1 : 2)
+        guard remainingTimeZoneWork >= rule.rangeTimeZoneWork + slotWork else { remainingWork = 0; return }
+        remainingTimeZoneWork -= rule.rangeTimeZoneWork
+        position = .derived(task: object, application: application.ordinal, after: nil)
         guard let candidateRange = try rule.candidateCoordinates(for: query), let range = try application.clip(candidateRange) else { return }
         let projected = try rule.derive(range, after: after,
-            workLimit: min(space, remainingWork, remainingTimeZoneWork / rule.slotTimeZoneWork))
+            workLimit: min(space, remainingWork, remainingTimeZoneWork / slotWork))
         remainingWork -= projected.inspected
-        remainingTimeZoneWork -= projected.inspected * rule.slotTimeZoneWork
+        remainingTimeZoneWork -= projected.inspected * slotWork
         for slot in projected.slots {
             guard query.contains(slot.plan) || query.includesUnresolved(slot.plan) else { continue }
+            if definition.lifecycle != nil, try store.wasRecycled(at: slot, rule: rule, task: object, in: db) { continue }
             let occurrence = RecurrenceOccurrenceIdentity.reference(task: object, key: slot.key)
             let basis: TaskRecurrenceSelection.Basis
             if let existing = try store.occurrence(occurrence, in: db) {
@@ -118,7 +125,8 @@ private struct TaskRecurrencePlanRead {
                 basis = .unprotected(existing.revision)
             } else { basis = .absent }
             append(.derived(definition: definition,
-                target: .init(reference: occurrence, slot: slot, basis: basis, application: application.ordinal)))
+                target: .init(reference: occurrence, slot: slot, basis: basis, application: application.ordinal,
+                    lifecycleRevision: definition.lifecycle?.revision)))
         }
         position = .derived(task: object, application: application.ordinal, after: projected.next)
     }

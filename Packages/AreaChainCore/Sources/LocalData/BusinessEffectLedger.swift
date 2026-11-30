@@ -16,6 +16,11 @@ enum BusinessEffectLedger {
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """
 
+    static let taskLifecycleIndex = """
+        CREATE INDEX task_lifecycle_boundaries ON business_effects(library,object,occurred,ordinal)
+        WHERE kind IN ('taskRecycle','taskRestore')
+        """
+
     static func recordRequest(_ ref: CommitRequestRef, kind: BusinessEffectKind, commit: CommitID?, in db: Database) throws {
         guard let commit else { return }
         if kind == .resource, try BookmarkOfflineRows.assetReserved(ref, in: db) { return }
@@ -78,6 +83,16 @@ enum BusinessEffectLedger {
     static func resourceKind(_ record: ResourceRequestRecord) -> BusinessEffectKind {
         if case .setRecycled(let edit) = record.request.mutation { return edit.recycled ? .resourceRecycle : .resourceRestore }
         return .resource
+    }
+
+    static func recordTaskLifecycle(_ record: TaskLifecycleRequestRecord, in db: Database) throws {
+        let ref = record.request.reference
+        try db.execute(sql: """
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,revision,occurred) VALUES (?,?,?,?,?,?,?,?)
+            """, arguments: [ref.library.rawValue.uuidString, record.kind.rawValue, ref.invocation.rawValue.uuidString,
+                ref.request.rawValue.uuidString, record.commit.rawValue.uuidString, record.request.expected.object.object.rawValue.uuidString,
+                record.request.revision.rawValue.uuidString, record.request.effectiveAt.value.timeIntervalSinceReferenceDate])
+        try advance(db)
     }
 
     static func recordTaskDefinition(_ record: TaskDefinitionRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {

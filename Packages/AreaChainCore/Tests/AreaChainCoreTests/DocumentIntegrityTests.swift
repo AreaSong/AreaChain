@@ -23,7 +23,8 @@ final class DocumentIntegrityTests: XCTestCase {
         try external.write { db in
             try db.execute(sql: """
                 INSERT INTO objects SELECT library, lower(object), kind FROM objects;
-                INSERT INTO tasks SELECT library, lower(object), revision, payload, kind FROM tasks;
+                INSERT INTO tasks(library, object, revision, payload, recycled, kind)
+                SELECT library, lower(object), revision, payload, recycled, kind FROM tasks;
                 INSERT INTO occurrences SELECT library, lower(task), occurrence, revision, payload FROM occurrences;
                 """)
         }

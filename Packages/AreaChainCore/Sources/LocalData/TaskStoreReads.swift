@@ -10,7 +10,7 @@ extension TemporaryTaskStore {
         try TaskStoreSchema.validateScope(db, scope: scope)
         if let kind = try objectKind(reference, in: db), kind != "task" { throw DocumentPersistenceError.wrongOwnerKind }
         let arguments: StatementArguments = [reference.library.rawValue.uuidString, reference.object.rawValue.uuidString]
-        guard let row = try Row.fetchOne(db, sql: "SELECT revision, payload FROM tasks WHERE library = ? AND object = ?",
+        guard let row = try Row.fetchOne(db, sql: "SELECT revision, payload, recycled FROM tasks WHERE library = ? AND object = ?",
             arguments: arguments) else {
             guard try Int.fetchOne(db, sql: "SELECT 1 FROM occurrences WHERE library = ? AND task = ? LIMIT 1", arguments: arguments) == nil else {
                 throw TaskPersistenceError.corruptRecord
@@ -48,7 +48,8 @@ enum TaskStoreRowValidation {
     static func definition(_ row: Row, reference: ObjectRef) throws -> TaskDefinition {
         do {
             let value = try TaskSnapshotCoding.definition(from: row["payload"])
-            guard value.reference.object == reference, value.reference.revision.rawValue.uuidString == row["revision"] else {
+            guard value.reference.object == reference, value.reference.revision.rawValue.uuidString == row["revision"],
+                  (row["recycled"] as Int?).map({ $0 == (value.isRecycled ? 1 : 0) }) ?? true else {
                 throw TaskPersistenceError.corruptRecord
             }
             return value

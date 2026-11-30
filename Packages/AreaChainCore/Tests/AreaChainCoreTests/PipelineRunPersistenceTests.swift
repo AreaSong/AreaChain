@@ -36,6 +36,25 @@ final class PipelineRunPersistenceTests: XCTestCase {
         XCTAssertEqual(try reopened.resolve(request.reference), .rejected(.requestIdentityMismatch))
     }
 
+    func testPreparedCompletionCannotWriteAcrossTaskRecycleAndRestore() throws {
+        let fixture = try TaskStoreExamples(), first = try fixture.open(), second = try fixture.open()
+        defer { try? first.close(); try? second.close() }
+        let item = try seed(first)
+        let run = try prepare(first)
+        let library = DomainExamples.scope.library
+        let recycle = TaskLifecycleRequest(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
+            expected: item.definition.reference, revision: .fresh(), recycled: true, effectiveAt: try DomainExamples.instant(300))
+        guard case .committed(let archived) = try second.commitTaskLifecycle(recycle) else { return XCTFail("Expected task archive") }
+        let restore = TaskLifecycleRequest(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
+            expected: archived.output.definition.reference, revision: .fresh(), recycled: false, effectiveAt: try DomainExamples.instant(400))
+        guard case .committed = try second.commitTaskLifecycle(restore) else { return XCTFail("Expected task restore") }
+        let denied = try confirmed(first.updatePipelineRun(run.version, .commit))
+        XCTAssertEqual(denied.phase, .rejected)
+        XCTAssertEqual(denied.result, .rejected(.expectedStateMismatch))
+        XCTAssertEqual(denied.prepared, run.prepared)
+        XCTAssertEqual(try first.readTask(item.occurrence.reference)?.occurrence, item.occurrence)
+    }
+
     func testCancelledPreparationRetainsReservationAndRejectsRemovedTail() throws {
         let fixture = try TaskStoreExamples(), first = try fixture.open(), second = try fixture.open()
         defer { try? first.close(); try? second.close() }

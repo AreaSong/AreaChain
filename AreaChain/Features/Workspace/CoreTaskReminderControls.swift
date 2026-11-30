@@ -54,7 +54,7 @@ struct CoreTaskReminderControls: View {
             }
         }
         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-        .disabled(ticket.input(in: session) == nil)
+        .disabled(entry.lifecycleHeld || ticket.input(in: session) == nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("core.task.reminders.controls")
     }

@@ -27,10 +27,11 @@ extension TemporaryTaskStore {
                 LEFT JOIN bookmarks b ON b.library=o.library AND b.object=o.object
                 LEFT JOIN tags t ON t.library=o.library AND t.object=o.object
                 LEFT JOIN records r ON r.library=o.library AND r.object=o.object
+                LEFT JOIN tasks a ON a.library=o.library AND a.object=o.object
                 LEFT JOIN resources f ON f.library=o.library AND f.object=o.object
                 WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0)
                   AND (o.kind!='tag' OR t.recycled=0) AND (o.kind!='record' OR r.recycled=0)
-                  AND (o.kind!='resource' OR f.recycled=0)
+                  AND (o.kind!='resource' OR f.recycled=0) AND (o.kind!='task' OR a.recycled=0)
                 ORDER BY o.object
                 """,
                                             arguments: [scope.library.rawValue.uuidString])
@@ -61,7 +62,9 @@ extension TemporaryTaskStore {
         let object = member.object
         guard try objectKind(object, in: db) == member.kind.rawValue else { return nil }
         switch member.kind {
-        case .task: return try definition(object, in: db).map { ($0.reference, $0.title) }
+        case .task:
+            guard let value = try definition(object, in: db), !value.isRecycled else { return nil }
+            return (value.reference, value.title)
         case .record:
             guard let value = try recordMetadata(object, in: db), !value.isRecycled else { return nil }
             return (value.reference, value.title)
@@ -127,7 +130,7 @@ extension TemporaryTaskStore {
     private func searchObject(_ reference: ObjectRef, in db: Database) throws -> SearchObjectValue? {
         switch try objectKind(reference, in: db) {
         case "task":
-            guard let value = try definition(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            guard let value = try definition(reference, in: db), !value.isRecycled else { throw ContentSearchError.staleHit }
             return try .init(revision: value.reference, kind: .task, title: value.title,
                              document: document(.init(object: reference, kind: .taskDescription), in: db))
         case "record":

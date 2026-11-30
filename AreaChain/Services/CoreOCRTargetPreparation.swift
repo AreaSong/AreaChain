@@ -64,7 +64,7 @@ enum CoreOCROutputOperation: String, CaseIterable {
                 expectedDefinition: task.definition.reference.revision, newDefinition: .fresh(),
                 documentContext: .init(owner: task.document.owner, expectedRevision: task.document.revision, newRevision: .fresh()),
                 documentEdits: edits))
-            return .task(.init(reference: request, mutation: mutation))
+            return .task(.init(reference: request, mutation: mutation, lifecycleRevision: task.definition.lifecycle?.revision))
         case .resolve, .retry: throw CoreOCRSessionError.invalidInput
         }
     }

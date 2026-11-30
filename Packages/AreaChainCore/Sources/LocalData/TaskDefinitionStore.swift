@@ -104,7 +104,7 @@ struct TaskDefinitionStore {
         }
     }
 
-    private func transact(_ ref: CommitRequestRef, _ apply: (Database) throws -> CommitOutcome<TaskDefinitionContent>) throws
+    func transact(_ ref: CommitRequestRef, _ apply: (Database) throws -> CommitOutcome<TaskDefinitionContent>) throws
         -> CommitOutcome<TaskDefinitionContent> {
         try queue.writeWithoutTransaction { db in
             audit.invalidate()
@@ -155,7 +155,9 @@ extension TemporaryTaskStore {
             try OCRStoreValidation.requireActiveSources(forTarget: request.reference, in: db, scope: scope)
             guard history == nil, try ocrClaim.authorize(in: db, scope: scope) == request else { throw TaskPersistenceError.corruptRecord }
         }
-        guard let current = try definitionContent(request.edit.expected.object, in: db) else { throw TaskPersistenceError.missingObject }
+        guard let current = try definitionContent(request.edit.expected.object, in: db), !current.definition.isRecycled else {
+            throw TaskPersistenceError.missingObject
+        }
         let output = try TaskDefinitionPreparation.apply(request.edit, to: current)
         let commit = current == output ? nil : CommitID.fresh()
         if ocrClaim != nil, commit == nil || current.definition != output.definition { throw TaskPersistenceError.corruptRecord }

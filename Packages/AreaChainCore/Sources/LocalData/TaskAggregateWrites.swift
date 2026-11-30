@@ -17,6 +17,7 @@ extension TemporaryTaskStore {
     }
 
     func insertTaskDefinition(_ definition: TaskDefinition, in db: Database) throws {
+        guard definition.lifecycle == nil else { throw TaskPersistenceError.corruptRecord }
         let task = definition.reference.object
         try db.execute(sql: "INSERT INTO objects(library, object, kind) VALUES (?, ?, 'task')",
             arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString])
@@ -55,9 +56,10 @@ extension TemporaryTaskStore {
     func updateTaskDefinitionContent(_ snapshot: TaskDefinitionContent, baseline: TaskDefinitionContent, in db: Database) throws {
         let task = snapshot.definition.reference.object
         if snapshot.definition.reference.revision != baseline.definition.reference.revision {
-            try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ? WHERE library = ? AND object = ? AND revision = ?",
+            try db.execute(sql: "UPDATE tasks SET revision = ?, payload = ?, recycled = ? WHERE library = ? AND object = ? AND revision = ?",
                 arguments: [snapshot.definition.reference.revision.rawValue.uuidString, TaskSnapshotCoding.encode(snapshot.definition),
-                            task.library.rawValue.uuidString, task.object.rawValue.uuidString, baseline.definition.reference.revision.rawValue.uuidString])
+                            snapshot.definition.isRecycled ? 1 : 0, task.library.rawValue.uuidString, task.object.rawValue.uuidString,
+                            baseline.definition.reference.revision.rawValue.uuidString])
             guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
             try reserveDefinition(snapshot.definition, in: db)
         }

@@ -7,6 +7,11 @@ enum HistoryReferenceFailure: Error { case unavailable }
 enum FixedDocumentReferenceFailure: Error { case unavailable }
 
 extension TemporaryTaskStore {
+    func taskIsRecycled(_ object: ObjectRef, in db: Database) throws -> Bool {
+        try Bool.fetchOne(db, sql: "SELECT recycled FROM tasks WHERE library=? AND object=?",
+            arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) == true
+    }
+
     func recordIsRecycled(_ object: ObjectRef, in db: Database) throws -> Bool {
         try Bool.fetchOne(db, sql: "SELECT recycled FROM records WHERE library=? AND object=?",
             arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) == true
@@ -23,6 +28,7 @@ extension TemporaryTaskStore {
             let kind = try documentTargetKind(target, after: updated, in: db)
             guard let kind else { continue }
             if kind == .record, try recordIsRecycled(target, in: db) { throw FixedDocumentReferenceFailure.unavailable }
+            if kind == .taskDescription, try taskIsRecycled(target, in: db) { throw FixedDocumentReferenceFailure.unavailable }
             if case .fixed(let version) = relation.target,
                try !hasDocumentVersion(version, kind: kind, after: updated, in: db) {
                 throw FixedDocumentReferenceFailure.unavailable
@@ -59,7 +65,7 @@ extension TemporaryTaskStore {
         guard kind == "record" || kind == "task" else { return false }
         if kind == "record" {
             guard try activeRecordAggregate(object, in: db)?.metadata.protection == .ordinary else { return false }
-        } else if try definition(object, in: db) == nil { return false }
+        } else if try definition(object, in: db)?.isRecycled != false { return false }
         let documentKind: DocumentOwner.Kind = kind == "task" ? .taskDescription : .record
         if case .fixed(let version) = target { return try hasDocumentVersion(version, kind: documentKind, after: after, in: db) }
         if object == after.owner.object { return true }

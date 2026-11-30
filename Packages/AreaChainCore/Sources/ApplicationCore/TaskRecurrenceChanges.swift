@@ -9,9 +9,10 @@ public struct TaskRecurrenceHead: Equatable, Sendable {
     package let ordinal: Int
     package let boundary: RecurrenceCoordinate?
     package let activeApplication: Int?
+    public let lifecycleRevision: ObjectRevision?
 
     package init(task: ObjectRef, commit: CommitID, rule: TaskRecurrenceRule, availability: TaskDefinition.Availability,
-                 ordinal: Int, boundary: RecurrenceCoordinate?, activeApplication: Int?) {
+                 ordinal: Int, boundary: RecurrenceCoordinate?, activeApplication: Int?, lifecycleRevision: ObjectRevision? = nil) {
         self.task = task
         self.commit = commit
         self.rule = rule
@@ -19,6 +20,7 @@ public struct TaskRecurrenceHead: Equatable, Sendable {
         self.ordinal = ordinal
         self.boundary = boundary
         self.activeApplication = activeApplication
+        self.lifecycleRevision = lifecycleRevision
     }
 
     package init(creation: CommitReceipt<TaskRecurrenceDefinition>) {
@@ -37,9 +39,10 @@ public struct TaskRecurrenceChange: Equatable, Sendable {
     public let boundary: TaskRecurrenceSlotKey
     public let edit: Edit
     public let newTrackStart: NewTrackStart?
+    public let lifecycleRevision: ObjectRevision?
 
     public init(reference: CommitRequestRef, task: ObjectRef, expected: CommitID, boundary: TaskRecurrenceSlotKey, edit: Edit,
-                newTrackStart: NewTrackStart? = nil) throws {
+                newTrackStart: NewTrackStart? = nil, lifecycleRevision: ObjectRevision? = nil) throws {
         try LibraryScope(library: reference.library).validate(task)
         self.reference = reference
         self.task = task
@@ -47,6 +50,7 @@ public struct TaskRecurrenceChange: Equatable, Sendable {
         self.boundary = boundary
         self.edit = edit
         self.newTrackStart = newTrackStart
+        self.lifecycleRevision = lifecycleRevision
     }
 
     public func accepts(_ receipt: CommitReceipt<TaskRecurrenceHead>, from baseline: TaskRecurrenceHead) -> Bool {

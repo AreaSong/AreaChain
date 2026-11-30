@@ -118,10 +118,12 @@ extension TaskRecurrenceStore {
             case .definition(let ref): try store.validate(ref); object = ref
             case .occurrence: object = nil
             }
-            guard let object, let head = try TaskRecurrenceRows.head(object, in: db, scope: store.scope) else {
+            guard let object, let definition = try store.definition(object, in: db), !definition.isRecycled,
+                  let head = try TaskRecurrenceRows.head(object, in: db, scope: store.scope) else {
                 throw TaskTargetLookupError.missingTarget
             }
-            return head
+            return .init(task: head.task, commit: head.commit, rule: head.rule, availability: head.availability, ordinal: head.ordinal,
+                boundary: head.boundary, activeApplication: head.activeApplication, lifecycleRevision: definition.lifecycle?.revision)
         }
     }
 
@@ -163,7 +165,9 @@ extension TaskRecurrenceStore {
     }
 
     private func applyChange(_ request: TaskRecurrenceChange, in db: Database) throws -> CommitReceipt<TaskRecurrenceHead> {
-        guard let before = try TaskRecurrenceRows.head(request.task, in: db, scope: store.scope) else {
+        guard let definition = try store.definition(request.task, in: db), !definition.isRecycled,
+              definition.lifecycle?.revision == request.lifecycleRevision,
+              let before = try TaskRecurrenceRows.head(request.task, in: db, scope: store.scope) else {
             throw TaskPersistenceError.missingObject
         }
         let after = try TaskRecurrenceChangePolicy.apply(request, to: before, commit: .fresh())

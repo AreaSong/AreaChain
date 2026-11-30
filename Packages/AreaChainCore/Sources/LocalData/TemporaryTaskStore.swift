@@ -20,7 +20,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var collectionStore: CollectionLocalStore { .init(store: self, queue: ownedQueue, audit: audit) }
     var bookmarkOfflineStore: BookmarkOfflineLocalStore { .init(store: self, queue: ownedQueue, audit: audit, bytes: resourceBytes) }
     var bookmarkStore: BookmarkLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
-    var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
+    var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit, connection: listReadConnection) }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()
@@ -82,7 +82,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             }) { db in
                 let reference = replacement.reference.object
                 guard let current = try definition(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
-                guard current.reference.revision == expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
+                guard current.reference.revision == expectedRevision, !current.isRecycled,
+                      current.lifecycle == replacement.lifecycle else { throw ValidatedRejection(reason: .staleRevision) }
                 guard try TaskRecurrenceRows.currentRule(reference, in: db) == nil else { throw ValidatedRejection(reason: .invalidOccurrence) }
                 if replacement.kind != .oneTime, try TaskParentStore.isLinked(reference, in: db) {
                     throw ValidatedRejection(reason: .invalidOccurrence)
@@ -99,7 +100,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
                 guard try self.occurrence(reference, in: db) == result.occurrence else { throw TaskPersistenceError.corruptRecord }
                 try OccurrenceRevisionHistory.requireRecorded(result.occurrence, in: db)
             }) { db in
-                guard let current = try occurrence(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
+                guard try definition(reference.task, in: db)?.lifecycle == nil,
+                      let current = try occurrence(reference, in: db) else { throw ValidatedRejection(reason: .missingObject) }
                 guard current.recurrence == nil else { throw ValidatedRejection(reason: .invalidOccurrence) }
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let result = try current.applying(command, context: context, fact: fact)
@@ -117,6 +119,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             try controlledWrite(changes: { _ in 4 }, verify: { db, _ in
                 guard try self.document(document.owner, in: db) == document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
+                guard try !taskIsRecycled(document.owner.object, in: db) else { throw ValidatedRejection(reason: .staleRevision) }
                 try insertPrimitiveDocument(document, in: db)
             }
         } catch { throw documentError(error) }
@@ -129,7 +132,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             return try controlledWrite(changes: { if case .changed = $0 { 4 } else { 0 } }, verify: { db, result in
                 guard try self.document(context.owner, in: db) == result.document else { throw TaskPersistenceError.corruptRecord }
             }) { db in
-                guard let current = try document(context.owner, in: db) else { throw ValidatedRejection(reason: .missingObject) }
+                guard try definition(context.owner.object, in: db)?.lifecycle == nil,
+                      let current = try document(context.owner, in: db) else { throw ValidatedRejection(reason: .missingObject) }
                 guard current.revision == context.expectedRevision else { throw ValidatedRejection(reason: .staleRevision) }
                 let mutation = try current.applying(edits, context: context)
                 guard case .changed(let changed) = mutation else { return mutation }
@@ -148,7 +152,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         do { return try ownedQueue.read { db in
             try WriteAuditStamp.validateNamespace(db)
             try TaskStoreSchema.validateRootKeys(db, scope: scope)
-            return try definition(reference, in: db)
+            let value = try definition(reference, in: db)
+            return value?.isRecycled == true ? nil : value
         } }
         catch { throw Self.mapped(error) }
     }
@@ -157,6 +162,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         do { return try ownedQueue.read { db in
             try WriteAuditStamp.validateNamespace(db)
             try TaskStoreSchema.validateRootKeys(db, scope: scope)
+            if try taskIsRecycled(reference.task, in: db) { return nil }
             return try occurrence(reference, in: db)
         } }
         catch { throw Self.mapped(error) }
@@ -167,6 +173,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             try WriteAuditStamp.validateNamespace(db)
             try TaskStoreSchema.validateRootKeys(db, scope: scope)
             if owner.kind == .record { return try activeRecordAggregate(owner.object, in: db)?.document }
+            if try taskIsRecycled(owner.object, in: db) { return nil }
             return try document(owner, in: db)
         } }
         catch { throw Self.mapped(error) }
@@ -218,15 +225,6 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     }
 }
 extension TemporaryTaskStore: TaskAggregatePersistencePort {
-    public func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? {
-        try validate(reference.task)
-        do {
-            return try ownedQueue.read { db in
-                try validateAggregateRead(db)
-                return try aggregate(reference, in: db)
-            }
-        } catch { throw Self.mapped(error) }
-    }
     public func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
         try validateTargetScope(lookup)
         do {

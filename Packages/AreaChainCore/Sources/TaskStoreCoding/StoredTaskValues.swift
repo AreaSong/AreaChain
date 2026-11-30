@@ -30,8 +30,10 @@ struct StoredDefinition: Codable {
     let availability: String
     let allowsSkipping: Bool
     let priority: String?
+    private let lifecycle: StoredTaskLifecycle?
 
     init(_ definition: TaskDefinition) {
+        lifecycle = definition.lifecycle.map(StoredTaskLifecycle.init)
         priority = definition.priority == .unmarked ? nil : definition.priority.rawValue
         format = priority == nil ? 1 : 2; library = definition.reference.object.library.rawValue.uuidString
         object = definition.reference.object.object.rawValue.uuidString
@@ -60,7 +62,25 @@ struct StoredDefinition: Codable {
         }
         return try TaskDefinition(reference: .init(object: StoreCoding.object(library: library, object: object),
             revision: .init(rawValue: StoreCoding.uuid(revision))), title: title,
-            kind: kind == "oneTime" ? .oneTime : .repeating, availability: status, allowsSkipping: allowsSkipping, priority: parsedPriority)
+            kind: kind == "oneTime" ? .oneTime : .repeating, availability: status, allowsSkipping: allowsSkipping, priority: parsedPriority,
+            lifecycle: lifecycle?.value())
+    }
+}
+
+private struct StoredTaskLifecycle: Codable {
+    let revision: String
+    let recycled: Bool
+    let effectiveAt: Double
+
+    init(_ value: TaskDefinition.Lifecycle) {
+        revision = value.revision.rawValue.uuidString
+        recycled = value.isRecycled
+        effectiveAt = value.effectiveAt.value.timeIntervalSinceReferenceDate
+    }
+
+    func value() throws -> TaskDefinition.Lifecycle {
+        try .init(revision: .init(validating: revision), isRecycled: recycled,
+            effectiveAt: Instant(Date(timeIntervalSinceReferenceDate: effectiveAt)))
     }
 }
 

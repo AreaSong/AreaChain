@@ -80,7 +80,7 @@ final class ContentSearchConcurrencyTests: XCTestCase {
             store.queue.writeWithoutTransaction { db in
                 db.trace { event in
                     guard case .statement(let statement) = event else { return }
-                    let target = pauseOnTask ? "SELECT revision, payload FROM tasks" :
+                    let target = pauseOnTask ? "SELECT revision, payload, recycled FROM tasks" :
                         "SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c"
                     if statement.sql.hasPrefix(target) { cancellation.cancel() }
                 }

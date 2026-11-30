@@ -114,7 +114,19 @@ final class OCRLocalStore: OCRPersistencePort, Sendable {
             }
             return
         }
-        guard let kind = try LocalRequestLedger.kind(target.reference, in: db) else { return }
+        guard let kind = try LocalRequestLedger.kind(target.reference, in: db) else {
+            if case .task(let request) = target {
+                let task = request.mutation.target.task
+                if let row = try Row.fetchOne(db, sql: "SELECT * FROM tasks WHERE library=? AND object=?",
+                    arguments: [task.library.rawValue.uuidString, task.object.rawValue.uuidString]) {
+                    let definition = try TaskStoreRowValidation.definition(row, reference: task)
+                    guard !definition.isRecycled, definition.lifecycle?.revision == request.lifecycleRevision else {
+                        throw OCRValidation.staleRevision
+                    }
+                }
+            }
+            return
+        }
         switch target {
         case .task(let request):
             guard kind == .task, let saved = try TaskRequestRecord.read(request.reference, in: db, scope: scope),

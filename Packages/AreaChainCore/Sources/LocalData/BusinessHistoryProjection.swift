@@ -47,6 +47,7 @@ struct BusinessHistoryProjection {
         try tasks.validate(db, scope: scope, cancellation: cancellation)
         try editorial.validateRecords(db, scope: scope, cancellation: cancellation)
         try editorial.validateDefinitions(db, scope: scope, cancellation: cancellation)
+
     }
 
     func appendable(_ command: BusinessHistoryCommand) throws -> BusinessHistoryWrite {
@@ -117,6 +118,9 @@ struct BusinessHistoryProjection {
         case .taskDefinition(let value):
             try editorial.observe(fact, definition: value)
             try tasks.updateSharedContent(from: value.baseline, to: value.output)
+        case .taskLifecycle(let record):
+            try editorial.observeLifecycle(record)
+            try tasks.updateSharedContent(from: record.baseline, to: record.output)
         case .recurringDefinition(let value): try editorial.observeCreation(value)
         case .record(let value): try editorial.observe(fact, record: value)
         case .tag: break

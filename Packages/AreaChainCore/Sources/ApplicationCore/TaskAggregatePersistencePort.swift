@@ -155,9 +155,12 @@ public struct TaskAggregateHistoryEdit: Equatable, Sendable {
 public struct LocalTaskRequest: Equatable, Sendable {
     public let reference: CommitRequestRef
     public let mutation: LocalTaskMutation
+    public let lifecycleRevision: ObjectRevision?
+    public var frozenLifecycleRevision: ObjectRevision? { mutation.recurrenceSelection?.lifecycleRevision ?? lifecycleRevision }
 
-    public init(reference: CommitRequestRef, mutation: LocalTaskMutation) {
+    public init(reference: CommitRequestRef, mutation: LocalTaskMutation, lifecycleRevision: ObjectRevision? = nil) {
         self.reference = reference; self.mutation = mutation
+        self.lifecycleRevision = lifecycleRevision
     }
 }
 

@@ -24,6 +24,21 @@ public struct TaskDefinition: Hashable, Sendable {
     public enum Kind: Hashable, Sendable { case oneTime, repeating }
     public enum Availability: Hashable, Sendable { case active, paused, ended }
 
+    public struct Lifecycle: Hashable, Sendable {
+        public let revision: ObjectRevision
+        public let isRecycled: Bool
+        public let effectiveAt: Instant
+
+        package init(revision: ObjectRevision, isRecycled: Bool, effectiveAt: Instant) {
+            self.revision = revision
+            self.isRecycled = isRecycled
+            self.effectiveAt = effectiveAt
+        }
+    }
+
+    public let lifecycle: Lifecycle?
+    public var isRecycled: Bool { lifecycle?.isRecycled == true }
+
     public let reference: ObjectRevisionRef
     public let title: String
     public let kind: Kind
@@ -34,6 +49,12 @@ public struct TaskDefinition: Hashable, Sendable {
     /// 此处保存定义快照，不生成重复规则，也不以当前模板改写既有执行。
     public init(reference: ObjectRevisionRef, title: String, kind: Kind,
                 availability: Availability = .active, allowsSkipping: Bool = false, priority: TaskPriority = .unmarked) throws {
+        try self.init(reference: reference, title: title, kind: kind, availability: availability,
+            allowsSkipping: allowsSkipping, priority: priority, lifecycle: nil)
+    }
+
+    package init(reference: ObjectRevisionRef, title: String, kind: Kind, availability: Availability,
+                 allowsSkipping: Bool, priority: TaskPriority, lifecycle: Lifecycle?) throws {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw DomainValidation.blankTitle
         }
@@ -43,5 +64,6 @@ public struct TaskDefinition: Hashable, Sendable {
         self.availability = availability
         self.allowsSkipping = allowsSkipping
         self.priority = priority
+        self.lifecycle = lifecycle
     }
 }

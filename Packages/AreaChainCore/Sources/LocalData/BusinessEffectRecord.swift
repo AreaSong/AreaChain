@@ -13,6 +13,7 @@ struct BusinessEffectRecord {
     let occurrence: OccurrenceRef?
     let revision: UUID?
     let command: BusinessHistoryCommand?
+    let lifecycleTime: Instant?
 
     init(_ row: Row, scope: LibraryScope) throws {
         let library = scope.library
@@ -35,6 +36,10 @@ struct BusinessEffectRecord {
         let priorContent = try (row["expected_content"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let proposedContent = try (row["content_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let targetKind: String? = row["target_kind"]
+        if kind == .taskRecycle || kind == .taskRestore {
+            guard let value: Double = row["occurred"] else { throw TaskPersistenceError.corruptRecord }
+            lifecycleTime = try Instant(Date(timeIntervalSinceReferenceDate: value))
+        } else { lifecycleTime = nil }
         if kind == .undo || kind == .redo {
             guard let request, let object, let revision, let head = row["expected_head"] as Int64?,
                   let source = row["source"] as Int64?, let expected = row["expected_revision"] as String?,
@@ -49,7 +54,7 @@ struct BusinessEffectRecord {
                 time: Instant(Date(timeIntervalSinceReferenceDate: date)))
         } else {
             guard (row["expected_head"] as Int64?) == nil, (row["source"] as Int64?) == nil,
-                  (row["expected_revision"] as String?) == nil, (row["occurred"] as Double?) == nil,
+                  (row["expected_revision"] as String?) == nil, lifecycleTime != nil || (row["occurred"] as Double?) == nil,
                   priorOccurrence == nil, priorContent == nil, proposedContent == nil, targetKind == nil else {
                 throw TaskPersistenceError.corruptRecord
             }
@@ -83,6 +88,9 @@ struct BusinessEffectRecord {
     }
 
     func event(_ evidence: BusinessEffectEvidence? = nil) -> BusinessHistoryEvent {
+        if case .taskLifecycle(let record)? = evidence {
+            return .init(id: id, kind: kind, request: request, commit: commit, object: object, title: record.output.definition.title)
+        }
         if case .taskDefinition(let record)? = evidence {
             let before = record.baseline.definition, after = record.output.definition
             let changesPriority = before.priority != after.priority

@@ -93,3 +93,39 @@ extension CoreWorkspaceSession {
         savedDefinitionSearchReturn = nil
     }
 }
+
+extension CoreWorkspaceSession {
+    func installDocumentLifecycleObservation() {
+        tasks.recycling.present = { [weak self] in self?.presentRecycledTask($0) }
+        tasks.recycling.lifecycleChanged = { [weak self] object, active in
+            guard let self, let preview, preview.object.owner.object == object, preview.isRecycledTask == active else { return }
+            dismissPreview()
+        }
+        records.onInspectRecycled = { [weak self] in self?.presentRecycledRecord($0) }
+        records.onLifecycleRead = { [weak self] object, active in
+            if let self, let preview, preview.object.owner.object == object, preview.isRecycledRecord == active { dismissPreview() }
+        }
+    }
+
+    private func presentRecycledRecord(_ value: RecordAggregateSnapshot) {
+        guard tasks.documentEditingAvailable, records.recycling.mode == .recycled else { return }
+        search?.enterCommand(); dismissPreview()
+        let document = value.document, object = value.metadata.reference.object
+        let projection = ObjectDocumentSnapshot(owner: document.owner, title: value.metadata.title, document: document)
+        preview = CoreObjectPreview(.init(object: projection, location: .init(owner: object, position: .object)), isRecycledRecord: true)
+        previewReturnTab = .diary
+        navigation.selectedTab = .diary
+    }
+
+    private func presentRecycledTask(_ value: TaskDefinitionContent) {
+        guard tasks.documentEditingAvailable, value.definition.isRecycled else { return }
+        search?.enterCommand()
+        dismissPreview()
+        let document = value.document
+        let projection = ObjectDocumentSnapshot(owner: document.owner, title: value.definition.title, document: document)
+        preview = CoreObjectPreview(.init(object: projection, location: .init(owner: document.owner.object, position: .object)),
+            isRecycledTask: true)
+        previewReturnTab = .allItems
+        navigation.selectedTab = .allItems
+    }
+}

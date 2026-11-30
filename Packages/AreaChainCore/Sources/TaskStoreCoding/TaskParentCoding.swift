@@ -8,7 +8,8 @@ package enum TaskParentCoding {
         try canonical(Request(format: 1, invocation: value.reference.invocation.rawValue.uuidString,
             request: value.reference.request.rawValue.uuidString,
             assignment: .init(.init(child: value.child, parent: value.parent, revision: value.context.expectedRevision)),
-            revision: value.context.newRevision.rawValue.uuidString))
+            revision: value.context.newRevision.rawValue.uuidString,
+            childLifecycle: value.childLifecycle?.rawValue.uuidString, parentLifecycle: value.parentLifecycle?.rawValue.uuidString))
     }
 
     package static func encode(_ value: TaskParentAssignment) throws -> Data { try canonical(Assignment(value)) }
@@ -21,7 +22,9 @@ package enum TaskParentCoding {
             invocation: .init(rawValue: StoreCoding.uuid(stored.invocation)),
             request: .init(rawValue: StoreCoding.uuid(stored.request))),
             child: assignment.child, parent: assignment.parent,
-            context: .init(expectedRevision: assignment.revision, newRevision: .init(rawValue: StoreCoding.uuid(stored.revision))))
+            context: .init(expectedRevision: assignment.revision, newRevision: .init(rawValue: StoreCoding.uuid(stored.revision))),
+            childLifecycle: stored.childLifecycle.map { try .init(validating: $0) },
+            parentLifecycle: stored.parentLifecycle.map { try .init(validating: $0) })
         guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }
         return value
     }
@@ -44,6 +47,8 @@ private struct Request: Codable {
     let invocation: String, request: String
     let assignment: Assignment
     let revision: String
+    let childLifecycle: String?
+    let parentLifecycle: String?
 }
 
 private struct Assignment: Codable {

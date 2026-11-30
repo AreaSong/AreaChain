@@ -42,16 +42,19 @@ private struct StoredLocalTaskRequest: Codable {
     let invocation: String
     let request: String
     let mutation: StoredTaskMutation
+    let lifecycleRevision: String?
     init(_ value: LocalTaskRequest) {
         let encoded = StoredTaskMutation(value.mutation)
         format = encoded.requestFormat; library = value.reference.library.rawValue.uuidString
         invocation = value.reference.invocation.rawValue.uuidString; request = value.reference.request.rawValue.uuidString
         mutation = encoded
+        lifecycleRevision = value.lifecycleRevision?.rawValue.uuidString
     }
     func value() throws -> LocalTaskRequest {
         guard format == mutation.requestFormat else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)),
-            invocation: .init(rawValue: StoreCoding.uuid(invocation)), request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
+            invocation: .init(rawValue: StoreCoding.uuid(invocation)), request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value(),
+            lifecycleRevision: lifecycleRevision.map { try .init(validating: $0) })
     }
 }
 
@@ -317,10 +320,12 @@ private struct StoredAggregateState: Codable {
         let slot: StoredRecurrenceSlot
         let unprotectedRevision: String?
         let application: Int
+        let lifecycleRevision: String?
 
         init(_ value: TaskRecurrenceSelection) {
             slot = .init(value.slot)
             application = value.application
+            lifecycleRevision = value.lifecycleRevision?.rawValue.uuidString
             if case .unprotected(let revision) = value.basis { unprotectedRevision = revision.rawValue.uuidString }
             else { unprotectedRevision = nil }
         }
@@ -328,7 +333,8 @@ private struct StoredAggregateState: Codable {
         func value(reference: OccurrenceRef) throws -> TaskRecurrenceSelection {
             let basis = try unprotectedRevision.map { TaskRecurrenceSelection.Basis.unprotected(try .init(validating: $0)) } ?? .absent
             guard application >= 0 else { throw TaskPersistenceError.corruptRecord }
-            return try .init(reference: reference, slot: slot.value(), basis: basis, application: application)
+            return try .init(reference: reference, slot: slot.value(), basis: basis, application: application,
+                lifecycleRevision: lifecycleRevision.map { try .init(validating: $0) })
         }
     }
     struct CompletionTarget: Codable {

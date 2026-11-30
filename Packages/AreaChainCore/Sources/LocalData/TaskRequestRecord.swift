@@ -37,6 +37,19 @@ struct TaskRequestRecord {
                   row["library"] as String == reference.library.rawValue.uuidString,
                   row["invocation"] as String == reference.invocation.rawValue.uuidString,
                   row["request"] as String == reference.request.rawValue.uuidString else { throw TaskPersistenceError.corruptRecord }
+            if let baseline {
+                let selected = request.mutation.recurrenceSelection
+                guard !baseline.definition.isRecycled,
+                      selected.map({ $0.reference == request.mutation.target }) ?? true,
+                      selected.map({ request.lifecycleRevision == nil || request.lifecycleRevision == $0.lifecycleRevision }) ?? true,
+                      request.mutation.isHistoryEdit
+                        ? request.lifecycleRevision == nil
+                        : baseline.definition.lifecycle?.revision == (selected?.lifecycleRevision ?? request.lifecycleRevision) else {
+                    throw TaskPersistenceError.corruptRecord
+                }
+            } else {
+                guard request.lifecycleRevision == nil, output.definition.lifecycle == nil else { throw TaskPersistenceError.corruptRecord }
+            }
             let prepared = try TaskAggregatePreparation.apply(request.mutation, current: baseline)
             guard prepared.changed == (commitID != nil),
                   try TaskAggregateCoding.encode(prepared.snapshot) == TaskAggregateCoding.encode(output) else {

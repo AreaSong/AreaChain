@@ -137,7 +137,7 @@ struct PipelineRunStore: Sendable {
             context: .init(expectedRevision: actual.occurrence.revision, newRevision: .fresh()),
             fact: .init(occurredAt: .known(now), recordedAt: now, source: .user),
             completionTarget: .init(definition: hit.object.revision, document: body.contentRevision))
-        let request = LocalTaskRequest(reference: reference, mutation: .state(edit))
+        let request = LocalTaskRequest(reference: reference, mutation: .state(edit), lifecycleRevision: actual.definition.lifecycle?.revision)
         let index = try writeIndex(run)
         try db.execute(sql: """
             UPDATE pipeline_run_steps SET write_request=?,prepared=? WHERE library=? AND run=? AND step_index=? AND prepared IS NULL

@@ -13,18 +13,33 @@ struct CoreTaskReminderSubmission {
 struct CoreTaskReminderPresentation {
     let title: String
     let plan: OccurrencePlan
+    let lifecycleRevision: ObjectRevision?
+
+    init(title: String, plan: OccurrencePlan, lifecycleRevision: ObjectRevision? = nil) {
+        self.title = title
+        self.plan = plan
+        self.lifecycleRevision = lifecycleRevision
+    }
 }
 
 @MainActor @Observable
 final class CoreTaskReminderDraft {
     let id = UUID()
     private(set) var generation = UUID()
+    var lifecycleHeld = false
     var text = "" { didSet { generation = UUID() } }
     @ObservationIgnored var presentation: CoreTaskReminderPresentation?
     var isDirty: Bool { !text.isEmpty }
 
+    func conflicts(with current: CoreTaskReminderPresentation) -> Bool {
+        lifecycleHeld || (isDirty && presentation.map { $0.lifecycleRevision != current.lifecycleRevision } == true)
+    }
+
     func acknowledge(_ submitted: CoreTaskReminderSubmission) {
-        if submitted.draft == id, submitted.generation == generation { text = "" }
+        if submitted.draft == id, submitted.generation == generation {
+            text = ""
+            lifecycleHeld = false
+        }
     }
 }
 
@@ -102,19 +117,26 @@ enum CoreTaskReminderChange {
         switch self {
         case .detail(let ticket): Self.presentation(ticket.snapshot)
         case .range(let ticket):
-            switch ticket.item {
-            case .recorded(let snapshot): Self.presentation(snapshot)
-            case .derived(let definition, let selection): .init(title: definition.title, plan: selection.slot.plan)
-            }
+            Self.presentation(ticket.item)
+        }
+    }
+
+    static func presentation(_ item: TaskRecurrencePlanItem) -> CoreTaskReminderPresentation {
+        switch item {
+        case .recorded(let snapshot): presentation(snapshot)
+        case .derived(let definition, let selection):
+            .init(title: definition.title, plan: selection.slot.plan, lifecycleRevision: selection.lifecycleRevision)
         }
     }
 
     private static func presentation(_ snapshot: TaskAggregateSnapshot) -> CoreTaskReminderPresentation {
-        .init(title: snapshot.definition.title, plan: snapshot.occurrence.recurrence?.origin.plan ?? snapshot.occurrence.timing.plan)
+        .init(title: snapshot.definition.title, plan: snapshot.occurrence.recurrence?.origin.plan ?? snapshot.occurrence.timing.plan,
+            lifecycleRevision: snapshot.definition.lifecycle?.revision)
     }
 
     func input(in session: CoreTaskSession) -> CoreTaskActionInput? {
-        guard !session.hasPendingWrite, !session.definitions.hasDirtyDraft(reference.task) else { return nil }
+        guard !session.hasPendingWrite, !session.definitions.hasDirtyDraft(reference.task),
+              session.reminderDrafts[reference]?.conflicts(with: presentation) != true else { return nil }
         switch self {
         case .detail(let ticket):
             guard let draft = ticket.currentDraft(in: session), draft.baseline.occurrence == ticket.snapshot.occurrence,
@@ -133,7 +155,7 @@ enum CoreTaskReminderChange {
 extension CoreTaskSession {
     func reminderDraft(for reference: OccurrenceRef, showing source: CoreTaskReminderPresentation? = nil) -> CoreTaskReminderDraft {
         if let draft = reminderDrafts[reference] {
-            if !draft.isDirty || draft.presentation == nil { draft.presentation = source ?? draft.presentation }
+            if !draft.lifecycleHeld, !draft.isDirty || draft.presentation == nil { draft.presentation = source ?? draft.presentation }
             return draft
         }
         let draft = CoreTaskReminderDraft()
@@ -142,11 +164,21 @@ extension CoreTaskSession {
         return draft
     }
 
+    func checkVisibleReminderLifecycles() {
+        guard !hasPendingWrite, let range = recurrence.range else { return }
+        for item in range.items + range.unresolved {
+            if let draft = reminderDrafts[item.reference], draft.conflicts(with: CoreTaskReminderTicket.presentation(item)) {
+                draft.lifecycleHeld = true
+            }
+        }
+    }
+
     var detachedReminderDrafts: [OccurrenceRef] {
         let active = editing, range = recurrence.range
         let shown = Set(((range?.items ?? []) + (range?.unresolved ?? [])).map(\.reference))
         return reminderDrafts.keys.filter { reference in
-            reminderDrafts[reference]?.isDirty == true && active != reference && !shown.contains(reference)
+            guard let draft = reminderDrafts[reference], draft.isDirty else { return false }
+            return draft.lifecycleHeld || (active != reference && !shown.contains(reference))
         }
         .sorted { $0.occurrence.rawValue.uuidString < $1.occurrence.rawValue.uuidString }
     }
@@ -155,6 +187,7 @@ extension CoreTaskSession {
         guard let draft = reminderDrafts[ticket.reference], ticket.matches(draft, in: self) else { throw CoreTaskFailure.invalidInput }
         if hasPendingReminder, pendingRequest?.mutation.target == ticket.reference { throw CoreTaskFailure.unresolvedRequest }
         draft.text = ""
+        draft.lifecycleHeld = false
         if editDrafts[ticket.reference] == nil { reminderDrafts.removeValue(forKey: ticket.reference) }
     }
 

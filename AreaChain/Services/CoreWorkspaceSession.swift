@@ -10,11 +10,13 @@ final class CoreObjectPreview {
     let document: CoreDocumentEditorSession
     let definition: ObjectRevisionRef?
     let isRecycledRecord: Bool
+    let isRecycledTask: Bool
     let isFixed: Bool
-    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil, isRecycledRecord: Bool = false, isFixed: Bool = false) {
+    init(_ value: LocatedDocumentSnapshot, definition: ObjectRevisionRef? = nil, isRecycledRecord: Bool = false, isRecycledTask: Bool = false, isFixed: Bool = false) {
         object = value.object; document = CoreDocumentEditorSession(value.object.document)
         self.definition = definition
         self.isRecycledRecord = isRecycledRecord
+        self.isRecycledTask = isRecycledTask
         self.isFixed = isFixed
         document.location = value.location.position
     }
@@ -62,7 +64,7 @@ final class CoreWorkspaceSession {
     private(set) var searchLocaleIdentifier = Locale.current.identifier
     @ObservationIgnored private var restoringSearchInput = false
     var showsCommandHelp = false
-    private var previewReturnTab: WorkspaceTab?
+    var previewReturnTab: WorkspaceTab?
     private(set) var backlinks: [RelationRef] = []
     private var referenceTitles: [ObjectRef: String] = [:]
     var registry: ActionRegistry { tasks.registry }
@@ -90,10 +92,7 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
             self?.dismissPreview(); self?.navigation.selectedTab = .diary
         }))
-        records.onInspectRecycled = { [weak self] in self?.presentRecycledRecord($0) }
-        records.onLifecycleRead = { [weak self] object, active in
-            if let self, let preview, preview.object.owner.object == object, preview.isRecycledRecord == active { dismissPreview() }
-        }
+        installDocumentLifecycleObservation()
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
@@ -309,16 +308,6 @@ final class CoreWorkspaceSession {
             navigation.selectedTab = value.object.owner.kind == .record ? .diary : .allItems
             tasks.reportFeedback("content.location.opened"); return true
         } catch { tasks.reportFeedback("content.reference.unavailable"); return false }
-    }
-
-    private func presentRecycledRecord(_ value: RecordAggregateSnapshot) {
-        guard tasks.documentEditingAvailable, records.recycling.mode == .recycled else { return }
-        search?.enterCommand(); dismissPreview()
-        let document = value.document, object = value.metadata.reference.object
-        let projection = ObjectDocumentSnapshot(owner: document.owner, title: value.metadata.title, document: document)
-        preview = CoreObjectPreview(.init(object: projection, location: .init(owner: object, position: .object)), isRecycledRecord: true)
-        previewReturnTab = .diary
-        navigation.selectedTab = .diary
     }
 
     func invokePreviewClose() {

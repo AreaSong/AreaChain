@@ -14,6 +14,10 @@ enum CoreTaskOperation: String, CaseIterable {
     case parent = "task.parent", unparent = "task.unparent", childrenMore = "task.children-more"
     case repeatRule = "task.repeat-rule", pauseRepeat = "task.pause-repeat", resumeRepeat = "task.resume-repeat", endRepeat = "task.end-repeat"
     case fixRepeat = "task.fix-repeat"
+    case recycle = "task.recycle", restore = "task.restore", inspectRecycled = "task.inspect-recycled"
+    case recycledList = "task.recycled-list", recycledMore = "task.recycled-more"
+
+    var requiresRecycling: Bool { [.recycle, .restore, .inspectRecycled, .recycledList, .recycledMore].contains(self) }
 
     var requiresParents: Bool { self == .parent || self == .unparent || self == .childrenMore }
     var controlsRecurrenceSeries: Bool { self == .repeatRule || self == .pauseRepeat || self == .resumeRepeat || self == .endRepeat }
@@ -59,6 +63,11 @@ enum CoreTaskOperation: String, CaseIterable {
         case .resumeRepeat: ["resume-repeat", "恢复重复"]
         case .endRepeat: ["end-repeat", "结束重复"]
         case .fixRepeat: ["fix-repeat", "固定本次执行"]
+        case .recycle: ["recycle", "回收事项"]
+        case .restore: ["restore", "还原事项"]
+        case .inspectRecycled: ["inspect-recycled", "检查回收事项"]
+        case .recycledList: ["recycled-list", "回收事项列表"]
+        case .recycledMore: ["recycled-more", "更多回收事项"]
         }
     }
 
@@ -66,7 +75,8 @@ enum CoreTaskOperation: String, CaseIterable {
         if self == .complete { return PipelineCompletionContract.complete }
         var parameters: [CommandParameter] = []
         if self == .create { parameters.append(.init(key: "title", type: .text, required: true, positional: true)) }
-        let targeted: [Self] = [.edit, .schedule, .reminders, .priority, .open, .draftSave, .draftDiscard, .parent, .unparent, .fixRepeat]
+        let targeted: [Self] = [.edit, .schedule, .reminders, .priority, .open, .draftSave, .draftDiscard, .parent, .unparent, .fixRepeat,
+            .recycle, .restore, .inspectRecycled]
         if occurrenceCommand != nil || targeted.contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
@@ -121,7 +131,7 @@ enum CoreTaskOperation: String, CaseIterable {
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let session else { throw CoreTaskFailure.invalidInput }
         let submitted = session.commandBuffer.capture(source)
-        if operation == .priority || operation == .reminders {
+        if operation == .priority || operation == .reminders || operation.requiresRecycling {
             guard session.commandBuffer.matches(submitted), session.registry.action(for: id) === self,
                   step.registration == registration else { throw CoreTaskFailure.invalidInput }
         }
@@ -163,7 +173,7 @@ enum CoreTaskOperation: String, CaseIterable {
         guard bound.steps.count == 1, let step = bound.steps.first,
               step.registration.contract.id == operation.rawValue else { throw CoreTaskFailure.invalidInput }
         let submitted = session.commandBuffer.capture(arguments.rawInput)
-        if operation == .reminders {
+        if operation == .reminders || operation.requiresRecycling {
             guard session.commandBuffer.matches(submitted), session.registry.action(for: id) === self,
                   step.registration == registration else { throw CoreTaskFailure.invalidInput }
         }
@@ -178,7 +188,8 @@ enum CoreTaskOperation: String, CaseIterable {
 extension StandardActionCatalog {
     static func coreTaskActions(session: CoreTaskSession) -> [BaseAction] {
         CoreTaskOperation.allCases.filter {
-            (!$0.requiresParents || session.taskParents.isEnabled) && (!$0.requiresRecurrence || session.recurrence.isAvailable)
+            (!$0.requiresParents || session.taskParents.isEnabled) && (!$0.requiresRecurrence || session.recurrence.isAvailable) &&
+                (!$0.requiresRecycling || session.recycling.isAvailable)
         }
             .map { CoreTaskAction($0, session: session) }
     }

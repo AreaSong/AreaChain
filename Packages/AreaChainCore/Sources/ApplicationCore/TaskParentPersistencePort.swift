@@ -6,9 +6,13 @@ public struct TaskParentRequest: Equatable, Sendable {
     public let child: ObjectRef
     public let parent: ObjectRef?
     public let context: HierarchyEditContext
+    public let childLifecycle: ObjectRevision?
+    public let parentLifecycle: ObjectRevision?
 
-    public init(reference: CommitRequestRef, child: ObjectRef, parent: ObjectRef?, context: HierarchyEditContext) {
+    public init(reference: CommitRequestRef, child: ObjectRef, parent: ObjectRef?, context: HierarchyEditContext,
+                childLifecycle: ObjectRevision? = nil, parentLifecycle: ObjectRevision? = nil) {
         self.reference = reference; self.child = child; self.parent = parent; self.context = context
+        self.childLifecycle = childLifecycle; self.parentLifecycle = parentLifecycle
     }
 }
 
@@ -27,19 +31,27 @@ public struct TaskChildrenCursor: Equatable, Sendable {
     public let owner: ObjectRef
     public let revision: ObjectRevision
     public let after: ObjectID
+    package let stamp: ListReadStamp?
+
     public init(owner: ObjectRef, revision: ObjectRevision, after: ObjectID) {
-        self.owner = owner; self.revision = revision; self.after = after
+        self.init(owner: owner, revision: revision, after: after, stamp: nil)
+    }
+
+    package init(owner: ObjectRef, revision: ObjectRevision, after: ObjectID, stamp: ListReadStamp?) {
+        self.owner = owner; self.revision = revision; self.after = after; self.stamp = stamp
     }
 }
 
 public struct TaskParentRelations: Equatable, Sendable {
     public let assignment: TaskParentAssignment
     public let parent: TaskDefinition?
+    public let hasRecycledParent: Bool
     public let children: [TaskDefinition]
     public let next: TaskChildrenCursor?
 
-    public init(assignment: TaskParentAssignment, parent: TaskDefinition?, children: [TaskDefinition], next: TaskChildrenCursor?) {
+    public init(assignment: TaskParentAssignment, parent: TaskDefinition?, children: [TaskDefinition], next: TaskChildrenCursor?, hasRecycledParent: Bool = false) {
         self.assignment = assignment; self.parent = parent; self.children = children; self.next = next
+        self.hasRecycledParent = hasRecycledParent
     }
 }
 

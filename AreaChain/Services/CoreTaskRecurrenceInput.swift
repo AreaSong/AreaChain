@@ -82,7 +82,8 @@ enum CoreTaskRecurrenceInput {
         default: throw CoreTaskFailure.invalidRecurrence
         }
         return try .init(reference: .init(library: head.task.library, invocation: .fresh(), request: .fresh()), task: head.task,
-            expected: head.commit, boundary: .init(track: head.rule.track, coordinate: boundary), edit: edit, newTrackStart: start)
+            expected: head.commit, boundary: .init(track: head.rule.track, coordinate: boundary), edit: edit,
+            newTrackStart: start, lifecycleRevision: head.lifecycleRevision)
     }
 
     private static func calendarPattern(_ pattern: String, fields: [String: String]) throws -> CalendarRecurrencePattern {

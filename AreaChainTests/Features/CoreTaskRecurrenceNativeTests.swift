@@ -14,7 +14,11 @@ struct CoreTaskRecurrenceNativeTests {
         let registry = WindowRegistry(activationPolicyHandler: { _ in })
         let host = try delegate.installOrdinaryWorkspaceCandidate(slot: f.slot, preferences: prefs, registry: registry)
         let activation = NSApp.activationPolicy()
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previousAccessibility = NSApp.accessibilityAttributeValue(enhanced)
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
         defer {
+            NSApp.accessibilitySetValue(previousAccessibility ?? false, forAttribute: enhanced)
             host.session.commandBuffer.text = ""
             _ = host.prepareToTerminate()
             if let window = host.window.hostedWindow { SystemPageHost.release(window) }
@@ -57,6 +61,9 @@ struct CoreTaskRecurrenceNativeTests {
         try await enter("/search open id:\(object.library.rawValue.uuidString)/\(object.object.rawValue.uuidString)", in: window, locale: locale)
         await search.pendingOperation?.value
         try await SystemPageHost.settle(window)
+        let preview = try #require(workspace.preview,
+            "Expected opened search preview, phase: \(search.phase), feedback: \(workspace.tasks.messageKey)")
+        try #require(preview.definition?.object == object)
         let title = L10n.string("core.task.definition.edit", locale: locale)
         let edit = try #require(SettingsButtonTestSupport.buttons(in: window).first {
             SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == "core.task.definition.edit"

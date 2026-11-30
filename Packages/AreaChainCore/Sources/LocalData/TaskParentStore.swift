@@ -9,6 +9,7 @@ struct TaskParentStore: Sendable {
     let queue: DatabaseQueue
     let scope: LibraryScope
     let audit: WriteAuditState
+    let connection: UUID
     private var library: String { scope.library.rawValue.uuidString }
 
     func relations(_ object: ObjectRef, limit: Int, after: TaskChildrenCursor?) throws -> TaskParentRelations {
@@ -18,23 +19,28 @@ struct TaskParentStore: Sendable {
             try validate(db)
             _ = try Self.eligible(object, in: db)
             let state = try Self.state(db, scope: scope)
+            let changes = try WriteAuditStamp.changeCounters(db)
+            let stamp = ListReadStamp(connection: connection, externalVersion: changes.external, localChanges: changes.local)
             if let after {
-                guard after.owner == object, after.revision == state.current,
+                guard after.owner == object, after.revision == state.current, after.stamp == stamp,
                       try Self.parent(.init(library: scope.library, object: after.after), in: db) == object else {
                     throw TaskPersistenceError.staleRevision
                 }
             }
             let owner = object.object.rawValue.uuidString
             let rows = try String.fetchAll(db, sql: """
-                SELECT child FROM task_parent_links WHERE library=? AND parent=? AND child>? ORDER BY child LIMIT ?
+                SELECT l.child FROM task_parent_links l JOIN tasks t ON t.library=l.library AND t.object=l.child
+                WHERE l.library=? AND l.parent=? AND l.child>? AND t.recycled=0 ORDER BY l.child LIMIT ?
                 """, arguments: [library, owner, after?.after.rawValue.uuidString ?? "", limit + 1])
             let children = try rows.prefix(limit).map { try Self.eligible(Self.object($0, scope: scope), in: db) }
             let parent = try Self.parent(object, in: db)
+            let parentDefinition = try parent.map { try Self.eligible($0, in: db, permitsRecycled: true) }
             let next = rows.count > limit ? children.last.map {
-                TaskChildrenCursor(owner: object, revision: state.current, after: $0.reference.object.object)
+                TaskChildrenCursor(owner: object, revision: state.current, after: $0.reference.object.object, stamp: stamp)
             } : nil
             return try .init(assignment: .init(child: object, parent: parent, revision: state.current),
-                parent: parent.map { try Self.eligible($0, in: db) }, children: children, next: next)
+                parent: parentDefinition.flatMap { $0.isRecycled ? nil : $0 }, children: children, next: next,
+                hasRecycledParent: parentDefinition?.isRecycled == true)
         }
     }
 
@@ -82,8 +88,11 @@ struct TaskParentStore: Sendable {
         if let stored = try TaskParentRequestRecord.read(request.reference, in: db, scope: scope) {
             return stored.request == request ? stored.outcome : .rejected(.requestIdentityMismatch)
         }
-        _ = try Self.eligible(request.child, in: db)
-        if let parent = request.parent { _ = try Self.eligible(parent, in: db) }
+        let child = try Self.eligible(request.child, in: db)
+        let parent = try request.parent.map { try Self.eligible($0, in: db) }
+        guard child.lifecycle?.revision == request.childLifecycle, parent?.lifecycle?.revision == request.parentLifecycle else {
+            return .rejected(.expectedStateMismatch)
+        }
         let state = try Self.state(db, scope: scope)
         let hierarchy = try TaskHierarchy(scope: scope, revision: state.current, definitions: Self.definitions(db, scope: scope),
                                          links: Self.links(db, scope: scope))
@@ -163,7 +172,7 @@ struct TaskParentStore: Sendable {
                                 arguments: [object.library.rawValue.uuidString, id, id]) != nil
     }
 
-    static func eligible(_ object: ObjectRef, in db: Database) throws -> TaskDefinition {
+    static func eligible(_ object: ObjectRef, in db: Database, permitsRecycled: Bool = false) throws -> TaskDefinition {
         guard let row = try Row.fetchOne(db, sql: """
             SELECT t.*, (SELECT COUNT(*) FROM occurrences o WHERE o.library=t.library AND o.task=t.object) AS executions,
               EXISTS(SELECT 1 FROM documents d WHERE d.library=t.library AND d.object=t.object AND d.kind='taskDescription') AS has_body
@@ -172,7 +181,7 @@ struct TaskParentStore: Sendable {
             throw TaskPersistenceError.missingObject
         }
         let definition = try TaskStoreRowValidation.definition(row, reference: object)
-        guard definition.kind == .oneTime, row["executions"] as Int == 1, row["has_body"] as Bool else {
+        guard permitsRecycled || !definition.isRecycled, definition.kind == .oneTime, row["executions"] as Int == 1, row["has_body"] as Bool else {
             throw TaskParentInputError.unsupportedEndpoint
         }
         return definition
