@@ -18,11 +18,15 @@ enum CalendarGridStep: Equatable {
     }
 
     func apply(to key: String, calendar: Calendar) -> String {
+        DayKey.shifted(key, by: days, calendar: calendar)
+    }
+
+    var days: Int {
         switch self {
-        case .previousDay: return DayKey.shifted(key, by: -1, calendar: calendar)
-        case .nextDay: return DayKey.shifted(key, by: 1, calendar: calendar)
-        case .previousWeek: return DayKey.shifted(key, by: -7, calendar: calendar)
-        case .nextWeek: return DayKey.shifted(key, by: 7, calendar: calendar)
+        case .previousDay: -1
+        case .nextDay: 1
+        case .previousWeek: -7
+        case .nextWeek: 7
         }
     }
 }

@@ -140,7 +140,7 @@ enum CoreTaskOperation: String, CaseIterable {
         catch CoreTaskFailure.invalidReminders { return .init(success: false, messageKey: "core.task.reminders.invalid") }
         let recurrence = CoreTaskRecurrenceInput.ruleKeys.contains { bound.fields[$0] != nil }
         let range = CoreTaskRecurrenceInput.rangeKeys.contains { bound.fields[$0] != nil }
-        if bound.recurrenceTarget != nil || recurrence || range || operation.requiresRecurrence {
+        if bound.recurrenceTarget != nil || bound.calendarOpening != nil || recurrence || range || operation.requiresRecurrence {
             guard session.commandBuffer.matches(submitted), session.registry.action(for: id) === self,
                   step.registration == registration else { throw CoreTaskFailure.invalidInput }
         }

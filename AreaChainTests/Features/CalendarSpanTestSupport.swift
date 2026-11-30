@@ -142,13 +142,25 @@ final class CalendarSpanTestSupport {
     }
 
     private func switchHeaderSpan(_ span: CalendarSpan) async throws {
-        let compact = window.contentView!.bounds.width < 520
-        let trigger = compact ? "workspace.header.more" : "workspace.header.action.calendar.span"
-        // Escape 仅结束系统菜单追踪；实际范围变化来自取回的生产菜单项，未发送给日历。
-        let menu = try await MenuButtonTestSupport.openAndEscape(node(trigger), in: window)
-        let spanMenu = compact ? try #require(menu.items.first { $0.submenu != nil }?.submenu) : menu
+        let spanMenu = try await openHeaderSpanMenu()
         try MenuButtonTestSupport.dispatch(text("calendar.span." + span.rawValue), in: spanMenu)
         try await SystemPageHost.settle(window)
+    }
+
+    func openHeaderSpanMenu() async throws -> NSMenu {
+        let directKey = "workspace.header.action.calendar.span"
+        let overflowKey = "workspace.header.more"
+        let offered = nodes().compactMap { Native.value($0, "accessibilityIdentifier") as? String }
+            .filter { $0 == directKey || $0 == overflowKey }
+        try #require(offered.count == 1, "当前日历须有唯一可见的范围入口，实际 \(offered)")
+        let trigger = try #require(offered.first)
+        // Escape 仅结束系统菜单追踪；实际范围变化来自取回的生产菜单项，未发送给日历。
+        let menu = try await MenuButtonTestSupport.openAndEscape(node(trigger), in: window)
+        if trigger == directKey { return menu }
+        let titles = Set(CalendarSpan.allCases.map { text("calendar.span." + $0.rawValue) })
+        let matches = menu.items.compactMap(\.submenu).filter { titles.isSubset(of: $0.items.map(\.title)) }
+        try #require(matches.count == 1)
+        return try #require(matches.first)
     }
 
     func key(_ code: UInt16, chars: String = "") async throws {

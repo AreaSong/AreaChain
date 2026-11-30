@@ -9,6 +9,7 @@ struct CalendarWeekStrip: View {
     var counts: [String: Int]
     var onSelect: (String) -> Void
     var onDropTodo: ((UUID, String) -> Void)? = nil
+    var dateLabels: ((String) -> DaybookDateCellLabels)?
 
     @State private var dropKey: String?
 
@@ -33,7 +34,7 @@ struct CalendarWeekStrip: View {
             isSelected: key == selectedKey,
             presentation: .monthGrid(.regular),
             annotation: count > 0 ? Text("\(count)") : nil,
-            isDropTarget: dropKey == key
+            isDropTarget: dropKey == key, labels: dateLabels?(key)
         ) {
             onSelect(key)
         }

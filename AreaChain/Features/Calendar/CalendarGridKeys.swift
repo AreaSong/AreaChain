@@ -7,6 +7,9 @@ struct CalendarGridKeys: ViewModifier {
     var selectedKey: String
     var onSelect: (String) -> Void
     var onEnterList: () -> Void
+    var onStep: ((CalendarGridStep) -> Void)?
+    var onListKey: ((UInt16) -> Bool)?
+    var requiresHost = false
     @Environment(\.calendar) private var calendar
     @State private var token: Any?
     @State private var hostWindow: NSWindow?
@@ -17,6 +20,8 @@ struct CalendarGridKeys: ViewModifier {
         sink.selectedKey = selectedKey
         sink.onSelect = onSelect
         sink.onEnterList = onEnterList
+        sink.onStep = onStep; sink.onListKey = onListKey
+        sink.requiresHost = requiresHost
         sink.calendar = calendar
         sink.hostWindow = hostWindow
         return content
@@ -44,15 +49,20 @@ private final class CalendarGridKeySink {
     var selectedKey = ""
     var onSelect: (String) -> Void = { _ in }
     var onEnterList: () -> Void = {}
+    var onStep: ((CalendarGridStep) -> Void)?
+    var onListKey: ((UInt16) -> Bool)?
+    var requiresHost = false
     var calendar: Calendar = .current
     weak var hostWindow: NSWindow?
 
     func handle(_ event: NSEvent) -> NSEvent? {
         guard enabled else { return event }
+        guard !requiresHost || hostWindow != nil else { return event }
         guard hostWindow == nil || event.window === hostWindow else { return event }
         if NSApp.keyWindow?.firstResponder is NSTextView { return event }
+        if let onListKey { return onListKey(event.keyCode) ? nil : event }
         if let step = CalendarGridStep.from(keyCode: event.keyCode) {
-            onSelect(step.apply(to: selectedKey, calendar: calendar))
+            if let onStep { onStep(step) } else { onSelect(step.apply(to: selectedKey, calendar: calendar)) }
             return nil
         }
         if event.keyCode == ItemsListKey.returnKey {
@@ -68,13 +78,16 @@ extension View {
         enabled: Bool,
         selectedKey: String,
         onSelect: @escaping (String) -> Void,
-        onEnterList: @escaping () -> Void
+        onEnterList: @escaping () -> Void,
+        onStep: ((CalendarGridStep) -> Void)? = nil,
+        onListKey: ((UInt16) -> Bool)? = nil,
+        requiresHost: Bool = false
     ) -> some View {
         modifier(CalendarGridKeys(
             enabled: enabled,
             selectedKey: selectedKey,
             onSelect: onSelect,
-            onEnterList: onEnterList
+            onEnterList: onEnterList, onStep: onStep, onListKey: onListKey, requiresHost: requiresHost
         ))
     }
 }

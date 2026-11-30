@@ -32,6 +32,11 @@ enum DaybookDateCellPresentation {
     case weekHeader(shortStamp: String)
 }
 
+struct DaybookDateCellLabels {
+    let day: String
+    let full: String
+}
+
 /// 已由消费者计算的日格状态，只决定配色，不推断习惯计划或历史。
 enum DaybookHabitDateState: CaseIterable {
     case checked, skipped, missed, open, outside
@@ -66,6 +71,7 @@ struct DaybookDateCell: View {
     var isDropTarget: Bool = false
     /// 习惯宿主提供已本地化的业务状态，不重复日期；其他呈现仍使用原今天值。
     var statusDescription: String? = nil
+    var labels: DaybookDateCellLabels? = nil
     var action: () -> Void
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -124,7 +130,7 @@ struct DaybookDateCell: View {
         case .habit: false
         case .weekHeader: false
         }
-        return Text(DayKey.dayNumber(dayKey, calendar: calendar))
+        return Text(labels?.day ?? DayKey.dayNumber(dayKey, calendar: calendar))
             .font(DaybookType.body.weight(bold ? .semibold : .regular))
     }
 
@@ -163,6 +169,7 @@ struct DaybookDateCell: View {
     }
 
     private var fullDate: String {
+        if let labels { return labels.full }
         guard let date = DayKey.date(from: dayKey, calendar: calendar) else { return dayKey }
         let formatter = DateFormatter()
         formatter.calendar = calendar

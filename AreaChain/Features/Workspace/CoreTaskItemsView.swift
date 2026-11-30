@@ -190,6 +190,13 @@ private struct CoreTaskEditor: View {
     var body: some View {
         let ticket = CoreTaskSharedTicket(draft, in: session, navigation: workspace?.navigation)
         VStack(spacing: DaybookSpacing.sm) {
+            if let workspace, let origin = workspace.currentCalendarReturn {
+                let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
+                Button("core.calendar.back") {
+                    workspace.invokeCalendar(.back, input: .init(returnID: origin.id, returnInput: submitted))
+                }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.calendar.back")
+            }
             if draft.baseline.definition.kind == .repeating {
                 HStack {
                     DaybookSectionHeader(title: "core.task.definition.shared", icon: "repeat")

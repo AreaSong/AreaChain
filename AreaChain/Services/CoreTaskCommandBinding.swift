@@ -5,7 +5,10 @@ import Domain
 extension CoreTaskSession {
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
-        case .open: try openTaskEditor(input)
+        case .open:
+            if let item = input.calendarOpening, let workspace = calendar.workspace {
+                try workspace.openCalendarItem(item, command: input.origin?.commandSubmission)
+            } else { try openTaskEditor(input) }
         case .draftSave:
             try saveTaskEditor(input)
             if input.definitionDraft != nil { return }
@@ -51,6 +54,7 @@ extension CoreTaskSession {
             try taskParents.replacePort(from: replacement)
             installReplacementPort(replacement)
             recurrence.replace(replacement)
+            calendar.workspace?.installCalendar()
             definitions.replace(replacement)
             recycling.replace(replacement)
             registry.register(StandardActionCatalog.coreTaskActions(session: self))
@@ -127,6 +131,7 @@ extension CoreTaskSession {
                     continue
                 }
                 guard key == "target" else { throw CoreTaskFailure.invalidInput }
+                if try bindVisiblePlanTarget(word, operationID: step.registration.contract.id, input: &input) { continue }
                 if let operation = CoreTaskOperation(rawValue: step.registration.contract.id), operation.requiresRecycling {
                     input.expectedDefinition = try lifecycleTarget(word, operation: operation)
                     continue
@@ -154,14 +159,6 @@ extension CoreTaskSession {
                     input.definitionContent = definition
                     continue
                 }
-                if let operation = CoreTaskOperation(rawValue: step.registration.contract.id),
-                   operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation),
-                   case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
-                   let selection = recurrence.selection(reference) {
-                    input.target = reference
-                    input.recurrenceTarget = selection
-                    continue
-                }
                 let snapshot = try target(word, context: frozen)
                 input.target = snapshot.occurrence.reference
                 input.snapshot = snapshot
@@ -169,6 +166,28 @@ extension CoreTaskSession {
             }
         }
         return input
+    }
+
+    private func bindVisiblePlanTarget(_ word: CommandWord, operationID: String, input: inout CoreTaskActionInput) throws -> Bool {
+        guard let operation = CoreTaskOperation(rawValue: operationID) else { return false }
+        if operation == .open {
+            guard let item = try calendar.taskCommandItem(word, library: library) else { return false }
+            input.calendarOpening = item
+            return true
+        }
+        guard operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation) else { return false }
+        if let item = try calendar.taskCommandItem(word, library: library) {
+            input.target = item.reference
+            switch item {
+            case .recorded(let snapshot): input.snapshot = snapshot
+            case .derived(_, let selection): input.recurrenceTarget = selection
+            }
+            return true
+        }
+        guard case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
+              let selection = recurrenceSelection(reference) else { return false }
+        input.target = reference; input.recurrenceTarget = selection
+        return true
     }
 
     private func lifecycleTarget(_ word: CommandWord, operation: CoreTaskOperation) throws -> ObjectRevisionRef {

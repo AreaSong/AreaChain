@@ -96,6 +96,7 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
+        installCalendar()
         installBusinessHistory(objects as? any BusinessHistoryPersistencePort)
         registry.register(StandardActionCatalog.coreBusinessHistoryActions(workspace: self))
         if resources != nil {

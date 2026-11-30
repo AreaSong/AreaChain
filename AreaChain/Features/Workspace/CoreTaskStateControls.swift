@@ -7,15 +7,16 @@ struct CoreTaskStateControls: View {
     let item: TaskRecurrencePlanItem
     var inRange = false
     var navigation: WorkspaceNavigation?
+    var calendarSource: CoreCalendarSource?
 
     var body: some View {
         let port = session.documentPortGeneration, page = navigation?.tabGeneration, range = session.recurrence.rangeGeneration
-        let rangeTicket = inRange ? CoreTaskRangeTicket(item, in: session, navigation: navigation) : nil
+        let rangeTicket = inRange && calendarSource == nil ? CoreTaskRangeTicket(item, in: session, navigation: navigation) : nil
         HStack(spacing: DaybookSpacing.xs) {
             ForEach(actions, id: \.rawValue) { operation in
                 Button {
                     guard session.documentEditingAvailable, session.documentPortGeneration == port,
-                          navigation?.tabGeneration == page, session.recurrence.rangeGeneration == range,
+                          navigation?.tabGeneration == page, calendarSource != nil || session.recurrence.rangeGeneration == range,
                           isCurrent(rangeTicket) else { return }
                     session.invoke(operation, input: input)
                 } label: {
@@ -60,6 +61,9 @@ struct CoreTaskStateControls: View {
     }
 
     private func isCurrent(_ range: CoreTaskRangeTicket?) -> Bool {
+        if let calendarSource {
+            return session.calendar.workspace?.calendarSource == calendarSource && session.calendar.item(item.reference) == item
+        }
         if let range { return range.matches(in: session) }
         guard case .recorded(let snapshot) = item else { return false }
         return session.recurrence.range == nil && session.visibleItems.contains(snapshot)

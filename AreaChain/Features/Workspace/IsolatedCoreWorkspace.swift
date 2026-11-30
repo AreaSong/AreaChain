@@ -9,6 +9,7 @@ struct IsolatedCoreWorkspace {
     var tabs: [WorkspaceTab] {
         var tabs: [WorkspaceTab] = []
         if tasks != nil { tabs.append(.allItems) }
+        if let workspace, workspace.tasks.recurrence.isAvailable { tabs.append(.calendar) }
         if workspace != nil { tabs.append(.diary) }
         if workspace?.collections != nil { tabs.append(.collections) }
         if workspace?.tags != nil { tabs.append(.tags) }
@@ -30,6 +31,8 @@ struct IsolatedCoreWorkspace {
             switch tab {
             case .allItems:
                 if let tasks { CoreTaskItemsView(session: tasks, workspace: workspace) }
+            case .calendar:
+                if let workspace { CorePlanCalendarPage(workspace: workspace) }
             case .diary:
                 if let workspace { CoreRecordsPage(workspace: workspace) }
             case .collections:

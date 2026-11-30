@@ -103,10 +103,7 @@ struct CalendarWeekConsumerTests {
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText("Synthetic week draft", replacementRange: editor.selectedRange())
         try await f.switchSpan(.week)
-        let next = try #require(Native.buttons(in: f.window).first {
-            Native.value($0, "accessibilityIdentifier") as? String == "calendar.week.2027-01-01"
-        })
-        try await Support.revealHeader(next, in: f.window)
+        try Native.assertBounds([f.node("calendar.week.2027-01-01")], in: f.window)
         for _ in 0..<2 { try await Native.click(f.node("calendar.week.2027-01-01"), in: f.window) }
         #expect(f.selectedKey == "2027-01-01")
         try await f.key(36, chars: "\r")

@@ -137,7 +137,6 @@ extension CoreWorkspaceSession {
             guard let self, let collections, self.collections === collections, collections.smartMount == mount else { return }
             self.smartCollectionSourceChanged()
         }
-        tasks.onConfirmedContentChange = confirmed
         records.onConfirmedContentChange = confirmed
         resources?.onConfirmedContentChange = confirmed
         bookmarks?.onConfirmedContentChange = confirmed

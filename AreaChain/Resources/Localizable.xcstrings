@@ -2859,6 +2859,42 @@
         }
       }
     },
+    "core.calendar.ready": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Calendar ready."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "日历已就绪。"}}
+      }
+    },
+    "core.calendar.loading": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Loading planned items…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在读取计划事项…"}}
+      }
+    },
+    "core.calendar.invalid": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The calendar selection is unavailable. Select a date or item again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前日历选择已不可用，请重新选择日期或事项。"}}
+      }
+    },
+    "core.calendar.readFailed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The plans for these dates could not be loaded."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法读取这段日期的计划事项。"}}
+      }
+    },
+    "core.calendar.unavailableTiming": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Some recurring times cannot be determined for these dates."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "这段日期有重复事项的时刻无法确定。"}}
+      }
+    },
+    "core.calendar.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to Calendar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回日历"}}
+      }
+    },
     "calendar.add": {
       "extractionState": "manual",
       "localizations": {

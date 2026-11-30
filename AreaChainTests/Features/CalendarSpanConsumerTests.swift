@@ -309,9 +309,7 @@ struct CalendarSpanConsumerTests {
         #expect(WorkspaceNavigation.shared.inspectorTargetIDs == Set(host.todos.prefix(2).map(\.id)))
         #expect(host.nodes().allSatisfy { Native.value($0, "accessibilityIdentifier") as? String != "calendar.span" })
         for span in [CalendarSpan.week, .month] {
-            let trigger = width < 520 ? "workspace.header.more" : "workspace.header.action.calendar.span"
-            let menu = try await MenuButtonTestSupport.openAndEscape(host.node(trigger), in: host.window)
-            let spanMenu = width < 520 ? try #require(menu.items.first { $0.submenu != nil }?.submenu) : menu
+            let spanMenu = try await host.openHeaderSpanMenu()
             #expect(spanMenu.items.filter { !$0.isHidden && !$0.isSeparatorItem }.map(\.title)
                 == [host.text("calendar.span.month"), host.text("calendar.span.week")])
             try MenuButtonTestSupport.dispatch(host.text("calendar.span." + span.rawValue), in: spanMenu)

@@ -21,6 +21,8 @@ struct CalendarMonthGrid: View {
     var isCompact: Bool = false
     var onSelect: (String) -> Void
     var onDropTodo: ((UUID, String) -> Void)? = nil
+    var civilCells: [DaybookMonthGridDay]?
+    var dateLabels: ((String) -> DaybookDateCellLabels)?
 
     var monthKey: String { dates.monthKey }
     var todayKey: String { dates.todayKey }
@@ -31,13 +33,16 @@ struct CalendarMonthGrid: View {
         counts: [String: Int],
         isCompact: Bool = false,
         onSelect: @escaping (String) -> Void,
-        onDropTodo: ((UUID, String) -> Void)? = nil
+        onDropTodo: ((UUID, String) -> Void)? = nil,
+        civilCells: [DaybookMonthGridDay]? = nil,
+        dateLabels: ((String) -> DaybookDateCellLabels)? = nil
     ) {
         self.dates = dates
         self.counts = counts
         self.isCompact = isCompact
         self.onSelect = onSelect
         self.onDropTodo = onDropTodo
+        self.civilCells = civilCells; self.dateLabels = dateLabels
     }
 
     @State private var dropKey: String?
@@ -45,7 +50,7 @@ struct CalendarMonthGrid: View {
     private var density: DaybookMonthGridDensity { isCompact ? .compact : .regular }
 
     var body: some View {
-        let cells = DaybookMonthGridDay.month(containing: monthKey, calendar: calendar)
+        let cells = civilCells ?? DaybookMonthGridDay.month(containing: monthKey, calendar: calendar)
         VStack(spacing: DaybookSpacing.xs) {
             DaybookWeekdayHeader()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DaybookSpacing.xs), count: 7), spacing: DaybookSpacing.xs) {
@@ -70,7 +75,7 @@ struct CalendarMonthGrid: View {
         return DaybookDateCell(
             dayKey: key, isToday: key == todayKey, isSelected: key == selectedKey,
             presentation: .monthGrid(density), annotation: count > 0 ? Text("\(count)") : nil,
-            isDropTarget: dropKey == key
+            isDropTarget: dropKey == key, labels: dateLabels?(key)
         ) {
             onSelect(key)
         }

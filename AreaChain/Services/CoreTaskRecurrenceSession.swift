@@ -5,12 +5,7 @@ import Foundation
 import Observation
 
 @MainActor @Observable final class CoreTaskRecurrenceSession {
-    struct Range {
-        let query: OccurrencePlanRange
-        var items: [TaskRecurrencePlanItem]
-        var unresolved: [TaskRecurrencePlanItem]
-        var next: TaskPlanRangeCursor?
-    }
+    typealias Range = CoreTaskPlanRange
 
     private var port: (any TaskRecurrencePersistencePort)?
     private let library: LibraryID
@@ -34,43 +29,32 @@ import Observation
     }
 
     func list(_ query: OccurrencePlanRange) throws {
-        let page = try page(query, after: nil)
+        guard let port else { throw CoreTaskFailure.invalidRecurrence }
+        let page = try CoreTaskPlanRangeRead.read(query, library: library, port: port)
         rangeGeneration = UUID()
-        range = .init(query: query, items: page.items, unresolved: page.unresolved, next: page.next)
+        range = page
     }
 
     func more() throws {
-        guard var current = range, let after = current.next else { return }
-        let page = try page(current.query, after: after)
-        let seen = Set((current.items + current.unresolved).map(\.reference))
-        guard !(page.items + page.unresolved).contains(where: { seen.contains($0.reference) }), page.next != after else {
-            throw TaskPlanDayQueryError.cursorMismatch
-        }
-        current.items += page.items
-        current.unresolved += page.unresolved
-        current.next = page.next
-        range = current
+        guard let current = range, current.next != nil else { return }
+        guard let port else { throw CoreTaskFailure.invalidRecurrence }
+        range = try CoreTaskPlanRangeRead.read(current.query, library: library, port: port, continuing: current)
     }
 
     func clearRange() { range = nil; rangeGeneration = UUID() }
 
     func item(_ reference: OccurrenceRef) -> TaskRecurrencePlanItem? {
-        guard let range else { return nil }
-        return range.items.first { $0.reference == reference } ?? range.unresolved.first { $0.reference == reference }
+        range?.item(reference)
     }
 
     func check(_ selection: TaskRecurrenceSelection) throws {
-        guard selection == self.selection(selection.reference), let port else { throw TaskPlanDayQueryError.staleCursor }
+        guard let port else { throw TaskPlanDayQueryError.staleCursor }
         do { try port.checkTaskRecurrenceSelection(selection) }
         catch TaskPersistenceError.staleRevision { throw TaskPlanDayQueryError.staleCursor }
     }
 
     func selection(_ ref: OccurrenceRef) -> TaskRecurrenceSelection? {
-        guard let range else { return nil }
-        for row in range.items + range.unresolved where row.reference == ref {
-            if case .derived(_, let selection) = row { return selection }
-        }
-        return nil
+        range?.selection(ref)
     }
 
     func create(_ input: CoreTaskActionInput, session: CoreTaskSession) throws {
@@ -150,23 +134,6 @@ import Observation
         } catch { session.reportFeedback("core.tasks.savedRefreshFailed") }
     }
 
-    private func page(_ query: OccurrencePlanRange, after: TaskPlanRangeCursor?) throws -> TaskPlanRangePage {
-        guard let port else { throw CoreTaskFailure.invalidRecurrence }
-        let page = try port.listTaskPlans(in: query, limit: 100, after: after)
-        let rows = page.items + page.unresolved
-        guard rows.count <= 100, rows.allSatisfy(validScope), Set(rows.map(\.reference)).count == rows.count,
-              page.items.allSatisfy({ query.contains($0.plan) }), page.unresolved.allSatisfy({ query.includesUnresolved($0.plan) }),
-              page.next.map({ $0.query == query }) ?? true else { throw TaskPlanDayQueryError.cursorMismatch }
-        return page
-    }
-
-    private func validScope(_ row: TaskRecurrencePlanItem) -> Bool {
-        guard row.reference.task.library == library else { return false }
-        switch row {
-        case .recorded(let value): return value.definition.reference.object == row.reference.task
-        case .derived(let definition, _): return definition.reference.object == row.reference.task && definition.kind == .repeating
-        }
-    }
 }
 
 enum CoreTaskPlanDayRead {

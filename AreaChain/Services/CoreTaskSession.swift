@@ -24,6 +24,7 @@ final class CoreTaskSession {
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     let recurrence: CoreTaskRecurrenceSession
+    let calendar = CorePlanCalendarSession()
     let definitions: CoreTaskDefinitionsSession
     let recycling: CoreTaskRecyclingSession
     var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending || definitions.hasPending || recycling.hasPending }
@@ -81,9 +82,18 @@ final class CoreTaskSession {
     func retireDocumentEditing() {
         documentEditingAvailable = false
         documentPortGeneration = UUID()
+        calendar.invalidate()
     }
 
-    func installReplacementPort(_ replacement: any TaskAggregatePersistencePort) { port = replacement }
+    func installReplacementPort(_ replacement: any TaskAggregatePersistencePort) {
+        port = replacement; calendar.invalidate()
+    }
+
+    func recurrenceSelection(_ reference: OccurrenceRef) -> TaskRecurrenceSelection? {
+        guard calendar.navigation?.selectedTab == .calendar else { return recurrence.selection(reference) }
+        if case .derived(_, let selection) = calendar.item(reference) { return selection }
+        return nil
+    }
 
     func installReconnect(_ reconnect: @escaping () throws -> any TaskAggregatePersistencePort) { self.reconnect = reconnect }
     func reportFeedback(_ key: String) { messageKey = key }
@@ -179,7 +189,7 @@ final class CoreTaskSession {
             return true
         } catch {
             switch error {
-            case CoreTaskFailure.rejected, CoreTaskFailure.reportedFailure: break
+            case CoreTaskFailure.rejected, CoreTaskFailure.reportedFailure, CoreCalendarPresentationError.staleSource: break
             case CoreTaskFailure.unresolvedRequest: messageKey = "core.tasks.uncertain"
             case CoreTaskFailure.invalidReminders: messageKey = "core.task.reminders.invalid"
             case CoreTaskFailure.invalidTiming: messageKey = "core.task.timing.invalid"
@@ -238,7 +248,7 @@ final class CoreTaskSession {
         }
         if operation == .create, input.fields["repeat"] != nil { try recurrence.create(input, session: self); return }
         if let selected = input.recurrenceTarget,
-           input.target != selected.reference || selected != recurrence.selection(selected.reference) {
+           input.target != selected.reference || selected != recurrenceSelection(selected.reference) {
             throw TaskPlanDayQueryError.staleCursor
         }
         if try handleDerivedReadOnly(operation, input: input) { return }

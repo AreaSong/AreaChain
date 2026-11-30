@@ -1,0 +1,43 @@
+import ApplicationCore
+import CoreContracts
+import Domain
+
+struct CoreTaskPlanRange: Sendable {
+    let query: OccurrencePlanRange
+    var items: [TaskRecurrencePlanItem]
+    var unresolved: [TaskRecurrencePlanItem]
+    var next: TaskPlanRangeCursor?
+
+    var rows: [TaskRecurrencePlanItem] { items + unresolved }
+    func item(_ reference: OccurrenceRef) -> TaskRecurrencePlanItem? { rows.first { $0.reference == reference } }
+    func selection(_ reference: OccurrenceRef) -> TaskRecurrenceSelection? {
+        if case .derived(_, let selection) = item(reference) { return selection }
+        return nil
+    }
+}
+
+enum CoreTaskPlanRangeRead {
+    static func read(_ query: OccurrencePlanRange, library: LibraryID, port: any TaskRecurrencePersistencePort,
+                     continuing previous: CoreTaskPlanRange? = nil) throws -> CoreTaskPlanRange {
+        let limit = 100, after = previous?.next
+        let page = try port.listTaskPlans(in: query, limit: limit, after: after)
+        let rows = page.items + page.unresolved
+        let seen = Set(previous?.rows.map(\.reference) ?? [])
+        guard rows.count <= limit, rows.allSatisfy({ validScope($0, library: library) && !seen.contains($0.reference) }),
+              Set(rows.map(\.reference)).count == rows.count,
+              page.items.allSatisfy({ query.contains($0.plan) }), page.unresolved.allSatisfy({ query.includesUnresolved($0.plan) }),
+              page.next.map({ $0.query == query && $0 != after }) != false else { throw TaskPlanDayQueryError.cursorMismatch }
+        return .init(query: query, items: (previous?.items ?? []) + page.items,
+            unresolved: (previous?.unresolved ?? []) + page.unresolved, next: page.next)
+    }
+
+    private static func validScope(_ row: TaskRecurrencePlanItem, library: LibraryID) -> Bool {
+        guard row.reference.task.library == library else { return false }
+        switch row {
+        case .recorded(let value): return !value.definition.isRecycled && value.definition.reference.object == row.reference.task
+        case .derived(let definition, let selection):
+            return !definition.isRecycled && definition.reference.object == row.reference.task && definition.kind == .repeating &&
+                definition.lifecycle?.revision == selection.lifecycleRevision
+        }
+    }
+}
