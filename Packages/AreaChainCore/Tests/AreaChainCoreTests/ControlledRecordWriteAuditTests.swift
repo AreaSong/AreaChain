@@ -46,8 +46,9 @@ final class ControlledRecordWriteAuditTests: XCTestCase {
         assertCounts(full, full: 10, pre: 0, post: 0)
         XCTAssertFalse(trace.snapshot.truncated)
         XCTAssertFalse(fast.auditSnapshot.connectionExposed)
-        try independentAudit(fastFixture)
-        XCTAssertEqual(try storedFacts(fastFixture, commits: fastIDs), try storedFacts(fullFixture, commits: fullIDs))
+        try AggregateWriteAuditOracle.audit(fastFixture)
+        XCTAssertEqual(try AggregateWriteAuditOracle.recordFacts(fastFixture, commits: fastIDs),
+                       try AggregateWriteAuditOracle.recordFacts(fullFixture, commits: fullIDs))
         let returned = try XCTUnwrap(fast.resolveRecord(body.reference))
         XCTAssertEqual(try fast.commitRecord(body), returned)
         assertCounts(fast, full: 4, pre: 4, post: 4)
@@ -235,7 +236,7 @@ final class ControlledRecordWriteAuditTests: XCTestCase {
         // Lose the delivered value and recover exclusively by its original identity.
         XCTAssertEqual(try store.resolveRecord(pending.reference), .alreadyCommitted(receipt))
         XCTAssertEqual(try store.readBusinessHistory().total, 2)
-        try independentAudit(fixture)
+        try AggregateWriteAuditOracle.audit(fixture)
     }
 
     private func assertCounts(_ store: TemporaryTaskStore, full: Int, pre: Int, post: Int, line: UInt = #line) {
@@ -250,32 +251,6 @@ final class ControlledRecordWriteAuditTests: XCTestCase {
         defer { try? db.close() }
         return try db.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM objects WHERE object=?",
             arguments: [object.object.rawValue.uuidString]) ?? -1 }
-    }
-
-    private func independentAudit(_ fixture: TaskStoreExamples) throws {
-        let reader = try DatabaseQueue(path: fixture.url.path)
-        defer { try? reader.close() }
-        try reader.read { try TaskStoreSchema.validateAdmission($0, scope: DomainExamples.scope) }
-    }
-
-    private func storedFacts(_ fixture: TaskStoreExamples, commits: [CommitID: CommitRequestRef]) throws -> [String: [[DatabaseValue]]] {
-        let reader = try DatabaseQueue(path: fixture.url.path)
-        defer { try? reader.close() }
-        let names = ["objects", "records", "documents", "issued_content_revisions", "requests", "business_effects", "store_scope"]
-        return try reader.read { db in
-            try Dictionary(uniqueKeysWithValues: names.map { name in
-                let rows = try Row.fetchAll(db, sql: "SELECT rowid AS sequence,* FROM " + name + " ORDER BY rowid")
-                let values = try rows.map { row in
-                    try row.columnNames.map { column -> DatabaseValue in
-                        guard column == "commit_id", let value: String = row[column] else { return row[column] }
-                        let uuid = try XCTUnwrap(UUID(uuidString: value))
-                        let reference = try XCTUnwrap(commits[.init(rawValue: uuid)])
-                        return reference.request.rawValue.uuidString.databaseValue
-                    }
-                }
-                return (name, values)
-            })
-        }
     }
 
     private func snapshot(_ object: Int) throws -> RecordAggregateSnapshot {

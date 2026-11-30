@@ -100,6 +100,21 @@ final class BookmarkOfflinePersistenceTests: XCTestCase {
         XCTAssertNil(try store.resolveRecord(rival.reference))
         XCTAssertNil(try store.readRecord(object))
         XCTAssertEqual(try store.readBookmarkOfflineJournal(archive.intent.request), .prepared(archive))
+        let firstTask = try TaskAggregateExamples.snapshot(89)
+        _ = try store.commit(TaskAggregateExamples.request(.create(firstTask)))
+        XCTAssertTrue(store.auditSnapshot.hasTaskCreationStamp)
+        let definition = try DomainExamples.definition(object: object)
+        let occurrence = try DomainExamples.occurrence(object: object)
+        let description = try ContentDocument(owner: .init(object: object, kind: .taskDescription), revision: .fresh(), blocks: [])
+        let task = try TaskAggregateSnapshot(definition: definition, occurrence: occurrence, document: description)
+        let rivalTask = TaskAggregateExamples.request(.create(task))
+        XCTAssertNotEqual(rivalTask.reference, asset.reference)
+        let audit = store.taskCreationAuditCounts
+        XCTAssertThrowsError(try store.commit(rivalTask)) { XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord) }
+        XCTAssertEqual(store.taskCreationAuditCounts.full, audit.full + 1)
+        XCTAssertEqual(store.taskCreationAuditCounts.reusedBefore, audit.reusedBefore)
+        XCTAssertNil(try store.resolve(rivalTask.reference))
+        XCTAssertNil(try store.readDefinition(object))
         XCTAssertEqual(try commit(store, archive), archive.snapshot)
     }
 

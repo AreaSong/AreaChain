@@ -27,7 +27,7 @@ struct BusinessHistoryProjection {
     private var editorial = DocumentBusinessHistory()
 
     var count: Int { events.count }
-    var canAppendOrdinaryRecordWithoutRedo: Bool { redo.isEmpty }
+    var hasEmptyRedo: Bool { redo.isEmpty }
     var snapshot: BusinessHistorySnapshot {
         .init(events: Array(events.suffix(1000).reversed()), total: events.count, undo: available(.undo), redo: available(.redo))
     }

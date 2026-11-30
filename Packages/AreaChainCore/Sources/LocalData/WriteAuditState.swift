@@ -57,19 +57,20 @@ struct WriteAuditSnapshot: Equatable {
     let connectionExposed: Bool
     let hasCommittedRecord: Bool
     let hasOrdinaryRecordStamp: Bool
+    let hasTaskCreationStamp: Bool
     let admissionFullAudits: Int
     let initialFullAudits: Int
     let fullAudits: Int
     let controlledPostChecks: Int
 }
 
-package struct RecordWriteAuditCounts: Encodable, Sendable {
+package struct AggregateWriteAuditCounts: Encodable, Sendable {
     package let full: Int
     package let reusedBefore: Int
     package let verifiedAfter: Int
 }
 
-enum RecordCommitAuditQualification {
+enum AggregateCommitAuditQualification {
     case full(redoIsEmpty: Bool)
     case ordinaryDelta
 }
@@ -89,6 +90,10 @@ final class WriteAuditState: @unchecked Sendable {
     private var recordFullAudits = 0
     private var recordReusedBefore = 0
     private var recordVerifiedAfter = 0
+    private var taskCreationStamp: WriteAuditStamp?
+    private var taskCreationFullAudits = 0
+    private var taskCreationReusedBefore = 0
+    private var taskCreationVerifiedAfter = 0
 
     func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
         try withValidatedHistory(db, scope: scope, cancellation: cancellation) { _ in }
@@ -101,7 +106,7 @@ final class WriteAuditState: @unchecked Sendable {
             try WriteAuditStamp.validateNamespace(db)
             projection = try TaskStoreSchema.withValidatedHistory(db, scope: scope, cancellation: cancellation) { $0 }
         } catch {
-            invalidateOrdinaryRecord()
+            invalidateAggregateProofs()
             throw error
         }
         return try use(projection)
@@ -111,6 +116,7 @@ final class WriteAuditState: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return .init(connectionExposed: exposed, hasCommittedRecord: record != nil || ordinaryRecordStamp != nil,
                      hasOrdinaryRecordStamp: ordinaryRecordStamp != nil,
+                     hasTaskCreationStamp: taskCreationStamp != nil,
                      admissionFullAudits: admissionFullAudits, initialFullAudits: initialFullAudits,
                      fullAudits: fullAudits, controlledPostChecks: controlledPostChecks)
     }
@@ -125,7 +131,7 @@ final class WriteAuditState: @unchecked Sendable {
         return eligible(stamp) && record == stamp
     }
 
-    var recordCounts: RecordWriteAuditCounts {
+    var recordCounts: AggregateWriteAuditCounts {
         lock.lock(); defer { lock.unlock() }
         return .init(full: recordFullAudits, reusedBefore: recordReusedBefore, verifiedAfter: recordVerifiedAfter)
     }
@@ -152,6 +158,33 @@ final class WriteAuditState: @unchecked Sendable {
         recordVerifiedAfter += 1
     }
 
+    var taskCreationCounts: AggregateWriteAuditCounts {
+        lock.lock(); defer { lock.unlock() }
+        return .init(full: taskCreationFullAudits, reusedBefore: taskCreationReusedBefore, verifiedAfter: taskCreationVerifiedAfter)
+    }
+
+    func matchesTaskCreationAudit(_ stamp: WriteAuditStamp) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return eligible(stamp) && taskCreationStamp == stamp
+    }
+
+    func didTaskCreationFullAudit() {
+        lock.lock(); defer { lock.unlock() }
+        fullAudits += 1
+        taskCreationFullAudits += 1
+    }
+
+    func didReuseTaskCreationBefore() {
+        lock.lock(); defer { lock.unlock() }
+        taskCreationReusedBefore += 1
+    }
+
+    func didVerifyTaskCreationAfter() {
+        lock.lock(); defer { lock.unlock() }
+        controlledPostChecks += 1
+        taskCreationVerifiedAfter += 1
+    }
+
     func allowsControlledPost(_ stamp: WriteAuditStamp) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return eligible(stamp)
@@ -172,6 +205,7 @@ final class WriteAuditState: @unchecked Sendable {
         exposed = true
         record = nil
         ordinaryRecordStamp = nil
+        taskCreationStamp = nil
     }
 
     func didAdmissionAudits(_ count: Int) {
@@ -193,11 +227,13 @@ final class WriteAuditState: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         record = stamp.flatMap { eligible($0) ? $0 : nil }
         ordinaryRecordStamp = nil
+        taskCreationStamp = nil
     }
 
-    func committedRecord(_ stamp: WriteAuditStamp, qualification: RecordCommitAuditQualification) {
+    func committedRecord(_ stamp: WriteAuditStamp, qualification: AggregateCommitAuditQualification) {
         lock.lock(); defer { lock.unlock() }
         let admitted = eligible(stamp) ? stamp : nil
+        taskCreationStamp = nil
         switch qualification {
         case .full(let redoIsEmpty):
             record = admitted
@@ -208,21 +244,35 @@ final class WriteAuditState: @unchecked Sendable {
         }
     }
 
+    func committedTaskCreation(_ stamp: WriteAuditStamp, qualification: AggregateCommitAuditQualification) {
+        lock.lock(); defer { lock.unlock() }
+        record = nil
+        ordinaryRecordStamp = nil
+        let admitted = eligible(stamp) ? stamp : nil
+        switch qualification {
+        case .full(let redoIsEmpty): taskCreationStamp = redoIsEmpty ? admitted : nil
+        case .ordinaryDelta: taskCreationStamp = admitted
+        }
+    }
+
     func close() {
         lock.lock(); defer { lock.unlock() }
         closed = true
         record = nil
         ordinaryRecordStamp = nil
+        taskCreationStamp = nil
     }
 
     func invalidate() {
         lock.lock(); defer { lock.unlock() }
         record = nil
         ordinaryRecordStamp = nil
+        taskCreationStamp = nil
     }
 
-    private func invalidateOrdinaryRecord() {
+    private func invalidateAggregateProofs() {
         lock.lock(); defer { lock.unlock() }
         ordinaryRecordStamp = nil
+        taskCreationStamp = nil
     }
 }

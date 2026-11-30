@@ -21,7 +21,8 @@ extension TemporaryTaskStore {
         return record.outcome
     }
 
-    func commitNew(_ request: LocalTaskRequest, history: BusinessHistoryCommand? = nil, in db: Database) throws -> CommitOutcome<TaskAggregateSnapshot> {
+    func commitNew(_ request: LocalTaskRequest, history: BusinessHistoryCommand? = nil, in db: Database,
+                   didVerify: (TaskRequestRecord) -> Void = { _ in }) throws -> CommitOutcome<TaskAggregateSnapshot> {
         try OCRStoreValidation.requireActiveSources(forTarget: request.reference, in: db, scope: scope)
         if request.mutation.isHistoryEdit {
             guard history?.reference == request.reference else { return .rejected(.invalidInput) }
@@ -79,6 +80,7 @@ extension TemporaryTaskStore {
               try TaskAggregateCoding.encode(saved) == TaskAggregateCoding.encode(change.snapshot) else {
             throw TaskPersistenceError.corruptRecord
         }
+        didVerify(persisted)
         if let commit = record.commitID {
             return .committed(.init(request: request.reference, commit: commit, output: record.output))
         }

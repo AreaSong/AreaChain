@@ -121,7 +121,12 @@ final class ClipboardRecordTests: XCTestCase {
                 let value = try TaskAggregateSnapshot(definition: DomainExamples.definition(object: object),
                     occurrence: DomainExamples.occurrence(object: object),
                     document: .init(owner: .init(object: object, kind: .taskDescription), revision: .fresh(), blocks: []))
+                let warm = try TaskAggregateExamples.snapshot(88)
+                _ = try store.commit(TaskAggregateExamples.request(.create(warm)))
+                let audit = store.taskCreationAuditCounts
                 XCTAssertEqual(try store.commit(TaskAggregateExamples.request(.create(value))), .rejected(.expectedStateMismatch))
+                XCTAssertEqual(store.taskCreationAuditCounts.reusedBefore, audit.reusedBefore)
+                XCTAssertEqual(store.taskCreationAuditCounts.full, audit.full + 1)
             } else {
                 let request = RecordPersistenceExamples.request(object.library)
                 let version = try store.stageResource(.init(request: request, version: .init(object: object, contentRevision: .fresh()),

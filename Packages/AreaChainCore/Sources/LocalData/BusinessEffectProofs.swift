@@ -91,8 +91,7 @@ struct BusinessEffectProofs {
             } else if row.request.mutation.isHistoryEdit {
                 guard fact.command != nil, fact.occurrence == row.output.occurrence.reference else { throw TaskPersistenceError.corruptRecord }
             } else {
-                guard fact.kind == BusinessEffectLedger.taskKind(row), fact.command == nil, fact.object == nil,
-                      fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
+                try Self.validateOrdinaryTaskEffect(fact, record: row)
             }
             return .task(row)
         }
@@ -148,6 +147,12 @@ struct BusinessEffectProofs {
     static func validateRecordEffect(_ fact: BusinessEffectRecord, record: RecordRequestRecord) throws {
         guard fact.request == record.request.reference, fact.commit == record.commitID else { throw TaskPersistenceError.corruptRecord }
         try prove(fact, lifecycle: LifecycleEffect.record(record.request.mutation), ordinary: BusinessEffectLedger.recordKind(record))
+    }
+
+    static func validateOrdinaryTaskEffect(_ fact: BusinessEffectRecord, record: TaskRequestRecord) throws {
+        guard fact.request == record.request.reference, fact.commit == record.commitID,
+              fact.kind == BusinessEffectLedger.taskKind(record), fact.command == nil, fact.object == nil,
+              fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
     }
 
     private static func prove(_ fact: BusinessEffectRecord, lifecycle: @autoclosure () throws -> LifecycleEffect?,

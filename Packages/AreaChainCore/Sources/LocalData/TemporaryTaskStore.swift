@@ -27,7 +27,8 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         return ownedQueue
     }
     var auditSnapshot: WriteAuditSnapshot { audit.snapshot }
-    package var recordWriteAuditCounts: RecordWriteAuditCounts { audit.recordCounts }
+    package var recordWriteAuditCounts: AggregateWriteAuditCounts { audit.recordCounts }
+    package var taskCreationAuditCounts: AggregateWriteAuditCounts { audit.taskCreationCounts }
     let scope: LibraryScope
     let listReadConnection = UUID()
     var pipelineStore: PipelineRunStore { .init(store: self, queue: ownedQueue, audit: audit) }
@@ -262,28 +263,32 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
     public func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
         if let rejection = ordinaryTaskRejection(request) { return .rejected(rejection) }
         let input = try TaskAggregateCoding.encode(request)
-        // 聚合提交完整审计请求历史，不借用旧单对象固定行数的快速资格。
+        let creation = TaskCreationWriteAudit.supports(request)
         return try ownedQueue.writeWithoutTransaction { db in
-            audit.invalidate()
+            if !creation { audit.invalidate() }
             var result: CommitOutcome<TaskAggregateSnapshot>?
             var commitAttempted = false
+            var stamp: WriteAuditStamp?
+            var qualification: AggregateCommitAuditQualification?
             do {
                 try db.inTransaction(.immediate) {
-                    try validateAggregateRead(db)
-                    if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .task {
-                        result = .rejected(.requestIdentityMismatch)
-                    } else if let stored = try TaskRequestRecord.read(request.reference, in: db, scope: scope) {
-                        result = try TaskAggregateCoding.encode(stored.request) == input ? stored.outcome : .rejected(.requestIdentityMismatch)
+                    if creation {
+                        let verified = try writeTaskCreation(request, input: input, audit: audit, in: db)
+                        result = verified.outcome; stamp = verified.stamp; qualification = verified.qualification
                     } else {
-                        result = try commitNew(request, in: db)
+                        try validateAggregateRead(db)
+                        result = try applyTaskRequest(request, input: input, in: db)
+                        try validateAggregateRead(db)
                     }
-                    try validateAggregateRead(db)
                     commitAttempted = true
                     return .commit
                 }
                 guard let result else { throw TaskPersistenceError.unavailable }
+                if let stamp, let qualification { audit.committedTaskCreation(stamp, qualification: qualification) }
+                else { audit.invalidate() }
                 return result
             } catch {
+                audit.invalidate()
                 // COMMIT 报错时不猜测耐久结果；调用者按原身份 resolve，不能另建请求盲目重放。
                 if commitAttempted || db.isInsideTransaction { return .indeterminate(request.reference) }
                 if let rejection = aggregateRejection(error) { return .rejected(rejection) }
@@ -328,7 +333,7 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
             var result: CommitOutcome<RecordAggregateSnapshot>?
             var commitAttempted = false
             var stamp: WriteAuditStamp?
-            var qualification: RecordCommitAuditQualification?
+            var qualification: AggregateCommitAuditQualification?
             do {
                 try db.inTransaction(.immediate) {
                     let verified = try writeRecordRequest(request, input: input, audit: audit, in: db)
