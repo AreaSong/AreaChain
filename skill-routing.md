@@ -121,6 +121,7 @@
 
 - 正文规则与编码继续共用；当前 GRDB 的 DocumentPersistencePort 仅保留事项说明 primitive 写，record 创建/修改必须走 RecordPersistencePort，CoreData2只保留旧正文端口，分别验证后端原子失败/身份根关联；schema提升先用旧候选合成库确认只读拒绝与主/WAL/逻辑原件保持，不隐含迁移授权，身份注册不代表访问资格。
 - 事项与记录已发行的固定正文由 ContentRevisionHistory 提供，当前读取、固定只读预览和新增引用沿同一资料库资格。见[固定正文版本](docs/redesign.md#事项和记录的固定正文版本)。
+- 统一回收站按[同库六类投影](docs/redesign.md#core-统一回收站)验证，恢复仍核各类型墓碑与原请求事实。
 - 事项定义回收与恢复沿同库原请求，原事项页可检查墓碑。执行见证、重复机会及子项归属语义见[事项回收](docs/redesign.md#事项定义回收与恢复)。
 - 资源回收与恢复沿原资源事务；分块读取与图片、OCR、交付的来源资格见[资源回收](docs/redesign.md#资源回收与恢复)。
 - 普通记录生命周期沿原聚合事务和请求，已回收范围由同库 RecordRecyclingPort 显式读取。普通正文打开、标签成员和反链核对活动资格，审计保留原关联，详情与动作参见[记录回收接续](docs/redesign.md#普通记录的回收与恢复)。

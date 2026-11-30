@@ -89,6 +89,7 @@ extension CoreWorkspaceSession {
     func retireDocumentAccess() {
         tasks.retireDocumentEditing()
         records.recycling.retire()
+        trash?.retire()
         referencePicker = nil
         savedDefinitionSearchReturn = nil
     }

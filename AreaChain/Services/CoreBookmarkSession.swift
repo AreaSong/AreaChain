@@ -33,6 +33,9 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
     private(set) var creator = CoreBookmarkDraft()
     private(set) var drafts: [ObjectRef: CoreBookmarkDraft] = [:]
     private(set) var editing: ObjectRef?
+    var inspectedTombstone: BookmarkSnapshot?
+    var inspectionTab: UUID?
+    var inspectionID = UUID()
     var activeDraft: CoreBookmarkDraft? { editing.flatMap { drafts[$0] } }
     private(set) var items: [BookmarkSnapshot] = []
     private(set) var next: ObjectID?
@@ -166,8 +169,20 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
         try qualify([value]); return value
     }
 
+    func inspectRecycled(_ expected: ObjectRevisionRef, beforePresent: () throws -> Void) throws {
+        let current = try port.readBookmarkTarget(.object(expected.object), recycled: true)
+        try qualify([current])
+        guard current.reference == expected, current.isRecycled else { throw CoreBookmarkFailure.stale }
+        try beforePresent()
+        inspectedTombstone = current
+        inspectionID = UUID()
+        messageKey = "core.trash.inspected"
+    }
+
     func open(_ value: BookmarkSnapshot, command: CoreCommandSubmission? = nil) throws {
         try qualify([value]); try requireCurrent(command); remember(value)
+        inspectedTombstone = nil
+        inspectionTab = nil
         if drafts[value.reference.object]?.isDirty != true, !pending.values.contains(where: { $0.request.mutation.target == value.reference.object }) {
             drafts[value.reference.object] = .init(value)
         }

@@ -56,6 +56,12 @@ final class ActionRegistry {
         }
     }
 
+    func unregister(_ id: ActionID) {
+        guard actionsByID.removeValue(forKey: id) != nil else { return }
+        orderedActionIDs.removeAll { $0 == id }
+        removeCommandIndexEntries(for: id)
+    }
+
     /// 按稳定标识查找动作。
     func action(for id: ActionID) -> BaseAction? {
         if let direct = actionsByID[id] { return direct }

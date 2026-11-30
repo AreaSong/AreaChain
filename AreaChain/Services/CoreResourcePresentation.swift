@@ -6,7 +6,7 @@ import Foundation
 enum CoreResourceRetainedHistory { case ocr, image }
 
 struct CoreResourcePresentation {
-    let id = UUID()
+    var id = UUID()
     let reference: ContentReference
     let page: Int
     var inspection: ObjectRevisionRef? = nil

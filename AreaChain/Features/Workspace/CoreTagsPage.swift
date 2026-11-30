@@ -11,16 +11,21 @@ struct CoreTagsPage: View {
         DaybookPage(title: "tab.tags") {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                    navigationControls
-                    create
-                    catalog
-                    if let member = tags.memberResult, let result = tags.attached[member.kind], result.member == member {
-                        attachedResult(result)
-                    } else if let tag = tags.current { details(tag) }
-                    if let pending = tags.pending {
-                        HStack {
-                            control(.resolve, input: .init(reference: pending.request.reference, mount: tags.portGeneration))
-                            control(.retry, input: .init(reference: pending.request.reference, mount: tags.portGeneration))
+                    if let subject = workspace.currentTrashInspection?.subject, subject.kind == .tag, let tag = tags.current {
+                        Text(verbatim: tag.name).font(DaybookType.headline).textSelection(.enabled)
+                            .accessibilityIdentifier("core.tags.recycled.inspection")
+                    } else {
+                        navigationControls
+                        create
+                        catalog
+                        if let member = tags.memberResult, let result = tags.attached[member.kind], result.member == member {
+                            attachedResult(result)
+                        } else if let tag = tags.current { details(tag) }
+                        if let pending = tags.pending {
+                            HStack {
+                                control(.resolve, input: .init(reference: pending.request.reference, mount: tags.portGeneration))
+                                control(.retry, input: .init(reference: pending.request.reference, mount: tags.portGeneration))
+                            }
                         }
                     }
                 }
@@ -28,7 +33,7 @@ struct CoreTagsPage: View {
             }.daybookScroll()
         }
         .task(id: tags.portGeneration) {
-            if tags.catalog.isEmpty { try? tags.list() }
+            if workspace.currentTrashInspection?.subject.kind != .tag, tags.catalog.isEmpty { try? tags.list() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("core.tags.page")

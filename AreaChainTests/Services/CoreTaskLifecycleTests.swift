@@ -157,7 +157,7 @@ struct CoreTaskLifecycleTests {
     }
 }
 
-private final class TaskLifecycleReplyPort: TaskAggregatePersistencePort, TaskDefinitionContentPort, TaskRecyclingPort, @unchecked Sendable {
+final class TaskLifecycleReplyPort: TaskAggregatePersistencePort, TaskDefinitionContentPort, TaskRecyclingPort, @unchecked Sendable {
     let store: TemporaryTaskStore
     @MainActor var failDefinitionRead = false
     @MainActor var beforeReply: (() throws -> Void)?

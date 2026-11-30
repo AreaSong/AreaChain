@@ -31,54 +31,83 @@ struct CoreCollectionsPage: View {
                     if let parents = collections.parents, let reference = parents.pendingReference {
                         CoreCollectionParentPending(workspace: workspace, reference: reference, busy: parents.work != nil)
                     }
-                    DaybookSectionHeader(title: "collections.new", icon: "plus")
-                    DaybookInputShell(kind: .editor, focused: creatorFocused, leading: { EmptyView() }, field: {
-                        DaybookTextField(text: Binding(get: { collections.creator.title }, set: { collections.creator.title = $0 }),
-                            placeholder: L10n.string("collections.name", locale: locale),
-                            focus: $creatorFocused, onSubmit: {}, allowsShiftNewline: false).accessibilityIdentifier("collections.creator.title")
-                    }, trailing: { EmptyView() })
-                    HStack {
-                        button(.create, input: .init(title: collections.creator.title, creator: true)).disabled(busy)
-                        button(.discard, input: .init(target: .reference(collections.creator.object))).disabled(busy)
-                    }
-                    if let draft = collections.activeDraft {
-                        CoreCollectionEditor(workspace: workspace, collections: collections, draft: draft)
-                        workspace.tagControls(for: draft.baseline.reference.object, kind: .collection)
-                    }
-                    ForEach(collections.recycledDrafts, id: \.id) { draft in
-                        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                            Text("collections.recycled.draft").font(DaybookType.caption)
-                            Text(verbatim: draft.title).textSelection(.enabled)
-                            button(.discard, input: .init(target: .reference(draft.baseline.reference.object)))
-                        }.disabled(busy || collections.pending[draft.baseline.reference.object] != nil)
-                    }
-                    ForEach(collections.pendingReferences, id: \.self) { ref in
-                        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                            Text("collections.uncertain").font(DaybookType.caption)
-                            Text(ref.request.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
-                            Text(ref.invocation.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
-                            HStack { button(.resolve, input: .init(request: ref)); button(.retry, input: .init(request: ref)) }.disabled(busy)
+                    if let tombstone = collections.inspectedTombstone, collections.inspectionTab == workspace.navigation.tabGeneration {
+                        inspection(tombstone)
+                    } else {
+                        DaybookSectionHeader(title: "collections.new", icon: "plus")
+                        DaybookInputShell(kind: .editor, focused: creatorFocused, leading: { EmptyView() }, field: {
+                            DaybookTextField(text: Binding(get: { collections.creator.title }, set: { collections.creator.title = $0 }),
+                                placeholder: L10n.string("collections.name", locale: locale),
+                                focus: $creatorFocused, onSubmit: {}, allowsShiftNewline: false).accessibilityIdentifier("collections.creator.title")
+                        }, trailing: { EmptyView() })
+                        HStack {
+                            button(.create, input: .init(title: collections.creator.title, creator: true)).disabled(busy)
+                            button(.discard, input: .init(target: .reference(collections.creator.object))).disabled(busy)
                         }
+                        if let draft = collections.activeDraft {
+                            CoreCollectionEditor(workspace: workspace, collections: collections, draft: draft)
+                            workspace.tagControls(for: draft.baseline.reference.object, kind: .collection)
+                        }
+                        ForEach(collections.recycledDrafts, id: \.id) { draft in
+                            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                                Text("collections.recycled.draft").font(DaybookType.caption)
+                                Text(verbatim: draft.title).textSelection(.enabled)
+                                button(.discard, input: .init(target: .reference(draft.baseline.reference.object)))
+                            }.disabled(busy || collections.pending[draft.baseline.reference.object] != nil)
+                        }
+                        ForEach(collections.pendingReferences, id: \.self) { ref in
+                            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                                Text("collections.uncertain").font(DaybookType.caption)
+                                Text(ref.request.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                                Text(ref.invocation.rawValue.uuidString).font(DaybookType.caption).textSelection(.enabled)
+                                HStack { button(.resolve, input: .init(request: ref)); button(.retry, input: .init(request: ref)) }.disabled(busy)
+                            }
+                        }
+                        if let parents = collections.parents, let owner = parents.historyOwner,
+                           owner != collections.editing, let history = parents.history {
+                            if let title = parents.historyTitle { Text(verbatim: title).font(DaybookType.body) }
+                            CoreCollectionParentHistoryRows(workspace: workspace, owner: owner, history: history, parents: parents,
+                                busy: busy || parents.work != nil)
+                        }
+                        DaybookDivider()
+                        listControls
+                        if collections.displayedItems.isEmpty {
+                            DaybookEmptyState(title: collections.listMode == .active ? "collections.active.empty" : "collections.recycled.empty",
+                                compact: true, alignment: .leading)
+                        }
+                        ForEach(collections.displayedItems, id: \.reference.object) { value in
+                            collectionRow(value)
+                        }
+                        if collections.displayedNext != nil { button(.more).disabled(busy) }
                     }
-                    if let parents = collections.parents, let owner = parents.historyOwner,
-                       owner != collections.editing, let history = parents.history {
-                        if let title = parents.historyTitle { Text(verbatim: title).font(DaybookType.body) }
-                        CoreCollectionParentHistoryRows(workspace: workspace, owner: owner, history: history, parents: parents,
-                            busy: busy || parents.work != nil)
-                    }
-                    DaybookDivider()
-                    listControls
-                    if collections.displayedItems.isEmpty {
-                        DaybookEmptyState(title: collections.listMode == .active ? "collections.active.empty" : "collections.recycled.empty",
-                            compact: true, alignment: .leading)
-                    }
-                    ForEach(collections.displayedItems, id: \.reference.object) { value in
-                        collectionRow(value)
-                    }
-                    if collections.displayedNext != nil { button(.more).disabled(busy) }
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("collections.page")
+    }
+
+    private func inspection(_ value: ManualCollectionSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            DaybookSectionHeader(title: "core.trash.inspect", icon: "folder")
+            Text(verbatim: value.title).textSelection(.enabled)
+            ForEach(value.members, id: \.id) { member in
+                Text(verbatim: workspace.cachedReferenceDisplayTitle(member.target.object) ?? member.target.object.object.rawValue.uuidString)
+                    .font(DaybookType.body)
+            }
+            if let parents = collections.parents {
+                Button("collections.parent.action.parent-history") {
+                    workspace.invokeCollectionParent(.history, input: .init(owner: .reference(value.reference.object)))
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                .disabled(parents.work != nil)
+                if parents.historyOwner == value.reference.object, let history = parents.history {
+                    CoreCollectionParentHistoryRows(workspace: workspace, owner: value.reference.object, history: history, parents: parents,
+                        busy: parents.work != nil)
+                }
+            }
+        }
+        .task(id: value.reference) { workspace.refreshCollectionTitles(value) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("collections.recycled.inspection")
     }
 
     private var listControls: some View {

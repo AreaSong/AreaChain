@@ -28,7 +28,7 @@ public struct ContentSearchRequest: Equatable, Sendable {
     public init(query: ContentSearchQuery, budget: ContentSearchBudget = .init()) { self.query = query; self.budget = budget }
 }
 
-public enum ContentSearchObjectKind: String, Equatable, Sendable { case task, record, resource, collection, bookmark, tag }
+public enum ContentSearchObjectKind: String, Hashable, Sendable { case task, record, resource, collection, bookmark, tag }
 public enum ContentSearchLocation: Equatable, Sendable { case title, notes, url, body(BodyLocation) }
 public enum ContentSearchLimit: Equatable, Sendable { case objectBudget, matchBudget }
 public enum ContentSearchStatus: Equatable, Sendable { case complete, partial(ContentSearchLimit), cancelled }

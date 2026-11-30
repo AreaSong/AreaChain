@@ -27,6 +27,7 @@ final class CoreObjectPreview {
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession
     var collections: CoreCollectionsSession?
+    var trash: CoreTrashSession?
     var tags: CoreTagsSession?
     var bookmarks: CoreBookmarkSession?
     let records: CoreRecordSession
@@ -141,7 +142,7 @@ final class CoreWorkspaceSession {
                 return !tasks.definitions.hasDirtyDraft(object) && !tasks.hasPendingSharedContent(for: object)
             }
         }
-        installTags(objects as? any TagPersistencePort)
+        installCatalogQueries(objects)
         if let searchPort {
             installSearch(searchPort)
             pipeline.install(objects as? any PipelineRunPersistencePort, library: library)
@@ -228,7 +229,7 @@ final class CoreWorkspaceSession {
     func replaceObjectPort(_ port: any DocumentObjectPersistencePort) {
         tableImport.cancel(); objects = port
         installBusinessHistory(port as? any BusinessHistoryPersistencePort)
-        installTags(port as? any TagPersistencePort)
+        installCatalogQueries(port)
         if search != nil { pipeline.install(port as? any PipelineRunPersistencePort, library: library) }
         if let port = port as? any BookmarkPersistencePort { bookmarks?.replacePort(port) }
     }
@@ -401,7 +402,8 @@ final class CoreWorkspaceSession {
     func startResourcePreview(_ reference: ContentReference, page: Int = 1,
                               command: CoreCommandSubmission? = nil, searchSource: CoreSearchSource? = nil,
                               searchHit: ContentSearchHit? = nil, imageDraft: UUID? = nil,
-                              imageGallery: CoreResourceImageGallery? = nil, viewingOnly: Bool = false, inspection: ObjectRevisionRef? = nil) {
+                              imageGallery: CoreResourceImageGallery? = nil, viewingOnly: Bool = false, inspection: ObjectRevisionRef? = nil,
+                              afterPresentingInspection: (() -> Void)? = nil) {
         guard let resources else { tasks.reportFeedback("resources.unavailable"); return }
         if let searchSource {
             guard search?.accepts(searchSource) == true else { return }
@@ -410,13 +412,12 @@ final class CoreWorkspaceSession {
             guard let draft = imageEdits?.activeDraft, draft.id == imageDraft, reference == .fixed(draft.source) else { return }
         } else if !viewingOnly { imageEdits?.closeEditor() }
         let gallery = imageGallery ?? makeImageGallery(searchSource: searchSource)
-        cancelImageViewing()
+        let retainedInspection = currentTrashInspection
         let job = UUID(); resourcePreviewGeneration = job
-        if !hasPreview { previewReturnTab = navigation.selectedTab }
-        preview = nil; metadataPreview = nil; backlinks = []
-        previewFromSearch = searchSource != nil
-        resourcePreview = .init(reference: reference, page: page, inspection: inspection)
-        navigation.selectedTab = .attachments
+        if retainedInspection == nil {
+            presentResourcePreview(.init(id: job, reference: reference, page: page, inspection: inspection), fromSearch: searchSource != nil)
+        }
+        let shownTab = navigation.tabGeneration
         tasks.reportFeedback("resources.processing")
         resourcePreviewWork?.cancel()
         resourcePreviewWork = Task { [weak self] in
@@ -431,19 +432,30 @@ final class CoreWorkspaceSession {
                     throw ContentSearchError.staleHit
                 }
                 let visual = try await Task.detached(priority: .userInitiated) { try CoreResourcePreviewDecoder().decode(read, page: page) }.value
-                guard let self, self.resourcePreviewGeneration == job else { return }
+                guard let self, self.resourcePreviewGeneration == job,
+                      self.acceptsInspectionRead(job, on: shownTab, initiallyPresented: afterPresentingInspection != nil && retainedInspection == nil)
+                else { return }
                 guard searchSource == nil || self.search?.source == searchSource else { self.dismissPreview(); return }
+                if let retainedInspection {
+                    guard self.currentTrashInspection?.id == retainedInspection.id,
+                          command.map(resources.commandBuffer.matches) != false else { self.resourcePreviewWork = nil; return }
+                }
                 if let inspection {
                     guard try resources.readRecycled(.reference(inspection.object)).metadata.reference == inspection else {
                         throw ResourceValidation.unavailableLifecycle
                     }
                 } else { try resources.requireActive(.init(read.snapshot.metadata)) }
-                self.resourcePreview = .init(reference: reference, page: page, inspection: inspection, read: read, visual: visual)
+                let incoming = inspection == nil ? try self.objects.readBacklinks(to: reference.object) : []
+                let shown = CoreResourcePresentation(id: inspection == nil ? UUID() : job, reference: reference, page: page,
+                    inspection: inspection, read: read, visual: visual)
+                if retainedInspection != nil { self.presentResourcePreview(shown, fromSearch: searchSource != nil) }
+                else { self.resourcePreview = shown }
+                if inspection != nil { afterPresentingInspection?() }
                 if inspection == nil, read.content.mediaType.hasPrefix("image/"), let presentation = self.resourcePreview {
                     self.imageViewer.attach(read, previewID: presentation.id,
                         gallery: gallery.resolving(reference, displayed: read.content.reference), resources: resources)
                 }
-                self.backlinks = inspection == nil ? try self.objects.readBacklinks(to: reference.object) : []
+                self.backlinks = incoming
                 self.referenceTitles[reference.object] = read.snapshot.metadata.name
                 self.tasks.reportFeedback("content.location.opened")
                 if let command {
@@ -453,11 +465,36 @@ final class CoreWorkspaceSession {
                 }
                 self.resourcePreviewWork = nil
             } catch {
-                guard let self, self.resourcePreviewGeneration == job else { return }
-                self.resourcePreview = .init(reference: reference, page: page, inspection: inspection, errorKey: CoreResourcePresentation.errorKey(error))
-                self.tasks.reportFeedback(CoreResourcePresentation.errorKey(error)); self.resourcePreviewWork = nil
+                guard let self, self.resourcePreviewGeneration == job,
+                      self.acceptsInspectionRead(job, on: shownTab, initiallyPresented: afterPresentingInspection != nil && retainedInspection == nil)
+                else { return }
+                if let retainedInspection, self.currentTrashInspection?.id != retainedInspection.id ||
+                    command.map(resources.commandBuffer.matches) == false {
+                    self.resourcePreviewWork = nil
+                    return
+                }
+                let key = CoreResourcePresentation.errorKey(error)
+                if retainedInspection == nil {
+                    self.resourcePreview = .init(id: inspection == nil ? UUID() : job, reference: reference, page: page, inspection: inspection, errorKey: key)
+                }
+                self.tasks.reportFeedback(key); self.resourcePreviewWork = nil
             }
         }
     }
 
+    private func acceptsInspectionRead(_ job: UUID, on initialTab: UUID, initiallyPresented: Bool) -> Bool {
+        guard initiallyPresented, navigation.tabGeneration != initialTab else { return true }
+        if resourcePreview?.id == job { resourcePreview = nil; previewReturnTab = nil }
+        resourcePreviewWork = nil
+        return false
+    }
+
+    private func presentResourcePreview(_ value: CoreResourcePresentation, fromSearch: Bool) {
+        cancelImageViewing()
+        if !hasPreview { previewReturnTab = navigation.selectedTab }
+        preview = nil; metadataPreview = nil; backlinks = []
+        previewFromSearch = fromSearch
+        resourcePreview = value
+        navigation.selectedTab = .attachments
+    }
 }

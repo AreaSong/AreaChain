@@ -5,7 +5,7 @@ import Foundation
 import GRDB
 import TaskStoreCoding
 
-private struct SearchObjectValue {
+struct SearchObjectValue {
     let revision: ObjectRevisionRef
     let kind: ContentSearchObjectKind
     let title: String?
@@ -14,6 +14,8 @@ private struct SearchObjectValue {
     var bookmark: BookmarkSnapshot?
     var offline: BookmarkOfflineSnapshot?
 }
+
+enum StoredContentSearchLane { case active, recycled }
 
 extension TemporaryTaskStore {
     func searchSnapshot(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation, in db: Database) throws -> ContentSearchSnapshot {
@@ -40,13 +42,7 @@ extension TemporaryTaskStore {
                 guard scanned < request.budget.maxObjects else { return snapshot(.partial(.objectBudget)) }
                 let reference = try searchReference(row)
                 guard let value = try searchObject(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
-                let hit: ContentSearchHit?
-                if let resource = value.resource { hit = resourceHit(resource, query: request.query) }
-                else if let bookmark = value.bookmark {
-                    hit = try bookmarkHit(bookmark, offline: value.offline, query: request.query, cancellation: cancellation)
-                }
-                else { hit = try ContentSearchMatching.hit(object: value.revision, kind: value.kind, title: value.title,
-                    document: value.document, query: request.query, cancellation: cancellation) }
+                let hit = try searchHit(value, query: request.query, cancellation: cancellation)
                 scanned += 1
                 if let hit {
                     guard hits.count < request.budget.maxMatches else { return snapshot(.partial(.matchBudget)) }
@@ -127,25 +123,29 @@ extension TemporaryTaskStore {
         return .init(hit: hit, location: .init(object: projection, location: .init(owner: object, position: position)))
     }
 
-    private func searchObject(_ reference: ObjectRef, in db: Database) throws -> SearchObjectValue? {
+    func searchObject(_ reference: ObjectRef, lane: StoredContentSearchLane = .active, in db: Database) throws -> SearchObjectValue? {
+        let recycled = lane == .recycled
         switch try objectKind(reference, in: db) {
         case "task":
-            guard let value = try definition(reference, in: db), !value.isRecycled else { throw ContentSearchError.staleHit }
+            guard let value = try definition(reference, in: db), value.isRecycled == recycled else { throw ContentSearchError.staleHit }
             return try .init(revision: value.reference, kind: .task, title: value.title,
                              document: document(.init(object: reference, kind: .taskDescription), in: db))
         case "record":
-            guard let value = try activeRecordAggregate(reference, in: db) else { throw ContentSearchError.staleHit }
-            return .init(revision: value.metadata.reference, kind: .record, title: value.metadata.title, document: value.document)
+            guard let metadata = try recordMetadata(reference, in: db), metadata.isRecycled == recycled else {
+                throw ContentSearchError.staleHit
+            }
+            return try .init(revision: metadata.reference, kind: .record, title: metadata.title,
+                document: document(.init(object: reference, kind: .record), in: db))
         case "resource":
-            guard let value = try activeResource(reference, in: db) else { throw ContentSearchError.staleHit }
+            guard let value = try resource(reference, in: db), value.metadata.isRecycled == recycled else { throw ContentSearchError.staleHit }
             return .init(revision: value.metadata.reference, kind: .resource, title: value.metadata.name, document: nil, resource: value)
         case "collection":
-            guard let value = try CollectionStoreValidation.read(reference, in: db, scope: scope), !value.isDeleted else {
+            guard let value = try CollectionStoreValidation.read(reference, in: db, scope: scope), value.isDeleted == recycled else {
                 throw ContentSearchError.staleHit
             }
             return .init(revision: value.reference, kind: .collection, title: value.title, document: nil)
         case "bookmark":
-            guard let value = try BookmarkStoreRows.read(reference, in: db, scope: scope), !value.isRecycled else {
+            guard let value = try BookmarkStoreRows.read(reference, in: db, scope: scope), value.isRecycled == recycled else {
                 throw ContentSearchError.staleHit
             }
             let offline = try BookmarkOfflineRows.latest(reference, in: db)
@@ -154,11 +154,20 @@ extension TemporaryTaskStore {
             let row = try Row.fetchOne(db, sql: "SELECT * FROM tags WHERE library=? AND object=?", arguments: TagRows.objectKey(reference))
             guard let row else { throw TaskPersistenceError.corruptRecord }
             let tag = try TagRows.tag(row, scope: scope)
-            guard !tag.isRecycled else { throw ContentSearchError.staleHit }
+            guard tag.isRecycled == recycled else { throw ContentSearchError.staleHit }
             return .init(revision: tag.reference, kind: .tag, title: tag.name, document: nil)
         case nil: return nil
         default: throw TaskPersistenceError.corruptRecord
         }
+    }
+
+    func searchHit(_ value: SearchObjectValue, query: ContentSearchQuery, cancellation: ContentSearchCancellation) throws -> ContentSearchHit? {
+        if let resource = value.resource { return resourceHit(resource, query: query) }
+        if let bookmark = value.bookmark {
+            return try bookmarkHit(bookmark, offline: value.offline, query: query, cancellation: cancellation)
+        }
+        return try ContentSearchMatching.hit(object: value.revision, kind: value.kind, title: value.title,
+            document: value.document, query: query, cancellation: cancellation)
     }
 
     private func resourceHit(_ value: ResourceSnapshot, query: ContentSearchQuery) -> ContentSearchHit? {

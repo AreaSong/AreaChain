@@ -116,6 +116,8 @@ UTC 日序沿 `CivilDate` 的前推公历闰年规则。当地日期的绝对时
 
 ### 一次性事项父子归属
 
+[TrashReadPort](../Packages/AreaChainCore/Sources/ApplicationCore/TrashReadPort.swift) 提供普通库的六类墓碑分页及明确对象定位。页游标绑定库、查询及连接读代次，名称排序按显示值的二进制键，检查与恢复沿原类型资格。见[Core 统一回收站](redesign.md#core-统一回收站)。
+
 [TaskRecyclingPort](../Packages/AreaChainCore/Sources/ApplicationCore/TaskRecyclingPort.swift) 在 schema39 为事项定义登记独立生命周期和全局请求身份。普通共有内容与执行写入保留各自原修订；活动写入复核所见生命周期。原请求回执以写入时的活动见证审计。回收墓碑和恢复形成明确的业务历史屏障；子项归属与旧固定正文仍在。事项关系分页除图修订外，还绑定活动读取代次。参见[事项定义回收与恢复](redesign.md#事项定义回收与恢复)。
 
 [`TaskParentPersistencePort`](../Packages/AreaChainCore/Sources/ApplicationCore/TaskParentPersistencePort.swift) 从 schema16 起保存同库一次性事项定义的父边和库级图修订。变更复用 [TaskHierarchy](../Packages/AreaChainCore/Sources/Domain/TaskHierarchy.swift)，要求父子端点可打开、每项单父且无环。原请求、被修改的归属基线、结果和提交身份与父边同一 IMMEDIATE 事务保存，发布前核对原回执。相同归属只保存无变化回执，历史图修订不得重新发布。图审计从初始化修订重放已提交链，复用森林的父边验证，并将结果逐边核对当前表；每步沿父祖先检查，避免每次重建全图。已链接定义拒绝转换到非一次性，解除后保留原独立定义写能力。

@@ -12,7 +12,8 @@ final class CoreTagsSession {
     private(set) var catalog: [LibraryTag] = []
     private(set) var nextTag: TagCursor?
     private(set) var showsRecycled = false
-    private(set) var current: LibraryTag?
+    private(set) var current: LibraryTag? { didSet { detailGeneration = UUID() } }
+    private(set) var detailGeneration = UUID()
     private(set) var selection: TagMemberPage?
     private(set) var shownMembers: [TagMember] = []
     private(set) var attached: [TagMemberKind: AttachedTags] = [:]

@@ -5,6 +5,7 @@ import Foundation
 
 enum CoreBookmarkOperation: String, CaseIterable {
     case create, edit, open, save, discard, recycle, restore, list, refresh, more, resolve, retry
+    case inspectRecycled = "inspect-recycled"
 
     var id: String { "bookmark." + rawValue }
     var titleKey: String { "bookmarks.action." + rawValue }
@@ -17,6 +18,7 @@ enum CoreBookmarkOperation: String, CaseIterable {
         case .discard: "放弃草稿"
         case .recycle: "回收"
         case .restore: "恢复"
+        case .inspectRecycled: "检查回收收藏"
         case .list: "列表"
         case .refresh: "刷新"
         case .more: "更多"
@@ -27,7 +29,7 @@ enum CoreBookmarkOperation: String, CaseIterable {
 
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if [.edit, .open, .recycle, .restore].contains(self) {
+        if [.edit, .open, .recycle, .restore, .inspectRecycled].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .create || self == .edit {
@@ -48,6 +50,9 @@ enum CoreBookmarkOperation: String, CaseIterable {
 struct CoreBookmarkActionInput {
     var target: CommandWord?
     var snapshot: BookmarkSnapshot?
+    var expectedTombstone: ObjectRevisionRef?
+    var keepsPage = false
+    var beforeInspection: (() throws -> Void)?
     var url: String?
     var title: String?
     var notes: String?
@@ -78,7 +83,9 @@ struct CoreBookmarkActionInput {
     }
 
     func invoke(_ input: CoreBookmarkActionInput, command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let bookmarks = workspace.bookmarks else { return .init(success: false, messageKey: "bookmarks.unavailable") }
+        guard let workspace, let bookmarks = workspace.bookmarks, workspace.registry.action(for: id) === self else {
+            return .init(success: false, messageKey: "bookmarks.unavailable")
+        }
         let success = bookmarks.run {
             try bookmarks.requireCurrent(command)
             switch operation {
@@ -90,6 +97,11 @@ struct CoreBookmarkActionInput {
             case .open:
                 let value = try target(input, in: bookmarks)
                 try bookmarks.open(value, command: command)
+            case .inspectRecycled:
+                let expected: ObjectRevisionRef
+                if let value = input.expectedTombstone { expected = value }
+                else { expected = try target(input, in: bookmarks).reference }
+                try bookmarks.inspectRecycled(expected) { try input.beforeInspection?() }
             case .recycle, .restore:
                 let value = try target(input, in: bookmarks)
                 try bookmarks.setRecycled(value, to: operation == .recycle, command: command)
@@ -104,7 +116,8 @@ struct CoreBookmarkActionInput {
             }
         }
         if success {
-            if !input.references { workspace.revealBookmarks() }
+            if !input.references, !input.keepsPage { workspace.revealBookmarks() }
+            if operation == .inspectRecycled { bookmarks.inspectionTab = workspace.navigation.tabGeneration }
             if let command { workspace.tasks.commandBuffer.acknowledge(command) }
         }
         return .init(success: success, messageKey: bookmarks.messageKey)
@@ -116,7 +129,7 @@ struct CoreBookmarkActionInput {
             return value
         }
         guard let word = input.target else { throw CoreBookmarkFailure.invalid }
-        return try session.readTarget(word, recycled: operation == .restore || (operation == .open && session.recycled),
+        return try session.readTarget(word, recycled: operation == .restore || operation == .inspectRecycled || (operation == .open && session.recycled),
             allowOtherStateForID: operation != .edit)
     }
 

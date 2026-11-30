@@ -4,6 +4,7 @@ import Domain
 import Foundation
 
 struct CoreRecordActionInput {
+    var lifecycleCommand: CoreCommandSubmission?
     var fields: [String: String] = [:]
     var target: ObjectRef?
     var snapshot: RecordAggregateSnapshot?
@@ -119,7 +120,7 @@ enum CoreRecordOperation: String, CaseIterable {
             guard records.recycling.isAvailable, let snapshot = input.snapshot else {
                 return .init(success: false, messageKey: "core.tasks.invalid")
             }
-            let command = source.isEmpty ? nil : records.commandBuffer.capture(source)
+            let command = input.lifecycleCommand ?? (source.isEmpty ? nil : records.commandBuffer.capture(source))
             success = records.changeRecycled(snapshot, recycled: operation == .recycle, command: command)
         case .inspectRecycled:
             success = input.snapshot.map(records.inspectRecycled) ?? false

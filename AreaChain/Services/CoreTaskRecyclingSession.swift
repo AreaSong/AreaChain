@@ -79,7 +79,7 @@ final class CoreTaskRecyclingSession {
             try change(operation == .recycle, input, session: session)
         case .inspectRecycled:
             guard let expected = input.expectedDefinition else { throw CoreTaskFailure.invalidInput }
-            try inspect(expected, session: session)
+            try inspect(expected, session: session, beforePresent: input.beforeLifecycleAction)
         case .recycledList, .recycledMore:
             try showRecycled(more: operation == .recycledMore, library: session.library)
             if operation == .recycledList { session.revealTasks?() }
@@ -87,12 +87,13 @@ final class CoreTaskRecyclingSession {
         }
     }
 
-    private func inspect(_ expected: ObjectRevisionRef, session: CoreTaskSession) throws {
+    private func inspect(_ expected: ObjectRevisionRef, session: CoreTaskSession, beforePresent: (() throws -> Void)?) throws {
         guard let port, let present, expected.object.library == session.library else { throw CoreTaskFailure.invalidInput }
         let generation = session.documentPortGeneration
         let value = try port.inspectRecycledTaskDefinition(expected)
         guard session.documentEditingAvailable, generation == session.documentPortGeneration else { throw CoreTaskFailure.invalidInput }
         guard value.definition.reference == expected, value.definition.isRecycled else { throw CoreTaskFailure.invalidInput }
+        try beforePresent?()
         present(value)
         session.reportFeedback("core.task.recycled.inspected")
     }
@@ -109,6 +110,7 @@ final class CoreTaskRecyclingSession {
               command.map(session.commandBuffer.matches) ?? true else { throw CoreTaskFailure.invalidInput }
         if recycled && session.hasDirtyLifecycleTarget(expected.object) { throw CoreContentFailure.dirtyDraft }
         guard current.definition.reference == expected, current.definition.isRecycled != recycled else { throw CoreTaskFailure.invalidInput }
+        try input.beforeLifecycleAction?()
         let now = try Instant(.now)
         if let prior = current.definition.lifecycle, now < prior.effectiveAt {
             session.reportFeedback("core.task.recycled.clockConflict")

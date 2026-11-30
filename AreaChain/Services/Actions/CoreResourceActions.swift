@@ -13,6 +13,7 @@ struct CoreResourceActionInput {
     var imageGallery: CoreResourceImageGallery?
     var lifecycleSnapshot: ResourceSnapshot?
     var inspection: ObjectRevisionRef?
+    var afterPresentingInspection: (() -> Void)?
     var generation: UUID?
     var draftGeneration: UUID?
 }
@@ -97,13 +98,7 @@ enum CoreResourceOperation: String, CaseIterable {
                 let success = resources.listRecycled(more: operation == .recycledMore)
                 if success { workspace.revealResources() }
                 return result(success, resources.messageKey)
-            case .inspect:
-                if let previewID = input.previewID, workspace.resourcePreview?.id != previewID {
-                    return result(false, "resources.invalid")
-                }
-                guard let expected = input.inspection ?? input.lifecycleSnapshot?.metadata.reference else { throw CoreResourceFailure.invalidInput }
-                workspace.startResourcePreview(input.reference ?? .current(expected.object), page: input.page, command: command, inspection: expected)
-                return result(false, "resources.processing")
+            case .inspect: return try inspect(input, workspace: workspace, command: command)
             case .recycle, .restore: break
             case .refresh: return result(resources.refresh(), resources.messageKey)
             case .more: return result(resources.loadMore(), resources.messageKey)
@@ -164,6 +159,19 @@ enum CoreResourceOperation: String, CaseIterable {
         catch CoreResourceFailure.dirtyDraft { return result(false, "content.draft.commandBlocked") }
         catch ResourceValidation.unavailableLifecycle { return result(false, "resources.preview.unavailable") }
         catch { return result(false, "resources.invalid") }
+    }
+
+    private func inspect(_ input: CoreResourceActionInput, workspace: CoreWorkspaceSession, command: CoreCommandSubmission?) throws
+        -> CoreCommandResult {
+        if let previewID = input.previewID, workspace.resourcePreview?.id != previewID {
+            return result(false, "resources.invalid")
+        }
+        guard let expected = input.inspection ?? input.lifecycleSnapshot?.metadata.reference else { throw CoreResourceFailure.invalidInput }
+        let afterPresenting = input.afterPresentingInspection
+            ?? workspace.continueTrashResourceInspection(expected, fixed: input.reference, previewID: input.previewID)
+        workspace.startResourcePreview(input.reference ?? .current(expected.object), page: input.page, command: command,
+            inspection: expected, afterPresentingInspection: afterPresenting)
+        return result(false, "resources.processing")
     }
 
     private func discard(_ input: CoreResourceActionInput, resources: CoreResourceSession, command: CoreCommandSubmission?) throws -> Bool {

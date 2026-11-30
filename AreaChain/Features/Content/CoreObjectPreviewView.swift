@@ -11,8 +11,7 @@ struct CoreObjectPreviewView: View {
             DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
                 HStack {
                     Spacer()
-                    Button("content.preview.close") { workspace.invokePreviewClose() }
-                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    closeButton { workspace.resourcePreview?.id == resource.id }
                 }
                 CoreCommandFeedbackText(session: workspace.tasks)
                 ScrollView {
@@ -33,8 +32,7 @@ struct CoreObjectPreviewView: View {
                             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                             .accessibilityIdentifier("core.task.definition.edit")
                     }
-                    Button("content.preview.close") { workspace.invokePreviewClose() }
-                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    closeButton { workspace.preview === preview }
                 }
                 Text(verbatim: workspace.tasks.feedbackText(locale: locale))
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
@@ -62,8 +60,7 @@ struct CoreObjectPreviewView: View {
                 HStack {
                     Text(hit.title ?? L10n.string("content.untitled", locale: locale)).font(DaybookType.title).textSelection(.enabled)
                     Spacer()
-                    Button("content.preview.close") { workspace.invokePreviewClose() }
-                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    closeButton { workspace.metadataPreview == hit }
                 }
                 Text("content.search.noBody").font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .accessibilityIdentifier("content.search.noBody")
@@ -73,6 +70,16 @@ struct CoreObjectPreviewView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("content.object.preview")
         }
+    }
+
+    private func closeButton(whilePresented: @escaping () -> Bool) -> some View {
+        let source = workspace.currentTrashInspection
+        return Button("content.preview.close") {
+            guard whilePresented() else { return }
+            if let source { workspace.invokeTrash(.back, input: .init(returnSource: source)) }
+            else if workspace.currentTrashInspection == nil { workspace.invokePreviewClose() }
+        }
+        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
     }
 
     private func previewActions(_ preview: CoreObjectPreview) -> CoreDocumentEditorActions {

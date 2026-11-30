@@ -14,18 +14,23 @@ struct CoreBookmarksPage: View {
                     Text(LocalizedStringKey(bookmarks.messageKey)).font(DaybookType.caption)
                         .accessibilityIdentifier("bookmarks.feedback")
                     CoreCommandFeedbackText(session: workspace.tasks, alongside: bookmarks.messageKey)
-                    if let ref = bookmarks.archive?.stoppable { CoreBookmarkOfflineStop(workspace: workspace, request: ref) }
-                    if let archive = bookmarks.archive, let reader = archive.reader {
-                        CoreBookmarkOfflineReaderView(workspace: workspace, archive: archive, reader: reader).id(reader.id)
-                    } else { bookmarkPanels }
-                    if bookmarks.archive?.reader == nil { bookmarkList }
+                    if let tombstone = bookmarks.inspectedTombstone, bookmarks.inspectionTab == workspace.navigation.tabGeneration {
+                        bookmarkReadOnly(.init(tombstone))
+                            .accessibilityIdentifier("bookmarks.recycled.inspection")
+                    } else {
+                        if let ref = bookmarks.archive?.stoppable { CoreBookmarkOfflineStop(workspace: workspace, request: ref) }
+                        if let archive = bookmarks.archive, let reader = archive.reader {
+                            CoreBookmarkOfflineReaderView(workspace: workspace, archive: archive, reader: reader).id(reader.id)
+                        } else { bookmarkPanels }
+                        if bookmarks.archive?.reader == nil { bookmarkList }
+                    }
                 }
                 .padding(DaybookSpacing.md)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bookmarks.page")
-        .onAppear { if !bookmarks.hasLoaded { _ = workspace.invokeBookmark(.refresh) } }
+        .onAppear { if bookmarks.inspectionTab != workspace.navigation.tabGeneration, !bookmarks.hasLoaded { _ = workspace.invokeBookmark(.refresh) } }
     }
 
     @ViewBuilder private var bookmarkPanels: some View {
@@ -58,9 +63,7 @@ struct CoreBookmarksPage: View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             DaybookSectionHeader(title: new ? "bookmarks.new" : "bookmarks.details", icon: "bookmark")
             if draft.baseline?.isRecycled == true {
-                Text(verbatim: draft.text.url).textSelection(.enabled)
-                if !draft.text.title.isEmpty { Text(verbatim: draft.text.title).textSelection(.enabled) }
-                if !draft.text.notes.isEmpty { Text(verbatim: draft.text.notes).textSelection(.enabled) }
+                bookmarkReadOnly(draft.text)
             } else {
                 CoreBookmarkFields(draft: draft, submit: {
                     _ = workspace.invokeBookmark(.save, input: .init(newDraft: new, draftID: draft.id))
@@ -76,6 +79,14 @@ struct CoreBookmarksPage: View {
                 }
             }
         }.id(draft.id)
+    }
+
+    private func bookmarkReadOnly(_ text: CoreBookmarkText) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            if !text.title.isEmpty { Text(verbatim: text.title).textSelection(.enabled) }
+            Text(verbatim: text.url).textSelection(.enabled)
+            if !text.notes.isEmpty { Text(verbatim: text.notes).textSelection(.enabled) }
+        }.accessibilityElement(children: .contain)
     }
 
     private var listControls: some View {

@@ -350,7 +350,7 @@ struct CoreResourceSessionTests {
     }
 }
 
-private final class ResourceStageBarrier: @unchecked Sendable {
+final class ResourceStageBarrier: @unchecked Sendable {
     private let condition = NSCondition()
     private var started = false
     private var released = false
@@ -404,7 +404,7 @@ private final class ResourceStageBarrier: @unchecked Sendable {
     func close() { try? store.close(); try? FileManager.default.removeItem(at: root) }
 }
 
-private final class ResourceSessionFaultPort: ResourcePersistencePort, ResourceRecyclingPort, @unchecked Sendable {
+final class ResourceSessionFaultPort: ResourcePersistencePort, ResourceRecyclingPort, @unchecked Sendable {
     enum Mode { case normal, notWritten, lostReply, stageFailure }
     struct Stage: Equatable { let request: CommitRequestRef; let version: ContentVersionRef }
     private let store: TemporaryTaskStore
@@ -416,6 +416,7 @@ private final class ResourceSessionFaultPort: ResourcePersistencePort, ResourceR
     private var unpublished: [Bool] = []
     private var mainThreadIO = false
     private var barrier: ResourceStageBarrier?
+    private var openBarrier: ResourceStageBarrier?
     init(_ store: TemporaryTaskStore) { self.store = store }
     var next: Mode {
         get { lock.lock(); defer { lock.unlock() }; return mode }
@@ -427,6 +428,7 @@ private final class ResourceSessionFaultPort: ResourcePersistencePort, ResourceR
     var stageObservedUnpublished: [Bool] { lock.lock(); defer { lock.unlock() }; return unpublished }
     var performedByteIOOnMainThread: Bool { lock.lock(); defer { lock.unlock() }; return mainThreadIO }
     func blockStage(_ value: ResourceStageBarrier) { lock.lock(); barrier = value; lock.unlock() }
+    func blockOpen(_ value: ResourceStageBarrier) { lock.withLock { openBarrier = value } }
     func stageResource(_ input: ResourceStageInput) throws -> ResourceContentVersion { try store.stageResource(input) }
     func stageResource(_ input: ResourceStreamStageInput) throws -> ResourceContentVersion {
         lock.lock(); defer { lock.unlock() }
@@ -448,7 +450,13 @@ private final class ResourceSessionFaultPort: ResourcePersistencePort, ResourceR
     }
     func openResourceVersion(_ reference: ContentVersionRef) throws -> ResourceVersionRead { try store.openResourceVersion(reference) }
     func openResource(_ reference: ContentReference) throws -> ResourceRead {
-        lock.lock(); mainThreadIO = mainThreadIO || Thread.isMainThread; lock.unlock()
+        let blocked = lock.withLock {
+            mainThreadIO = mainThreadIO || Thread.isMainThread
+            let current = openBarrier
+            openBarrier = nil
+            return current
+        }
+        blocked?.wait()
         return try store.openResource(reference)
     }
     func resolveResource(_ reference: CommitRequestRef) throws -> CommitOutcome<ResourceSnapshot>? {

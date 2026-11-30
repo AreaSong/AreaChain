@@ -190,7 +190,7 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             searchController: search,
-            content: coreWorkspace.map { $0.pipelineHeader($0.businessHistoryHeader(base)) } ?? base,
+            content: coreWorkspace.map { $0.trashHeader($0.pipelineHeader($0.businessHistoryHeader(base))) } ?? base,
             vault: isolatedCore == nil ? (hostContext?.vault ?? .shared) : nil,
             coreTasks: coreTasks, coreWorkspace: coreWorkspace, coreTabs: coreTabs, library: library
         )

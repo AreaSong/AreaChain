@@ -15,6 +15,7 @@ struct IsolatedCoreWorkspace {
         if workspace?.bookmarks != nil { tabs.append(.bookmarks) }
         if workspace?.resources != nil { tabs.append(.attachments) }
         if workspace?.clipboard != nil { tabs.append(.clipboard) }
+        if workspace?.trash != nil { tabs.append(.trash) }
         return tabs
     }
 
@@ -41,6 +42,8 @@ struct IsolatedCoreWorkspace {
                 if let workspace, let bookmarks = workspace.bookmarks { CoreBookmarksPage(workspace: workspace, bookmarks: bookmarks) }
             case .attachments:
                 if let workspace { CoreResourcesPage(workspace: workspace) }
+            case .trash:
+                if let workspace, let trash = workspace.trash { CoreTrashPage(workspace: workspace, trash: trash) }
             case .clipboard:
                 if let workspace, let clipboard = workspace.clipboard {
                     CoreClipboardContent(workspace: workspace, clipboard: clipboard)

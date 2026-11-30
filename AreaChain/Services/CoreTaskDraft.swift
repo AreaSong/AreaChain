@@ -151,6 +151,7 @@ enum CoreTaskDraftOrigin {
 }
 
 struct CoreTaskActionInput {
+    var beforeLifecycleAction: (() throws -> Void)?
     var fields: [String: String] = [:]
     var reminders: [Instant]?
     var listScope: CoreTaskListScope = .tasks

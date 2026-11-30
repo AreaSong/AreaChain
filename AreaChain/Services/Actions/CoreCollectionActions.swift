@@ -5,7 +5,7 @@ import Foundation
 
 enum CoreCollectionOperation: String, CaseIterable {
     case create, open, rename, add, remove, move, delete, restore, save, discard, list, more, resolve, retry
-    case openMember = "open-member"
+    case openMember = "open-member", inspectRecycled = "inspect-recycled"
     var id: String { "collection." + rawValue }
     var chinese: String {
         switch self {
@@ -17,6 +17,7 @@ enum CoreCollectionOperation: String, CaseIterable {
         case .move: "移动"
         case .delete: "回收"
         case .restore: "恢复"
+        case .inspectRecycled: "检查回收集合"
         case .save: "保存标题"
         case .discard: "放弃草稿"
         case .list: "列表"
@@ -28,7 +29,7 @@ enum CoreCollectionOperation: String, CaseIterable {
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if [.open, .rename, .add, .remove, .move, .delete, .restore, .openMember].contains(self) {
+        if [.open, .rename, .add, .remove, .move, .delete, .restore, .openMember, .inspectRecycled].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
         if self == .create || self == .rename { parameters.append(.init(key: "title", type: .text, required: true)) }
@@ -40,7 +41,7 @@ enum CoreCollectionOperation: String, CaseIterable {
         if self == .move { parameters.append(.init(key: "position", type: .text, required: true)) }
         if self == .save || self == .discard { parameters.append(.init(key: "target", type: .target)) }
         if self == .list { parameters.append(.init(key: "scope", type: .choice(["active", "recycled"]))) }
-        if self == .restore { parameters.append(.init(key: "revision", type: .text)) }
+        if self == .restore || self == .inspectRecycled { parameters.append(.init(key: "revision", type: .text)) }
         if self == .resolve || self == .retry {
             parameters += [.init(key: "request", type: .text, required: true), .init(key: "invocation", type: .text, required: true)]
         }
@@ -49,6 +50,8 @@ enum CoreCollectionOperation: String, CaseIterable {
     }
 }
 struct CoreCollectionActionInput {
+    var keepsPage = false
+    var beforeLifecycleAction: (() throws -> Void)?
     var target: CollectionTargetLookup?
     var title: String?
     var creator = false
@@ -70,7 +73,9 @@ struct CoreCollectionActionInput {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .collection, recordsUndo: false)
     }
     func invoke(_ input: CoreCollectionActionInput = .init(), command: CoreCommandSubmission? = nil) -> CoreCommandResult {
-        guard let workspace, let collections = workspace.collections else { return .init(success: false, messageKey: "collections.failed") }
+        guard let workspace, let collections = workspace.collections, workspace.registry.action(for: id) === self else {
+            return .init(success: false, messageKey: "collections.failed")
+        }
         do {
             switch operation {
             case .list, .more: try collections.reload(more: operation == .more, mode: input.mode, command: command)
@@ -103,7 +108,15 @@ struct CoreCollectionActionInput {
                 }, command: command)
             case .delete: try collections.delete(try target(input), command: command)
             case .restore:
-                try collections.restore(try target(input), revision: input.expectedRevision, command: command)
+                try collections.restore(try target(input), revision: input.expectedRevision, command: command, beforeCommit: input.beforeLifecycleAction)
+            case .inspectRecycled:
+                try collections.inspectRecycled(try target(input), expected: input.expectedRevision) {
+                    try input.beforeLifecycleAction?()
+                }
+                if !input.keepsPage { workspace.dismissPreview(); workspace.navigation.selectedTab = .collections }
+                collections.inspectionTab = workspace.navigation.tabGeneration
+                if let command { workspace.tasks.commandBuffer.acknowledge(command) }
+                return .init(success: true, messageKey: "core.trash.inspected")
             case .save:
                 guard let object = try draftTarget(input.target, collections: collections), let draft = collections.drafts[object] else {
                     throw CoreCollectionFailure.invalidInput
@@ -123,7 +136,7 @@ struct CoreCollectionActionInput {
                 }
                 return .init(success: false, messageKey: collections.messageKey)
             }
-            workspace.dismissPreview(); workspace.navigation.selectedTab = .collections
+            if !input.keepsPage { workspace.dismissPreview(); workspace.navigation.selectedTab = .collections }
             return .init(success: false, messageKey: collections.messageKey)
         } catch CoreCollectionFailure.busy { return .init(success: false, messageKey: "collections.processing") }
         catch CoreCollectionFailure.dirtyDraft { return .init(success: false, messageKey: "collections.dirty") }

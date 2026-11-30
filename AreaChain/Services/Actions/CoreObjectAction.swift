@@ -44,6 +44,10 @@ enum CoreObjectOperation: String, CaseIterable {
                 workspace.definitionSearchReturn != nil || workspace.ocr?.phase == .reading || workspace.ocr?.completedReadOperation != nil else {
             return .init(success: false, messageKey: "core.tasks.invalid")
         }
+        if workspace.currentTrashInspection != nil {
+            let returned = workspace.returnToTrash(nil)
+            return .init(success: returned, messageKey: returned ? "core.trash.ready" : "core.trash.stale")
+        }
         let fromSearch = workspace.previewSearchQuery != nil
         let definitionQuery = workspace.definitionSearchReturn?.query
         workspace.dismissPreview()
