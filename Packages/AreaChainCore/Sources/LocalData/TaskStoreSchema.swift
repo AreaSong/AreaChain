@@ -201,9 +201,16 @@ enum TaskStoreSchema {
     }
 
     static func validateExisting(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+        try withValidatedHistory(db, scope: scope, cancellation: cancellation) { _ in }
+    }
+
+    static func withValidatedHistory<Value>(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil,
+                                           _ use: (BusinessHistoryProjection) throws -> Value) throws -> Value {
         try validateIdentity(db, scope: scope)
         try cancellation?.check()
-        try validateRelations(db, scope: scope, cancellation: cancellation)
+        let projection = try validateRelations(db, scope: scope, cancellation: cancellation)
+        try cancellation?.check()
+        return try use(projection)
     }
 
     static let tableNames = Set(["store_scope", "objects", "tasks", "occurrences", "records", "documents", "requests",
@@ -246,7 +253,9 @@ enum TaskStoreSchema {
     }
 
     /// 此候选按事务核对存量外键；开启 foreign_keys 不能证明其它连接没有写入过孤儿。
-    static func validateRelations(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+    @discardableResult
+    static func validateRelations(_ db: Database, scope: LibraryScope,
+                                  cancellation: ContentSearchCancellation? = nil) throws -> BusinessHistoryProjection {
         try validateScope(db, scope: scope)
         do {
             try cancellation?.check()
@@ -275,8 +284,9 @@ enum TaskStoreSchema {
             try ClipboardRichJournal.validateAll(db, scope: scope, cancellation: cancellation)
             try ImageEditDraftRecord.validateAll(db, scope: scope, cancellation: cancellation)
             try CollectionStoreValidation.validateAll(db, scope: scope)
-            try BusinessEffectLedger.validateRequestsAndEffects(db, scope: scope, cancellation: cancellation)
+            let projection = try BusinessEffectLedger.validateRequestsAndEffects(db, scope: scope, cancellation: cancellation)
             try PipelineRunRecord.validate(db, scope: scope, cancellation: cancellation)
+            return projection
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }
         catch ResourceValidation.unsupportedProtection { throw ResourceValidation.unsupportedProtection }
         catch RecordValidation.unsupportedProtection { throw RecordValidation.unsupportedProtection }

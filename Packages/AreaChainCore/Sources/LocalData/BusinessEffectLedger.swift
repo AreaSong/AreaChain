@@ -189,13 +189,14 @@ enum BusinessEffectLedger {
         try project(db, scope: scope, cancellation: cancellation, validatedRequests: nil)
     }
 
-    static func validateRequestsAndEffects(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
+    static func validateRequestsAndEffects(_ db: Database, scope: LibraryScope,
+                                          cancellation: ContentSearchCancellation?) throws -> BusinessHistoryProjection {
         let requests = try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
         let tags = try TagJournalProjection.read(db, scope: scope, cancellation: cancellation)
         try tags.verifyHeads(db, scope: scope, cancellation: cancellation)
         try TaskCaptureRows.validate(db, scope: scope, cancellation: cancellation)
         try TaskRecurrenceRows.validate(db, scope: scope, cancellation: cancellation)
-        _ = try project(db, scope: scope, cancellation: cancellation, validatedRequests: requests)
+        return try project(db, scope: scope, cancellation: cancellation, validatedRequests: requests)
     }
 
     private static func project(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?,

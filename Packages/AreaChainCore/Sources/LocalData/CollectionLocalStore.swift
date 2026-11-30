@@ -92,13 +92,13 @@ final class CollectionLocalStore: Sendable {
     }
     func commit(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> {
         guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
-        return try transaction(request.reference) { try apply(request, in: $0) }
+        return try transaction(request.reference) { db, _ in try apply(request, in: db) }
     }
 
     func history() throws -> BusinessHistorySnapshot {
         try queue.read { db in
-            try validate(db)
-            return try BusinessEffectLedger.project(db, scope: scope).snapshot
+            try WriteAuditStamp.validateNamespace(db)
+            return try TaskStoreSchema.withValidatedHistory(db, scope: scope) { $0.snapshot }
         }
     }
 
@@ -107,12 +107,12 @@ final class CollectionLocalStore: Sendable {
         guard ref.library == scope.library, command.candidate.current.object.library == scope.library else { return .rejected(.scopeMismatch) }
         let mapsTaskErrors: Bool
         if case .collection = command.candidate.current { mapsTaskErrors = false } else { mapsTaskErrors = true }
-        return try transaction(ref, mapsTaskErrors: mapsTaskErrors) { db in
+        return try transaction(ref, mapsTaskErrors: mapsTaskErrors) { db, history in
             if let existing = try historyResult(ref, in: db) {
                 if case .alreadyCommitted(let receipt) = existing, receipt.output.command != command { return .rejected(.requestIdentityMismatch) }
                 return existing
             }
-            switch try BusinessEffectLedger.project(db, scope: scope).appendable(command) {
+            switch try history.appendable(command) {
             case .collection(let before, let request):
                 guard try CollectionStoreValidation.read(before.reference.object, in: db, scope: scope) == before else {
                     throw CollectionValidation.staleRevision
@@ -215,13 +215,16 @@ final class CollectionLocalStore: Sendable {
     }
 
     private func transaction<Value>(_ reference: CommitRequestRef, mapsTaskErrors: Bool = false,
-                                    _ apply: (Database) throws -> CommitOutcome<Value>) throws -> CommitOutcome<Value> {
+                                    _ apply: (Database, BusinessHistoryProjection) throws -> CommitOutcome<Value>) throws -> CommitOutcome<Value> {
         return try queue.writeWithoutTransaction { db in
             audit.invalidate(); var attempted = false, stamp: WriteAuditStamp?, result: CommitOutcome<Value>?
             do {
                 try db.inTransaction(.immediate) {
-                    try validate(db); audit.didFullAudit()
-                    result = try apply(db)
+                    try WriteAuditStamp.validateNamespace(db)
+                    result = try TaskStoreSchema.withValidatedHistory(db, scope: scope) { history in
+                        audit.didFullAudit()
+                        return try apply(db, history)
+                    }
                     try validate(db); audit.didFullAudit()
                     stamp = try WriteAuditStamp.capture(db); attempted = true; return .commit
                 }
