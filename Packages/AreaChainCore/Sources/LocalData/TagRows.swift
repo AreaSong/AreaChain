@@ -73,6 +73,7 @@ struct TagRequestRecord {
 
     init(_ row: Row, scope: LibraryScope) throws {
         request = try TagCoding.request(from: row["input"])
+        try LifecycleEffect.verifyRecorded(LifecycleEffect.tag(request.mutation))
         baseline = try (row["baseline"] as Data?).map(TagCoding.value(from:))
         output = try TagCoding.value(from: row["output"])
         commit = try (row["commit_id"] as String?).map { try .init(rawValue: ParentTopologyHistory.canonicalUUID($0)) }

@@ -229,6 +229,7 @@ final class CollectionLocalStore: Sendable {
             } catch {
                 audit.invalidate()
                 if attempted || db.isInsideTransaction { return .indeterminate(reference) }
+                if let failure = error as? LifecycleEffectFailure { return .rejected(failure.rejection) }
                 if error is HistoryReferenceFailure { return .rejected(.referenceUnavailable) }
                 if let error = error as? CollectionValidation {
                     switch error {
@@ -249,6 +250,7 @@ final class CollectionLocalStore: Sendable {
             return try prior?.command == history && CollectionSnapshotCoding.encode(old.request) == CollectionSnapshotCoding.encode(request)
                 ? old.outcome : .rejected(.requestIdentityMismatch)
         }
+        _ = try LifecycleEffect.collection(request.mutation)
         if let reason = try FileImportCollectionReservation.rejection(for: request, in: db, scope: scope) {
             return .rejected(reason)
         }

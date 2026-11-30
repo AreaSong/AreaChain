@@ -37,6 +37,7 @@ extension TemporaryTaskStore {
 
     func commitNewResource(_ request: LocalResourceRequest, bytes: ResourceByteStore,
                            in db: Database) throws -> CommitOutcome<ResourceSnapshot> {
+        _ = try LifecycleEffect.resource(request.mutation)
         if let output = try ResourceOutputJournalRecord.read(request.reference, in: db, scope: scope) {
             try output.requireActiveSource(in: db, scope: scope)
         }

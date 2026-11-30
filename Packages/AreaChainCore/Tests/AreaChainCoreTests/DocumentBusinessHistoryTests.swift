@@ -251,7 +251,8 @@ final class DocumentBusinessHistoryTests: XCTestCase {
         let bookmark = try BookmarkSnapshot(reference: .init(object: object, revision: .fresh()), url: "https://example.test/bookmarked",
             title: "Bookmark", notes: "", createdAt: at, modifiedAt: at)
         _ = try store.commitBookmark(.init(reference: ref(), mutation: .create(bookmark)))
-        let edit = BookmarkStatusEdit(object: object, expected: bookmark.reference.revision, revision: .fresh(), modifiedAt: at, recycled: true)
+        let edit = BookmarkStatusEdit(object: object, expected: bookmark.reference.revision, revision: .fresh(), modifiedAt: at, recycled: true,
+            effectiveAt: at)
         _ = try store.commitBookmark(.init(reference: ref(), mutation: .setRecycled(edit)))
         return object
     }

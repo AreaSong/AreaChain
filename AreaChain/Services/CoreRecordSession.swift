@@ -116,21 +116,11 @@ final class CoreRecordSession {
             let actual = try recycled ? self.readTarget(.reference(object)) : self.recycling.read(.reference(object))
             guard actual == observed, actual.metadata.isRecycled != recycled else { throw CoreRecordFailure.invalidInput }
             if !recycled { self.isolateDraft(object) }
-            let timestamp = try max(Instant(self.clock()), observed.metadata.modifiedAt)
-            let edit = RecordStatusEdit(expected: observed.metadata.reference, newRevision: .fresh(), modifiedAt: timestamp, recycled: recycled)
+            let effectiveAt = try Instant(self.clock())
+            let timestamp = max(effectiveAt, observed.metadata.modifiedAt)
+            let edit = RecordStatusEdit(expected: observed.metadata.reference, newRevision: .fresh(), modifiedAt: timestamp,
+                recycled: recycled, effectiveAt: effectiveAt)
             try self.submit(.setRecycled(edit), origin: .lifecycle(observed), command: command)
-        }
-    }
-
-    @discardableResult func inspectRecycled(_ observed: RecordAggregateSnapshot) -> Bool {
-        run {
-            guard let present = self.onInspectRecycled,
-                  try self.recycling.read(.reference(observed.metadata.reference.object)) == observed else {
-                throw CoreRecordFailure.invalidInput
-            }
-            if self.recycling.mode != .recycled { try self.recycling.reload() }
-            present(observed)
-            self.messageKey = "records.recycled.preview"
         }
     }
 
@@ -480,7 +470,7 @@ final class CoreRecordSession {
         }
     }
 
-    private func run(_ action: () throws -> Void) -> Bool {
+    func run(_ action: () throws -> Void) -> Bool {
         do { try action(); return true }
         catch {
             switch error {

@@ -241,7 +241,8 @@ final class CollectionParentStoreTests: XCTestCase {
     }
 
     private func edit(_ value: ManualCollectionSnapshot) throws -> CollectionDeletion {
-        try .init(object: value.reference.object, expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: DomainExamples.instant(200))
+        try .init(object: value.reference.object, expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: DomainExamples.instant(200),
+            effectiveAt: DomainExamples.instant(200))
     }
 
     private func rename(_ value: ManualCollectionSnapshot, on store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {

@@ -258,7 +258,8 @@ final class TaskCaptureTests: XCTestCase {
     }
 
     private func retire(_ tag: LibraryTag, on store: TemporaryTaskStore) throws -> LibraryTag {
-        let request = LocalTagRequest(reference: ref(), mutation: .lifecycle(.init(expected: tag.reference, newRevision: .fresh(), isRecycled: true)))
+        let request = try LocalTagRequest(reference: ref(), mutation: .lifecycle(.init(expected: tag.reference, newRevision: .fresh(),
+            isRecycled: true, effectiveAt: DomainExamples.instant(42))))
         guard case .committed(let receipt) = try store.commitTag(request) else { throw TaskPersistenceError.unavailable }
         return receipt.output.tag
     }

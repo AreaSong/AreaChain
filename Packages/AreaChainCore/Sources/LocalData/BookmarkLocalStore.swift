@@ -109,6 +109,7 @@ struct BookmarkLocalStore: Sendable {
             } catch {
                 audit.invalidate()
                 if attempted || db.isInsideTransaction { return .indeterminate(request.reference) }
+                if let failure = error as? LifecycleEffectFailure { return .rejected(failure.rejection) }
                 if let problem = error as? BookmarkValidation {
                     switch problem {
                     case .staleRevision, .missing, .recycled, .duplicateIdentity: return .rejected(.expectedStateMismatch)
@@ -126,6 +127,7 @@ struct BookmarkLocalStore: Sendable {
             return try BookmarkSnapshotCoding.encode(old.request) == BookmarkSnapshotCoding.encode(request)
                 ? old.outcome : .rejected(.requestIdentityMismatch)
         }
+        _ = try LifecycleEffect.bookmark(request.mutation)
         let object = request.mutation.target
         if case .create = request.mutation {
             if try BookmarkStoreRows.isReserved(object, in: db) { return .rejected(.requestIdentityMismatch) }

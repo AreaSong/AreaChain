@@ -88,7 +88,7 @@ private enum StoredRecordMutation: Codable {
 
     var requestFormat: Int {
         if case .contentHistory = self { return 2 }
-        if case .setRecycled = self { return 3 }
+        if case .setRecycled(let edit) = self { return edit.effectiveAt == nil ? 3 : 4 }
         return 1
     }
     init(_ value: LocalRecordMutation) {
@@ -113,17 +113,20 @@ private struct StoredRecordLifecycle: Codable {
     let library: String, object: String, expected: String, proposed: String
     let modified: Double
     let recycled: Bool
+    let effectiveAt: Double?
 
     init(_ edit: RecordStatusEdit) {
         let target = edit.expected.object
         library = target.library.rawValue.uuidString; object = target.object.rawValue.uuidString
         expected = edit.expected.revision.rawValue.uuidString; proposed = edit.newRevision.rawValue.uuidString
         modified = edit.modifiedAt.value.timeIntervalSinceReferenceDate; recycled = edit.recycled
+        effectiveAt = edit.effectiveAt?.value.timeIntervalSinceReferenceDate
     }
 
     func value() throws -> RecordStatusEdit {
         try .init(expected: .init(object: StoreCoding.object(library: library, object: object), revision: .init(validating: expected)),
-            newRevision: .init(validating: proposed), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled)
+            newRevision: .init(validating: proposed), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled,
+            effectiveAt: effectiveAt.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) })
     }
 }
 private struct StoredRecordHistory: Codable {

@@ -89,7 +89,7 @@ final class BookmarkPersistenceTests: XCTestCase {
 
     private func change(_ value: BookmarkSnapshot, recycled: Bool) -> LocalBookmarkRequest {
         request(.setRecycled(.init(object: value.reference.object, expected: value.reference.revision, revision: .fresh(),
-            modifiedAt: value.modifiedAt, recycled: recycled)))
+            modifiedAt: value.modifiedAt, recycled: recycled, effectiveAt: value.modifiedAt)))
     }
 
     private func request(_ mutation: BookmarkMutation) -> LocalBookmarkRequest {

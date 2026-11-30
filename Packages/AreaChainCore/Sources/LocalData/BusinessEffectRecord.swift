@@ -36,7 +36,7 @@ struct BusinessEffectRecord {
         let priorContent = try (row["expected_content"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let proposedContent = try (row["content_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let targetKind: String? = row["target_kind"]
-        if kind == .taskRecycle || kind == .taskRestore {
+        if LifecycleEffect.kinds.contains(kind) {
             guard let value: Double = row["occurred"] else { throw TaskPersistenceError.corruptRecord }
             lifecycleTime = try Instant(Date(timeIntervalSinceReferenceDate: value))
         } else { lifecycleTime = nil }

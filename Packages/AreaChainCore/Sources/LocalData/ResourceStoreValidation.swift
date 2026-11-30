@@ -35,7 +35,11 @@ enum ResourceStoreValidation {
         try scope.validate(reference)
         guard let row = try Row.fetchOne(db, sql: "SELECT * FROM resources WHERE library=? AND object=?",
             arguments: [scope.library.rawValue.uuidString, reference.object.rawValue.uuidString]) else { return nil }
-        return try metadata(row, scope: scope)
+        let current = try metadata(row, scope: scope)
+        guard try LifecycleEffect.lastRevision(of: reference, in: db) == current.lifecycleRevision?.rawValue.uuidString else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return current
     }
 
     static func requireActive(_ witness: ResourceLifecycleWitness, in db: Database, scope: LibraryScope) throws {

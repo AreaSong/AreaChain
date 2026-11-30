@@ -181,11 +181,12 @@ private struct CoreCollectionIntent: Sendable {
         start {
             let old = try await Self.io { try port.readCollectionTarget(lookup) }
             try await self.qualify(old, deleted: false); try self.match(old, lookup: lookup); try self.clean(old.reference.object)
-            let time = try Instant(self.clock()), revision = ObjectRevision.fresh()
+            let effectiveAt = try Instant(self.clock()), revision = ObjectRevision.fresh()
+            let time = max(effectiveAt, old.modifiedAt)
             let value = try ManualCollectionSnapshot(reference: .init(object: old.reference.object, revision: revision), title: old.title,
                 createdAt: old.createdAt, modifiedAt: time, protection: old.protection, isDeleted: true, members: old.members)
             let mutation = LocalCollectionMutation.delete(.init(object: old.reference.object, expectedRevision: old.reference.revision,
-                newRevision: revision, modifiedAt: time))
+                newRevision: revision, modifiedAt: time, effectiveAt: effectiveAt))
             _ = try await self.commit(self.freeze(mutation, expected: value, changed: true, creator: nil,
                 editor: self.drafts[old.reference.object].map { ($0.id, $0.title) }, command: command))
         }
@@ -206,10 +207,11 @@ private struct CoreCollectionIntent: Sendable {
             try beforeCommit?()
             self.remember(old)
             if old.isDeleted { self.hideTombstone(old) }
-            let revision = ObjectRevision.fresh(), time = try Instant(self.clock())
+            let revision = ObjectRevision.fresh(), effectiveAt = try Instant(self.clock())
+            let time = max(effectiveAt, old.modifiedAt)
             let value = old.isDeleted ? try self.restored(old, revision: revision, time: time) : old
             let mutation = LocalCollectionMutation.restore(.init(object: old.reference.object, expectedRevision: old.reference.revision,
-                newRevision: revision, modifiedAt: time))
+                newRevision: revision, modifiedAt: time, effectiveAt: effectiveAt))
             let intent = self.freeze(mutation, expected: value, changed: old.isDeleted, creator: nil, editor: nil, command: command)
             _ = try await self.commit(intent)
         }

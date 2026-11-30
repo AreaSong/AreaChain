@@ -146,7 +146,7 @@ extension FileImportBatchTests {
         XCTAssertEqual(try store.publishFileImportCollection(batch.reference), .alreadyCommitted(original))
         XCTAssertEqual(try store.readFileImportBatch(batch.reference)?.collection?.current, renamed)
         let deletion = CollectionDeletion(object: renamed.reference.object, expectedRevision: renamed.reference.revision,
-            newRevision: .fresh(), modifiedAt: renamed.modifiedAt)
+            newRevision: .fresh(), modifiedAt: renamed.modifiedAt, effectiveAt: renamed.modifiedAt)
         _ = try store.commitCollection(.init(reference: RecordPersistenceExamples.request(output.reference.object.library), mutation: .delete(deletion)))
         XCTAssertEqual(try store.publishFileImportCollection(batch.reference), .alreadyCommitted(original))
         let tombstone = try XCTUnwrap(store.readFileImportBatch(batch.reference)?.collection)

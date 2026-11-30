@@ -83,40 +83,52 @@ private struct Request: Codable {
     let library: String, invocation: String, request: String
     let mutation: Mutation
     init(_ value: LocalCollectionRequest) {
-        format = 1; library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
-        request = value.reference.request.rawValue.uuidString; mutation = .init(value.mutation)
+        mutation = .init(value.mutation)
+        format = mutation.timed ? 2 : 1; library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
+        request = value.reference.request.rawValue.uuidString
     }
     func value() throws -> LocalCollectionRequest {
-        guard format == 1 else { throw TaskPersistenceError.corruptRecord }
+        guard format == (mutation.timed ? 2 : 1) else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), invocation: .init(rawValue: StoreCoding.uuid(invocation)),
             request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
     }
 }
 private enum Mutation: Codable {
-    case create(Snapshot), replace(Snapshot, String), delete(String, String, String, String, Double)
-    case restore(String, String, String, String, Double)
+    case create(Snapshot), replace(Snapshot, String), delete(String, String, String, String, Double, Double?)
+    case restore(String, String, String, String, Double, Double?)
+
+    var timed: Bool {
+        switch self {
+        case .delete(_, _, _, _, _, let time), .restore(_, _, _, _, _, let time): time != nil
+        default: false
+        }
+    }
     init(_ value: LocalCollectionMutation) {
         switch value {
         case .create(let value): self = .create(.init(value))
         case .replace(let value, let expected): self = .replace(.init(value), expected.rawValue.uuidString)
         case .delete(let value): self = .delete(value.object.library.rawValue.uuidString, value.object.object.rawValue.uuidString,
-            value.expectedRevision.rawValue.uuidString, value.newRevision.rawValue.uuidString, value.modifiedAt.value.timeIntervalSinceReferenceDate)
+            value.expectedRevision.rawValue.uuidString, value.newRevision.rawValue.uuidString, value.modifiedAt.value.timeIntervalSinceReferenceDate,
+            value.effectiveAt?.value.timeIntervalSinceReferenceDate)
         case .restore(let value): self = .restore(value.object.library.rawValue.uuidString, value.object.object.rawValue.uuidString,
-            value.expectedRevision.rawValue.uuidString, value.newRevision.rawValue.uuidString, value.modifiedAt.value.timeIntervalSinceReferenceDate)
+            value.expectedRevision.rawValue.uuidString, value.newRevision.rawValue.uuidString, value.modifiedAt.value.timeIntervalSinceReferenceDate,
+            value.effectiveAt?.value.timeIntervalSinceReferenceDate)
         }
     }
     func value() throws -> LocalCollectionMutation {
         switch self {
         case .create(let value): return try .create(value.value())
         case .replace(let value, let expected): return try .replace(value.value(), expectedRevision: .init(rawValue: StoreCoding.uuid(expected)))
-        case .delete(let library, let object, let expected, let revision, let modified):
+        case .delete(let library, let object, let expected, let revision, let modified, let effectiveAt):
             return try .delete(.init(object: StoreCoding.object(library: library, object: object),
                 expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(revision)),
-                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified))))
-        case .restore(let library, let object, let expected, let revision, let modified):
+                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)),
+                effectiveAt: effectiveAt.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) }))
+        case .restore(let library, let object, let expected, let revision, let modified, let effectiveAt):
             return try .restore(.init(object: StoreCoding.object(library: library, object: object),
                 expectedRevision: .init(rawValue: StoreCoding.uuid(expected)), newRevision: .init(rawValue: StoreCoding.uuid(revision)),
-                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified))))
+                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)),
+                effectiveAt: effectiveAt.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) }))
         }
     }
 }

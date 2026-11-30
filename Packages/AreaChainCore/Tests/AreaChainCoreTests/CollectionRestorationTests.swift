@@ -98,7 +98,7 @@ final class CollectionRestorationTests: XCTestCase {
 
     func testLegacyCollectionRequestEncodingRetainsTheOriginalCanonicalShape() throws {
         let snapshot = try snapshot(), object = snapshot.reference.object
-        let change = try change(snapshot, time: 20)
+        let change = try change(snapshot, time: 20, legacy: true)
         let ref = RecordPersistenceExamples.request(object.library)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: CollectionSnapshotCoding.encode(snapshot)) as? [String: Any])
         let deleted: [String: Any] = ["_0": object.library.rawValue.uuidString, "_1": object.object.rawValue.uuidString,
@@ -285,8 +285,10 @@ final class CollectionRestorationTests: XCTestCase {
             title: title, createdAt: DomainExamples.instant(10), modifiedAt: DomainExamples.instant(modified), members: members)
     }
 
-    private func change(_ item: ManualCollectionSnapshot, time: Double) throws -> CollectionDeletion {
-        try .init(object: item.reference.object, expectedRevision: item.reference.revision, newRevision: .fresh(), modifiedAt: DomainExamples.instant(time))
+    private func change(_ item: ManualCollectionSnapshot, time: Double, legacy: Bool = false) throws -> CollectionDeletion {
+        let instant = try DomainExamples.instant(time)
+        return .init(object: item.reference.object, expectedRevision: item.reference.revision, newRevision: .fresh(),
+            modifiedAt: instant, effectiveAt: legacy ? nil : instant)
     }
 
     private func request(_ mutation: LocalCollectionMutation) -> LocalCollectionRequest {

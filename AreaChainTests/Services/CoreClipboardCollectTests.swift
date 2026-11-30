@@ -110,7 +110,7 @@ struct CoreClipboardCollectTests {
         #expect(f.files.rows.first?.collection?.current == renamed)
         let object = renamed.reference.object
         let deletion = CollectionDeletion(object: object, expectedRevision: renamed.reference.revision,
-            newRevision: .fresh(), modifiedAt: renamed.modifiedAt)
+            newRevision: .fresh(), modifiedAt: renamed.modifiedAt, effectiveAt: renamed.modifiedAt)
         _ = try f.base.task.store.commitCollection(.init(reference: f.base.task.request(), mutation: .delete(deletion)))
         try f.files.recover(ref, retry: true); await f.files.work?.value
         #expect(f.files.rows.first?.collection?.current.isDeleted == true)
@@ -148,7 +148,7 @@ struct CoreClipboardCollectTests {
         let external = try TemporaryTaskStore(temporaryRoot: f.base.task.root, scope: .init(library: f.base.task.library))
         defer { try? external.close() }
         let deletion = CollectionDeletion(object: object, expectedRevision: original.current.reference.revision,
-            newRevision: .fresh(), modifiedAt: original.current.modifiedAt)
+            newRevision: .fresh(), modifiedAt: original.current.modifiedAt, effectiveAt: original.current.modifiedAt)
         _ = try external.commitCollection(.init(reference: f.base.task.request(), mutation: .delete(deletion)))
         try f.files.recover(reference, retry: true); await f.files.work?.value
         let tombstone = try #require(f.files.rows.first?.collection?.current)
@@ -156,7 +156,7 @@ struct CoreClipboardCollectTests {
         try collections.reload(mode: .recycled); await collections.work?.value
         #expect(collections.activeDraft === draft && draft.isDirty)
         let restoration = CollectionRestoration(object: object, expectedRevision: tombstone.reference.revision,
-            newRevision: .fresh(), modifiedAt: tombstone.modifiedAt)
+            newRevision: .fresh(), modifiedAt: tombstone.modifiedAt, effectiveAt: tombstone.modifiedAt)
         _ = try external.commitCollection(.init(reference: f.base.task.request(), mutation: .restore(restoration)))
         try FileManager.default.removeItem(at: source)
         try f.files.recover(reference, retry: true); await f.files.work?.value
@@ -208,7 +208,7 @@ struct CoreClipboardCollectTests {
         for row in rows {
             let value = try #require(row.collection?.current), object = value.reference.object
             let change = CollectionDeletion(object: object, expectedRevision: value.reference.revision,
-                newRevision: .fresh(), modifiedAt: value.modifiedAt)
+                newRevision: .fresh(), modifiedAt: value.modifiedAt, effectiveAt: value.modifiedAt)
             let request = LocalCollectionRequest(reference: .init(library: object.library, invocation: .fresh(), request: .fresh()),
                 mutation: restoring ? .restore(change) : .delete(change))
             let result = try store.commitCollection(request)

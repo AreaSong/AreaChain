@@ -111,7 +111,7 @@ final class CoreTagsSession {
     }
 
     func setRecycled(_ tag: LibraryTag, recycled: Bool, command: CoreCommandSubmission?) throws -> CoreCommandResult {
-        try submit(.lifecycle(.init(expected: tag.reference, newRevision: .fresh(), isRecycled: recycled)),
+        try submit(.lifecycle(.init(expected: tag.reference, newRevision: .fresh(), isRecycled: recycled, effectiveAt: Instant(.now))),
             baseline: .init(tag: tag), command: command)
     }
 

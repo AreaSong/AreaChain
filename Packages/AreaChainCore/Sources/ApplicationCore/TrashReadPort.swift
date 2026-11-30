@@ -1,13 +1,18 @@
 import CoreContracts
+import Domain
 import Foundation
+
+public enum TrashSort: String, CaseIterable, Hashable, Sendable { case recent, name }
 
 public struct TrashQuery: Equatable, Sendable {
     public let text: ContentSearchQuery
     public let kind: ContentSearchObjectKind?
+    public let sort: TrashSort
 
-    public init(text: ContentSearchQuery, kind: ContentSearchObjectKind? = nil) {
+    public init(text: ContentSearchQuery, kind: ContentSearchObjectKind? = nil, sort: TrashSort = .recent) {
         self.text = text
         self.kind = kind
+        self.sort = sort
     }
 }
 
@@ -15,11 +20,13 @@ public struct TrashListItem: Equatable, Sendable {
     public let kind: ContentSearchObjectKind
     public let tombstone: ObjectRevisionRef
     public let name: String?
+    public let recycledAt: Instant
 
-    package init(kind: ContentSearchObjectKind, tombstone: ObjectRevisionRef, name: String?) {
+    package init(kind: ContentSearchObjectKind, tombstone: ObjectRevisionRef, name: String?, recycledAt: Instant) {
         self.kind = kind
         self.tombstone = tombstone
         self.name = name
+        self.recycledAt = recycledAt
     }
 }
 
@@ -28,9 +35,10 @@ public struct TrashCursor: Equatable, Sendable {
         package let group: Int
         package let name: Data
         package let object: ObjectID
+        package let recycledAt: Instant
 
-        package init(group: Int, name: Data, object: ObjectID) {
-            self.group = group; self.name = name; self.object = object
+        package init(group: Int, name: Data, object: ObjectID, recycledAt: Instant) {
+            self.group = group; self.name = name; self.object = object; self.recycledAt = recycledAt
         }
     }
 

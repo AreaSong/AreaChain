@@ -229,7 +229,7 @@ struct CoreRecordRecoveryCommandTests {
         let peer = try TemporaryTaskStore(temporaryRoot: existing.root, scope: .init(library: existing.library))
         defer { try? peer.close() }
         let edit = RecordStatusEdit(expected: record.metadata.reference, newRevision: .fresh(),
-            modifiedAt: record.metadata.modifiedAt, recycled: true)
+            modifiedAt: record.metadata.modifiedAt, recycled: true, effectiveAt: record.metadata.modifiedAt)
         guard case .committed = try peer.commitRecord(.init(reference: existing.request(), mutation: .setRecycled(edit))) else {
             throw CoreRecordFailure.rejected
         }

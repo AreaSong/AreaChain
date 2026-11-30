@@ -19,6 +19,7 @@ struct CollectionRequestRecord {
     init(row: Row, scope: LibraryScope, knownOutput: ManualCollectionSnapshot? = nil) throws {
         do {
             let request = try CollectionSnapshotCoding.request(from: row["input"])
+            try LifecycleEffect.verifyRecorded(LifecycleEffect.collection(request.mutation))
             let baseline = try (row["baseline"] as Data?).map { try CollectionSnapshotCoding.snapshot(from: $0) }
             let output = try knownOutput ?? CollectionSnapshotCoding.snapshot(from: row["output"])
             let commit: CommitID?

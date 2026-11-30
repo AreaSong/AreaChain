@@ -1,5 +1,6 @@
 import ApplicationCore
 import CoreContracts
+import Domain
 import Foundation
 import GRDB
 
@@ -44,12 +45,18 @@ extension TemporaryTaskStore: TrashReadPort {
     private func trashPage(_ query: TrashQuery, limit: Int, scanLimit: Int, after: TrashCursor.Position?,
                            stamp: ListReadStamp, in db: Database) throws -> TrashReadPage {
         let (source, scopeArgs) = trashSource(query.kind)
-        let key: StatementArguments
-        if let after { key = [after.group, after.name, after.object.rawValue.uuidString] }
-        else { key = [-1, Data(), ""] }
-        let cursor = try Row.fetchCursor(db, sql: source + """
-             WHERE (lane,name_key,object)>(?,?,?) ORDER BY lane,name_key,object LIMIT ?
-            """, arguments: scopeArgs + key + [scanLimit + 1])
+        let order = query.sort == .recent ? "(-recycled_at),lane,object" : "lane,name_key,object"
+        let predicate: String
+        var args = scopeArgs
+        if let after {
+            predicate = "WHERE (\(order))>(?,?,?)"
+            switch query.sort {
+            case .recent: args += [-after.recycledAt.value.timeIntervalSinceReferenceDate, after.group, after.object.rawValue.uuidString]
+            case .name: args += [after.group, after.name, after.object.rawValue.uuidString]
+            }
+        } else { predicate = "" }
+        args += [scanLimit + 1]
+        let cursor = try Row.fetchCursor(db, sql: source + "\n" + predicate + " ORDER BY " + order + " LIMIT ?", arguments: args)
         var last: TrashCursor.Position?
         var items: [TrashListItem] = []
         var examined = 0
@@ -79,8 +86,13 @@ extension TemporaryTaskStore: TrashReadPort {
         let lanes = TrashLane.all.filter { kind == nil || $0.kind == kind }
         let union = lanes.map(\.sql).joined(separator: " UNION ALL ")
         let source = """
-            WITH candidates AS (\(union))
-            SELECT *, CAST(COALESCE(display_name, '') AS BLOB) AS name_key FROM candidates
+            WITH candidates AS (\(union)), dated AS (
+                SELECT c.*,e.occurred AS recycled_at FROM candidates c JOIN business_effects e ON e.ordinal = (
+                    SELECT ordinal FROM business_effects WHERE library=c.library AND object=c.object
+                    AND kind IN (\(LifecycleEffect.kindSQL)) ORDER BY ordinal DESC LIMIT 1
+                ) WHERE e.kind IN (\(LifecycleEffect.recyclingSQL))
+            )
+            SELECT *, CAST(COALESCE(display_name, '') AS BLOB) AS name_key FROM dated
             """
         return (source, StatementArguments(Array(repeating: scope.library.rawValue.uuidString, count: lanes.count)))
     }
@@ -100,8 +112,11 @@ private struct TrashProjection {
         let revision = try ObjectRevision(validating: row["revision"])
         let nameKey: Data = row["name_key"]
         guard nameKey == Data((name ?? "").utf8) else { throw TaskPersistenceError.corruptRecord }
-        item = .init(kind: lane.kind, tombstone: .init(object: .init(library: library, object: id), revision: revision), name: name)
-        position = .init(group: group, name: nameKey, object: id)
+        guard let seconds: Double = row["recycled_at"] else { throw TaskPersistenceError.corruptRecord }
+        let recycledAt = try Instant(Date(timeIntervalSinceReferenceDate: seconds))
+        item = .init(kind: lane.kind, tombstone: .init(object: .init(library: library, object: id), revision: revision), name: name,
+            recycledAt: recycledAt)
+        position = .init(group: group, name: nameKey, object: id, recycledAt: recycledAt)
     }
 }
 

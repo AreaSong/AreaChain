@@ -17,7 +17,7 @@ final class CollectionStoredResultTests: XCTestCase {
         let noop = request(.replace(edited, expectedRevision: edited.reference.revision))
         _ = try store.commitCollection(noop)
         let deletion = request(.delete(.init(object: first.reference.object, expectedRevision: edited.reference.revision,
-            newRevision: .fresh(), modifiedAt: try DomainExamples.instant(30))))
+            newRevision: .fresh(), modifiedAt: try DomainExamples.instant(30), effectiveAt: try DomainExamples.instant(30))))
         _ = try store.commitCollection(deletion)
         let deleted = try XCTUnwrap(store.readCollection(first.reference.object))
         try store.close()

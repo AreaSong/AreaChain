@@ -81,7 +81,7 @@ struct CoreTrashTests {
         let first = try #require(trash.work)
         let entered = await Task.detached { gate.entered.wait(timeout: .now() + 5) == .success }.value
         try #require(entered)
-        tasks.commandDraft = "/trash list --kind task"
+        tasks.commandDraft = "/trash list --sort name --kind task"
         try #require(workspace.submit(tasks.commandDraft))
         let laterText = "Later input"
         tasks.commandDraft = laterText
@@ -89,7 +89,7 @@ struct CoreTrashTests {
         gate.release.signal()
         await first.value
         #expect(tasks.commandDraft == laterText)
-        #expect(trash.query?.kind == .task && trash.query?.text.text == "")
+        #expect(trash.query?.kind == .task && trash.query?.text.text == "" && trash.query?.sort == .name)
         let generation = trash.generation
         #expect(!workspace.invokeTrash(.more, input: .init(moreTicket: oldMore)))
         #expect(trash.generation == generation && trash.items.count == 1)

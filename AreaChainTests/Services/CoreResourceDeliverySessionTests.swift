@@ -59,7 +59,7 @@ struct CoreResourceDeliverySessionTests {
         defer { try? peer.close() }
         func change(_ seen: ResourceSnapshot, recycled: Bool) throws -> ResourceSnapshot {
             let mutation = ResourceStatusEdit(expected: seen.metadata.reference, newRevision: .fresh(),
-                modifiedAt: seen.metadata.modifiedAt, recycled: recycled)
+                modifiedAt: seen.metadata.modifiedAt, recycled: recycled, effectiveAt: seen.metadata.modifiedAt)
             let result = try peer.commitResource(.init(reference: fixture.task.request(), mutation: .setRecycled(mutation)))
             guard case .committed(let receipt) = result else { throw CoreResourceDeliveryFailure.failed }
             return receipt.output
@@ -88,7 +88,7 @@ struct CoreResourceDeliverySessionTests {
         var before = resource
         for recycled in [true, false] {
             let edit = ResourceStatusEdit(expected: before.metadata.reference, newRevision: .fresh(),
-                modifiedAt: before.metadata.modifiedAt, recycled: recycled)
+                modifiedAt: before.metadata.modifiedAt, recycled: recycled, effectiveAt: before.metadata.modifiedAt)
             let outcome = try peer.commitResource(.init(reference: fixture.task.request(), mutation: .setRecycled(edit)))
             guard case .committed(let receipt) = outcome else { Issue.record("Missing lifecycle result"); return }
             before = receipt.output

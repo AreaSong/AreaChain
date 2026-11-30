@@ -6,8 +6,11 @@ public struct CollectionDeletion: Equatable, Sendable {
     public let expectedRevision: ObjectRevision
     public let newRevision: ObjectRevision
     public let modifiedAt: Instant
-    public init(object: ObjectRef, expectedRevision: ObjectRevision, newRevision: ObjectRevision, modifiedAt: Instant) {
+    public let effectiveAt: Instant?
+
+    public init(object: ObjectRef, expectedRevision: ObjectRevision, newRevision: ObjectRevision, modifiedAt: Instant, effectiveAt: Instant? = nil) {
         self.object = object; self.expectedRevision = expectedRevision; self.newRevision = newRevision; self.modifiedAt = modifiedAt
+        self.effectiveAt = effectiveAt
     }
 }
 public typealias CollectionRestoration = CollectionDeletion

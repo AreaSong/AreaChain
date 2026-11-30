@@ -25,6 +25,7 @@ struct ResourceRequestRecord {
     init(row: Row, scope: LibraryScope) throws {
         do {
             request = try ResourceSnapshotCoding.request(from: row["input"])
+            try LifecycleEffect.verifyRecorded(LifecycleEffect.resource(request.mutation))
             baseline = try (row["baseline"] as Data?).map { try ResourceSnapshotCoding.snapshot(from: $0) }
             output = try ResourceSnapshotCoding.snapshot(from: row["output"])
             let commit: String? = row["commit_id"]
@@ -66,6 +67,7 @@ struct ResourceRequestRecord {
             """, arguments: [reference.library.rawValue.uuidString, reference.invocation.rawValue.uuidString, reference.request.rawValue.uuidString,
                               try ResourceSnapshotCoding.encode(request), try baseline.map { try ResourceSnapshotCoding.encode($0) },
                               try ResourceSnapshotCoding.encode(output), commitID?.rawValue.uuidString])
-        try BusinessEffectLedger.recordRequest(reference, kind: BusinessEffectLedger.resourceKind(self), commit: commitID, in: db)
+        try BusinessEffectLedger.recordRequest(reference, kind: BusinessEffectLedger.resourceKind(self), commit: commitID,
+            lifecycle: LifecycleEffect.resource(request.mutation), in: db)
     }
 }

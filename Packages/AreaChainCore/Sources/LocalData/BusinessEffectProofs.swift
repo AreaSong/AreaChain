@@ -67,11 +67,14 @@ struct BusinessEffectProofs {
             lastRequest = ordinal
         }
         if source.kind == .collection {
-            let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .undo, .redo]
+            let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .collectionRecycle, .collectionRestore, .undo, .redo]
             guard kinds.contains(fact.kind), let row = try CollectionRequestRecord.read(request, in: db, scope: scope),
                   row.commit == fact.commit else { throw TaskPersistenceError.corruptRecord }
             guard fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
-            if fact.command == nil, fact.object != nil || fact.revision != nil { throw TaskPersistenceError.corruptRecord }
+            if fact.command == nil {
+                try prove(fact, lifecycle: LifecycleEffect.collection(row.request.mutation),
+                    ordinary: BusinessHistoryProjection.isRename(row) ? .collectionRename : .collection)
+            }
             return .collection(row)
         }
         if source.kind == .task {
@@ -96,16 +99,12 @@ struct BusinessEffectProofs {
             if row.request.mutation.isHistoryEdit {
                 guard case .recordContent? = fact.command?.candidate.current else { throw TaskPersistenceError.corruptRecord }
             } else {
-                guard fact.kind == BusinessEffectLedger.recordKind(row), fact.command == nil, fact.object == nil,
-                      fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
+                try prove(fact, lifecycle: LifecycleEffect.record(row.request.mutation), ordinary: BusinessEffectLedger.recordKind(row))
             }
             return .record(row)
         }
-        if source.kind == .resource {
-            guard let row = try ResourceRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit,
-                  fact.kind == BusinessEffectLedger.resourceKind(row), fact.command == nil,
-                  fact.object == nil, fact.occurrence == nil, fact.revision == nil else { throw TaskPersistenceError.corruptRecord }
-            return nil
+        if [.resource, .bookmark, .tag].contains(source.kind) {
+            return try readLifecycleObject(fact, kind: source.kind, request: request, in: db, scope: scope)
         }
         if source.kind == .taskLifecycle { return try readLifecycle(fact, request: request, in: db, scope: scope) }
         if source.kind == .taskDefinitionEdit {
@@ -114,6 +113,45 @@ struct BusinessEffectProofs {
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
         return try readDefinitionSources(fact, request: request, in: db, scope: scope)
+    }
+
+    private func readLifecycleObject(_ fact: BusinessEffectRecord, kind: BusinessEffectKind, request: CommitRequestRef,
+                                     in db: Database, scope: LibraryScope) throws -> BusinessEffectEvidence? {
+        switch kind {
+        case .resource:
+            guard let row = try ResourceRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            try prove(fact, lifecycle: LifecycleEffect.resource(row.request.mutation), ordinary: BusinessEffectLedger.resourceKind(row))
+            return nil
+        case .bookmark:
+            guard let row = try BookmarkRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            try prove(fact, lifecycle: LifecycleEffect.bookmark(row.request.mutation), ordinary: .bookmark)
+            return nil
+        case .tag:
+            guard let row = try TagRequestRecord.read(request, in: db, scope: scope), row.commit == fact.commit else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            try prove(fact, lifecycle: LifecycleEffect.tag(row.request.mutation), ordinary: .tag)
+            return .tag(row)
+        default: throw TaskPersistenceError.corruptRecord
+        }
+    }
+
+    private func prove(_ fact: BusinessEffectRecord, lifecycle: @autoclosure () throws -> LifecycleEffect?,
+                       ordinary: BusinessEffectKind) throws {
+        let expected: LifecycleEffect?
+        do { expected = try lifecycle() } catch { throw TaskPersistenceError.corruptRecord }
+        guard fact.command == nil, fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
+        if let expected {
+            guard expected.matches(fact) else { throw TaskPersistenceError.corruptRecord }
+        } else {
+            guard fact.kind == ordinary, fact.object == nil, fact.revision == nil, fact.lifecycleTime == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        }
     }
 
     private func readLifecycle(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)
@@ -129,12 +167,6 @@ struct BusinessEffectProofs {
 
     private func readDefinitionSources(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)
         throws -> BusinessEffectEvidence? {
-        if fact.kind == .tag {
-            guard let record = try TagRequestRecord.read(request, in: db, scope: scope), record.commit == fact.commit else {
-                throw TaskPersistenceError.corruptRecord
-            }
-            return .tag(record)
-        }
         if fact.kind == .taskRecurrence {
             guard let row = try TaskRecurrenceRows.request(request, in: db) else { throw TaskPersistenceError.corruptRecord }
             let created = try TaskRecurrenceRows.creation(row, in: db, scope: scope)

@@ -61,8 +61,11 @@ public struct ResourceStatusEdit: Equatable, Sendable {
     public let modifiedAt: Instant
     public let recycled: Bool
 
-    public init(expected: ObjectRevisionRef, newRevision: ObjectRevision, modifiedAt: Instant, recycled: Bool) {
+    public let effectiveAt: Instant?
+
+    public init(expected: ObjectRevisionRef, newRevision: ObjectRevision, modifiedAt: Instant, recycled: Bool, effectiveAt: Instant? = nil) {
         self.expected = expected; self.newRevision = newRevision; self.modifiedAt = modifiedAt; self.recycled = recycled
+        self.effectiveAt = effectiveAt
     }
 }
 

@@ -181,7 +181,7 @@ final class RecordLifecyclePersistenceTests: XCTestCase {
 
     private func lifecycle(_ value: RecordAggregateSnapshot, _ recycled: Bool, at: Double) throws -> LocalRecordRequest {
         RecordPersistenceExamples.operation(.setRecycled(.init(expected: value.metadata.reference, newRevision: .fresh(),
-            modifiedAt: try DomainExamples.instant(at), recycled: recycled)))
+            modifiedAt: try DomainExamples.instant(at), recycled: recycled, effectiveAt: try DomainExamples.instant(at))))
     }
 
     private func linkRequest(_ source: RecordAggregateSnapshot, _ target: ContentReference) throws -> LocalRecordRequest {

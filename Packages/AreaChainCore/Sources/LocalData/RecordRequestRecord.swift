@@ -25,6 +25,7 @@ struct RecordRequestRecord {
     init(row: Row, scope: LibraryScope) throws {
         do {
             request = try RecordSnapshotCoding.request(from: row["input"])
+            try LifecycleEffect.verifyRecorded(LifecycleEffect.record(request.mutation))
             baseline = try (row["baseline"] as Data?).map { try RecordSnapshotCoding.snapshot(from: $0) }
             output = try RecordSnapshotCoding.snapshot(from: row["output"])
             let commit: String? = row["commit_id"]

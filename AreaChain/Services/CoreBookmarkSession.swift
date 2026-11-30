@@ -217,7 +217,7 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
         guard drafts[old.reference.object]?.isDirty != true else { throw CoreBookmarkFailure.dirty }
         let time = try Instant(clock())
         try submit(.setRecycled(.init(object: old.reference.object, expected: old.reference.revision, revision: .fresh(),
-            modifiedAt: max(old.modifiedAt, time), recycled: value)), baseline: old, origin: nil, command: command)
+            modifiedAt: max(old.modifiedAt, time), recycled: value, effectiveAt: time)), baseline: old, origin: nil, command: command)
     }
 
     func recover(_ reference: CommitRequestRef, retry: Bool, command: CoreCommandSubmission?) throws {

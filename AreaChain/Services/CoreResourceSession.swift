@@ -228,8 +228,9 @@ final class CoreResourceSession {
         let current = try recycled ? readTarget(.reference(object)) : readRecycled(.reference(object))
         guard current == expected, current.metadata.isRecycled != recycled else { throw CoreResourceFailure.invalidInput }
         if !recycled { holdDraft(object) }
+        let effectiveAt = try Instant(clock())
         let edit = ResourceStatusEdit(expected: current.metadata.reference, newRevision: .fresh(),
-            modifiedAt: try max(Instant(clock()), current.metadata.modifiedAt), recycled: recycled)
+            modifiedAt: max(effectiveAt, current.metadata.modifiedAt), recycled: recycled, effectiveAt: effectiveAt)
         let prepared = CoreResourcePrepared(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
             metadata: current.metadata, expectedRevision: current.metadata.reference.revision, version: current.content.reference,
             source: nil, existingContent: current.content)

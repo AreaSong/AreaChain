@@ -36,9 +36,9 @@ final class CoreTrashSession {
             do {
                 let page = try await Task.detached { try port.readTrashPage(query, limit: 40, scanLimit: 160, after: after) }.value
                 guard let self, generation == job, !Task.isCancelled else { return }
-                let combined = items + page.items
+                let combined = self.items + page.items
                 guard page.items.count <= 40, Set(combined.map(\.tombstone.object)).count == combined.count,
-                      page.items.allSatisfy({ $0.tombstone.object.library == library && (query.kind == nil || query.kind == $0.kind) }),
+                      page.items.allSatisfy({ $0.tombstone.object.library == self.library && (query.kind == nil || query.kind == $0.kind) }),
                       page.next == nil || page.next != after else { throw TrashReadError.invalidQuery }
                 items = combined; next = page.next; messageKey = "core.trash.ready"; work = nil
                 onSuccess?()

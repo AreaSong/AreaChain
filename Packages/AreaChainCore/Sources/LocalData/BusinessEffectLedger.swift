@@ -21,13 +21,19 @@ enum BusinessEffectLedger {
         WHERE kind IN ('taskRecycle','taskRestore')
         """
 
-    static func recordRequest(_ ref: CommitRequestRef, kind: BusinessEffectKind, commit: CommitID?, in db: Database) throws {
+    static func recordRequest(_ ref: CommitRequestRef, kind: BusinessEffectKind, commit: CommitID?,
+                              lifecycle: LifecycleEffect? = nil, in db: Database) throws {
         guard let commit else { return }
+        if let lifecycle {
+            try recordLifecycle(ref, commit: commit, lifecycle, in: db)
+            return
+        }
         if kind == .resource, try BookmarkOfflineRows.assetReserved(ref, in: db) { return }
         try insert(kind: kind, library: ref.library, request: ref, commit: commit, in: db)
     }
 
     static func recordCollection(_ record: CollectionRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
+        let lifecycle = try LifecycleEffect.collection(record.request.mutation)
         guard let commit = record.commit else {
             guard command == nil else { throw TaskPersistenceError.corruptRecord }
             return
@@ -37,7 +43,7 @@ enum BusinessEffectLedger {
             try recordControl(command, request: ref, commit: commit, in: db)
         } else {
             let kind: BusinessEffectKind = BusinessHistoryProjection.isRename(record) ? .collectionRename : .collection
-            try recordRequest(ref, kind: kind, commit: commit, in: db)
+            try recordRequest(ref, kind: kind, commit: commit, lifecycle: lifecycle, in: db)
         }
     }
 
@@ -70,7 +76,7 @@ enum BusinessEffectLedger {
             try recordControl(command, request: ref, commit: commit, in: db)
         } else {
             guard command == nil else { throw TaskPersistenceError.corruptRecord }
-            try recordRequest(ref, kind: recordKind(record), commit: record.commitID, in: db)
+            try recordRequest(ref, kind: recordKind(record), commit: record.commitID, lifecycle: LifecycleEffect.record(record.request.mutation), in: db)
         }
     }
 
@@ -86,12 +92,21 @@ enum BusinessEffectLedger {
     }
 
     static func recordTaskLifecycle(_ record: TaskLifecycleRequestRecord, in db: Database) throws {
-        let ref = record.request.reference
+        let target = ObjectRevisionRef(object: record.request.expected.object, revision: record.request.revision)
+        let lifecycle = try LifecycleEffect(target, record.kind, record.request.effectiveAt)
+        try recordLifecycle(record.request.reference, commit: record.commit, lifecycle, in: db)
+    }
+
+    private static func recordLifecycle(_ ref: CommitRequestRef, commit: CommitID, _ lifecycle: LifecycleEffect, in db: Database) throws {
+        let time = lifecycle.at.value.timeIntervalSinceReferenceDate, target = lifecycle.target
+        if let prior = try LifecycleEffect.lastTime(of: target.object, in: db), time < prior {
+            throw LifecycleEffectFailure.clockMovedBackward
+        }
         try db.execute(sql: """
             INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,revision,occurred) VALUES (?,?,?,?,?,?,?,?)
-            """, arguments: [ref.library.rawValue.uuidString, record.kind.rawValue, ref.invocation.rawValue.uuidString,
-                ref.request.rawValue.uuidString, record.commit.rawValue.uuidString, record.request.expected.object.object.rawValue.uuidString,
-                record.request.revision.rawValue.uuidString, record.request.effectiveAt.value.timeIntervalSinceReferenceDate])
+            """, arguments: [ref.library.rawValue.uuidString, lifecycle.kind.rawValue, ref.invocation.rawValue.uuidString,
+                ref.request.rawValue.uuidString, commit.rawValue.uuidString, target.object.object.rawValue.uuidString,
+                target.revision.rawValue.uuidString, time])
         try advance(db)
     }
 
@@ -173,16 +188,19 @@ enum BusinessEffectLedger {
     static func project(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws -> BusinessHistoryProjection {
         var expected = try BusinessEffectProofs.read(db, scope: scope, cancellation: cancellation)
         var projection = BusinessHistoryProjection(), lastRequest: Int64 = 0
+        var lifecycle = LifecycleEffectAudit()
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM business_effects ORDER BY ordinal")
         while let row = try cursor.next() {
             try cancellation?.check()
             let fact = try BusinessEffectRecord(row, scope: scope)
             let evidence = try expected.consume(fact, after: &lastRequest, in: db, scope: scope)
+            try lifecycle.observe(fact)
             try projection.append(fact, evidence: evidence)
         }
         guard expected.isEmpty, try Int.fetchOne(db, sql: "SELECT business_head FROM store_scope") == projection.count else {
             throw TaskPersistenceError.corruptRecord
         }
+        try lifecycle.validateTombstones(in: db, scope: scope, cancellation: cancellation)
         try projection.validateCollectionHeads(db, scope: scope, cancellation: cancellation)
         try projection.validateOccurrences(db, scope: scope, cancellation: cancellation)
         return projection

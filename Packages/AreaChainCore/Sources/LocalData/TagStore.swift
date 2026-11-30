@@ -167,6 +167,7 @@ struct TagStore: Sendable {
                 return outcome
             } catch {
                 if attempted || db.isInsideTransaction { return .indeterminate(ref) }
+                if let failure = error as? LifecycleEffectFailure { return .rejected(failure.rejection) }
                 if let error = error as? LibraryTagError {
                     switch error {
                     case .invalidName, .nameTaken: return .rejected(.invalidInput)
@@ -187,6 +188,7 @@ struct TagStore: Sendable {
         if let saved = try TagRequestRecord.read(ref, in: db, scope: scope) {
             return try TagCoding.encode(saved.request) == encoded ? saved.outcome : .rejected(.requestIdentityMismatch)
         }
+        _ = try LifecycleEffect.tag(request.mutation)
         if case .membership(let edit) = request.mutation, try memberView(edit.proposed.member, in: db) == nil {
             return .rejected(.referenceUnavailable)
         }
@@ -202,7 +204,7 @@ struct TagStore: Sendable {
         try db.execute(sql: "INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id) VALUES (?,?,?,'tag',?,?,?,?)",
             arguments: BookmarkOfflineRows.key(ref) + [encoded, try change.baseline.map(TagCoding.encode(_:)), try TagCoding.encode(change.output),
                 commit?.rawValue.uuidString])
-        try BusinessEffectLedger.recordRequest(ref, kind: .tag, commit: commit, in: db)
+        try BusinessEffectLedger.recordRequest(ref, kind: .tag, commit: commit, lifecycle: LifecycleEffect.tag(request.mutation), in: db)
         if let commit { return .committed(.init(request: ref, commit: commit, output: change.output)) }
         return .noChange(.init(request: ref, output: change.output))
     }

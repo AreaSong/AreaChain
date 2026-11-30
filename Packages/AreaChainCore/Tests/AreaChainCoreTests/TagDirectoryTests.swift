@@ -75,7 +75,7 @@ final class TagDirectoryTests: XCTestCase {
         XCTAssertThrowsError(try second.openSearchHit(originalSearch, object: retired.reference.object, location: .title))
         let replacement = try LibraryTag(reference: revision(20), name: "Ｃａｆｅ\u{0301}")
         _ = try second.commitTag(request(.create(replacement)))
-        let collision = lifecycle(retired, recycle: false)
+        let collision = try lifecycle(retired, recycle: false)
         XCTAssertEqual(try second.commitTag(collision), .rejected(.invalidInput))
         XCTAssertNil(try second.resolveTag(collision.reference))
         let edit = TagRename(expected: retired.reference, newRevision: .fresh(), name: "Archived label")
@@ -145,8 +145,8 @@ final class TagDirectoryTests: XCTestCase {
         return request(.membership(.init(tag: tag.reference, expectedRevision: before?.revision, proposed: edge)))
     }
 
-    private func lifecycle(_ tag: LibraryTag, recycle: Bool) -> LocalTagRequest {
-        request(.lifecycle(.init(expected: tag.reference, newRevision: .fresh(), isRecycled: recycle)))
+    private func lifecycle(_ tag: LibraryTag, recycle: Bool) throws -> LocalTagRequest {
+        try request(.lifecycle(.init(expected: tag.reference, newRevision: .fresh(), isRecycled: recycle, effectiveAt: DomainExamples.instant(42))))
     }
 
     private func output(_ outcome: CommitOutcome<TagStoredValue>) throws -> TagStoredValue {

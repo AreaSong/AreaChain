@@ -147,7 +147,7 @@
 提交开始返回processing而非success；确认回执才消费原命令/草稿代次，后续输入保留。resolve/retry沿原请求；只有未形成提交请求的非在途prepare可abandon并保留草稿，unknown/indeterminate不可弃。PDF页按钮绑定当前presentation，旧source/id不取消新操作，按钮与完整content.close恢复原query/结果。资源动作未宣称持久业务撤销；AppKit输入撤销、内容版本和业务历史分别验收。限定证据与未覆盖项见[资源原生验收](redesign.md#普通合成资源的原生验收)。
 
 
-普通库回收站使用 `/trash list`、`find` 和 `more`。通过 `/trash inspect` 检查原详情，用 `/trash back` 返回并重读原筛选，用 `/trash restore` 恢复选中墓碑。检查及恢复可传同库明确 ID，或给 `--kind` 后按唯一名称查找。见[Core 统一回收站](redesign.md#core-统一回收站)。
+普通库回收站使用 `/trash list`、`find` 和 `more`。前两项支持 `--sort recent` 或 `--sort name`，新会话默认最近回收。通过 `/trash inspect` 检查原详情，用 `/trash back` 返回并重读原筛选，用 `/trash restore` 恢复选中墓碑。检查及恢复可传同库明确 ID，或给 `--kind` 后按唯一名称查找。见[Core 统一回收站](redesign.md#core-统一回收站)。
 
 事项定义用 `/task recycle` 回收，子项保持活动。输入 `/task recycled-list` 查看已回收事项，再以 `/task inspect-recycled` 只读检查或用 `/task restore` 恢复所选定义。单次执行操作和重复规则暂停独立。见[事项定义回收与恢复](redesign.md#事项定义回收与恢复)。
 

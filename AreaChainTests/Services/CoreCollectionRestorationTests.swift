@@ -8,6 +8,29 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CoreCollectionRestorationTests {
+    @Test func futureMetadataDoesNotTurnIntoRecycleTimeAndClockBackRollsBack() async throws {
+        let f = try OrdinaryCollectionRestorationFixture(); defer { f.close() }
+        let object = ObjectRef(library: f.workspace.library, object: .fresh())
+        let now = Date.now, future = try Instant(now + 100_000)
+        let original = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Stamped",
+            createdAt: Instant(now - 600), modifiedAt: future, members: [])
+        guard case .committed = try f.store.commitCollection(f.request(.create(original))) else {
+            Issue.record("Expected collection fixture"); return
+        }
+        try await f.submit("/collection delete Stamped")
+        let sent = try #require(f.port.requests.last)
+        guard case .delete(let edit) = sent.mutation else { Issue.record("Expected original request"); return }
+        let writtenTime = try #require(edit.effectiveAt)
+        let tombstone = try f.read(object)
+        #expect(writtenTime < future && tombstone.modifiedAt == future)
+        #expect(try f.store.readTrashTarget(.object(object, kind: .collection)).recycledAt == writtenTime)
+        let reversed = try Instant(writtenTime.value - 1)
+        let attempt = f.request(.restore(.init(object: object, expectedRevision: tombstone.reference.revision,
+            newRevision: .fresh(), modifiedAt: future, effectiveAt: reversed)))
+        #expect(try f.store.commitCollection(attempt) == .rejected(.expectedStateMismatch))
+        #expect(try f.store.resolveCollection(attempt.reference) == nil && f.read(object) == tombstone)
+    }
+
     @Test func restoresPinnedTombstoneAndReconcilesOldReceiptsAcrossColdReopen() async throws {
         let f = try OrdinaryCollectionRestorationFixture(); defer { f.close() }
         try await f.submit("/collection create --title Original")
@@ -111,7 +134,7 @@ struct CoreCollectionRestorationTests {
         let deletion = try #require(f.port.requests.last)
         let tombstone = try f.read(object)
         let mutation = LocalCollectionMutation.restore(.init(object: object, expectedRevision: tombstone.reference.revision,
-            newRevision: .fresh(), modifiedAt: tombstone.modifiedAt))
+            newRevision: .fresh(), modifiedAt: tombstone.modifiedAt, effectiveAt: tombstone.modifiedAt))
         _ = try f.store.commitCollection(f.request(mutation))
         let restored = try f.read(object)
         try await f.submit("/collection list")
@@ -166,10 +189,10 @@ struct CoreCollectionRestorationTests {
         let olderDeletion = try #require(f.port.requests.last)
         let olderTombstone = try f.read(object)
         _ = try f.store.commitCollection(f.request(.restore(.init(object: object, expectedRevision: olderTombstone.reference.revision,
-            newRevision: .fresh(), modifiedAt: olderTombstone.modifiedAt))))
+            newRevision: .fresh(), modifiedAt: olderTombstone.modifiedAt, effectiveAt: olderTombstone.modifiedAt))))
         let active = try f.read(object)
         let recent = f.request(.delete(.init(object: object, expectedRevision: active.reference.revision,
-            newRevision: .fresh(), modifiedAt: active.modifiedAt)))
+            newRevision: .fresh(), modifiedAt: active.modifiedAt, effectiveAt: active.modifiedAt)))
         _ = try f.store.commitCollection(recent)
         let latest = try f.read(object)
         f.port.readOverride = active
@@ -195,7 +218,7 @@ struct CoreCollectionRestorationTests {
         #expect(recycled.count == 2)
         for tombstone in recycled {
             let restoration = CollectionRestoration(object: tombstone.reference.object, expectedRevision: tombstone.reference.revision,
-                newRevision: .fresh(), modifiedAt: tombstone.modifiedAt)
+                newRevision: .fresh(), modifiedAt: tombstone.modifiedAt, effectiveAt: tombstone.modifiedAt)
             _ = try f.store.commitCollection(f.request(.restore(restoration)))
         }
         let current = try f.store.listCollections(limit: 50).items
@@ -246,7 +269,7 @@ struct CoreCollectionRestorationTests {
     }
     func recycleDirectly(_ value: ManualCollectionSnapshot, at time: Instant) throws {
         let result = try store.commitCollection(request(.delete(.init(object: value.reference.object,
-            expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: time))))
+            expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: time, effectiveAt: time))))
         guard case .committed = result else { throw CoreCollectionFailure.invalidInput }
     }
     func submit(_ command: String) async throws {

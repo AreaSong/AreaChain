@@ -74,17 +74,24 @@ private struct Snapshot: Codable {
 private struct Request: Codable {
     let library: String, invocation: String, request: String
     let mutation: Mutation
+    let format: Int?
     init(_ value: LocalResourceRequest) {
         library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
         request = value.reference.request.rawValue.uuidString; mutation = Mutation(value.mutation)
+        format = mutation.timed ? 2 : nil
     }
     func value() throws -> LocalResourceRequest {
-        try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), invocation: .init(rawValue: StoreCoding.uuid(invocation)),
+        guard format == (mutation.timed ? 2 : nil) else { throw TaskPersistenceError.corruptRecord }
+        return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), invocation: .init(rawValue: StoreCoding.uuid(invocation)),
             request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
     }
 }
 private enum Mutation: Codable {
     case create(Snapshot), edit(Metadata, String, Version), setRecycled(StatusEdit)
+    var timed: Bool {
+        if case .setRecycled(let edit) = self { return edit.effectiveAt != nil }
+        return false
+    }
     init(_ value: LocalResourceMutation) {
         switch value {
         case .create(let value): self = .create(Snapshot(value))
@@ -106,6 +113,7 @@ private struct StatusEdit: Codable {
     let library: String, object: String, expected: String, revision: String
     let modified: Double
     let recycled: Bool
+    let effectiveAt: Double?
 
     init(_ value: ResourceStatusEdit) {
         library = value.expected.object.library.rawValue.uuidString
@@ -114,10 +122,12 @@ private struct StatusEdit: Codable {
         revision = value.newRevision.rawValue.uuidString
         modified = value.modifiedAt.value.timeIntervalSinceReferenceDate
         recycled = value.recycled
+        effectiveAt = value.effectiveAt?.value.timeIntervalSinceReferenceDate
     }
 
     func value() throws -> ResourceStatusEdit {
         try .init(expected: .init(object: StoreCoding.object(library: library, object: object), revision: .init(rawValue: StoreCoding.uuid(expected))),
-            newRevision: .init(rawValue: StoreCoding.uuid(revision)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled)
+            newRevision: .init(rawValue: StoreCoding.uuid(revision)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled,
+            effectiveAt: effectiveAt.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) })
     }
 }

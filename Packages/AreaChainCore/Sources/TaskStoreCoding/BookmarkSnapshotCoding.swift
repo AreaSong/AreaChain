@@ -54,26 +54,33 @@ private struct StoredBookmarkRequest: Codable {
     let mutation: StoredBookmarkMutation
 
     init(_ value: LocalBookmarkRequest) {
-        format = 1; library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
-        request = value.reference.request.rawValue.uuidString; mutation = .init(value.mutation)
+        mutation = .init(value.mutation)
+        format = mutation.timed ? 2 : 1; library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
+        request = value.reference.request.rawValue.uuidString
     }
 
     func value() throws -> LocalBookmarkRequest {
-        guard format == 1 else { throw TaskPersistenceError.corruptRecord }
+        guard format == (mutation.timed ? 2 : 1) else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), invocation: .init(rawValue: StoreCoding.uuid(invocation)),
             request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
     }
 }
 
 private enum StoredBookmarkMutation: Codable {
-    case create(StoredBookmark), replace(StoredBookmark, String), setRecycled(String, String, String, String, Double, Bool)
+    case create(StoredBookmark), replace(StoredBookmark, String), setRecycled(String, String, String, String, Double, Bool, Double?)
+
+    var timed: Bool {
+        if case .setRecycled(_, _, _, _, _, _, let time) = self { return time != nil }
+        return false
+    }
 
     init(_ value: BookmarkMutation) {
         switch value {
         case .create(let snapshot): self = .create(.init(snapshot))
         case .replace(let snapshot, let expected): self = .replace(.init(snapshot), expected.rawValue.uuidString)
         case .setRecycled(let edit): self = .setRecycled(edit.object.library.rawValue.uuidString, edit.object.object.rawValue.uuidString,
-            edit.expected.rawValue.uuidString, edit.revision.rawValue.uuidString, edit.modifiedAt.value.timeIntervalSinceReferenceDate, edit.recycled)
+            edit.expected.rawValue.uuidString, edit.revision.rawValue.uuidString, edit.modifiedAt.value.timeIntervalSinceReferenceDate, edit.recycled,
+            edit.effectiveAt?.value.timeIntervalSinceReferenceDate)
         }
     }
 
@@ -81,10 +88,11 @@ private enum StoredBookmarkMutation: Codable {
         switch self {
         case .create(let snapshot): return try .create(snapshot.value())
         case .replace(let snapshot, let expected): return try .replace(snapshot.value(), expected: .init(rawValue: StoreCoding.uuid(expected)))
-        case .setRecycled(let library, let object, let expected, let revision, let modified, let recycled):
+        case .setRecycled(let library, let object, let expected, let revision, let modified, let recycled, let effectiveAt):
             return try .setRecycled(.init(object: StoreCoding.object(library: library, object: object),
                 expected: .init(rawValue: StoreCoding.uuid(expected)), revision: .init(rawValue: StoreCoding.uuid(revision)),
-                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled))
+                modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)), recycled: recycled,
+                effectiveAt: effectiveAt.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) }))
         }
     }
 }

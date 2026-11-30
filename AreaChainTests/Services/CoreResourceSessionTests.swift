@@ -105,7 +105,7 @@ struct CoreResourceSessionTests {
         let saved = try #require(try peer.readResource(object))
         func change(_ input: ResourceSnapshot, recycled: Bool) throws -> ResourceSnapshot {
             let edit = ResourceStatusEdit(expected: input.metadata.reference, newRevision: .fresh(),
-                modifiedAt: input.metadata.modifiedAt, recycled: recycled)
+                modifiedAt: input.metadata.modifiedAt, recycled: recycled, effectiveAt: input.metadata.modifiedAt)
             let reference = CommitRequestRef(library: f.library, invocation: .fresh(), request: .fresh())
             guard case .committed(let receipt) = try peer.commitResource(.init(reference: reference, mutation: .setRecycled(edit))) else {
                 throw CoreResourceFailure.rejected
@@ -363,13 +363,13 @@ final class ResourceStageBarrier: @unchecked Sendable {
     func release() { condition.lock(); released = true; condition.broadcast(); condition.unlock() }
 }
 
-@MainActor private final class ResourceSessionClock {
+@MainActor final class ResourceSessionClock {
     var date = Date(timeIntervalSince1970: 1_795_000_000)
     private(set) var reads = 0
     func now() -> Date { reads += 1; return date }
 }
 
-@MainActor private final class ResourceSessionFixture {
+@MainActor final class ResourceSessionFixture {
     let root: URL
     let sources: URL
     let library = LibraryID.fresh()

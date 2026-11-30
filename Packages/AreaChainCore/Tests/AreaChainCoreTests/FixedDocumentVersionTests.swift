@@ -124,7 +124,7 @@ final class FixedDocumentVersionTests: XCTestCase {
 
     private func changeRecycled(_ record: RecordAggregateSnapshot, _ recycled: Bool, in store: TemporaryTaskStore) throws -> RecordAggregateSnapshot {
         let request = RecordPersistenceExamples.operation(.setRecycled(.init(expected: record.metadata.reference,
-            newRevision: .fresh(), modifiedAt: record.metadata.modifiedAt, recycled: recycled)))
+            newRevision: .fresh(), modifiedAt: record.metadata.modifiedAt, recycled: recycled, effectiveAt: record.metadata.modifiedAt)))
         return try RecordPersistenceExamples.output(store.commitRecord(request))
     }
 

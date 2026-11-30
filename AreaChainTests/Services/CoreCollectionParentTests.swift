@@ -247,7 +247,8 @@ struct CoreCollectionParentTests {
 
     func recycle(_ value: ManualCollectionSnapshot) throws -> ManualCollectionSnapshot {
         let time = try Instant(Date(timeIntervalSinceReferenceDate: 200))
-        let edit = CollectionDeletion(object: value.reference.object, expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: time)
+        let edit = CollectionDeletion(object: value.reference.object, expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: time,
+            effectiveAt: time)
         guard case .committed(let receipt) = try store.commitCollection(.init(reference: request(), mutation: .delete(edit))) else {
             throw CoreCollectionFailure.invalidInput
         }

@@ -57,7 +57,7 @@ final class CollectionPersistenceTests: XCTestCase {
         XCTAssertEqual(hit.kind, .collection)
         XCTAssertNil(try store.openSearchHit(found, object: collection.reference.object, location: .title).location)
         let deletion = request(.delete(.init(object: collection.reference.object, expectedRevision: collection.reference.revision,
-            newRevision: .fresh(), modifiedAt: try DomainExamples.instant(30))))
+            newRevision: .fresh(), modifiedAt: try DomainExamples.instant(30), effectiveAt: try DomainExamples.instant(30))))
         let tombstone = try output(store.commitCollection(deletion))
         XCTAssertTrue(tombstone.isDeleted); XCTAssertEqual(tombstone.members, collection.members)
         XCTAssertTrue(try store.listCollections(limit: 10).items.isEmpty)
@@ -110,7 +110,7 @@ final class CollectionPersistenceTests: XCTestCase {
             createdAt: first.createdAt, modifiedAt: DomainExamples.instant(30), members: [])
         let replace = request(.replace(reused, expectedRevision: second.reference.revision))
         let delete = request(.delete(.init(object: first.reference.object, expectedRevision: second.reference.revision,
-            newRevision: first.reference.revision, modifiedAt: reused.modifiedAt)))
+            newRevision: first.reference.revision, modifiedAt: reused.modifiedAt, effectiveAt: reused.modifiedAt)))
         for invalid in [replace, delete] {
             XCTAssertEqual(try reopened.commitCollection(invalid), .rejected(.invalidInput))
             XCTAssertNil(try reopened.readCollectionResult(invalid.reference))
@@ -183,9 +183,10 @@ final class CollectionPersistenceTests: XCTestCase {
         let first = try value(), second = try value()
         _ = try store.commitCollection(request(.create(first))); _ = try store.commitCollection(request(.create(second)))
         let deleted = try output(store.commitCollection(request(.delete(.init(object: second.reference.object,
-            expectedRevision: second.reference.revision, newRevision: .fresh(), modifiedAt: DomainExamples.instant(20))))))
+            expectedRevision: second.reference.revision, newRevision: .fresh(), modifiedAt: DomainExamples.instant(20),
+                effectiveAt: DomainExamples.instant(20))))))
         let fake = request(.delete(.init(object: first.reference.object, expectedRevision: deleted.reference.revision,
-            newRevision: .fresh(), modifiedAt: try DomainExamples.instant(30))))
+            newRevision: .fresh(), modifiedAt: try DomainExamples.instant(30), effectiveAt: try DomainExamples.instant(30))))
         XCTAssertThrowsError(try CollectionPreparation.apply(fake.mutation, current: deleted)) {
             XCTAssertEqual($0 as? CollectionValidation, .invalidMutation)
         }

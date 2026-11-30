@@ -76,7 +76,7 @@ private struct StoredTagRequest: Codable {
         case create(StoredLibraryTag)
         case rename(object: StoredTagObject, expected: String, revision: String, name: String)
         case membership(tag: StoredTagObject, tagRevision: String, expected: String?, proposed: StoredTagMembership)
-        case lifecycle(object: StoredTagObject, expected: String, revision: String, recycled: Bool)
+        case lifecycle(object: StoredTagObject, expected: String, revision: String, recycled: Bool, effectiveAt: Double?)
     }
     let format: Int
     let library: String
@@ -85,7 +85,7 @@ private struct StoredTagRequest: Codable {
     let change: Change
 
     init(_ value: LocalTagRequest) {
-        format = 1; library = value.reference.library.rawValue.uuidString
+        library = value.reference.library.rawValue.uuidString
         invocation = value.reference.invocation.rawValue.uuidString; request = value.reference.request.rawValue.uuidString
         switch value.mutation {
         case .create(let tag): change = .create(.init(tag))
@@ -97,12 +97,19 @@ private struct StoredTagRequest: Codable {
                 expected: edit.expectedRevision?.rawValue.uuidString, proposed: .init(edit.proposed))
         case .lifecycle(let edit):
             change = .lifecycle(object: .init(edit.expected.object), expected: edit.expected.revision.rawValue.uuidString,
-                revision: edit.newRevision.rawValue.uuidString, recycled: edit.isRecycled)
+                revision: edit.newRevision.rawValue.uuidString, recycled: edit.isRecycled,
+                effectiveAt: edit.effectiveAt?.value.timeIntervalSinceReferenceDate)
         }
+        format = Self.format(for: change)
+    }
+
+    private static func format(for change: Change) -> Int {
+        if case .lifecycle(_, _, _, _, let time) = change, time != nil { return 2 }
+        return 1
     }
 
     func value() throws -> LocalTagRequest {
-        guard format == 1 else { throw TaskPersistenceError.corruptRecord }
+        guard format == Self.format(for: change) else { throw TaskPersistenceError.corruptRecord }
         let reference = try CommitRequestRef(library: .init(rawValue: StoreCoding.uuid(library)),
             invocation: .init(rawValue: StoreCoding.uuid(invocation)), request: .init(rawValue: StoreCoding.uuid(request)))
         let mutation: TagMutation
@@ -114,9 +121,10 @@ private struct StoredTagRequest: Codable {
         case .membership(let tag, let tagRevision, let expected, let proposed):
             mutation = try .membership(.init(tag: .init(object: tag.value(), revision: .init(rawValue: StoreCoding.uuid(tagRevision))),
                 expectedRevision: expected.map { try ObjectRevision(rawValue: StoreCoding.uuid($0)) }, proposed: proposed.value()))
-        case .lifecycle(let object, let expected, let revision, let recycled):
+        case .lifecycle(let object, let expected, let revision, let recycled, let effectiveAt):
             mutation = try .lifecycle(.init(expected: .init(object: object.value(), revision: .init(rawValue: StoreCoding.uuid(expected))),
-                newRevision: .init(rawValue: StoreCoding.uuid(revision)), isRecycled: recycled))
+                newRevision: .init(rawValue: StoreCoding.uuid(revision)), isRecycled: recycled,
+                effectiveAt: effectiveAt.map { try Instant(Date(timeIntervalSinceReferenceDate: $0)) }))
         }
         return .init(reference: reference, mutation: mutation)
     }

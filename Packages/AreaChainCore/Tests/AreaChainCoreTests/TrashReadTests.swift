@@ -13,7 +13,7 @@ final class TrashReadTests: XCTestCase {
         let a = try tombstoneTask(ContentSearchExamples.task(store, index: 1, title: "A"), store: store)
         let otherA = try tombstoneTask(ContentSearchExamples.task(store, index: 2, title: "A"), store: store)
         try seedOtherKinds(in: store)
-        let query = TrashQuery(text: ContentSearchExamples.query(""))
+        let query = TrashQuery(text: ContentSearchExamples.query(""), sort: .name)
         var cursor: TrashCursor?
         var ordered: [TrashListItem] = []
         repeat {
@@ -92,32 +92,55 @@ final class TrashReadTests: XCTestCase {
         XCTAssertNotEqual(try first.readTrashTarget(.object(observed.object, kind: .task)).tombstone, observed)
     }
 
-    private func seedOtherKinds(in store: TemporaryTaskStore) throws {
+    func testRecentUsesAllSixTypesAndChangesSortWithANewCursor() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open()
+        defer { try? store.close() }
+        _ = try tombstoneTask(ContentSearchExamples.task(store, title: "First alphabetically"), store: store)
+        try seedOtherKinds(in: store, offsets: [.tag: 60, .record: 40, .resource: 30, .bookmark: 30, .collection: 10])
+        let query = TrashQuery(text: ContentSearchExamples.query(""))
+        let all = try store.readTrashPage(query, limit: 12, scanLimit: 12, after: nil)
+        XCTAssertEqual(all.items.map(\.kind), [.tag, .record, .resource, .bookmark, .collection, .task])
+        XCTAssertEqual(all.items.map(\.recycledAt), try [150.0, 130, 120, 120, 100, 90].map(DomainExamples.instant))
+        let first = try store.readTrashPage(query, limit: 3, scanLimit: 6, after: nil)
+        let cursor = try XCTUnwrap(first.next)
+        let second = try store.readTrashPage(query, limit: 3, scanLimit: 6, after: cursor)
+        XCTAssertEqual(first.items + second.items, all.items)
+        XCTAssertNil(second.next)
+        let names = TrashQuery(text: query.text, sort: .name)
+        XCTAssertThrowsError(try store.readTrashPage(names, limit: 3, scanLimit: 6, after: cursor)) {
+            XCTAssertEqual($0 as? TrashReadError, .staleCursor)
+        }
+        XCTAssertEqual(try store.readTrashPage(names, limit: 1, scanLimit: 6, after: nil).items.first?.kind, .task)
+    }
+
+    private func seedOtherKinds(in store: TemporaryTaskStore, offsets: [ContentSearchObjectKind: Double] = [:]) throws {
+        func at(_ kind: ContentSearchObjectKind) throws -> Instant { try DomainExamples.instant(90 + (offsets[kind] ?? 0)) }
         let record = try ContentSearchExamples.record(store, title: nil)
-        _ = try recordTombstone(store, record)
+        _ = try recordTombstone(store, record, dated: at(.record))
         let (create, resource) = try ResourceExamples.stage(store)
         _ = try value(store.commitResource(create))
         let time = try DomainExamples.instant(90)
         _ = try value(store.commitResource(.init(reference: request(), mutation: .setRecycled(.init(expected: resource.metadata.reference,
-            newRevision: .fresh(), modifiedAt: time, recycled: true)))))
+            newRevision: .fresh(), modifiedAt: time, recycled: true, effectiveAt: at(.resource))))))
         let bookmark = try BookmarkSnapshot(reference: reference(), url: "https://example.test/literal-address",
             title: nil, notes: "Source note", createdAt: time, modifiedAt: time)
         _ = try value(store.commitBookmark(.init(reference: request(), mutation: .create(bookmark))))
         _ = try value(store.commitBookmark(.init(reference: request(), mutation: .setRecycled(.init(object: bookmark.reference.object,
-            expected: bookmark.reference.revision, revision: .fresh(), modifiedAt: time, recycled: true)))))
+            expected: bookmark.reference.revision, revision: .fresh(), modifiedAt: time, recycled: true, effectiveAt: at(.bookmark))))))
         let collection = try ManualCollectionSnapshot(reference: reference(), title: "Shelf", createdAt: time, modifiedAt: time, members: [])
         _ = try value(store.commitCollection(.init(reference: request(), mutation: .create(collection))))
         _ = try value(store.commitCollection(.init(reference: request(), mutation: .delete(.init(object: collection.reference.object,
-            expectedRevision: collection.reference.revision, newRevision: .fresh(), modifiedAt: time)))))
+            expectedRevision: collection.reference.revision, newRevision: .fresh(), modifiedAt: time, effectiveAt: at(.collection))))))
         let tag = try LibraryTag(reference: reference(), name: "标签")
         _ = try value(store.commitTag(.init(reference: request(), mutation: .create(tag))))
         _ = try value(store.commitTag(.init(reference: request(), mutation: .lifecycle(.init(expected: tag.reference,
-            newRevision: .fresh(), isRecycled: true)))))
+            newRevision: .fresh(), isRecycled: true, effectiveAt: at(.tag))))))
     }
 
-    private func recordTombstone(_ store: TemporaryTaskStore, _ record: RecordAggregateSnapshot) throws -> RecordAggregateSnapshot {
+    private func recordTombstone(_ store: TemporaryTaskStore, _ record: RecordAggregateSnapshot, dated: Instant? = nil) throws
+        -> RecordAggregateSnapshot {
         try value(store.commitRecord(.init(reference: request(), mutation: .setRecycled(.init(expected: record.metadata.reference,
-            newRevision: .fresh(), modifiedAt: DomainExamples.instant(90), recycled: true)))))
+            newRevision: .fresh(), modifiedAt: DomainExamples.instant(90), recycled: true, effectiveAt: dated ?? DomainExamples.instant(90))))))
     }
 
     private func tombstoneTask(_ task: TaskAggregateSnapshot, store: TemporaryTaskStore) throws -> ObjectRevisionRef {

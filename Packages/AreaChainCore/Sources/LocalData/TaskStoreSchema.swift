@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 39
+    static let format = 40
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -175,7 +175,7 @@ enum TaskStoreSchema {
         [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
         PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema + [OCRTaskDescriptionClaim.schema]
 
-    static let indexes = ["task_lifecycle_boundaries": BusinessEffectLedger.taskLifecycleIndex]
+    static let indexes = ["task_lifecycle_boundaries": BusinessEffectLedger.taskLifecycleIndex, LifecycleEffect.indexName: LifecycleEffect.indexSQL]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")

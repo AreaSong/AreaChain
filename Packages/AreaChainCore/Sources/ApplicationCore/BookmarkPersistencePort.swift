@@ -10,8 +10,11 @@ public struct BookmarkStatusEdit: Equatable, Sendable {
     public let modifiedAt: Instant
     public let recycled: Bool
 
-    public init(object: ObjectRef, expected: ObjectRevision, revision: ObjectRevision, modifiedAt: Instant, recycled: Bool) {
+    public let effectiveAt: Instant?
+
+    public init(object: ObjectRef, expected: ObjectRevision, revision: ObjectRevision, modifiedAt: Instant, recycled: Bool, effectiveAt: Instant? = nil) {
         self.object = object; self.expected = expected; self.revision = revision; self.modifiedAt = modifiedAt; self.recycled = recycled
+        self.effectiveAt = effectiveAt
     }
 }
 

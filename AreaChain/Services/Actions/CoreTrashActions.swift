@@ -18,13 +18,14 @@ enum CoreTrashOperation: String, CaseIterable {
     }
     var registration: CommandRegistration {
         let kind = CommandParameter(key: "kind", type: .choice(["task", "record", "resource", "bookmark", "collection", "tag"]))
+        let sort = CommandParameter(key: "sort", type: .choice(TrashSort.allCases.map(\.rawValue)))
         let parameters: [CommandParameter] = switch self {
-        case .list: [kind]
-        case .find: [.init(key: "text", type: .text, required: true, positional: true), kind]
+        case .list: [kind, sort]
+        case .find: [.init(key: "text", type: .text, required: true, positional: true), kind, sort]
         case .inspect, .restore: [.init(key: "target", type: .target, required: true, positional: true), kind]
         case .more, .back: []
         }
-        return .init(contract: .init(id: identity.rawValue, version: 1), syntax: .init(
+        return .init(contract: .init(id: identity.rawValue, version: self == .list || self == .find ? 2 : 1), syntax: .init(
             paths: [["trash", rawValue], ["回收站", chinese]], parameters: parameters, input: .none, output: .none))
     }
 }
@@ -32,6 +33,7 @@ enum CoreTrashOperation: String, CaseIterable {
 struct CoreTrashInput {
     var text: String?
     var kind: ContentSearchObjectKind?
+    var sort: TrashSort?
     var target: TrashTarget?
     var ticket: CoreTrashRowTicket?
     var moreTicket: CoreTrashMoreTicket?
@@ -67,7 +69,8 @@ final class CoreTrashAction: BaseAction, CoreCommandAction {
                     throw TrashReadError.invalidQuery
                 }
                 workspace.revealTrash()
-                let query = TrashQuery(text: .init(library: workspace.library, text: text, localeIdentifier: locale), kind: input.kind)
+                let query = TrashQuery(text: .init(library: workspace.library, text: text, localeIdentifier: locale), kind: input.kind,
+                    sort: input.sort ?? trash.query?.sort ?? .recent)
                 return load(query, more: false, in: workspace, trash: trash, command: command)
             case .more:
                 guard workspace.navigation.selectedTab == .trash, let query = trash.query, trash.next != nil, trash.work == nil,
@@ -114,6 +117,10 @@ final class CoreTrashAction: BaseAction, CoreCommandAction {
         }
         var input = CoreTrashInput(kind: kind)
         if case .text(let text)? = step.parameters["text"]?.first { input.text = text }
+        if case .choice(let raw)? = step.parameters["sort"]?.first {
+            guard let sort = TrashSort(rawValue: raw) else { throw TrashReadError.invalidQuery }
+            input.sort = sort
+        }
         if case .target(let word)? = step.parameters["target"]?.first {
             switch try CommandTargetResolver.classify(word, in: .init(library: workspace.library)) {
             case .lookup(.definition(let ref)): input.target = .object(ref, kind: kind)

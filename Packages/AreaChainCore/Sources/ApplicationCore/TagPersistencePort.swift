@@ -28,8 +28,11 @@ public struct TagLifecycleEdit: Equatable, Sendable {
     public let expected: ObjectRevisionRef
     public let newRevision: ObjectRevision
     public let isRecycled: Bool
-    public init(expected: ObjectRevisionRef, newRevision: ObjectRevision, isRecycled: Bool) {
+    public let effectiveAt: Instant?
+
+    public init(expected: ObjectRevisionRef, newRevision: ObjectRevision, isRecycled: Bool, effectiveAt: Instant? = nil) {
         self.expected = expected; self.newRevision = newRevision; self.isRecycled = isRecycled
+        self.effectiveAt = effectiveAt
     }
 }
 

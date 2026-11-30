@@ -48,6 +48,18 @@ extension CoreWorkspaceSession {
 }
 
 extension CoreRecordSession {
+    @discardableResult func inspectRecycled(_ observed: RecordAggregateSnapshot) -> Bool {
+        run {
+            guard let present = self.onInspectRecycled,
+                  try self.recycling.read(.reference(observed.metadata.reference.object)) == observed else {
+                throw CoreRecordFailure.invalidInput
+            }
+            if self.recycling.mode != .recycled { try self.recycling.reload() }
+            present(observed)
+            self.messageKey = "records.recycled.preview"
+        }
+    }
+
     func reportConfirmed(_ submitted: CoreRecordPending, current: CoreRecordCurrent, archivedReceipt: Bool,
                          refreshed: Bool, object: ObjectRef) {
         let operation = submitted.request.mutation

@@ -26,11 +26,22 @@ struct CoreTrashNativeTests {
         await trash.work?.value
         try #require(trash.items.count == 6)
         let originals = trash.items
+        #expect(trash.query?.sort == .recent && originals.map(\.recycledAt) == originals.map(\.recycledAt).sorted(by: >))
+        let literal = "/trash find Still typing"
+        host.commandBuffer.text = literal
+        try await pickNameSort(in: window, language: language)
+        await trash.work?.value
+        #expect(trash.query?.sort == .name && host.commandBuffer.text == literal)
+        #expect(trash.items.map(\.kind) == [.task, .record, .resource, .bookmark, .collection, .tag])
+        try #require(submit(list + " --sort recent", in: host))
+        await trash.work?.value
+        #expect(trash.query?.sort == .recent && trash.items == originals)
         for item in originals {
-            try #require(submit(list + " --kind " + item.kind.rawValue, in: host))
+            try #require(submit(list + " --sort name --kind " + item.kind.rawValue, in: host))
             await trash.work?.value
             try #require(trash.items == [item])
             let id = item.tombstone.object.object.rawValue.uuidString
+            try await assertTimestamp(item, id: id, in: window, locale: prefs.resolvedLocale)
             try await activate("core.trash.inspect." + id, in: window)
             await workspace.resourcePreviewWork?.value
             let source = try #require(workspace.currentTrashInspection, Comment(rawValue: "Inspect \(item.kind.rawValue)"))
@@ -41,7 +52,7 @@ struct CoreTrashNativeTests {
             }
             try await activate("workspace.header.action.trash.back", in: window)
             await trash.work?.value
-            #expect(workspace.navigation.selectedTab == .trash && trash.query?.kind == item.kind)
+            #expect(workspace.navigation.selectedTab == .trash && trash.query?.kind == item.kind && trash.query?.sort == .name)
             #expect(trash.items == [item])
             try await activate("core.trash.restore." + id, in: window)
             await workspace.resourceWork?.value
@@ -83,6 +94,28 @@ struct CoreTrashNativeTests {
 
     private func submit(_ source: String, in host: OrdinaryLibraryWorkspaceSession) -> Bool {
         OrdinaryLibraryWorkspaceFixture.submit(source, in: host)
+    }
+
+    private func pickNameSort(in window: NSWindow, language: String) async throws {
+        try await SystemPageHost.settle(window)
+        let label = MenuButtonTestSupport.localized("core.trash.sort.name", language)
+        let picker = try #require(SettingsButtonTestSupport.elements(window.contentView).compactMap { $0 as? NSPopUpButton }
+            .first { $0.menu?.item(withTitle: label) != nil })
+        let menu = try #require(picker.menu)
+        try MenuButtonTestSupport.dispatch(label, in: menu)
+        try await Task.sleep(for: .milliseconds(180))
+    }
+
+    private func assertTimestamp(_ item: TrashListItem, id: String, in window: NSWindow, locale: Locale) async throws {
+        try await SystemPageHost.settle(window)
+        let element = try #require(SettingsButtonTestSupport.elements(window.contentView).first {
+            SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == "core.trash.time." + id
+        })
+        let date = item.recycledAt.value.formatted(.dateTime.year().month().day().hour().minute().locale(locale))
+        let strings = ["accessibilityValue", "accessibilityTitle", "accessibilityLabel"].compactMap {
+            SettingsButtonTestSupport.value(element, $0) as? String
+        }
+        #expect(strings.contains(date))
     }
 
     private func activate(_ id: String, in window: NSWindow) async throws {

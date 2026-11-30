@@ -182,6 +182,7 @@ final class ResourceLifecycleTests: XCTestCase {
     private func status(_ value: ResourceSnapshot, recycled: Bool) throws -> LocalResourceRequest {
         let object = value.metadata.reference.object
         return .init(reference: RecordPersistenceExamples.request(object.library), mutation: .setRecycled(
-            .init(expected: value.metadata.reference, newRevision: .fresh(), modifiedAt: value.metadata.modifiedAt, recycled: recycled)))
+            .init(expected: value.metadata.reference, newRevision: .fresh(), modifiedAt: value.metadata.modifiedAt, recycled: recycled,
+                effectiveAt: value.metadata.modifiedAt)))
     }
 }

@@ -102,6 +102,7 @@ extension TemporaryTaskStore {
     }
 
     func aggregateRejection(_ error: Error) -> CommitRejection? {
+        if let failure = error as? LifecycleEffectFailure { return failure.rejection }
         if error is FixedDocumentReferenceFailure || error as? ResourceValidation == .unavailableLifecycle { return .referenceUnavailable }
         if let error = error as? TaskPersistenceError {
             switch error {
