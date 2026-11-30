@@ -109,7 +109,7 @@ enum PipelineRunRecord {
 
     static func validateIntent(_ intent: PipelineRunIntent, supported: Bool = true) throws {
         let query = intent.query.query, budget = intent.query.budget
-        guard intent.source.utf8.count <= 16 * 1024, query.text.utf8.count <= 16 * 1024, query.localeIdentifier.utf8.count <= 128,
+        guard !query.hasFilters, intent.source.utf8.count <= 16 * 1024, query.text.utf8.count <= 16 * 1024, query.localeIdentifier.utf8.count <= 128,
               !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !query.localeIdentifier.isEmpty,
               (1...10_000).contains(budget.maxObjects), (1...2_000).contains(budget.maxMatches),
               intent.registrations.map(\.contract.id) == formatOneActions,

@@ -13,7 +13,10 @@ struct CoreSearchResultsView: View {
         let source = search.source
         return DaybookPage(title: "workspace.search.title", systemImage: "magnifyingglass") {
             VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                Text(search.query?.text ?? "").font(DaybookType.title).textSelection(.enabled)
+                if let query = search.query {
+                    if query.hasText { Text(verbatim: query.text).font(DaybookType.title).textSelection(.enabled) }
+                    if query.hasFilters { Text("content.search.filters.applied").font(DaybookType.caption) }
+                }
                 Text(LocalizedStringKey(search.isOpening ? "content.search.opening" : search.phase.messageKey))
                     .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("content.search.feedback")
@@ -36,7 +39,7 @@ struct CoreSearchResultsView: View {
         }
         .workspaceHeader(actions: [
             .init(id: "search.query", title: "content.search.retry", systemImage: "arrow.clockwise",
-                  perform: { workspace.invokeSearch(.query, input: .init(text: search.query?.text, source: source)) }),
+                  perform: { workspace.invokeSearch(.query, input: .init(query: search.query, source: source)) }),
             .init(id: "search.cancel", title: "content.search.action.cancel", systemImage: "stop",
                   isEnabled: search.phase == .searching || search.isOpening, perform: { workspace.invokeSearch(.cancel, input: .init(source: source)) }),
             .init(id: "search.clear", title: "content.search.action.clear", systemImage: "xmark",
@@ -58,17 +61,19 @@ struct CoreSearchResultsView: View {
                 }
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-            Text(hit.preview).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
-                .lineLimit(3).textSelection(.enabled)
-            Menu {
-                ForEach(Array(hit.locations.enumerated()), id: \.offset) { index, location in
-                    Button(locationTitle(location, index: index)) {
-                        workspace.invokeSearch(.open, input: .init(object: hit.object.object, location: location, source: source))
+            if hit.locations != [.object] {
+                Text(hit.preview).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                    .lineLimit(3).textSelection(.enabled)
+                Menu {
+                    ForEach(Array(hit.locations.enumerated()), id: \.offset) { index, location in
+                        Button(locationTitle(location, index: index)) {
+                            workspace.invokeSearch(.open, input: .init(object: hit.object.object, location: location, source: source))
+                        }
                     }
-                }
-            } label: {
-                Text(L10n.format("content.search.locations", locale: locale, hit.locations.count))
-            }.menuStyle(.borderlessButton).font(DaybookType.caption)
+                } label: {
+                    Text(L10n.format("content.search.locations", locale: locale, hit.locations.count))
+                }.menuStyle(.borderlessButton).font(DaybookType.caption)
+            }
         }
         .padding(DaybookSpacing.sm).daybookSurface(.card)
     }
@@ -87,6 +92,7 @@ struct CoreSearchResultsView: View {
     private func locationTitle(_ location: ContentSearchLocation, index: Int) -> String {
         let key: String
         switch location {
+        case .object: key = "content.search.action.open"
         case .title: key = "content.search.location.title"
         case .notes: key = "content.search.location.notes"
         case .url: key = "bookmarks.url"

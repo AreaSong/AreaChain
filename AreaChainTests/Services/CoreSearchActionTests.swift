@@ -4,9 +4,81 @@ import Domain
 import Foundation
 import Testing
 @testable import AreaChain
+import LocalData
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreSearchActionTests {
+    @Test func filteredCommandAndOrdinaryTypingKeepCriteriaUntilExplicitReset() async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        _ = try f.seedTask("needle unrelated")
+        let record = try f.seedRecord("Tagged", body: "needle own")
+        let object = record.metadata.reference.object
+        let (tag, _) = try CoreSearchFixture.tag("Scoped label", kind: .record, object: object, in: f.task.store)
+        let source = #"/search query --types record --tags "Scoped label""#
+        try #require(f.command(source))
+        try await f.settle()
+        #expect(f.search.query?.directTags == [tag.reference.object])
+        #expect(f.search.items.first?.locations == [.object])
+        #expect(f.task.session.commandDraft.isEmpty)
+        f.task.session.commandDraft = "needle"
+        try await f.settle()
+        #expect(f.search.query?.types == [.record] && f.search.query?.directTags == [tag.reference.object])
+        #expect(f.search.items.map(\.object.object) == [object])
+        f.task.session.commandDraft = ""
+        try await f.settle()
+        #expect(f.search.items.first?.locations == [.object] && f.search.query?.hasFilters == true)
+        let unsupported = #"/search query needle --types task | search tasks | task complete"#
+        #expect(!f.command(unsupported))
+        #expect(f.task.session.commandDraft == unsupported && f.workspace.pipeline.runID == nil)
+        #expect(try f.task.store.listPipelineRuns(limit: 10, before: nil).isEmpty)
+        try #require(f.command("/search query needle"))
+        try await f.settle()
+        #expect(f.search.query?.hasFilters == false && f.search.items.count == 2)
+    }
+
+    @Test(arguments: [false, true])
+    func filteredResourceRechecksCurrentMembershipAfterPreviewReadBeforePresentation(laterInput: Bool) async throws {
+        let f = try CoreResourceWorkspaceFixture(); defer { f.close() }
+        let previous = try await f.importFile(f.file("previous.png", f.image()), name: "Previous")
+        let candidate = try await f.importFile(f.file("next.png", f.image()), name: "Next")
+        let target = candidate.metadata.reference.object
+        let (tag, edge) = try CoreSearchFixture.tag("Scope", kind: .resource, object: target, in: f.task.store)
+        try #require(f.command("/search query --types resource --tags tag:" + tag.reference.object.object.rawValue.uuidString))
+        let search = try #require(f.workspace.search)
+        await search.pendingOperation?.value
+        let previousRead = try f.task.store.openResource(.fixed(previous.content.reference))
+        f.workspace.presentResourcePreview(.init(reference: .fixed(previous.content.reference), page: 1, read: previousRead), fromSearch: false)
+        let priorPresentation = try #require(f.workspace.resourcePreview?.id)
+        let pause = f.resourcePort.holdOpen(target)
+        defer { pause.release() }
+        let input = "/search open id:" + target.library.rawValue.uuidString + "/" + target.object.rawValue.uuidString
+        try #require(f.command(input))
+        try await pause.wait()
+        let opening = search.pendingOperation, previewWork = f.workspace.resourcePreviewWork
+        #expect(f.workspace.resourcePreview?.id == priorPresentation)
+        let external = try TemporaryTaskStore(temporaryRoot: f.task.root, scope: .init(library: target.library))
+        defer { try? external.close() }
+        let unlinked = TagMembership(tag: edge.tag, member: edge.member, id: edge.id, revision: .fresh(), isLinked: false)
+        let receipt = try external.commitTag(.init(reference: f.task.request(),
+            mutation: .membership(.init(tag: tag.reference, expectedRevision: edge.revision, proposed: unlinked))))
+        guard case .committed = receipt else { Issue.record("Expected external tag unlink"); return }
+        let newer = "/record create \"Later text\""
+        if laterInput {
+            f.task.session.commandDraft = newer
+            f.task.session.reportFeedback("core.tasks.ready")
+        }
+        pause.release()
+        await previewWork?.value
+        await opening?.value
+        await Task.yield()
+        #expect(f.workspace.resourcePreview?.id == priorPresentation)
+        if laterInput {
+            #expect(f.task.session.commandDraft == newer && f.task.session.messageKey == "core.tasks.ready")
+        } else {
+            #expect(search.phase == .stale && f.task.session.commandDraft == input)
+        }
+    }
+
     @Test func ordinaryInputFindsTheUnloaded201stObjectAndMergesOwnTitleBodyAndTableWithoutWriting() async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         for index in 0..<201 { _ = try f.seedTask("Item [\(index)]", body: "CorpusTerm body") }

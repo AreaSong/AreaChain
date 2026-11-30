@@ -48,14 +48,14 @@ enum CoreObjectOperation: String, CaseIterable {
             let returned = workspace.returnToTrash(nil)
             return .init(success: returned, messageKey: returned ? "core.trash.ready" : "core.trash.stale")
         }
-        let fromSearch = workspace.previewSearchQuery != nil
+        let searchQuery = workspace.previewSearchQuery
         let definitionQuery = workspace.definitionSearchReturn?.query
         workspace.dismissPreview()
         if definitionQuery != nil { workspace.savedDefinitionSearchReturn = nil }
         workspace.tags?.searchReturn = nil
-        if let definitionQuery {
-            workspace.search?.search(definitionQuery.text, localeIdentifier: definitionQuery.localeIdentifier, immediately: true)
-        } else if fromSearch { workspace.search?.revealResults() }
+        if let query = definitionQuery ?? searchQuery.flatMap({ $0.hasFilters ? $0 : nil }) {
+            workspace.search?.search(query, immediately: true)
+        } else if searchQuery != nil { workspace.search?.revealResults() }
         return .init(success: true, messageKey: "core.tasks.ready")
     }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {

@@ -64,20 +64,12 @@ struct CoreTagsPage: View {
     }
 
     private var catalog: some View {
-        VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-            if tags.catalog.isEmpty { Text("core.tags.empty").font(DaybookType.caption) }
-            ForEach(tags.catalog, id: \.reference.object) { tag in
-                let mount = tags.portGeneration
-                Button {
-                    workspace.invokeTag(.find, input: .init(tag: tag, mount: mount))
-                } label: { Text(verbatim: tag.name) }
-                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-                    .accessibilityIdentifier("core.tags.select")
-            }
-            if let cursor = tags.nextTag {
-                control(.list, input: .init(more: true, recycled: tags.showsRecycled, cursor: cursor, mount: tags.portGeneration),
-                    label: "core.tags.more")
-            }
+        let mount = tags.portGeneration, recycled = tags.showsRecycled
+        return CoreTagCatalogRows(items: tags.catalog, next: tags.nextTag, identifier: "core.tags.select", moreIdentifier: "core.tags.list",
+                                  selected: []) { tag in
+            workspace.invokeTag(.find, input: .init(tag: tag, mount: mount))
+        } more: { cursor in
+            workspace.invokeTag(.list, input: .init(more: true, recycled: recycled, cursor: cursor, mount: mount))
         }
     }
 
@@ -148,6 +140,34 @@ struct CoreTagsPage: View {
             workspace.invokeTag(operation, input: input)
         }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
             .accessibilityIdentifier("core.tags." + operation.rawValue)
+    }
+}
+
+struct CoreTagCatalogRows: View {
+    let items: [LibraryTag]
+    let next: TagCursor?
+    let identifier: String
+    let moreIdentifier: String
+    let selected: Set<ObjectRef>
+    let choose: (LibraryTag) -> Void
+    let more: (TagCursor) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+            if items.isEmpty { Text("core.tags.empty").font(DaybookType.caption) }
+            ForEach(items, id: \.reference.object) { tag in
+                let active = selected.contains(tag.reference.object)
+                Button { choose(tag) } label: { Text(verbatim: tag.name) }
+                    .buttonStyle(DaybookButtonStyle(active ? .active : .quiet, size: .compact))
+                    .accessibilityAddTraits(active ? [.isSelected] : [])
+                    .accessibilityIdentifier(identifier)
+            }
+            if let next {
+                Button("core.tags.more") { more(next) }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    .accessibilityIdentifier(moreIdentifier)
+            }
+        }
     }
 }
 

@@ -61,7 +61,12 @@ enum CorePipelineFailure: Error {
 
 @MainActor protocol CorePipelineAction: CoreCommandAction {
     var supportsPipeline: Bool { get }
+    var pipelineRegistration: CommandRegistration { get }
     func performPipeline(_ step: BoundCommandStep, input: CorePipelineValue, context: CorePipelineContext) async throws -> CorePipelineValue
+}
+
+extension CorePipelineAction {
+    var pipelineRegistration: CommandRegistration { registration }
 }
 
 /// 每次运行持有已经绑定的动作实例。提示和命令缓冲只投影状态。
@@ -136,7 +141,7 @@ final class CoreCommandPipeline {
     func actions(for steps: [BoundCommandStep], in workspace: CoreWorkspaceSession) throws -> [any CorePipelineAction] {
         try steps.map { step in
             guard let action = workspace.registry.action(for: .init(step.registration.contract.id)) as? any CorePipelineAction,
-                  action.supportsPipeline, action.registration == step.registration else { throw CorePipelineFailure.invalidPlan }
+                  action.supportsPipeline, action.pipelineRegistration == step.registration else { throw CorePipelineFailure.invalidPlan }
             return action
         }
     }
@@ -148,7 +153,7 @@ final class CoreCommandPipeline {
             try Task.checkCancellation()
             guard matches(context, in: workspace),
                   workspace.registry.action(for: .init(step.registration.contract.id)) === action,
-                  action.registration == step.registration, action.supportsPipeline else { throw CorePipelineFailure.sessionChanged }
+                  action.pipelineRegistration == step.registration, action.supportsPipeline else { throw CorePipelineFailure.sessionChanged }
             guard value.port == step.registration.syntax.input else { throw CorePipelineFailure.invalidPlan }
             if context.durableWrite != nil, let stored = journal?.selected, stored.intent.id == context.id,
                let output = sealedOutput(step.registration.syntax.output, in: stored) {

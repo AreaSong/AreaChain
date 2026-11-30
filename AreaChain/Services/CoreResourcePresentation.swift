@@ -19,6 +19,7 @@ struct CoreResourcePresentation {
     static func errorKey(_ error: Error) -> String {
         switch error {
         case ContentSearchError.staleHit: "content.search.stale"
+        case ContentSearchError.unavailableTag: "content.search.unavailableTag"
         case ResourceValidation.unsupportedProtection, CoreResourcePreviewError.protectedPDF: "resources.preview.protected"
         case ResourceValidation.corruptBytes, CoreResourcePreviewError.corrupt: "resources.preview.corrupt"
         case ResourceValidation.missingBytes: "resources.preview.missingBytes"

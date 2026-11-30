@@ -1,4 +1,5 @@
 import ApplicationCore
+import Domain
 import SwiftUI
 
 struct CoreTrashPage: View {

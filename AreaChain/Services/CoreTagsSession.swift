@@ -9,8 +9,12 @@ final class CoreTagsSession {
     private(set) var port: any TagPersistencePort
     let library: LibraryID
     let buffer: CoreCommandBuffer
-    private(set) var catalog: [LibraryTag] = []
-    private(set) var nextTag: TagCursor?
+    private(set) var activeCatalog: [LibraryTag] = []
+    private(set) var nextActiveTag: TagCursor?
+    private var recycledCatalog: [LibraryTag] = []
+    private var nextRecycledTag: TagCursor?
+    var catalog: [LibraryTag] { showsRecycled ? recycledCatalog : activeCatalog }
+    var nextTag: TagCursor? { showsRecycled ? nextRecycledTag : nextActiveTag }
     private(set) var showsRecycled = false
     private(set) var current: LibraryTag? { didSet { detailGeneration = UUID() } }
     private(set) var detailGeneration = UUID()
@@ -55,18 +59,30 @@ final class CoreTagsSession {
         guard pending == nil else { return }
         self.port = port; portGeneration = UUID(); updates = UUID()
         displayGeneration = UUID(); memberReturn = nil; memberNavigation = UUID()
-        catalog = []; nextTag = nil; current = nil; selection = nil; shownMembers = []; attached = [:]; memberResult = nil; searchReturn = nil
+        activeCatalog = []; nextActiveTag = nil; recycledCatalog = []; nextRecycledTag = nil
+        current = nil; selection = nil; shownMembers = []; attached = [:]; memberResult = nil; searchReturn = nil
     }
 
     func list(more: Bool = false, recycled: Bool? = nil) throws {
         let wanted = recycled ?? showsRecycled
         guard !more || (wanted == showsRecycled && nextTag != nil) else { throw LibraryTagError.invalidPage }
-        let page = try port.listTags(recycled: wanted, limit: 50, after: more ? nextTag : nil)
-        catalog = (more ? catalog : []) + page.items
-        nextTag = page.next
+        if wanted {
+            let page = try port.listTags(recycled: true, limit: 50, after: more ? nextRecycledTag : nil)
+            recycledCatalog = (more ? recycledCatalog : []) + page.items
+            nextRecycledTag = page.next
+        } else {
+            try loadActiveCatalog(after: more ? nextActiveTag : nil)
+        }
         showsRecycled = wanted
         memberResult = nil
         displayGeneration = UUID()
+    }
+
+    func loadActiveCatalog(after cursor: TagCursor? = nil) throws {
+        guard cursor == nil || cursor == nextActiveTag else { throw LibraryTagError.invalidPage }
+        let page = try port.listTags(recycled: false, limit: 50, after: cursor)
+        activeCatalog = (cursor == nil ? [] : activeCatalog) + page.items
+        nextActiveTag = page.next
     }
 
     func listMember(_ member: TagMemberRef, more: Bool = false, observed: TagCursor? = nil, reveal: Bool = false) throws {

@@ -2,19 +2,6 @@ import CoreContracts
 import Domain
 import Foundation
 
-public struct ContentSearchQuery: Equatable, Sendable {
-    public let library: LibraryID
-    public let text: String
-    public let localeIdentifier: String
-    public init(library: LibraryID, text: String, localeIdentifier: String = Locale.current.identifier) {
-        self.library = library; self.text = text; self.localeIdentifier = localeIdentifier
-    }
-    public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.library == rhs.library && lhs.text.utf8.elementsEqual(rhs.text.utf8) &&
-            lhs.localeIdentifier.utf8.elementsEqual(rhs.localeIdentifier.utf8)
-    }
-}
-
 /// 搜索对象/命中预算不用于跳过存储准入，也不成为显示页大小或数据权限。
 public struct ContentSearchBudget: Equatable, Sendable {
     public let maxObjects: Int
@@ -28,12 +15,11 @@ public struct ContentSearchRequest: Equatable, Sendable {
     public init(query: ContentSearchQuery, budget: ContentSearchBudget = .init()) { self.query = query; self.budget = budget }
 }
 
-public enum ContentSearchObjectKind: String, Hashable, Sendable { case task, record, resource, collection, bookmark, tag }
-public enum ContentSearchLocation: Equatable, Sendable { case title, notes, url, body(BodyLocation) }
+public enum ContentSearchLocation: Equatable, Sendable { case object, title, notes, url, body(BodyLocation) }
 public enum ContentSearchLimit: Equatable, Sendable { case objectBudget, matchBudget }
 public enum ContentSearchStatus: Equatable, Sendable { case complete, partial(ContentSearchLimit), cancelled }
 public enum ContentSearchError: Error, Equatable, Sendable {
-    case invalidQuery, invalidBudget, invalidPageSize, queryMismatch, cursorMismatch, staleHit, unknownHit, invalidLocation, cancelled
+    case invalidQuery, invalidBudget, invalidPageSize, queryMismatch, cursorMismatch, staleHit, unknownHit, invalidLocation, cancelled, unavailableTag
 }
 
 public struct ContentSearchHit: Equatable, Sendable {
@@ -75,10 +61,13 @@ public struct ContentSearchSnapshot: Equatable, Sendable {
     public let status: ContentSearchStatus
     public let scannedObjects: Int
     package let hits: [ContentSearchHit]
+    package let readStamp: ListReadStamp?
     public var knownCount: Int { hits.count }
 
-    package init(id: UUID = UUID(), query: ContentSearchQuery, hits: [ContentSearchHit], status: ContentSearchStatus, scannedObjects: Int) {
+    package init(id: UUID = UUID(), query: ContentSearchQuery, hits: [ContentSearchHit], status: ContentSearchStatus, scannedObjects: Int,
+                 readStamp: ListReadStamp? = nil) {
         self.id = id; self.query = query; self.hits = hits; self.status = status; self.scannedObjects = scannedObjects
+        self.readStamp = readStamp
     }
     public func page(query: ContentSearchQuery, after cursor: ContentSearchCursor? = nil, limit: Int) throws -> ContentSearchPage {
         guard (1...200).contains(limit) else { throw ContentSearchError.invalidPageSize }
@@ -125,6 +114,19 @@ public struct ContentSearchOpened: Equatable, Sendable {
 
 public protocol ContentSearchPort: Sendable {
     func search(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation) throws -> ContentSearchSnapshot
+    func searchPage(_ snapshot: ContentSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) throws -> ContentSearchPage
+    func verifySearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef, location: ContentSearchLocation) throws
     func openSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
                        location: ContentSearchLocation) throws -> ContentSearchOpened
+}
+
+extension ContentSearchPort {
+    public func verifySearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef, location: ContentSearchLocation) throws {
+        throw ContentSearchError.staleHit
+    }
+
+    public func searchPage(_ snapshot: ContentSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) throws -> ContentSearchPage {
+        guard !snapshot.query.hasFilters else { throw ContentSearchError.cursorMismatch }
+        return try snapshot.page(query: snapshot.query, after: cursor, limit: limit)
+    }
 }

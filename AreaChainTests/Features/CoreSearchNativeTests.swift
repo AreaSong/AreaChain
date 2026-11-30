@@ -48,6 +48,51 @@ struct CoreSearchNativeRenderingTests {
 @Suite(.serialized) @MainActor
 struct CoreSearchNativeInputTests {
     @Test(arguments: ["en", "zh-Hans"])
+    func nativeFilterControlsApplyATypeAndExistingTagWithoutChangingTagPageRange(language: String) async throws {
+        let f = try CoreSearchFixture(); defer { f.close() }
+        let record = try f.seedRecord("Selected", body: "Body")
+        _ = try f.seedTask("Unselected")
+        let object = record.metadata.reference.object
+        _ = try CoreSearchFixture.tag("Shared tag", kind: .record, object: object, in: f.task.store)
+        let tags = try #require(f.workspace.tags)
+        try tags.list(recycled: true)
+        let host = try CoreTaskNativeHost(data: f.task, language: language, scheme: language == "en" ? .light : .dark,
+            size: language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize, workspace: f.workspace)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        try await pressSearchFilter("content.search.filters.open", in: host)
+        try await pressSearchFilter("content.search.filter.type.record", in: host,
+            title: L10n.string("core.trash.kind.record", locale: host.locale))
+        try await pressSearchFilter("content.search.filter.tag", in: host, title: "Shared tag")
+        try await pressSearchFilter("content.search.filters.apply", in: host,
+            title: L10n.string("content.search.filters.apply", locale: host.locale))
+        try await f.settle()
+        #expect(tags.showsRecycled && tags.current == nil)
+        #expect(f.search.items.map(\.object.object) == [object] && f.search.items.first?.locations == [.object])
+        let source = language == "en" ? "/search query --types task" : "/搜索 查询 --types task"
+        try await submitPipeline(source, in: host)
+        try await f.settle()
+        #expect(f.search.query?.types == [.task] && f.search.query?.directTags.isEmpty == true)
+    }
+
+    private func pressSearchFilter(_ identifier: String, in host: CoreTaskNativeHost, title: String? = nil) async throws {
+        try await SystemPageHost.settle(host.window)
+        let windows = [host.window] + NSApp.windows.filter { $0 !== host.window && $0.isVisible }
+        let node = try #require(windows.lazy.flatMap { SettingsButtonTestSupport.elements($0.contentView) }.first {
+            SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == identifier
+        })
+        if let title {
+            let label = SettingsButtonTestSupport.value(node, "accessibilityLabel") as? String
+            let name = SettingsButtonTestSupport.value(node, "accessibilityTitle") as? String
+            #expect(label == title || name == title)
+        }
+        let action = NSSelectorFromString("accessibilityPerformPress")
+        try #require(node.responds(to: action))
+        _ = node.perform(action)
+        try await SystemPageHost.settle(host.window)
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
     func pipelineRunsViaNativeReturnAndReportsItsFinalEffect(language: String) async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         let item = try f.seedTask("准备讲稿"), record = try f.seedRecord("准备讲稿记录", body: "original")

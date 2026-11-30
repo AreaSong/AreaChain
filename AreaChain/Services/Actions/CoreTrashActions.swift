@@ -1,5 +1,6 @@
 import ApplicationCore
 import CoreContracts
+import Domain
 import Foundation
 
 enum CoreTrashOperation: String, CaseIterable {

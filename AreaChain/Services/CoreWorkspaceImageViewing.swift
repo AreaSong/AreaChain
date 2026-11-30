@@ -3,6 +3,44 @@ import CoreContracts
 import Foundation
 
 extension CoreWorkspaceSession {
+    func filteredResourceSearchSource(_ source: CoreSearchSource?) -> ContentSearchSnapshot? {
+        guard let source, let search, search.accepts(source), let snapshot = search.snapshot, snapshot.query.hasFilters else { return nil }
+        return snapshot
+    }
+
+    func recheckFilteredResource(_ snapshot: ContentSearchSnapshot?, object: ObjectRef) async throws {
+        guard let snapshot else { return }
+        guard let search else { throw ContentSearchError.staleHit }
+        try await search.recheckFilteredHit(snapshot, object: object)
+    }
+
+    func awaitFilteredResourcePresentation(_ hit: ContentSearchHit) async throws {
+        guard hit.kind == .resource else { return }
+        let generation = previewIntentID
+        await resourcePreviewWork?.value
+        guard resourcePreview?.id == generation, resourcePreview?.read?.snapshot.metadata.reference == hit.object else {
+            if tasks.messageKey == "content.search.unavailableTag" { throw ContentSearchError.unavailableTag }
+            throw ContentSearchError.staleHit
+        }
+    }
+
+    func acceptsResourceSearch(_ source: CoreSearchSource?, filtered: Bool, on tab: UUID) -> Bool {
+        guard let source else { return true }
+        if search?.source == source, !filtered || navigation.tabGeneration == tab { return true }
+        if !filtered { dismissPreview() }
+        resourcePreviewWork = nil
+        return false
+    }
+
+    func closeImageEditorForResourcePreview(viewingOnly: Bool) {
+        if !viewingOnly { imageEdits?.closeEditor() }
+    }
+
+    func finishDeferredResourcePreview(_ value: CoreResourcePresentation, searchSource: CoreSearchSource?, viewingOnly: Bool) {
+        if searchSource != nil { closeImageEditorForResourcePreview(viewingOnly: viewingOnly) }
+        presentResourcePreview(value, fromSearch: searchSource != nil)
+    }
+
     func cancelImageViewing() {
         imageNavigationWork?.cancel(); imageNavigationWork = nil; imageViewer.close()
     }
@@ -51,6 +89,9 @@ extension CoreWorkspaceSession {
                         continue
                     }
                     let target = gallery.references[position]
+                    if case .search(let snapshot, _, _) = gallery.origin, let search = self.search {
+                        try await search.recheckFilteredHit(snapshot, object: target.object)
+                    }
                     let input = try await resources.openImageVersion(target)
                     guard self.imageViewer.generation == generation, self.resourcePreview?.id == previewID else { return }
                     try self.validateImageGallery(gallery)
@@ -89,8 +130,8 @@ extension CoreWorkspaceSession {
             try gallery.append(page.items.filter { $0.content.mediaType.hasPrefix("image/") }.map(\.content.reference))
             gallery.origin = .resources(generation: generation, next: page.next)
         case .search(let snapshot, let cursor, let size):
-            guard let cursor else { throw CoreResourceFailure.invalidInput }
-            let page = try snapshot.page(query: snapshot.query, after: cursor, limit: size)
+            guard let cursor, let search else { throw CoreResourceFailure.invalidInput }
+            let page = try await search.page(snapshot, after: cursor, limit: size)
             guard page.next != cursor else { throw CoreResourceFailure.invalidInput }
             try gallery.append(page.items.compactMap(\.resourceVersion))
             gallery.origin = .search(snapshot: snapshot, next: page.next, pageSize: size)

@@ -5,7 +5,10 @@ import Foundation
 
 /// 只为普通合成库保存已绑定的数据与完整快照。旧命令和任务编码保持原格式。
 package enum PipelineRunCoding {
-    package static func encode(_ intent: PipelineRunIntent) throws -> Data { try canonical(StoredPipelineIntent(intent)) }
+    package static func encode(_ intent: PipelineRunIntent) throws -> Data {
+        guard !intent.query.query.hasFilters else { throw PipelineRunError.unsupportedPlan }
+        return try canonical(StoredPipelineIntent(intent))
+    }
     package static func intent(from data: Data, steps: [BoundCommandStep]) throws -> PipelineRunIntent {
         let value = try StoreCoding.decode(StoredPipelineIntent.self, from: data).value(steps: steps)
         guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }
@@ -19,14 +22,21 @@ package enum PipelineRunCoding {
         return value
     }
 
-    package static func encode(_ snapshot: ContentSearchSnapshot) throws -> Data { try canonical(StoredPipelineSearch(snapshot)) }
+    package static func encode(_ snapshot: ContentSearchSnapshot) throws -> Data {
+        guard !snapshot.query.hasFilters else { throw PipelineRunError.invalidOutput }
+        try validateLocations(snapshot.hits)
+        return try canonical(StoredPipelineSearch(snapshot))
+    }
     package static func search(from data: Data, query: ContentSearchQuery) throws -> ContentSearchSnapshot {
         let value = try StoreCoding.decode(StoredPipelineSearch.self, from: data).value(query: query)
         guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }
         return value
     }
 
-    package static func encode(_ hits: [ContentSearchHit]) throws -> Data { try canonical(hits.map(StoredPipelineHit.init)) }
+    package static func encode(_ hits: [ContentSearchHit]) throws -> Data {
+        try validateLocations(hits)
+        return try canonical(hits.map(StoredPipelineHit.init))
+    }
     package static func hits(from data: Data, library: LibraryID) throws -> [ContentSearchHit] {
         let value = try StoreCoding.decode([StoredPipelineHit].self, from: data).map { try $0.value(library: library) }
         guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }
@@ -36,6 +46,10 @@ package enum PipelineRunCoding {
     private static func canonical<Value: Encodable>(_ value: Value) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(value)
+    }
+
+    private static func validateLocations(_ hits: [ContentSearchHit]) throws {
+        guard !hits.contains(where: { $0.locations.contains(.object) }) else { throw PipelineRunError.invalidOutput }
     }
 }
 
@@ -120,6 +134,7 @@ private enum StoredPipelineLocation: Codable {
 
     init(_ value: ContentSearchLocation) {
         switch value {
+        case .object: self = .object // 持久编码入口已拒绝整对象筛选投影。
         case .title: self = .title
         case .notes: self = .notes
         case .url: self = .url

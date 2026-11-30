@@ -17,13 +17,71 @@ struct SearchObjectValue {
 
 enum StoredContentSearchLane { case active, recycled }
 
+private struct SearchPredicate {
+    let sql: String
+    let arguments: StatementArguments
+
+    init(_ query: ContentSearchQuery, in db: Database, scope: LibraryScope) throws {
+        guard query.directTags.count <= ContentSearchQuery.maximumDirectTags else { throw ContentSearchError.invalidQuery }
+        var clauses: [String] = [], arguments = StatementArguments()
+        if let types = query.types {
+            guard !types.isEmpty else { throw ContentSearchError.invalidQuery }
+            let kinds = types.map(\.rawValue).sorted()
+            clauses.append("o.kind IN (" + Array(repeating: "?", count: kinds.count).joined(separator: ",") + ")")
+            arguments += StatementArguments(kinds)
+        }
+        for tag in query.directTags.sorted(by: { $0.object.rawValue.uuidString < $1.object.rawValue.uuidString }) {
+            try scope.validate(tag)
+            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM tags WHERE library=? AND object=?", arguments: TagRows.objectKey(tag)),
+                  try !TagRows.tag(row, scope: scope).isRecycled else { throw ContentSearchError.unavailableTag }
+            clauses.append("""
+                EXISTS (SELECT 1 FROM tag_memberships m
+                WHERE m.library=o.library AND m.tag=? AND m.member=o.object AND m.member_kind=o.kind AND m.linked=1)
+                """)
+            arguments += [tag.object.rawValue.uuidString]
+        }
+        sql = clauses.map { " AND " + $0 }.joined()
+        self.arguments = arguments
+    }
+
+    func contains(_ object: ObjectRef, in db: Database) throws -> Bool {
+        try Row.fetchOne(db, sql: "SELECT 1 FROM objects o WHERE o.library=? AND o.object=?" + sql,
+            arguments: TagRows.objectKey(object) + arguments) != nil
+    }
+}
+
 extension TemporaryTaskStore {
+    public func searchPage(_ snapshot: ContentSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) throws -> ContentSearchPage {
+        guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        if snapshot.query.hasFilters {
+            try taskDefinitionStore.queue.read { db in
+                try validateAggregateRead(db)
+                _ = try SearchPredicate(snapshot.query, in: db, scope: scope)
+                let stamp = try listReadStamp(in: db)
+                guard snapshot.readStamp == stamp else { throw ContentSearchError.cursorMismatch }
+            }
+        }
+        return try snapshot.page(query: snapshot.query, after: cursor, limit: limit)
+    }
+
+    public func verifySearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef, location: ContentSearchLocation) throws {
+        guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        try validate(object)
+        try taskDefinitionStore.queue.read { db in
+            try validateAggregateRead(db)
+            _ = try qualifiedSearchHit(snapshot, object: object, location: location, in: db)
+        }
+    }
+
     func searchSnapshot(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation, in db: Database) throws -> ContentSearchSnapshot {
         var hits: [ContentSearchHit] = [], scanned = 0
+        let readStamp = try request.query.hasFilters ? listReadStamp(in: db) : nil
         func snapshot(_ status: ContentSearchStatus) -> ContentSearchSnapshot {
-            .init(query: request.query, hits: status == .cancelled ? [] : hits, status: status, scannedObjects: scanned)
+            .init(query: request.query, hits: status == .cancelled ? [] : hits, status: status, scannedObjects: scanned, readStamp: readStamp)
         }
         do {
+            try cancellation.check()
+            let predicate = try SearchPredicate(request.query, in: db, scope: scope)
             let cursor = try Row.fetchCursor(db, sql: """
                 SELECT o.library,o.object,o.kind FROM objects o LEFT JOIN collections c ON c.library=o.library AND c.object=o.object
                 LEFT JOIN bookmarks b ON b.library=o.library AND b.object=o.object
@@ -34,9 +92,10 @@ extension TemporaryTaskStore {
                 WHERE o.library=? AND (o.kind!='collection' OR c.deleted=0) AND (o.kind!='bookmark' OR b.recycled=0)
                   AND (o.kind!='tag' OR t.recycled=0) AND (o.kind!='record' OR r.recycled=0)
                   AND (o.kind!='resource' OR f.recycled=0) AND (o.kind!='task' OR a.recycled=0)
+                \(predicate.sql)
                 ORDER BY o.object
                 """,
-                                            arguments: [scope.library.rawValue.uuidString])
+                arguments: [scope.library.rawValue.uuidString] + predicate.arguments)
             while let row = try cursor.next() {
                 try cancellation.check()
                 guard scanned < request.budget.maxObjects else { return snapshot(.partial(.objectBudget)) }
@@ -80,24 +139,39 @@ extension TemporaryTaskStore {
         }
     }
 
-    func openedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
-                         location: ContentSearchLocation, bytes: ResourceByteStore, in db: Database) throws -> ContentSearchOpened {
+    private func qualifiedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
+                                    location: ContentSearchLocation, in db: Database) throws -> (ContentSearchHit, SearchObjectValue) {
         guard snapshot.status != .cancelled else { throw ContentSearchError.cancelled }
         guard let hit = snapshot.hit(for: object) else { throw ContentSearchError.unknownHit }
         guard hit.locations.contains(location) else { throw ContentSearchError.invalidLocation }
+        if snapshot.query.hasFilters {
+            let predicate = try SearchPredicate(snapshot.query, in: db, scope: scope)
+            guard snapshot.readStamp == (try listReadStamp(in: db)), try predicate.contains(object, in: db) else {
+                throw ContentSearchError.staleHit
+            }
+        }
         guard let value = try searchObject(object, in: db), value.revision == hit.object, value.kind == hit.kind,
               RecordMetadata.literalTitleEqual(value.title, hit.title), value.document?.version == hit.documentVersion,
               value.resource?.content.reference == hit.resourceVersion else {
             throw ContentSearchError.staleHit
         }
+        if snapshot.query.hasFilters,
+           try searchHit(value, query: snapshot.query, cancellation: .init()) != hit { throw ContentSearchError.staleHit }
+        if let bookmark = value.bookmark, !snapshot.query.hasFilters,
+           try bookmarkHit(bookmark, offline: value.offline, query: snapshot.query, cancellation: .init()) != hit {
+            throw ContentSearchError.staleHit
+        }
+        return (hit, value)
+    }
+
+    func openedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
+                         location: ContentSearchLocation, bytes: ResourceByteStore, in db: Database) throws -> ContentSearchOpened {
+        let (hit, value) = try qualifiedSearchHit(snapshot, object: object, location: location, in: db)
         if let resource = value.resource {
             return try .init(hit: hit, location: nil,
                 resource: .init(snapshot: resource, content: resource.content, bytes: bytes.read(resource.content)))
         }
         if let bookmark = value.bookmark {
-            guard try bookmarkHit(bookmark, offline: value.offline, query: snapshot.query, cancellation: .init()) == hit else {
-                throw ContentSearchError.staleHit
-            }
             if case .body(let body) = location {
                 guard let offline = value.offline, offline.document.contains(body) else { throw ContentSearchError.staleHit }
                 let projection = ObjectDocumentSnapshot(owner: offline.document.owner, title: bookmark.title, document: offline.document)
@@ -106,14 +180,14 @@ extension TemporaryTaskStore {
             return .init(hit: hit, location: nil, bookmark: bookmark)
         }
         guard let document = value.document else {
-            guard location == .title, value.kind == .task || value.kind == .collection || value.kind == .tag else {
+            guard location == .title || location == .object, value.kind == .task || value.kind == .collection || value.kind == .tag else {
                 throw ContentSearchError.staleHit
             }
             return .init(hit: hit, location: nil)
         }
         let position: BodyLocation.Position
         switch location {
-        case .title: position = .object
+        case .title, .object: position = .object
         case .notes, .url: throw ContentSearchError.invalidLocation
         case .body(let body):
             guard body.owner == object, document.contains(body) else { throw ContentSearchError.staleHit }
@@ -162,6 +236,12 @@ extension TemporaryTaskStore {
     }
 
     func searchHit(_ value: SearchObjectValue, query: ContentSearchQuery, cancellation: ContentSearchCancellation) throws -> ContentSearchHit? {
+        if !query.hasText {
+            try cancellation.check()
+            guard query.hasFilters else { return nil }
+            return .init(object: value.revision, kind: value.kind, title: value.title, documentVersion: value.document?.version,
+                locations: [.object], preview: "", resourceVersion: value.resource?.content.reference)
+        }
         if let resource = value.resource { return resourceHit(resource, query: query) }
         if let bookmark = value.bookmark {
             return try bookmarkHit(bookmark, offline: value.offline, query: query, cancellation: cancellation)

@@ -375,8 +375,9 @@ extension TemporaryTaskStore: RecordPersistencePort, DocumentObjectPersistencePo
 extension TemporaryTaskStore: ContentSearchPort {
     public func search(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation) throws -> ContentSearchSnapshot {
         guard request.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
-        guard !request.query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard request.query.hasConditions, request.query.types?.isEmpty != true, request.query.directTags.count <= ContentSearchQuery.maximumDirectTags,
               !request.query.localeIdentifier.isEmpty else { throw ContentSearchError.invalidQuery }
+        for tag in request.query.directTags { try validate(tag) }
         guard request.budget.maxObjects >= 0, request.budget.maxMatches >= 0 else { throw ContentSearchError.invalidBudget }
         do { return try ownedQueue.read { db in
             try cancellation.check()

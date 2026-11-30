@@ -5,7 +5,7 @@ import Foundation
 import Observation
 
 enum CoreSearchPhase: Equatable {
-    case idle, searching, results, empty, partial, cancelled, stale, failed
+    case idle, searching, results, empty, partial, cancelled, stale, unavailableTag, failed
     var messageKey: String {
         switch self {
         case .idle: "content.search.ready"
@@ -15,6 +15,7 @@ enum CoreSearchPhase: Equatable {
         case .partial: "content.search.partial"
         case .cancelled: "content.search.cancelled"
         case .stale: "content.search.stale"
+        case .unavailableTag: "content.search.unavailableTag"
         case .failed: "content.search.failed"
         }
     }
@@ -50,6 +51,7 @@ final class CoreSearchSession {
     @ObservationIgnored private var work: Task<Void, Never>?
     var pendingOperation: Task<Void, Never>? { work }
     @ObservationIgnored var onOpen: ((ContentSearchOpened, [RelationRef]) throws -> Void)?
+    @ObservationIgnored var awaitFilteredOpen: ((ContentSearchHit) async throws -> Void)?
     let settle: Duration
     let pageSize: Int
     let budget: ContentSearchBudget
@@ -61,9 +63,13 @@ final class CoreSearchSession {
     }
 
     @discardableResult func search(_ text: String, localeIdentifier: String, immediately: Bool = false) -> Task<Void, Never>? {
+        search(.init(library: library, text: text, localeIdentifier: localeIdentifier), immediately: immediately)
+    }
+
+    @discardableResult func search(_ criteria: ContentSearchQuery, immediately: Bool = false) -> Task<Void, Never>? {
         stopWork(); context = UUID()
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { clear(); return nil }
-        let request = ContentSearchRequest(query: .init(library: library, text: text, localeIdentifier: localeIdentifier), budget: budget)
+        guard criteria.library == library, criteria.hasConditions else { clear(); return nil }
+        let request = ContentSearchRequest(query: criteria, budget: budget)
         query = request.query; snapshot = nil; items = []; next = nil
         isPresented = true; phase = .searching
         let job = generation, port = self.port, delay = immediately ? Duration.zero : settle
@@ -115,6 +121,21 @@ final class CoreSearchSession {
             delay: .zero, cancellation: ContentSearchCancellation())
     }
 
+    func page(_ snapshot: ContentSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) async throws -> ContentSearchPage {
+        let port = self.port
+        return try await Task.detached(priority: .userInitiated) { try port.searchPage(snapshot, after: cursor, limit: limit) }.value
+    }
+
+    func recheckFilteredHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef) async throws {
+        guard snapshot.query.hasFilters else { return }
+        guard self.snapshot?.id == snapshot.id, let hit = snapshot.hit(for: object), let location = hit.locations.first else {
+            throw ContentSearchError.staleHit
+        }
+        let port = self.port
+        try await Task.detached(priority: .userInitiated) { try port.verifySearchHit(snapshot, object: object, location: location) }.value
+        guard !Task.isCancelled, self.snapshot?.id == snapshot.id else { throw ContentSearchError.staleHit }
+    }
+
     private static func read(_ request: ContentSearchRequest, port: any ContentSearchPort, delay: Duration,
                              cancellation: ContentSearchCancellation) async throws -> ContentSearchSnapshot {
         try await Task.sleep(for: delay)
@@ -130,12 +151,12 @@ final class CoreSearchSession {
         stopWork()
         guard let snapshot, let query, let cursor = next, query.library == library else { phase = .failed; return nil }
         isPresented = true; phase = .searching
-        let job = generation, size = pageSize
+        let job = generation, size = pageSize, port = self.port
         let task = Task { [weak self] in
             do {
                 let page = try await Task.detached(priority: .userInitiated) {
                     try Task.checkCancellation()
-                    return try snapshot.page(query: query, after: cursor, limit: size)
+                    return try port.searchPage(snapshot, after: cursor, limit: size)
                 }.value
                 guard let self, self.generation == job, self.query == query, !Task.isCancelled else { return }
                 let known = Set(self.items.map { $0.object.object })
@@ -170,6 +191,8 @@ final class CoreSearchSession {
                 guard let self, self.generation == job, self.query == query, !Task.isCancelled else { return }
                 guard value.hit == hit else { throw ContentSearchError.staleHit }
                 try self.onOpen?(value, incoming)
+                if snapshot.query.hasFilters { try await self.awaitFilteredOpen?(hit) }
+                guard self.generation == job, self.query == query, !Task.isCancelled else { return }
                 self.phase = Self.phase(snapshot); self.completedOperation = job; self.isOpening = false; self.work = nil
             } catch {
                 guard let self, self.generation == job else { return }
@@ -193,7 +216,8 @@ final class CoreSearchSession {
     }
     private static func failure(_ error: Error) -> CoreSearchPhase {
         if error is CancellationError || (error as? ContentSearchError) == .cancelled { return .cancelled }
-        if (error as? ContentSearchError) == .staleHit { return .stale }
+        if (error as? ContentSearchError) == .staleHit || (error as? ContentSearchError) == .cursorMismatch { return .stale }
+        if (error as? ContentSearchError) == .unavailableTag { return .unavailableTag }
         return .failed
     }
 }

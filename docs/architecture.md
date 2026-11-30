@@ -376,6 +376,8 @@ ContentSearchSnapshot 已物化命中及标题/块/表格 BodyLocation，按稳�
 
 [CoreSearchSession](../AreaChain/Services/CoreSearchSession.swift) 在可取消的detached worker运行同步Port读，输入沿既有120ms合并；新查询、清空、命令模式或换库立即失效旧job，发布核代次/库/query。分页仅切冻结snapshot；CoreSearchSource在渲染时冻结context/snapshot与明确位置，旧q1按钮先拒且不取消q2，同一当前快照的新open意图（包括无效目标）才失效旧open。UI控制不取得其它命令的输入消费权，完整命令只按自身原文+输入代次恢复或消费；新输入、原页草稿和pending继续保留。
 
+Domain 的 [ContentSearchQuery](../Packages/AreaChainCore/Sources/Domain/ContentSearchQuery.swift) 统一承载查询条件。普通搜索缺省仍含六类。显式类型取并集，直接标签取交集，均在候选预算前过滤，文字仍查原对象自身。任一指定标签不可用则整个请求失败。仅有过滤条件时，命中以整对象位置打开。筛选结果的翻页与打开核连接快照，打开另复核当前对象与标签关系，即使目标修订未变。资源在异步读取与解码之后还核同一过滤资格，条件核对不读受管字节。旧管道继续绑定原查询契约，原编码拒绝持久化筛选值，本单元不升 schema。
+
 [CoreSearchResultsView](../AreaChain/Features/Content/CoreSearchResultsView.swift) 嵌在原MainSplit内容槽，标题明确搜索结果，不继承旧tab/日期/过滤器。query/next/open/cancel/clear同registry动作可达，候选只填命令；空、错误、partial、cancelled分别反馈。搜索打开用权威复核返回的对象快照，沿同一只读预览；无说明任务只展示真实标题/无正文提示，既不造Doc也不选执行。按钮与完整content.close均回原query/结果，只消费本次控制命令。
 
 [CoreDocumentLocationReveal](../AreaChain/Features/Content/CoreDocumentLocationReveal.swift) 只附当前只读对象/块/格，待实际clip/document几何就绪后沿自身祖先链显露外纵向/内横向目标，不找全窗口第一个scroll。真实visibleRect满足才完成；frame及各doc目标转换rect去重，布局变化可重试，无timer/固定sleep。完成后不持续回拉用户滚动，新的文档导航身份才重新显露；搜索与引用共用同一正文锚。首次深格原CUA失败及修后双clip/再次导航证据单列于原生搜索验收，未修改数据或匹配规则。

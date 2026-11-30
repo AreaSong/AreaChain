@@ -12,6 +12,7 @@ struct CoreTaskCommandInput: View {
     private let isLibraryControl: Bool
     @State private var focused = false
     @State private var showsLocalHelp = false
+    @State private var showsSearchFilters = false
 
     init(session: CoreTaskSession, minimumWidth: CGFloat, workspace: CoreWorkspaceSession? = nil) {
         buffer = session.commandBuffer
@@ -58,10 +59,21 @@ struct CoreTaskCommandInput: View {
                     help.wrappedValue = true
                 }
             }
+            if let workspace, workspace.search != nil {
+                DaybookIconButton(systemName: "line.3.horizontal.decrease.circle", label: "content.search.filters", size: .inline) {
+                    showsSearchFilters = true
+                }.accessibilityIdentifier("content.search.filters.open")
+            }
         })
         .frame(minWidth: minimumWidth)
         .onAppear { workspace?.updateSearchLocale(locale.identifier) }
         .onChange(of: locale.identifier) { workspace?.updateSearchLocale(locale.identifier) }
+        .popover(isPresented: $showsSearchFilters, arrowEdge: .bottom) {
+            if let workspace {
+                CoreSearchFilterControls(workspace: workspace, isPresented: $showsSearchFilters)
+                    .environment(\.locale, locale)
+            }
+        }
         .popover(isPresented: help, arrowEdge: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.sm) {

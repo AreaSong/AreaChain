@@ -15,7 +15,13 @@ struct CoreCommandResult {
 extension ActionRegistry {
     @MainActor func bindCoreCommand(_ pipeline: CommandPipeline) throws -> BoundCommandPipeline {
         let registered = allActions.compactMap { $0 as? any CoreCommandAction }
-        return try CommandBinder.bind(pipeline, registrations: registered.map(\.registration))
+        let registrations = registered.map { action in
+            if pipeline.steps.count > 1, let pipelineAction = action as? any CorePipelineAction {
+                return pipelineAction.pipelineRegistration
+            }
+            return action.registration
+        }
+        return try CommandBinder.bind(pipeline, registrations: registrations)
     }
 
     @MainActor func performCoreCommand(_ pipeline: CommandPipeline, source: String) throws -> CoreCommandResult {

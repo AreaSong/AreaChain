@@ -61,6 +61,21 @@ import Testing
         return values
     }
     func close() { search.clear(); port.releaseAll(); task.close() }
+
+    static func tag(_ name: String, kind: TagMemberKind, object: ObjectRef, in store: TemporaryTaskStore) throws -> (LibraryTag, TagMembership) {
+        func request() -> CommitRequestRef { .init(library: object.library, invocation: .fresh(), request: .fresh()) }
+        let tag = try LibraryTag(reference: .init(object: .init(library: object.library, object: .fresh()), revision: .fresh()), name: name)
+        guard case .committed = try store.commitTag(.init(reference: request(), mutation: .create(tag))) else {
+            throw CoreSearchFixtureError.unexpectedOutcome
+        }
+        let edge = TagMembership(tag: tag.reference.object, member: .init(object: object, kind: kind), id: .fresh(),
+            revision: .fresh(), isLinked: true)
+        guard case .committed = try store.commitTag(.init(reference: request(),
+            mutation: .membership(.init(tag: tag.reference, expectedRevision: nil, proposed: edge)))) else {
+            throw CoreSearchFixtureError.unexpectedOutcome
+        }
+        return (tag, edge)
+    }
 }
 
 enum CoreSearchFixtureError: Error { case timeout, unexpectedOutcome }
@@ -122,5 +137,11 @@ final class CoreSearchBarrierPort: ContentSearchPort, @unchecked Sendable {
         let barrier = openings.removeValue(forKey: object); lock.unlock()
         let value = try store.openSearchHit(snapshot, object: object, location: location)
         barrier?.pause(); return value
+    }
+    func searchPage(_ snapshot: ContentSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) throws -> ContentSearchPage {
+        try store.searchPage(snapshot, after: cursor, limit: limit)
+    }
+    func verifySearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef, location: ContentSearchLocation) throws {
+        try store.verifySearchHit(snapshot, object: object, location: location)
     }
 }

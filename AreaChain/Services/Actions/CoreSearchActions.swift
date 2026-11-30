@@ -5,6 +5,7 @@ import Foundation
 
 struct CoreSearchActionInput {
     var text: String?
+    var query: ContentSearchQuery?
     var object: ObjectRef?
     var location: ContentSearchLocation?
     var immediately = true
@@ -24,7 +25,11 @@ enum CoreSearchOperation: String, CaseIterable {
         }
     }
     var registration: CommandRegistration {
-        if self == .query { return PipelineCompletionContract.query }
+        if self == .query {
+            return .init(contract: .init(id: rawValue, version: 3), syntax: .init(paths: PipelineCompletionContract.query.syntax.paths,
+                parameters: [.init(key: "text", type: .text, positional: true), .init(key: "types", type: .text), .init(key: "tags", type: .text)],
+                input: .none, output: .contentSearch))
+        }
         if self == .tasks { return PipelineCompletionContract.tasks }
         var parameters: [CommandParameter] = []
         if self == .open {
@@ -42,6 +47,7 @@ enum CoreSearchOperation: String, CaseIterable {
     private weak var workspace: CoreWorkspaceSession?
     var registration: CommandRegistration { operation.registration }
     var supportsPipeline: Bool { operation == .query || operation == .tasks }
+    var pipelineRegistration: CommandRegistration { operation == .query ? PipelineCompletionContract.query : registration }
     init(_ operation: CoreSearchOperation, workspace: CoreWorkspaceSession) {
         self.operation = operation; self.workspace = workspace
         super.init(id: .init(operation.rawValue), titleKey: "content.search.action." + operation.names[0],
@@ -55,15 +61,18 @@ enum CoreSearchOperation: String, CaseIterable {
         let work: Task<Void, Never>?
         switch operation {
         case .query:
-            guard let text = input.text else { return .init(success: false, messageKey: "core.tasks.invalid") }
+            guard let query = input.query ?? input.text.map({
+                ContentSearchQuery(library: workspace.library, text: $0, localeIdentifier: workspace.searchLocaleIdentifier)
+            }), query.library == workspace.library else { return .init(success: false, messageKey: "core.tasks.invalid") }
             workspace.savedDefinitionSearchReturn = nil
             workspace.dismissPreview()
-            work = search.search(text, localeIdentifier: workspace.searchLocaleIdentifier, immediately: input.immediately)
+            work = search.search(query, immediately: input.immediately)
         case .tasks: return .init(success: false, messageKey: "core.pipeline.inputRequired")
         case .next: workspace.dismissPreview(); work = search.loadMore(from: input.source)
         case .open:
             guard let object = input.object else { return .init(success: false, messageKey: "core.tasks.invalid") }
-            workspace.dismissPreview(); work = search.open(object, location: input.location, from: input.source)
+            if search.query?.hasFilters != true { workspace.dismissPreview() }
+            work = search.open(object, location: input.location, from: input.source)
         case .cancel:
             if let query = search.query {
                 search.cancel()
@@ -98,8 +107,10 @@ enum CoreSearchOperation: String, CaseIterable {
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace else { throw CoreContentFailure.invalidTarget }
         if operation == .open { workspace.search?.enterCommand() }
-        let input = try CoreSearchCommandInput(step, workspace: workspace)
-        return invoke(input.value, command: workspace.tasks.commandBuffer.capture(source))
+        do {
+            let input = try CoreSearchCommandInput(step, workspace: workspace)
+            return invoke(input.value, command: workspace.tasks.commandBuffer.capture(source))
+        } catch LibraryTagError.unavailable { return .init(success: false, messageKey: "content.search.unavailableTag") }
     }
 
     func performPipeline(_ step: BoundCommandStep, input: CorePipelineValue, context: CorePipelineContext) async throws -> CorePipelineValue {
@@ -138,5 +149,19 @@ enum CoreSearchOperation: String, CaseIterable {
 extension StandardActionCatalog {
     static func coreSearchActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
         CoreSearchOperation.allCases.map { CoreSearchAction($0, workspace: workspace) }
+    }
+}
+
+extension CoreWorkspaceSession {
+    static func isOrdinarySearchInput(_ text: String) -> Bool {
+        if case .search = try? CommandParser.parse(text) { return true }
+        return false
+    }
+
+    @discardableResult func invokeSearch(_ operation: CoreSearchOperation, input: CoreSearchActionInput = .init()) -> Bool {
+        guard let action = registry.action(for: .init(operation.rawValue)) as? CoreSearchAction else { return false }
+        let result = action.invoke(input)
+        tasks.reportFeedback(result.messageKey)
+        return result.success
     }
 }
