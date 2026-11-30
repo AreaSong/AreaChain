@@ -13,7 +13,7 @@ struct CoreCollectionParentObservation {
 @MainActor @Observable final class CoreCollectionParents {
     private struct CheckedPage {
         let page: CollectionParentRelations
-        let snapshots: [ManualCollectionSnapshot]
+        let snapshots: [CollectionSnapshot]
         let proof: [CollectionRestorationCheck]
     }
 
@@ -94,7 +94,7 @@ struct CoreCollectionParentObservation {
                     throw TaskPersistenceError.staleRevision
                 }
             }
-            let parent: ManualCollectionSnapshot?
+            let parent: CollectionSnapshot?
             if let target { parent = try await session.readCurrent(target) }
             else { parent = nil }
             try self.requireInput(command)
@@ -203,7 +203,7 @@ struct CoreCollectionParentObservation {
                 guard self.readGeneration == generation, original.owner.reference == seen.child, original.assignment.revision == seen.graph,
                       session.editing == seen.child.object, session.activeDraft?.id == seen.draft else { throw TaskPersistenceError.staleRevision }
             }
-            let target: ManualCollectionSnapshot
+            let target: CollectionSnapshot
             if let child {
                 let value = try await session.readCurrent(child)
                 let childPage = try await self.read(value.reference.object, limit: 1, session: session).page

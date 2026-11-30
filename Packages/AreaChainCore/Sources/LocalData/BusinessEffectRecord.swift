@@ -139,7 +139,7 @@ struct BusinessEffectRecord {
         }
         let collection: CollectionRequestRecord?
         if case .collection(let record)? = evidence { collection = record } else { collection = nil }
-        let showTitles = kind == .collectionRename || command != nil
+        let showTitles = kind == .collectionRename || kind == .collectionQueryEdit || command != nil
         return .init(id: id, kind: kind, request: request, commit: commit, object: collection?.output.reference.object ?? object,
             occurrence: occurrence, source: command?.candidate.source, previousTitle: showTitles ? collection?.baseline?.title : nil,
             title: showTitles ? collection?.output.title : nil)

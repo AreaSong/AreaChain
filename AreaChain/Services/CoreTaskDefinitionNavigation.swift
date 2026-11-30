@@ -32,7 +32,8 @@ extension CoreWorkspaceSession {
     func editPreviewedTask(_ source: CoreObjectPreview, tab: UUID, port: UUID) {
         guard tasks.documentEditingAvailable, preview === source, navigation.tabGeneration == tab, tasks.documentPortGeneration == port,
               let reference = source.definition else { return }
-        let searchSource = resourcePreviewSearchSource
+        let searchSource = previewSearchQuery == nil ? nil : search?.source
+        let smartReturn = currentSmartReturn
         let originalQuery = searchSource == nil ? nil : search?.query
         do {
             let content = try tasks.definitions.read(.definition(reference.object), library: library)
@@ -43,6 +44,7 @@ extension CoreWorkspaceSession {
             dismissPreview()
             navigation.selectedTab = .allItems
             tasks.activeSharedDraft?.document.location = location
+            if let smartReturn { rememberSmartReturn(smartReturn.collection, object: reference.object) }
             if let originalQuery, let searchSource, search?.accepts(searchSource) == true {
                 savedDefinitionSearchReturn = .init(query: originalQuery, object: reference.object, selection: tasks.editorSelectionGeneration,
                     tab: navigation.tabGeneration, port: tasks.documentPortGeneration)
@@ -90,6 +92,7 @@ extension CoreWorkspaceSession {
         tasks.retireDocumentEditing()
         records.recycling.retire()
         trash?.retire()
+        collections?.retireSmartSearch()
         referencePicker = nil
         savedDefinitionSearchReturn = nil
     }

@@ -112,9 +112,9 @@ struct CoreCollectionsSessionTests {
         let f = try CollectionsAppFixture(); defer { f.close() }
         _ = try await f.create("Page original")
         let original = try #require(f.collections.items.first)
-        let changed = try ManualCollectionSnapshot(reference: original.reference, title: "foreign same revision",
+        let changed = try CollectionSnapshot(reference: original.reference, title: "foreign same revision",
             createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: original.members)
-        let foreign = try ManualCollectionSnapshot(reference: .init(object: .init(library: .fresh(), object: .fresh()), revision: .fresh()),
+        let foreign = try CollectionSnapshot(reference: .init(object: .init(library: .fresh(), object: .fresh()), revision: .fresh()),
             title: "foreign library", createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: [])
         for page in [CollectionPage(items: [changed], next: nil), .init(items: [original, original], next: nil),
                      .init(items: [foreign], next: nil), .init(items: [], next: .fresh())] {
@@ -170,7 +170,7 @@ struct CoreCollectionsSessionTests {
     }
 }
 
-final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendable {
+final class CollectionAppFaultPort: CollectionPersistencePort, CollectionSearchPort, @unchecked Sendable {
     enum Mode: Sendable { case normal, lostReply, wrongReceiptRef, wrongReceiptOutput, wrongIndeterminate }
     enum ResultMode: Sendable { case normal, missing, unavailable, wrongRef, wrongLibrary }
     let base: TemporaryTaskStore
@@ -180,6 +180,10 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
     private var storedRequests: [LocalCollectionRequest] = []
     private var storedRestorationChecks: [[CollectionRestorationCheck]] = []
     private var storedRestorationReply = RestorationReplyMode.normal
+    private var targetBarrier: (barrier: CoreSearchBarrier, beforeLookup: Bool)?
+    private var queryBarrier: CoreSearchBarrier?
+    private var hitBarrier: CoreSearchBarrier?
+    private var verificationBarrier: CoreSearchBarrier?
     var mode: Mode { get { lock.withLock { storedMode } } set { lock.withLock { storedMode = newValue } } }
     var resultMode: ResultMode { get { lock.withLock { storedResultMode } } set { lock.withLock { storedResultMode = newValue } } }
     var requests: [LocalCollectionRequest] { lock.withLock { storedRequests } }
@@ -189,23 +193,34 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
         set { lock.withLock { storedRestorationReply = newValue } }
     }
     var page: CollectionPage?
-    var readOverride: ManualCollectionSnapshot?
+    var readOverride: CollectionSnapshot?
     var resultOverride: CollectionStoredResult?
     init(_ base: TemporaryTaskStore) { self.base = base }
-    func readCollection(_ ref: ObjectRef) throws -> ManualCollectionSnapshot? { try readOverride ?? base.readCollection(ref) }
-    func readCollectionTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot { try readOverride ?? base.readCollectionTarget(target) }
+    func readCollection(_ ref: ObjectRef) throws -> CollectionSnapshot? { try readOverride ?? base.readCollection(ref) }
+    func holdTargetRead(beforeLookup: Bool = false) -> CoreSearchBarrier {
+        let barrier = CoreSearchBarrier()
+        lock.withLock { targetBarrier = (barrier, beforeLookup) }
+        return barrier
+    }
+    func readCollectionTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot {
+        let barrier = lock.withLock { let value = targetBarrier; targetBarrier = nil; return value }
+        if barrier?.beforeLookup == true { barrier?.barrier.pause() }
+        let result = try readOverride ?? base.readCollectionTarget(target)
+        if barrier?.beforeLookup == false { barrier?.barrier.pause() }
+        return result
+    }
     func listCollections(limit: Int, after: ObjectID?) throws -> CollectionPage { try page ?? base.listCollections(limit: limit, after: after) }
     func listRecycledCollections(limit: Int, after: ObjectID?) throws -> CollectionPage {
         try base.listRecycledCollections(limit: limit, after: after)
     }
-    func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+    func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot {
         try readOverride ?? base.readCollectionRestoreTarget(target)
     }
     func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
         lock.withLock { storedRestorationChecks.append(checks) }
         return try restorationReply.transform(base.verifyCollectionRestorations(checks))
     }
-    func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> {
+    func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<CollectionSnapshot> {
         lock.withLock { storedRequests.append(request) }
         if mode == .wrongIndeterminate {
             return .indeterminate(.init(library: request.reference.library, invocation: .fresh(), request: .fresh()))
@@ -218,7 +233,7 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
                     commit: receipt.commit, output: receipt.output))
             }
             if mode == .wrongReceiptOutput {
-                let old = receipt.output, wrong = try ManualCollectionSnapshot(reference: old.reference, title: "wrong payload",
+                let old = receipt.output, wrong = try CollectionSnapshot(reference: old.reference, title: "wrong payload",
                     createdAt: old.createdAt, modifiedAt: old.modifiedAt, members: old.members)
                 return .committed(.init(request: receipt.request, commit: receipt.commit, output: wrong))
             }
@@ -239,14 +254,51 @@ final class CollectionAppFaultPort: CollectionPersistencePort, @unchecked Sendab
         }
         if resultMode == .wrongLibrary {
             let library = LibraryID.fresh(), old = result.output
-            let value = try ManualCollectionSnapshot(reference: .init(object: .init(library: library, object: old.reference.object.object),
+            let value = try CollectionSnapshot(reference: .init(object: .init(library: library, object: old.reference.object.object),
                 revision: old.reference.revision), title: old.title, createdAt: old.createdAt, modifiedAt: old.modifiedAt, members: [])
             return try .init(request: .init(reference: .init(library: library, invocation: ref.invocation, request: ref.request),
                 mutation: .create(value)), baseline: nil, output: value, commitID: result.commitID)
         }
         return result
     }
-    func resolveCollection(_ ref: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? { try base.resolveCollection(ref) }
+    func resolveCollection(_ ref: CommitRequestRef) throws -> CommitOutcome<CollectionSnapshot>? { try base.resolveCollection(ref) }
+    func searchCollection(_ collection: ObjectRevisionRef, budget: ContentSearchBudget,
+                          cancellation: ContentSearchCancellation) throws -> CollectionSearchSnapshot {
+        let barrier = takeBarrier(\.queryBarrier)
+        let value = try base.searchCollection(collection, budget: budget, cancellation: cancellation)
+        barrier?.pause()
+        return value
+    }
+    func collectionSearchPage(_ snapshot: CollectionSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) throws -> ContentSearchPage {
+        try base.collectionSearchPage(snapshot, after: cursor, limit: limit)
+    }
+    func openCollectionSearchHit(_ snapshot: CollectionSearchSnapshot, object: ObjectRef,
+                                 location: ContentSearchLocation) throws -> ContentSearchOpened {
+        let barrier = takeBarrier(\.hitBarrier)
+        let value = try base.openCollectionSearchHit(snapshot, object: object, location: location)
+        barrier?.pause()
+        return value
+    }
+    func verifyCollectionSearchHit(_ snapshot: CollectionSearchSnapshot, object: ObjectRef, location: ContentSearchLocation) throws {
+        let barrier = takeBarrier(\.verificationBarrier)
+        try base.verifyCollectionSearchHit(snapshot, object: object, location: location)
+        barrier?.pause()
+    }
+    func holdQuery() -> CoreSearchBarrier { hold(\.queryBarrier) }
+    func holdHit() -> CoreSearchBarrier { hold(\.hitBarrier) }
+    func holdVerification() -> CoreSearchBarrier { hold(\.verificationBarrier) }
+    private func hold(_ key: ReferenceWritableKeyPath<CollectionAppFaultPort, CoreSearchBarrier?>) -> CoreSearchBarrier {
+        let barrier = CoreSearchBarrier()
+        lock.withLock { self[keyPath: key] = barrier }
+        return barrier
+    }
+    private func takeBarrier(_ key: ReferenceWritableKeyPath<CollectionAppFaultPort, CoreSearchBarrier?>) -> CoreSearchBarrier? {
+        lock.withLock {
+            let barrier = self[keyPath: key]
+            self[keyPath: key] = nil
+            return barrier
+        }
+    }
 }
 
 enum RestorationReplyMode: Sendable {
@@ -267,11 +319,11 @@ extension CoreCollectionsSessionTests {
     @Test func openingACollectionBeyondTheCursorDoesNotBlockTheNextPage() async throws {
         let f = try CollectionsAppFixture(); defer { f.close() }
         let library = f.base.task.library, instant = try Instant(Date(timeIntervalSince1970: 1))
-        var seeded: [ManualCollectionSnapshot] = []
+        var seeded: [CollectionSnapshot] = []
         for index in 1...52 {
             let id = try #require(UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", index)))
             let object = ObjectRef(library: library, object: .init(rawValue: id))
-            let value = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+            let value = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
                 title: "Collection \(index)", createdAt: instant, modifiedAt: instant, members: [])
             let request = LocalCollectionRequest(reference: .init(library: library, invocation: .fresh(), request: .fresh()),
                 mutation: .create(value))
@@ -297,9 +349,9 @@ extension CoreCollectionsSessionTests {
     @Test func beforeCursorAndCrossPageSameRevisionForgedRowsKeepTheWholePreviousPage() async throws {
         let f = try CollectionsAppFixture(); defer { f.close() }; _ = try await f.create("Known original")
         let original = try #require(f.collections.items.first)
-        let forged = try ManualCollectionSnapshot(reference: original.reference, title: "forged after leaving page",
+        let forged = try CollectionSnapshot(reference: original.reference, title: "forged after leaving page",
             createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: [])
-        var page: [ManualCollectionSnapshot] = []
+        var page: [CollectionSnapshot] = []
         for _ in 0..<50 {
             page.append(try .init(reference: .init(object: .init(library: f.base.task.library, object: .fresh()), revision: .fresh()),
                 title: "synthetic page", createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: []))
@@ -309,7 +361,7 @@ extension CoreCollectionsSessionTests {
         try f.collections.reload(); await f.collections.work?.value
         #expect(f.collections.items == page)
         let cursor = f.collections.next
-        let low = try ManualCollectionSnapshot(reference: .init(object: .init(library: f.base.task.library,
+        let low = try CollectionSnapshot(reference: .init(object: .init(library: f.base.task.library,
             object: .init(rawValue: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!)), revision: .fresh()),
             title: "before cursor", createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: [])
         f.port.page = .init(items: [low], next: nil)

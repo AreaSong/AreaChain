@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum BusinessHistoryWrite {
-    case collection(ManualCollectionSnapshot, LocalCollectionRequest)
+    case collection(CollectionSnapshot, LocalCollectionRequest)
     case occurrence(TaskAggregateSnapshot, LocalTaskRequest)
     case taskReminders(TaskAggregateSnapshot, LocalTaskRequest)
     case taskSchedule(TaskAggregateSnapshot, LocalTaskRequest)
@@ -21,8 +21,8 @@ struct BusinessHistoryProjection {
     private var events: [BusinessHistoryEvent] = []
     private var undo: [BusinessHistoryEvent] = []
     private var redo: [BusinessHistoryEvent] = []
-    private var heads: [ObjectRef: ManualCollectionSnapshot] = [:]
-    private var renames: [Int64: CollectionRequestRecord] = [:]
+    private var heads: [ObjectRef: CollectionSnapshot] = [:]
+    private var collectionEdits: [Int64: CollectionRequestRecord] = [:]
     private var tasks = OccurrenceBusinessHistory()
     private var editorial = DocumentBusinessHistory()
 
@@ -79,7 +79,7 @@ struct BusinessHistoryProjection {
         }
         guard command.newContentRevision == nil else { throw CollectionValidation.invalidMutation }
         guard case .collection(let reference) = candidate.current,
-              let original = renames[candidate.source], let baseline = original.baseline,
+              let original = collectionEdits[candidate.source], let baseline = original.baseline,
               let current = heads[reference.object], current.reference == reference else {
             throw CollectionValidation.staleRevision
         }
@@ -88,9 +88,9 @@ struct BusinessHistoryProjection {
         guard Self.sameContent(current, expected), command.newRevision != current.reference.revision else {
             throw CollectionValidation.staleRevision
         }
-        let changed = try ManualCollectionSnapshot(reference: .init(object: current.reference.object, revision: command.newRevision),
+        let changed = try CollectionSnapshot(reference: .init(object: current.reference.object, revision: command.newRevision),
             title: target.title, createdAt: current.createdAt, modifiedAt: max(command.time, current.modifiedAt),
-            protection: current.protection, isDeleted: current.isDeleted, members: current.members)
+            protection: current.protection, isDeleted: current.isDeleted, contents: target.contents)
         return .collection(current, .init(reference: command.reference, mutation: .replace(changed, expectedRevision: current.reference.revision)))
     }
 
@@ -105,8 +105,9 @@ struct BusinessHistoryProjection {
         } else {
             if case .collection(let collection)? = evidence {
                 guard collection.baseline == heads[collection.output.reference.object],
-                      (event.kind == .collectionRename) == Self.isRename(collection) else { throw TaskPersistenceError.corruptRecord }
-                if event.kind == .collectionRename { renames[event.id] = collection }
+                      Self.isReversibleCollectionEdit(event.kind) == Self.isReversibleCollectionEdit(Self.collectionKind(collection))
+                else { throw TaskPersistenceError.corruptRecord }
+                if Self.isReversibleCollectionEdit(event.kind) { collectionEdits[event.id] = collection }
             }
             undo.append(event)
             redo.removeAll()
@@ -135,7 +136,9 @@ struct BusinessHistoryProjection {
     private func validateControl(_ command: BusinessHistoryCommand, evidence: BusinessEffectEvidence?) throws {
         switch (try appendable(command), evidence) {
         case (.collection(let current, let expected), .collection(let value)):
-            guard value.request == expected, value.baseline == current, Self.isRename(value) else { throw TaskPersistenceError.corruptRecord }
+            guard value.request == expected, value.baseline == current, Self.isReversibleCollectionEdit(Self.collectionKind(value)) else {
+                throw TaskPersistenceError.corruptRecord
+            }
         case (.occurrence(let current, let expected), .task(let value)),
              (.taskReminders(let current, let expected), .task(let value)),
              (.taskSchedule(let current, let expected), .task(let value)):
@@ -155,16 +158,22 @@ struct BusinessHistoryProjection {
         }
     }
 
-    static func isRename(_ record: CollectionRequestRecord) -> Bool {
-        guard case .replace = record.request.mutation, let before = record.baseline, !before.isDeleted else { return false }
+    static func collectionKind(_ record: CollectionRequestRecord) -> BusinessEffectKind {
+        guard case .replace = record.request.mutation, let before = record.baseline, !before.isDeleted else { return .collection }
         let after = record.output
-        return sameFields(before, after) && !before.title.utf8.elementsEqual(after.title.utf8)
+        if let query = before.query, let updated = after.query, query != updated { return .collectionQueryEdit }
+        if sameFields(before, after), !before.title.utf8.elementsEqual(after.title.utf8) { return .collectionRename }
+        return .collection
+    }
+
+    private static func isReversibleCollectionEdit(_ kind: BusinessEffectKind) -> Bool {
+        kind == .collectionRename || kind == .collectionQueryEdit
     }
 
     private func available(_ direction: BusinessHistoryDirection) -> BusinessHistoryAvailability {
         guard let top = direction == .undo ? undo.last : redo.last else { return .empty }
         let target: BusinessHistoryTarget
-        if top.kind == .collectionRename, let object = top.object, let current = heads[object] { target = .collection(current.reference) }
+        if Self.isReversibleCollectionEdit(top.kind), let object = top.object, let current = heads[object] { target = .collection(current.reference) }
         else if top.kind == .taskState, let occurrence = top.occurrence, let current = tasks.current(occurrence) { target = .occurrence(current) }
         else if top.kind == .taskReminders, let occurrence = top.occurrence, let current = tasks.current(occurrence) {
             target = .taskReminders(current)
@@ -181,12 +190,12 @@ struct BusinessHistoryProjection {
         return .ready(.init(head: events.last?.id ?? 0, source: top.id, current: target))
     }
 
-    private static func sameContent(_ left: ManualCollectionSnapshot, _ right: ManualCollectionSnapshot) -> Bool {
+    private static func sameContent(_ left: CollectionSnapshot, _ right: CollectionSnapshot) -> Bool {
         sameFields(left, right) && left.title.utf8.elementsEqual(right.title.utf8)
     }
 
-    private static func sameFields(_ left: ManualCollectionSnapshot, _ right: ManualCollectionSnapshot) -> Bool {
-        left.reference.object == right.reference.object && left.createdAt == right.createdAt && left.members == right.members &&
+    private static func sameFields(_ left: CollectionSnapshot, _ right: CollectionSnapshot) -> Bool {
+        left.reference.object == right.reference.object && left.createdAt == right.createdAt && left.contents == right.contents &&
             left.isDeleted == right.isDeleted && left.protection == right.protection
     }
 }

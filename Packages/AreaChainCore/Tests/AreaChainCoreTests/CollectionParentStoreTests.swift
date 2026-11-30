@@ -209,13 +209,13 @@ final class CollectionParentStoreTests: XCTestCase {
         }
     }
 
-    private func create(_ index: Int, in store: TemporaryTaskStore, members: [CollectionMember] = []) throws -> ManualCollectionSnapshot {
+    private func create(_ index: Int, in store: TemporaryTaskStore, members: [CollectionMember] = []) throws -> CollectionSnapshot {
         try confirmed(store.commitCollection(creationRequest(index, members: members)))
     }
 
     private func creationRequest(_ index: Int, members: [CollectionMember] = []) throws -> LocalCollectionRequest {
         let time = try DomainExamples.instant(100)
-        let value = try ManualCollectionSnapshot(reference: .init(object: DomainExamples.numberedObject(index), revision: .fresh()),
+        let value = try CollectionSnapshot(reference: .init(object: DomainExamples.numberedObject(index), revision: .fresh()),
             title: "Collection \(index)", createdAt: time, modifiedAt: time, members: members)
         return .init(reference: ref(), mutation: .create(value))
     }
@@ -226,27 +226,27 @@ final class CollectionParentStoreTests: XCTestCase {
         }
     }
 
-    private func request(_ child: ManualCollectionSnapshot, parent: ManualCollectionSnapshot?, on store: TemporaryTaskStore) throws -> CollectionParentRequest {
+    private func request(_ child: CollectionSnapshot, parent: CollectionSnapshot?, on store: TemporaryTaskStore) throws -> CollectionParentRequest {
         let original = try store.readCollectionRelations(child.reference.object, limit: 1, after: nil).assignment
         return .init(reference: ref(), child: child.reference, parent: parent?.reference,
             context: .init(expectedRevision: original.revision, newRevision: .fresh()))
     }
 
-    private func recycle(_ value: ManualCollectionSnapshot, on store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+    private func recycle(_ value: CollectionSnapshot, on store: TemporaryTaskStore) throws -> CollectionSnapshot {
         try confirmed(store.commitCollection(.init(reference: ref(), mutation: .delete(edit(value)))))
     }
 
-    private func restore(_ value: ManualCollectionSnapshot, on store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+    private func restore(_ value: CollectionSnapshot, on store: TemporaryTaskStore) throws -> CollectionSnapshot {
         try confirmed(store.commitCollection(.init(reference: ref(), mutation: .restore(edit(value)))))
     }
 
-    private func edit(_ value: ManualCollectionSnapshot) throws -> CollectionDeletion {
+    private func edit(_ value: CollectionSnapshot) throws -> CollectionDeletion {
         try .init(object: value.reference.object, expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: DomainExamples.instant(200),
             effectiveAt: DomainExamples.instant(200))
     }
 
-    private func rename(_ value: ManualCollectionSnapshot, on store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
-        let edited = try ManualCollectionSnapshot(reference: .init(object: value.reference.object, revision: .fresh()),
+    private func rename(_ value: CollectionSnapshot, on store: TemporaryTaskStore) throws -> CollectionSnapshot {
+        let edited = try CollectionSnapshot(reference: .init(object: value.reference.object, revision: .fresh()),
             title: value.title + " changed", createdAt: value.createdAt, modifiedAt: DomainExamples.instant(200), members: value.members)
         return try confirmed(store.commitCollection(.init(reference: ref(), mutation: .replace(edited, expectedRevision: value.reference.revision))))
     }

@@ -16,8 +16,8 @@ public struct CollectionDeletion: Equatable, Sendable {
 public typealias CollectionRestoration = CollectionDeletion
 
 public enum LocalCollectionMutation: Equatable, Sendable {
-    case create(ManualCollectionSnapshot)
-    case replace(ManualCollectionSnapshot, expectedRevision: ObjectRevision)
+    case create(CollectionSnapshot)
+    case replace(CollectionSnapshot, expectedRevision: ObjectRevision)
     case delete(CollectionDeletion)
     case restore(CollectionRestoration)
     public var target: ObjectRef {
@@ -43,16 +43,16 @@ public enum CollectionTargetLookup: Equatable, Sendable {
     }
 }
 public struct CollectionPage: Equatable, Sendable {
-    public let items: [ManualCollectionSnapshot]
+    public let items: [CollectionSnapshot]
     public let next: ObjectID?
-    public init(items: [ManualCollectionSnapshot], next: ObjectID?) { self.items = items; self.next = next }
+    public init(items: [CollectionSnapshot], next: ObjectID?) { self.items = items; self.next = next }
 }
 
 public struct CollectionRestorationCheck: Hashable, Sendable {
-    public let tombstone: ManualCollectionSnapshot
-    public let current: ManualCollectionSnapshot
+    public let tombstone: CollectionSnapshot
+    public let current: CollectionSnapshot
 
-    public init(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) {
+    public init(from tombstone: CollectionSnapshot, to current: CollectionSnapshot) {
         self.tombstone = tombstone; self.current = current
     }
 
@@ -80,7 +80,7 @@ extension CollectionRestorationVerificationPort {
         checks.map { .init(check: $0, verified: false) }
     }
 
-    public func verifiesCollectionRestoration(from tombstone: ManualCollectionSnapshot, to current: ManualCollectionSnapshot) throws -> Bool {
+    public func verifiesCollectionRestoration(from tombstone: CollectionSnapshot, to current: CollectionSnapshot) throws -> Bool {
         try confirmsCollectionRestorations([.init(from: tombstone, to: current)])
     }
 
@@ -97,20 +97,20 @@ extension CollectionRestorationVerificationPort {
 
 /// 普通合成集合：删除只停止活动组织，保留成员关系、顺序与墓碑供后续显式恢复，不删除源对象。
 public protocol CollectionPersistencePort: CollectionRestorationVerificationPort {
-    func readCollection(_ reference: ObjectRef) throws -> ManualCollectionSnapshot?
-    func readCollectionTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot
+    func readCollection(_ reference: ObjectRef) throws -> CollectionSnapshot?
+    func readCollectionTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot
     func listCollections(limit: Int, after: ObjectID?) throws -> CollectionPage
     func listRecycledCollections(limit: Int, after: ObjectID?) throws -> CollectionPage
-    func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot
-    func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot>
-    func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>?
+    func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot
+    func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<CollectionSnapshot>
+    func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<CollectionSnapshot>?
     /// 只核对已保存的完整结果；nil不授予重建未提交意图或再次提交的资格。
     func readCollectionResult(_ reference: CommitRequestRef) throws -> CollectionStoredResult?
 }
 
 extension CollectionPersistencePort {
     public func listRecycledCollections(limit: Int, after: ObjectID?) throws -> CollectionPage { throw CollectionValidation.invalidMutation }
-    public func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+    public func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot {
         throw CollectionValidation.invalidMutation
     }
 }

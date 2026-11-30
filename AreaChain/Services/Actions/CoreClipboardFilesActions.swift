@@ -143,7 +143,7 @@ extension CoreWorkspaceSession {
         }
         registry.register(operations.map { CoreClipboardFilesAction($0, workspace: self) })
         files.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
-        files.onPublished = { [weak resources] _ in _ = resources?.refresh() }
+        files.onPublished = { [weak resources] _ in _ = resources?.refreshAfterPublication() }
     }
     @discardableResult func invokeFiles(_ operation: CoreClipboardFilesOperation, input: CoreClipboardFilesActionInput = .init()) -> Bool {
         guard let action = registry.action(for: .init(operation.id)) as? CoreClipboardFilesAction else { return false }

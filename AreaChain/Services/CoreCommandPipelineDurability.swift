@@ -50,7 +50,7 @@ extension CoreCommandPipeline {
         guard let result = confirmed.result else { throw PipelineRunFailure.invalidReply }
         if case .rejected = result { throw CoreTaskFailure.rejected }
         guard confirmed.phase == .completed else { throw PipelineRunFailure.invalidReply }
-        let refreshed = workspace.tasks.refreshAfterHistory(prepared.mutation.target)
+        let refreshed = refreshConfirmedTask(prepared, result: result, in: workspace)
         return .init(outcome: result, refreshed: refreshed)
     }
 
@@ -206,6 +206,12 @@ extension CoreCommandPipeline {
         activeJournalRun = nil; stopRequested = nil; stopSubmission = nil; work = nil
     }
 
+    private func refreshConfirmedTask(_ request: LocalTaskRequest, result: CommitOutcome<TaskAggregateSnapshot>,
+                                      in workspace: CoreWorkspaceSession) -> Bool {
+        if case .noChange = result {} else { workspace.tasks.onConfirmedContentChange?() }
+        return workspace.tasks.refreshAfterHistory(request.mutation.target)
+    }
+
     private func project(_ saved: PipelineRunSnapshot, in workspace: CoreWorkspaceSession) {
         request = nil
         completedSteps = saved.phase == .completed ? 3 : saved.tasks != nil ? 2 : saved.search != nil ? 1 : 0
@@ -217,7 +223,7 @@ extension CoreCommandPipeline {
             if case .noChange = saved.result { messageKey = "core.pipeline.noChange" }
             else { messageKey = "core.pipeline.completed" }
             if let prepared = saved.prepared, let result = saved.result {
-                let refreshed = workspace.tasks.refreshAfterHistory(prepared.mutation.target)
+                let refreshed = refreshConfirmedTask(prepared, result: result, in: workspace)
                 finish(.write(.init(outcome: result, refreshed: refreshed)), in: workspace)
                 return
             }

@@ -6,7 +6,10 @@ import Foundation
 enum CoreCollectionOperation: String, CaseIterable {
     case create, open, rename, add, remove, move, delete, restore, save, discard, list, more, resolve, retry
     case openMember = "open-member", inspectRecycled = "inspect-recycled"
+    case createSmart = "create-smart", editQuery = "edit-query", refreshQuery = "refresh-query"
+    case moreResults = "more-results", openResult = "open-result", backToQuery = "back-to-query"
     var id: String { "collection." + rawValue }
+    var requiresSmart: Bool { [.createSmart, .editQuery, .refreshQuery, .moreResults, .openResult, .backToQuery].contains(self) }
     var chinese: String {
         switch self {
         case .create: "创建"
@@ -25,14 +28,23 @@ enum CoreCollectionOperation: String, CaseIterable {
         case .resolve: "核对"
         case .retry: "重试"
         case .openMember: "打开成员"
+        case .createSmart: "创建智能"
+        case .editQuery: "修改查询"
+        case .refreshQuery: "刷新查询"
+        case .moreResults: "更多结果"
+        case .openResult: "打开结果"
+        case .backToQuery: "返回智能集合"
         }
     }
     var registration: CommandRegistration {
         var parameters: [CommandParameter] = []
-        if [.open, .rename, .add, .remove, .move, .delete, .restore, .openMember, .inspectRecycled].contains(self) {
+        if [.open, .rename, .add, .remove, .move, .delete, .restore, .openMember, .inspectRecycled, .editQuery, .openResult].contains(self) {
             parameters.append(.init(key: "target", type: .target, required: true, positional: true))
         }
-        if self == .create || self == .rename { parameters.append(.init(key: "title", type: .text, required: true)) }
+        if self == .create || self == .rename || self == .createSmart { parameters.append(.init(key: "title", type: .text, required: true)) }
+        if self == .createSmart || self == .editQuery {
+            parameters += [.init(key: "text", type: .text), .init(key: "types", type: .text), .init(key: "tags", type: .text)]
+        }
         if self == .add {
             parameters += [.init(key: "kind", type: .choice(["task", "record", "resource", "bookmark"]), required: true),
                 .init(key: "member", type: .target, required: true), .init(key: "version", type: .text)]
@@ -40,6 +52,7 @@ enum CoreCollectionOperation: String, CaseIterable {
         if [.remove, .move, .openMember].contains(self) { parameters.append(.init(key: "member", type: .text, required: true)) }
         if self == .move { parameters.append(.init(key: "position", type: .text, required: true)) }
         if self == .save || self == .discard { parameters.append(.init(key: "target", type: .target)) }
+        if self == .refreshQuery { parameters.append(.init(key: "target", type: .target, positional: true)) }
         if self == .list { parameters.append(.init(key: "scope", type: .choice(["active", "recycled"]))) }
         if self == .restore || self == .inspectRecycled { parameters.append(.init(key: "revision", type: .text)) }
         if self == .resolve || self == .retry {
@@ -61,6 +74,11 @@ struct CoreCollectionActionInput {
     var request: CommitRequestRef?
     var mode: CoreCollectionListMode?
     var expectedRevision: ObjectRevision?
+    var query: ContentSearchQuery?
+    var searchSource: CoreSearchSource?
+    var searchResult: ObjectRef?
+    var searchLocation: ContentSearchLocation?
+    var returnTicket: UUID?
 }
 @MainActor final class CoreCollectionAction: BaseAction, CoreCommandAction {
     let operation: CoreCollectionOperation
@@ -79,13 +97,25 @@ struct CoreCollectionActionInput {
         do {
             switch operation {
             case .list, .more: try collections.reload(more: operation == .more, mode: input.mode, command: command)
-            case .create:
-                guard let title = input.title else { throw CoreCollectionFailure.invalidInput }
-                try collections.create(title, fromCreator: input.creator, command: command)
-            case .open: try collections.open(try target(input), command: command)
+            case .create, .createSmart:
+                guard let title = input.title, operation == .create || input.query != nil else { throw CoreCollectionFailure.invalidInput }
+                try collections.create(title, query: operation == .createSmart ? input.query : nil, fromCreator: input.creator, command: command)
+            case .editQuery:
+                guard let query = input.query else { throw CoreCollectionFailure.invalidInput }
+                try collections.mutate(try target(input), query: query, command: command)
+            case .open, .refreshQuery:
+                let lookup = operation == .open ? try target(input) : input.target
+                try workspace.openCollectionTarget(lookup, source: input.searchSource, command: command,
+                    refresh: operation == .refreshQuery, keepsPage: input.keepsPage)
+                return .init(success: false, messageKey: collections.messageKey)
+            case .moreResults, .openResult:
+                return try workspace.performSmartResult(operation, input: input, command: command)
+            case .backToQuery:
+                try workspace.returnToSmartCollection(input.returnTicket, command: command)
+                return .init(success: false, messageKey: collections.messageKey)
             case .rename:
                 guard let title = input.title else { throw CoreCollectionFailure.invalidInput }
-                try collections.mutate(try target(input), title: title, members: \.members, command: command)
+                try collections.mutate(try target(input), title: title, command: command)
             case .add:
                 guard let member = input.memberTarget else { throw CoreCollectionFailure.invalidInput }
                 try collections.mutate(try target(input), members: { old in
@@ -173,7 +203,18 @@ struct CoreCollectionActionInput {
             guard let revision = UUID(uuidString: raw) else { throw CoreCollectionFailure.invalidInput }
             input.expectedRevision = .init(rawValue: revision)
         }
-        if let word = targets["target"] { input.target = try Self.lookup(word, collections: collections) }
+        if operation == .openResult, let word = targets["target"] {
+            let shown = try workspace.currentSmartSearch()
+            guard let snapshot = shown.session.snapshot else { throw ContentSearchError.staleHit }
+            input.searchResult = try CoreSearchCommandInput.target(word, workspace: workspace, snapshot: snapshot)
+            input.searchSource = shown.session.source
+        } else if let word = targets["target"] { input.target = try Self.lookup(word, collections: collections) }
+        if operation == .createSmart || operation == .editQuery {
+            do {
+                input.query = try CoreSearchCommandInput.criteria(text: fields["text"] ?? "", types: fields["types"], tags: fields["tags"],
+                    workspace: workspace, defaultTypes: CollectionSnapshot.smartTypes)
+            } catch LibraryTagError.unavailable { return .init(success: false, messageKey: "content.search.unavailableTag") }
+        }
         if operation == .add {
             guard let kind = fields["kind"], let word = targets["member"] else { throw CoreCollectionFailure.invalidInput }
             input.memberTarget = try workspace.collectionMember(kind: kind, word: word, version: fields["version"])
@@ -208,7 +249,8 @@ struct CoreCollectionActionInput {
 }
 extension StandardActionCatalog {
     static func coreCollectionActions(workspace: CoreWorkspaceSession) -> [BaseAction] {
-        CoreCollectionOperation.allCases.map { CoreCollectionAction($0, workspace: workspace) }
+        CoreCollectionOperation.allCases.filter { !$0.requiresSmart || workspace.collections?.supportsSmartCollections == true }
+            .map { CoreCollectionAction($0, workspace: workspace) }
     }
 }
 extension CoreWorkspaceSession {
@@ -220,20 +262,20 @@ extension CoreWorkspaceSession {
             parents.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
         }
         collections.onDisplaySnapshot = { [weak self] in self?.refreshCollectionTitles($0) }
+        collections.onSmartSelection = { [weak self, weak collections] value in
+            if let collections { self?.presentSmartCollection(value, in: collections) }
+        }
+        collections.onSmartMountChanged = { [weak self, weak collections] in
+            if let collections { self?.installSmartCollectionObservers(collections) }
+        }
+        installSmartCollectionObservers(collections)
     }
-    func refreshCollectionTitles(_ snapshot: ManualCollectionSnapshot) {
+    func refreshCollectionTitles(_ snapshot: CollectionSnapshot) {
         for object in Set(snapshot.members.map(\.target.object)) { _ = referenceDisplayTitle(object, refresh: true) }
     }
     @discardableResult func invokeCollection(_ operation: CoreCollectionOperation, input: CoreCollectionActionInput = .init()) -> Bool {
         guard let action = registry.action(for: .init(operation.id)) as? CoreCollectionAction else { return false }
         let result = action.invoke(input); tasks.reportFeedback(result.messageKey); return result.success
-    }
-    func presentCollectionSearch(_ opened: ContentSearchOpened) throws -> Bool {
-        guard opened.hit.kind == .collection else { return false }
-        guard opened.location == nil, opened.hit.documentVersion == nil, opened.hit.resourceVersion == nil,
-              let collections else { throw CoreContentFailure.invalidTarget }
-        try collections.open(.reference(opened.hit.object.object))
-        search?.dismissResultsForNavigation(); dismissPreview(); navigation.selectedTab = .collections; return true
     }
     func openCollectionMember(_ target: CollectionMemberTarget, command: CoreCommandSubmission? = nil) throws -> Bool {
         switch target {

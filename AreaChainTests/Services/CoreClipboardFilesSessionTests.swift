@@ -177,7 +177,7 @@ final class FilesSessionPort: FileImportBatchPort, @unchecked Sendable {
     func resolveFileImportMember(_ ref: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>? {
         try base.resolveFileImportMember(ref, member: member)
     }
-    func publishFileImportCollection(_ ref: FileImportBatchRef) throws -> CommitOutcome<ManualCollectionSnapshot> {
+    func publishFileImportCollection(_ ref: FileImportBatchRef) throws -> CommitOutcome<CollectionSnapshot> {
         collectionPublications += 1
         let result = try base.publishFileImportCollection(ref)
         if case .committed(let receipt) = result {

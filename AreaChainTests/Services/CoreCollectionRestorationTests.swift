@@ -12,7 +12,7 @@ struct CoreCollectionRestorationTests {
         let f = try OrdinaryCollectionRestorationFixture(); defer { f.close() }
         let object = ObjectRef(library: f.workspace.library, object: .fresh())
         let now = Date.now, future = try Instant(now + 100_000)
-        let original = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Stamped",
+        let original = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Stamped",
             createdAt: Instant(now - 600), modifiedAt: future, members: [])
         guard case .committed = try f.store.commitCollection(f.request(.create(original))) else {
             Issue.record("Expected collection fixture"); return
@@ -79,7 +79,7 @@ struct CoreCollectionRestorationTests {
         try await verifyHistory([create, deletion, restoration], current: latest, in: fresh)
     }
 
-    private func verifyHistory(_ requests: [LocalCollectionRequest], current: ManualCollectionSnapshot,
+    private func verifyHistory(_ requests: [LocalCollectionRequest], current: CollectionSnapshot,
                                in fresh: CoreCollectionsSession) async throws {
         for request in requests {
             try fresh.recover(request.reference, retry: false)
@@ -100,7 +100,7 @@ struct CoreCollectionRestorationTests {
         try f.recycleDirectly(keep.baseline, at: time)
         for index in 0..<51 {
             let object = ObjectRef(library: f.workspace.library, object: .fresh())
-            let collection = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+            let collection = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
                 title: "Recycled \(index)", createdAt: time, modifiedAt: time, members: [])
             _ = try f.store.commitCollection(f.request(.create(collection)))
             try f.recycleDirectly(collection, at: time)
@@ -140,7 +140,7 @@ struct CoreCollectionRestorationTests {
         try await f.submit("/collection list")
         #expect(f.collections.items == [restored])
         f.port.mode = .normal
-        f.port.readOverride = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+        f.port.readOverride = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
             title: "Invalid active projection", createdAt: restored.createdAt, modifiedAt: restored.modifiedAt, members: restored.members)
         try f.collections.recover(deletion.reference, retry: true)
         await f.collections.work?.value
@@ -165,7 +165,7 @@ struct CoreCollectionRestorationTests {
         await f.reject("/collection create --title Original")
         let creation = try #require(f.port.requests.last), object = creation.mutation.target
         let original = try f.read(object)
-        let renamed = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+        let renamed = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
             title: "Current title", createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: [])
         _ = try f.store.commitCollection(f.request(.replace(renamed, expectedRevision: original.reference.revision)))
         try await f.submit("/collection list")
@@ -222,7 +222,7 @@ struct CoreCollectionRestorationTests {
             _ = try f.store.commitCollection(f.request(.restore(restoration)))
         }
         let current = try f.store.listCollections(limit: 50).items
-        var displayed: [ManualCollectionSnapshot] = []
+        var displayed: [CollectionSnapshot] = []
         f.collections.onDisplaySnapshot = { displayed.append($0) }
         for reply in [RestorationReplyMode.reversed, .missing, .repeated, .denied] {
             f.port.restorationReply = reply
@@ -259,7 +259,7 @@ struct CoreCollectionRestorationTests {
     }
 
     func close() { try? store.close() }
-    func read(_ object: ObjectRef) throws -> ManualCollectionSnapshot {
+    func read(_ object: ObjectRef) throws -> CollectionSnapshot {
         let saved = try store.readCollection(object)
         return try #require(saved)
     }
@@ -267,7 +267,7 @@ struct CoreCollectionRestorationTests {
     func request(_ mutation: LocalCollectionMutation) -> LocalCollectionRequest {
         .init(reference: .init(library: workspace.library, invocation: .fresh(), request: .fresh()), mutation: mutation)
     }
-    func recycleDirectly(_ value: ManualCollectionSnapshot, at time: Instant) throws {
+    func recycleDirectly(_ value: CollectionSnapshot, at time: Instant) throws {
         let result = try store.commitCollection(request(.delete(.init(object: value.reference.object,
             expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: time, effectiveAt: time))))
         guard case .committed = result else { throw CoreCollectionFailure.invalidInput }

@@ -18,7 +18,7 @@ struct WorkspaceHeaderBar: View {
             title
             search
             ViewThatFits(in: .horizontal) {
-                ForEach((0...content.actions.filter { !$0.overflowOnly }.count).reversed(), id: \.self) { count in
+                ForEach((0...visibleActions.filter { !$0.overflowOnly }.count).reversed(), id: \.self) { count in
                     actions(limit: count)
                 }
             }
@@ -124,9 +124,15 @@ struct WorkspaceHeaderBar: View {
         return navigation.selectedTab.helpKey
     }
 
+    private var visibleActions: [WorkspaceHeaderAction] {
+        guard let coreWorkspace, let ticket = coreWorkspace.currentSmartReturn else { return content.actions }
+        return [.init(id: "collection.back-to-query", title: "collections.action.back-to-query", systemImage: "arrow.uturn.backward",
+            perform: { coreWorkspace.invokeCollection(.backToQuery, input: .init(returnTicket: ticket.id)) })] + content.actions
+    }
+
     private func actions(limit: Int) -> some View {
-        let direct = Array(content.actions.filter { !$0.overflowOnly }.prefix(limit))
-        let overflow = content.actions.filter { action in !direct.contains { $0.id == action.id } }
+        let direct = Array(visibleActions.filter { !$0.overflowOnly }.prefix(limit))
+        let overflow = visibleActions.filter { action in !direct.contains { $0.id == action.id } }
         return HStack(spacing: DaybookSpacing.xs) {
             ForEach(direct) { action in
                 WorkspaceHeaderActionView(action: action)

@@ -95,9 +95,9 @@ final class BusinessHistoryTests: XCTestCase {
         XCTAssertEqual(try apply(candidate, in: store).collection.title, "A")
     }
 
-    private func create(_ store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+    private func create(_ store: TemporaryTaskStore) throws -> CollectionSnapshot {
         let at = try DomainExamples.instant(100)
-        let original = try ManualCollectionSnapshot(reference: .init(object: DomainExamples.numberedObject(10), revision: .fresh()),
+        let original = try CollectionSnapshot(reference: .init(object: DomainExamples.numberedObject(10), revision: .fresh()),
             title: "A", createdAt: at, modifiedAt: at, members: [])
         guard case .committed(let result) = try store.commitCollection(.init(reference: ref(), mutation: .create(original))) else {
             throw TaskPersistenceError.corruptRecord
@@ -105,13 +105,13 @@ final class BusinessHistoryTests: XCTestCase {
         return result.output
     }
 
-    private func request(_ value: ManualCollectionSnapshot, title: String) throws -> LocalCollectionRequest {
-        let changed = try ManualCollectionSnapshot(reference: .init(object: value.reference.object, revision: .fresh()),
+    private func request(_ value: CollectionSnapshot, title: String) throws -> LocalCollectionRequest {
+        let changed = try CollectionSnapshot(reference: .init(object: value.reference.object, revision: .fresh()),
             title: title, createdAt: value.createdAt, modifiedAt: value.modifiedAt, members: value.members)
         return .init(reference: ref(), mutation: .replace(changed, expectedRevision: value.reference.revision))
     }
 
-    private func rename(_ value: ManualCollectionSnapshot, to title: String, on store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+    private func rename(_ value: CollectionSnapshot, to title: String, on store: TemporaryTaskStore) throws -> CollectionSnapshot {
         guard case .committed(let result) = try store.commitCollection(request(value, title: title)) else { throw TaskPersistenceError.corruptRecord }
         return result.output
     }
@@ -121,7 +121,7 @@ final class BusinessHistoryTests: XCTestCase {
         return try .init(reference: ref(), direction: direction, candidate: value, newRevision: .fresh(), time: DomainExamples.instant(200))
     }
 
-    private func apply(_ command: BusinessHistoryCommand, in store: TemporaryTaskStore) throws -> (collection: ManualCollectionSnapshot, event: BusinessHistoryEvent) {
+    private func apply(_ command: BusinessHistoryCommand, in store: TemporaryTaskStore) throws -> (collection: CollectionSnapshot, event: BusinessHistoryEvent) {
         guard case .committed(let receipt) = try store.commitBusinessHistory(command) else { throw TaskPersistenceError.corruptRecord }
         guard case .collection(let collection) = receipt.output.output else { throw TaskPersistenceError.corruptRecord }
         return (collection, receipt.output.event)

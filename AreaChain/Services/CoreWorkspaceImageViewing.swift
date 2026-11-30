@@ -4,13 +4,13 @@ import Foundation
 
 extension CoreWorkspaceSession {
     func filteredResourceSearchSource(_ source: CoreSearchSource?) -> ContentSearchSnapshot? {
-        guard let source, let search, search.accepts(source), let snapshot = search.snapshot, snapshot.query.hasFilters else { return nil }
+        guard let source, let search = searchSession(for: source), let snapshot = search.snapshot, snapshot.query.hasFilters else { return nil }
         return snapshot
     }
 
-    func recheckFilteredResource(_ snapshot: ContentSearchSnapshot?, object: ObjectRef) async throws {
+    func recheckFilteredResource(_ snapshot: ContentSearchSnapshot?, source: CoreSearchSource?, object: ObjectRef) async throws {
         guard let snapshot else { return }
-        guard let search else { throw ContentSearchError.staleHit }
+        guard let source, let search = searchSession(for: source) else { throw ContentSearchError.staleHit }
         try await search.recheckFilteredHit(snapshot, object: object)
     }
 
@@ -24,9 +24,15 @@ extension CoreWorkspaceSession {
         }
     }
 
-    func acceptsResourceSearch(_ source: CoreSearchSource?, filtered: Bool, on tab: UUID) -> Bool {
+    func smartResourceSearchInput(_ source: CoreSearchSource?) -> CoreCommandSubmission? {
+        guard let source, let session = collections?.smartSearch?.session, session.accepts(source) else { return nil }
+        return tasks.commandBuffer.capture(tasks.commandBuffer.text)
+    }
+
+    func acceptsResourceSearch(_ source: CoreSearchSource?, filtered: Bool, on tab: UUID, input: CoreCommandSubmission?) -> Bool {
         guard let source else { return true }
-        if search?.source == source, !filtered || navigation.tabGeneration == tab { return true }
+        if searchSession(for: source) != nil, !filtered || navigation.tabGeneration == tab,
+           input.map(tasks.commandBuffer.matches) != false { return true }
         if !filtered { dismissPreview() }
         resourcePreviewWork = nil
         return false
@@ -37,8 +43,11 @@ extension CoreWorkspaceSession {
     }
 
     func finishDeferredResourcePreview(_ value: CoreResourcePresentation, searchSource: CoreSearchSource?, viewingOnly: Bool) {
+        let bound = searchSource.flatMap { searchSession(for: $0) }
+        let continuing = bound != nil && bound === collections?.smartSearch?.session ? currentSmartReturn : nil
         if searchSource != nil { closeImageEditorForResourcePreview(viewingOnly: viewingOnly) }
         presentResourcePreview(value, fromSearch: searchSource != nil)
+        if let continuing { rememberSmartReturn(continuing.collection, object: value.reference.object) }
     }
 
     func cancelImageViewing() {
@@ -49,7 +58,7 @@ extension CoreWorkspaceSession {
         else { tasks.commandBuffer.acknowledge(command) }
     }
     func makeImageGallery(searchSource: CoreSearchSource?) -> CoreResourceImageGallery {
-        if searchSource != nil, let search, let snapshot = search.snapshot {
+        if let searchSource, let search = searchSession(for: searchSource), let snapshot = search.snapshot {
             return .init(library: library, references: search.items.compactMap(\.resourceVersion),
                 origin: .search(snapshot: snapshot, next: search.next, pageSize: search.pageSize))
         }
@@ -89,7 +98,7 @@ extension CoreWorkspaceSession {
                         continue
                     }
                     let target = gallery.references[position]
-                    if case .search(let snapshot, _, _) = gallery.origin, let search = self.search {
+                    if case .search(let snapshot, _, _) = gallery.origin, let search = self.searchSession(for: snapshot) {
                         try await search.recheckFilteredHit(snapshot, object: target.object)
                     }
                     let input = try await resources.openImageVersion(target)
@@ -118,7 +127,7 @@ extension CoreWorkspaceSession {
         case .resources(let generation, _):
             guard resources?.listGeneration == generation else { throw CoreResourceFailure.invalidInput }
         case .search(let snapshot, _, _):
-            guard search?.snapshot?.id == snapshot.id, search?.query == snapshot.query else { throw CoreResourceFailure.invalidInput }
+            guard searchSession(for: snapshot) != nil else { throw CoreResourceFailure.invalidInput }
         }
     }
     private func extendImageGallery(_ gallery: inout CoreResourceImageGallery) async throws {
@@ -130,7 +139,7 @@ extension CoreWorkspaceSession {
             try gallery.append(page.items.filter { $0.content.mediaType.hasPrefix("image/") }.map(\.content.reference))
             gallery.origin = .resources(generation: generation, next: page.next)
         case .search(let snapshot, let cursor, let size):
-            guard let cursor, let search else { throw CoreResourceFailure.invalidInput }
+            guard let cursor, let search = searchSession(for: snapshot) else { throw CoreResourceFailure.invalidInput }
             let page = try await search.page(snapshot, after: cursor, limit: size)
             guard page.next != cursor else { throw CoreResourceFailure.invalidInput }
             try gallery.append(page.items.compactMap(\.resourceVersion))

@@ -201,7 +201,7 @@ final class CollectionRestorationTests: XCTestCase {
         let current = try output(store.commitCollection(request(.restore(change(deletion, time: 50)))))
         let oldAnchor = CollectionRestorationCheck(from: first.tombstone, to: current)
         let newAnchor = CollectionRestorationCheck(from: deletion, to: current)
-        let fakeAnchor = try ManualCollectionSnapshot(reference: deletion.reference, title: "Wrong bytes at the same revision",
+        let fakeAnchor = try CollectionSnapshot(reference: deletion.reference, title: "Wrong bytes at the same revision",
             createdAt: deletion.createdAt, modifiedAt: deletion.modifiedAt, isDeleted: true, members: deletion.members)
         let fakeCurrent = try snapshot(reference: current.reference, title: "Wrong current bytes", modified: 50)
         let checks = [second, oldAnchor, newAnchor, oldAnchor, .init(from: fakeAnchor, to: current),
@@ -275,17 +275,17 @@ final class CollectionRestorationTests: XCTestCase {
         return .init(from: tombstone, to: current)
     }
 
-    private func replacement(_ current: ManualCollectionSnapshot) throws -> ManualCollectionSnapshot {
+    private func replacement(_ current: CollectionSnapshot) throws -> CollectionSnapshot {
         try snapshot(reference: .init(object: current.reference.object, revision: .fresh()), title: "Later", modified: 40)
     }
 
     private func snapshot(reference: ObjectRevisionRef? = nil, title: String = "Restoration", members: [CollectionMember] = [],
-                          modified: Double = 10) throws -> ManualCollectionSnapshot {
+                          modified: Double = 10) throws -> CollectionSnapshot {
         try .init(reference: reference ?? .init(object: .init(library: DomainExamples.scope.library, object: .fresh()), revision: .fresh()),
             title: title, createdAt: DomainExamples.instant(10), modifiedAt: DomainExamples.instant(modified), members: members)
     }
 
-    private func change(_ item: ManualCollectionSnapshot, time: Double, legacy: Bool = false) throws -> CollectionDeletion {
+    private func change(_ item: CollectionSnapshot, time: Double, legacy: Bool = false) throws -> CollectionDeletion {
         let instant = try DomainExamples.instant(time)
         return .init(object: item.reference.object, expectedRevision: item.reference.revision, newRevision: .fresh(),
             modifiedAt: instant, effectiveAt: legacy ? nil : instant)
@@ -295,13 +295,13 @@ final class CollectionRestorationTests: XCTestCase {
         .init(reference: RecordPersistenceExamples.request(DomainExamples.scope.library), mutation: mutation)
     }
 
-    private func stored(_ mutation: LocalCollectionMutation, from baseline: ManualCollectionSnapshot?) throws -> CollectionStoredResult {
+    private func stored(_ mutation: LocalCollectionMutation, from baseline: CollectionSnapshot?) throws -> CollectionStoredResult {
         let change = try CollectionPreparation.apply(mutation, current: baseline)
         return try .init(request: request(mutation), baseline: baseline, output: change.snapshot,
             commitID: change.changed ? .init(rawValue: UUID()) : nil)
     }
 
-    private func output(_ result: CommitOutcome<ManualCollectionSnapshot>) throws -> ManualCollectionSnapshot {
+    private func output(_ result: CommitOutcome<CollectionSnapshot>) throws -> CollectionSnapshot {
         if case .committed(let receipt) = result { return receipt.output }
         if case .alreadyCommitted(let receipt) = result { return receipt.output }
         throw TaskPersistenceError.unavailable
@@ -322,7 +322,7 @@ final class StoreReadInterleave: @unchecked Sendable {
         lock.withLock { resumedInTime = completed }
     }
 
-    func writeWhenReaderPaused(_ write: () throws -> CommitOutcome<ManualCollectionSnapshot>) {
+    func writeWhenReaderPaused(_ write: () throws -> CommitOutcome<CollectionSnapshot>) {
         guard paused.wait(timeout: .now() + 5) == .success else { return }
         defer { finished.signal() }
         if case .committed = try? write() { lock.withLock { didCommit = true } }

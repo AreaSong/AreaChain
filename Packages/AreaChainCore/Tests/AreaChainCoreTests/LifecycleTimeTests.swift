@@ -36,7 +36,7 @@ final class LifecycleTimeTests: XCTestCase {
         let fixture = try TaskStoreExamples(), store = try fixture.open()
         defer { try? store.close() }
         let time = try instant(10)
-        let current = try ManualCollectionSnapshot(reference: object(), title: "No-op", createdAt: time, modifiedAt: time, members: [])
+        let current = try CollectionSnapshot(reference: object(), title: "No-op", createdAt: time, modifiedAt: time, members: [])
         _ = try confirmed(store.commitCollection(.init(reference: request(), mutation: .create(current))))
         let ref = request(), next = ObjectRevision.fresh()
         let old = LocalCollectionRequest(reference: ref, mutation: .restore(.init(object: current.reference.object,

@@ -17,6 +17,7 @@ final class CoreRecordSession {
     let recycling: CoreRecordRecycling
     @ObservationIgnored var onInspectRecycled: ((RecordAggregateSnapshot) -> Void)?
     @ObservationIgnored var onLifecycleRead: ((ObjectRef, Bool) -> Void)?
+    @ObservationIgnored var onConfirmedContentChange: (() -> Void)?
     private let clock: () -> Date
     private let calendar: () -> Calendar
     private var pending: [ObjectRef: CoreRecordPending] = [:]
@@ -271,6 +272,11 @@ final class CoreRecordSession {
         return false
     }
 
+    @discardableResult func refreshAfterPublication() -> Bool {
+        defer { onConfirmedContentChange?() }
+        return refresh()
+    }
+
     @discardableResult func loadMore(scope: CoreRecordListScope = .records) -> Bool {
         run {
             if scope == .records, self.recycling.mode == .recycled {
@@ -371,6 +377,7 @@ final class CoreRecordSession {
         try qualify(output)
         guard output.metadata.reference.object == object,
               try submitted.matches(output) else { throw CoreRecordFailure.invalidInput }
+        if case .noChange = outcome {} else { onConfirmedContentChange?() }
         let current = currentEligibility(object)
         if case .active(let live) = current {
             try finishDraft(submitted.origin, saved: output)

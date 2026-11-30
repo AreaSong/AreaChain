@@ -62,12 +62,14 @@ public struct ContentSearchSnapshot: Equatable, Sendable {
     public let scannedObjects: Int
     package let hits: [ContentSearchHit]
     package let readStamp: ListReadStamp?
+    package let collectionOrigin: ObjectRevisionRef?
     public var knownCount: Int { hits.count }
 
     package init(id: UUID = UUID(), query: ContentSearchQuery, hits: [ContentSearchHit], status: ContentSearchStatus, scannedObjects: Int,
-                 readStamp: ListReadStamp? = nil) {
+                 readStamp: ListReadStamp? = nil, collectionOrigin: ObjectRevisionRef? = nil) {
         self.id = id; self.query = query; self.hits = hits; self.status = status; self.scannedObjects = scannedObjects
         self.readStamp = readStamp
+        self.collectionOrigin = collectionOrigin
     }
     public func page(query: ContentSearchQuery, after cursor: ContentSearchCursor? = nil, limit: Int) throws -> ContentSearchPage {
         guard (1...200).contains(limit) else { throw ContentSearchError.invalidPageSize }

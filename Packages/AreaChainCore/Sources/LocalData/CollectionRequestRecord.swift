@@ -8,15 +8,15 @@ import TaskStoreCoding
 struct CollectionRequestRecord {
     let result: CollectionStoredResult
     var request: LocalCollectionRequest { result.request }
-    var baseline: ManualCollectionSnapshot? { result.baseline }
-    var output: ManualCollectionSnapshot { result.output }
+    var baseline: CollectionSnapshot? { result.baseline }
+    var output: CollectionSnapshot { result.output }
     var commit: CommitID? { result.commitID }
-    var outcome: CommitOutcome<ManualCollectionSnapshot> { result.outcome }
-    init(request: LocalCollectionRequest, baseline: ManualCollectionSnapshot?, change: PreparedCollectionChange) throws {
+    var outcome: CommitOutcome<CollectionSnapshot> { result.outcome }
+    init(request: LocalCollectionRequest, baseline: CollectionSnapshot?, change: PreparedCollectionChange) throws {
         result = try .init(request: request, baseline: baseline, output: change.snapshot,
                            commitID: change.changed ? .init(rawValue: UUID()) : nil)
     }
-    init(row: Row, scope: LibraryScope, knownOutput: ManualCollectionSnapshot? = nil) throws {
+    init(row: Row, scope: LibraryScope, knownOutput: CollectionSnapshot? = nil) throws {
         do {
             let request = try CollectionSnapshotCoding.request(from: row["input"])
             try LifecycleEffect.verifyRecorded(LifecycleEffect.collection(request.mutation))

@@ -110,7 +110,7 @@ extension TemporaryTaskStore: FileImportBatchPort {
         guard let row = try readFileImportBatch(ref), let item = row.items.first(where: { $0.member.id == member }) else { return nil }
         return item.outcome
     }
-    public func publishFileImportCollection(_ ref: FileImportBatchRef) throws -> CommitOutcome<ManualCollectionSnapshot> {
+    public func publishFileImportCollection(_ ref: FileImportBatchRef) throws -> CommitOutcome<CollectionSnapshot> {
         guard let request = try readFileImportBatch(ref)?.input.collectionRequest else { return .rejected(.unavailable) }
         return try commitCollection(request)
     }

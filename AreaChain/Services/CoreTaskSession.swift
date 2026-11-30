@@ -13,6 +13,7 @@ final class CoreTaskSession {
     private(set) var documentPortGeneration = UUID()
     private(set) var documentEditingAvailable = true
     var reconnect: (() throws -> any TaskAggregatePersistencePort)?
+    @ObservationIgnored var onConfirmedContentChange: (() -> Void)?
     let library: LibraryID
     private(set) var items: [TaskAggregateSnapshot] = []
     private(set) var next: OccurrenceRef?
@@ -376,6 +377,7 @@ final class CoreTaskSession {
               acceptsOccurrenceReceipt(output.occurrence, changed: changed), acceptsTaskOutput(output, for: request.mutation, changed: changed) else {
             messageKey = "core.tasks.uncertain"; throw CoreTaskFailure.unresolvedRequest
         }
+        if changed { onConfirmedContentChange?() }
         // 恢复的回执可早于当前正文；它只能确认原操作，不能提供现时的表格顺序。
         if recycling.isAvailable, !request.mutation.isTaskCreation,
            refreshLifecycleAfterReceipt(output.definition.reference.object, witness: output.definition.lifecycle?.revision) == nil {

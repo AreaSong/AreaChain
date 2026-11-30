@@ -9,6 +9,7 @@ struct CoreResourcePresentation {
     var id = UUID()
     let reference: ContentReference
     let page: Int
+    var searchSource: CoreSearchSource? = nil
     var inspection: ObjectRevisionRef? = nil
     var history: CoreResourceRetainedHistory? = nil
     var isReadOnly: Bool { inspection != nil || history != nil }

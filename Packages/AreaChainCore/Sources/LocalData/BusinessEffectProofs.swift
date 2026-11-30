@@ -68,13 +68,13 @@ struct BusinessEffectProofs {
             lastRequest = ordinal
         }
         if source.kind == .collection {
-            let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .collectionRecycle, .collectionRestore, .undo, .redo]
+            let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .collectionQueryEdit, .collectionRecycle, .collectionRestore, .undo, .redo]
             guard kinds.contains(fact.kind), let row = try CollectionRequestRecord.read(request, in: db, scope: scope),
                   row.commit == fact.commit else { throw TaskPersistenceError.corruptRecord }
             guard fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
             if fact.command == nil {
                 try Self.prove(fact, lifecycle: LifecycleEffect.collection(row.request.mutation),
-                    ordinary: BusinessHistoryProjection.isRename(row) ? .collectionRename : .collection)
+                    ordinary: BusinessHistoryProjection.collectionKind(row))
             }
             return .collection(row)
         }

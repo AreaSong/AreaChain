@@ -191,15 +191,21 @@
 
 ### 手动集合动作
 
-[CoreCollectionActions](../AreaChain/Services/Actions/CoreCollectionActions.swift) 通过 StandardActionCatalog 装配到显式 QA 的同一注册表。集合页按钮和统一搜索命令共享动作与 CoreCollectionsSession。完整命令使用 `/collection create`、`open`、`rename`、`add`、`remove`、`move`、`delete`、`restore`、`save`、`discard`、`list`、`more`、`resolve`、`retry`、`open-member`，并提供中文「集合」路径。
+[CoreCollectionActions](../AreaChain/Services/Actions/CoreCollectionActions.swift) 通过 StandardActionCatalog 装配到普通工作台与隔离 QA 的原注册表。集合页按钮和统一搜索命令共享动作与 CoreCollectionsSession。完整命令使用 `/collection create`、`open`、`rename`、`add`、`remove`、`move`、`delete`、`restore`、`save`、`discard`、`list`、`more`、`resolve`、`retry`、`open-member`，并提供中文「集合」路径。
 
-成员的事项、记录和资源目标由原入口权威读取。资源省略版本时跟随当前，显式版本按固定版本处理。移除、移动与打开定位稳定关系，移动的位置参数从 1 开始。回收仅写集合墓碑；进程内保留的原意图允许明确重试，fresh 会话中 `resolve` 与 `retry` 均只读核对历史后刷新当前。当前装配覆盖直接命令和页面动作，管道目标适配、生产撤销历史与日用入口仍待接通。见[作用域与证据](redesign.md#手动混合集合的接续状态)。
+成员的事项、记录、收藏和资源目标由原入口读取。资源省略版本时跟随当前，显式版本按固定版本处理。移除、移动与打开定位稳定关系，移动的位置参数从 1 开始。回收仅写集合墓碑；进程内保留的原意图允许明确重试，新会话中 `resolve` 与 `retry` 均只读核对历史后刷新当前。当前验收覆盖隔离资料库中的直接命令和页面动作。管道目标适配与实际日用留待后续。见[作用域与证据](redesign.md#手动混合集合的接续状态)。
 
 原页的「活动」「已回收」对应 `/collection list --scope active|recycled`。省略范围回到活动列表，`/collection more` 继续当前范围。以 `/collection restore <标题或对象引用>` 或 `/集合 恢复 <标题或对象引用>` 恢复原集合。名称从全库墓碑精确消歧，重名须明确对象。按钮提交所见墓碑的修订；命令也可传 `--revision`。同对象存在未保存标题或待定写入时保留相关状态，拒绝新恢复。
 
 [CoreCollectionParentActions](../AreaChain/Services/Actions/CoreCollectionParentActions.swift) 在同一工作台注册表追加归属操作。`/collection reparent <子集合> --parent <父集合>`（`/集合 设置父集合`）设置或移动单一父集合，`/collection detach-parent <子集合>` 解除归属。`hierarchy`、`children-more`、`open-parent`、`open-child <父集合> --child <子集合>` 查看和打开直接关系。设父、解除与导航在原集合资料中执行，并保留未保存的标题。原 `move` 继续调整集合内容成员顺序。
 
 `parent-history`、`parent-history-more` 读取原归属请求，已回收对象可用明确引用查历史。`parent-resolve`、`parent-retry` 以 `--request` 和 `--invocation` 核对同一原请求。重试只提交本进程已有意图，新会话仅核对已有事实与当前关系。
+
+### 智能集合动作
+
+原集合注册表支持 `/collection create-smart --title <名称>` 和 `/collection edit-query <集合>`，两者可带 `--text`、`--types`、`--tags`。名称和查询可在原集合页保存，也可用完整命令直接提交。智能集合类型固定，结果来自同库原对象。
+
+`/collection refresh-query <集合>`、`/collection more-results`、`/collection open-result <候选>` 和 `/collection back-to-query` 共用原结果区与原详情的动作；中文路径可从统一输入帮助查询。刷新结果以后才确认刷新命令，创建或编辑确认的是已保存的集合。已保存查询变化进入库撤销和重做。见[智能集合用法](usage.md#智能集合)。
 
 ### 剪贴板正式保留动作
 

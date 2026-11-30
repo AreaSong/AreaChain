@@ -118,7 +118,7 @@ extension CoreCollectionStoredResultTests {
         try fresh.recover(create.reference, retry: true, command: buffer.capture(buffer.text)); await fresh.work?.value
         #expect(fresh.items == [current] && buffer.text == "do not lower known current")
         f.port.readOverride = nil
-        let changed = try ManualCollectionSnapshot(reference: original.output.reference, title: "same revision forged",
+        let changed = try CollectionSnapshot(reference: original.output.reference, title: "same revision forged",
             createdAt: original.output.createdAt, modifiedAt: original.output.modifiedAt, members: [])
         f.port.resultOverride = try .init(request: .init(reference: create.reference, mutation: .create(changed)),
             baseline: nil, output: changed, commitID: original.commitID)

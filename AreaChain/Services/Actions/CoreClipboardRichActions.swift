@@ -118,7 +118,7 @@ extension CoreWorkspaceSession {
     func installClipboardRich(_ rich: CoreClipboardRichSession) {
         clipboard?.rich = rich; registry.register(StandardActionCatalog.coreClipboardRichActions(workspace: self))
         rich.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
-        rich.onPublished = { [weak records] _ in _ = records?.refresh() }
+        rich.onPublished = { [weak records] _ in _ = records?.refreshAfterPublication() }
     }
     @discardableResult func invokeRich(_ operation: CoreClipboardRichOperation, input: CoreClipboardRichActionInput = .init()) -> Bool {
         guard let action = registry.action(for: .init(operation.id)) as? CoreClipboardRichAction else { return false }

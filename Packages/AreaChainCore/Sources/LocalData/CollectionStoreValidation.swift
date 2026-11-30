@@ -6,13 +6,13 @@ import GRDB
 import TaskStoreCoding
 
 enum CollectionStoreValidation {
-    static func read(_ object: ObjectRef, in db: Database, scope: LibraryScope) throws -> ManualCollectionSnapshot? {
+    static func read(_ object: ObjectRef, in db: Database, scope: LibraryScope) throws -> CollectionSnapshot? {
         try scope.validate(object)
         guard let row = try Row.fetchOne(db, sql: "SELECT * FROM collections WHERE library=? AND object=?",
             arguments: [object.library.rawValue.uuidString, object.object.rawValue.uuidString]) else { return nil }
         return try snapshot(row, in: db, scope: scope)
     }
-    static func snapshot(_ row: Row, in db: Database, scope: LibraryScope) throws -> ManualCollectionSnapshot {
+    static func snapshot(_ row: Row, in db: Database, scope: LibraryScope) throws -> CollectionSnapshot {
         do {
             let value = try CollectionSnapshotCoding.snapshot(from: row["payload"])
             guard value.reference.object.library == scope.library, row["library"] as String == scope.library.rawValue.uuidString,
@@ -34,7 +34,7 @@ enum CollectionStoreValidation {
             return value
         } catch { throw TaskPersistenceError.corruptRecord }
     }
-    static func validateTargets(_ value: ManualCollectionSnapshot, in db: Database, scope: LibraryScope) throws {
+    static func validateTargets(_ value: CollectionSnapshot, in db: Database, scope: LibraryScope) throws {
         for member in value.members {
             try scope.validate(member.target.object)
             let object = member.target.object.object.rawValue.uuidString

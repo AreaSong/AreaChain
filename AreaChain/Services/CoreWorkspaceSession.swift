@@ -57,10 +57,9 @@ final class CoreWorkspaceSession {
     var hasPreview: Bool { preview != nil || metadataPreview != nil || resourcePreview != nil }
     private var previewFromSearch = false
     var previewSearchQuery: ContentSearchQuery? {
-        definitionSearchReturn?.query ?? (previewFromSearch || canReturnFromTagSearch ? search?.query : nil)
+        representsOrdinaryPreviewSearch ? definitionSearchReturn?.query ?? (previewFromSearch || canReturnFromTagSearch ? search?.query : nil) : nil
     }
     var savedDefinitionSearchReturn: CoreTaskSearchReturn?
-    var resourcePreviewSearchSource: CoreSearchSource? { previewFromSearch ? search?.source : nil }
     private(set) var search: CoreSearchSession?
     private(set) var searchLocaleIdentifier = Locale.current.identifier
     @ObservationIgnored private var restoringSearchInput = false
@@ -83,15 +82,15 @@ final class CoreWorkspaceSession {
         if let clipboard {
             registry.register(StandardActionCatalog.coreClipboardActions(workspace: self))
             clipboard.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
-            clipboard.onPublished = { [weak resources] _ in _ = resources?.refresh() }
-            clipboard.records?.onPublished = { [weak records] _ in _ = records?.refresh() }
+            clipboard.onPublished = { [weak resources] _ in _ = resources?.refreshAfterPublication() }
+            clipboard.records?.onPublished = { [weak records] _ in _ = records?.refreshAfterPublication() }
         }
         if let resourceDelivery {
             registry.register(StandardActionCatalog.coreResourceDeliveryActions(workspace: self))
             resourceDelivery.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
         }
         registry.register(StandardActionCatalog.coreRecordActions(records: records, reveal: { [weak self] in
-            self?.dismissPreview(); self?.navigation.selectedTab = .diary
+            self?.revealRecordFromWorkspace()
         }))
         installDocumentLifecycleObservation()
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
@@ -112,7 +111,7 @@ final class CoreWorkspaceSession {
             imageEdits.onSaved = { [weak resources] _, _, stamp in
                 guard let resources else { return false }
                 let synchronized = stamp.map(resources.synchronizeCleanDraft) ?? true
-                return resources.refresh() && synchronized
+                return resources.refreshAfterPublication() && synchronized
             }
             imageEdits.onRevealDraft = { [weak self] draft in
                 guard let self else { return }
@@ -126,7 +125,7 @@ final class CoreWorkspaceSession {
             capture.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
             capture.onPublished = { [weak self] value, intent in
                 guard let self else { return }
-                _ = self.resources?.refresh()
+                _ = self.resources?.refreshAfterPublication()
                 if let intent, self.previewIntentID == intent { self.startResourcePreview(.fixed(value.content.reference)) }
             }
         }
@@ -137,6 +136,7 @@ final class CoreWorkspaceSession {
             ocr.outputs?.onTaskSaved = { [weak tasks] in tasks?.synchronizeCleanDraft($0) }
             ocr.outputs?.onRecordSaved = { [weak records] in try records?.synchronizeCleanDraft($0) }
             ocr.outputs?.onTaskDescriptionSaved = { [weak tasks] in try tasks?.synchronizeSharedContent($0) }
+            ocr.outputs?.onConfirmedContentChange = { [weak tasks] in tasks?.onConfirmedContentChange?() }
             ocr.outputs?.allowsTaskContentWrite = { [weak tasks] object in
                 guard let tasks, tasks.documentEditingAvailable else { return false }
                 return !tasks.definitions.hasDirtyDraft(object) && !tasks.hasPendingSharedContent(for: object)
@@ -157,7 +157,7 @@ final class CoreWorkspaceSession {
     private func installSearch(_ port: any ContentSearchPort) {
         let search = CoreSearchSession(port: port, objects: objects, library: library)
         self.search = search
-        search.onOpen = { [weak self] opened, incoming in try self?.presentSearch(opened, incoming: incoming) }
+        search.onOpen = { [weak self, weak search] in try await self?.presentOrdinarySearch($0, incoming: $1, origin: search) }
         search.awaitFilteredOpen = { [weak self] hit in try await self?.awaitFilteredResourcePresentation(hit) }
         tasks.commandBuffer.onChange = { [weak self] text in
             self?.searchInputChanged(text); self?.imageEdits?.captureCommandInput()
@@ -197,16 +197,15 @@ final class CoreWorkspaceSession {
         savedDefinitionSearchReturn = nil
         search?.replace(port: port, objects: objects, library: library)
     }
-    private func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef]) throws {
+    func presentSearch(_ opened: ContentSearchOpened, incoming: [RelationRef], source: CoreSearchSource? = nil) throws {
         try LibraryScope(library: library).validate(opened.hit.object.object)
-        if try presentCollectionSearch(opened) { return }
         if try presentBookmarkSearch(opened) { return }
         if try presentTagSearch(opened) { return }
         if !hasPreview { previewReturnTab = navigation.selectedTab }
         if opened.hit.kind == .resource {
             guard opened.location == nil, opened.hit.documentVersion == nil,
                   let version = opened.hit.resourceVersion else { throw CoreContentFailure.invalidTarget }
-            startResourcePreview(.fixed(version), searchSource: search?.source, searchHit: opened.hit)
+            startResourcePreview(.fixed(version), searchSource: source ?? search?.source, searchHit: opened.hit)
             return
         }
         invalidateResourcePreview()
@@ -276,8 +275,7 @@ final class CoreWorkspaceSession {
             if (try? resources?.readTarget(.reference(target.object))) != nil {
                 guard position == .object else { throw ResourceValidation.invalidLocation }
                 search?.enterCommand()
-                let source = resourcePreview?.reference.object == target.object ? resourcePreviewSearchSource : nil
-                startResourcePreview(target, command: command, searchSource: source); return false
+                startResourcePreview(target, command: command); return false
             }
             if let value = try bookmarks?.bookmarkIfPresent(target.object) {
                 search?.enterCommand()
@@ -403,9 +401,9 @@ final class CoreWorkspaceSession {
                               afterPresentingInspection: (() -> Void)? = nil) {
         guard let resources else { tasks.reportFeedback("resources.unavailable"); return }
         if let searchSource {
-            guard search?.accepts(searchSource) == true else { return }
+            guard searchSession(for: searchSource) != nil else { tasks.reportFeedback("content.search.stale"); return }
         } else { search?.enterCommand() }
-        let filteredSource = filteredResourceSearchSource(searchSource)
+        let filteredSource = filteredResourceSearchSource(searchSource), smartInput = smartResourceSearchInput(searchSource)
         if let imageDraft {
             guard let draft = imageEdits?.activeDraft, draft.id == imageDraft, reference == .fixed(draft.source) else { return }
         } else { closeImageEditorForResourcePreview(viewingOnly: viewingOnly || filteredSource != nil) }
@@ -413,7 +411,8 @@ final class CoreWorkspaceSession {
         let deferPresentation = retainedInspection != nil || filteredSource != nil
         let job = UUID(); resourcePreviewGeneration = job
         if !deferPresentation {
-            presentResourcePreview(.init(id: job, reference: reference, page: page, inspection: inspection), fromSearch: searchSource != nil)
+            presentResourcePreview(.init(id: job, reference: reference, page: page, searchSource: searchSource, inspection: inspection),
+                fromSearch: searchSource != nil)
         }
         let shownTab = navigation.tabGeneration
         tasks.reportFeedback("resources.processing")
@@ -430,11 +429,11 @@ final class CoreWorkspaceSession {
                     throw ContentSearchError.staleHit
                 }
                 let visual = try await Task.detached(priority: .userInitiated) { try CoreResourcePreviewDecoder().decode(read, page: page) }.value
-                try await self?.recheckFilteredResource(filteredSource, object: reference.object)
+                try await self?.recheckFilteredResource(filteredSource, source: searchSource, object: reference.object)
                 guard let self, self.resourcePreviewGeneration == job,
                       self.acceptsInspectionRead(job, on: shownTab, initiallyPresented: afterPresentingInspection != nil && retainedInspection == nil)
                 else { return }
-                guard self.acceptsResourceSearch(searchSource, filtered: filteredSource != nil, on: shownTab) else { return }
+                guard self.acceptsResourceSearch(searchSource, filtered: filteredSource != nil, on: shownTab, input: smartInput) else { return }
                 if let retainedInspection {
                     guard self.currentTrashInspection?.id == retainedInspection.id,
                           command.map(resources.commandBuffer.matches) != false else { self.resourcePreviewWork = nil; return }
@@ -446,7 +445,7 @@ final class CoreWorkspaceSession {
                 } else { try resources.requireActive(.init(read.snapshot.metadata)) }
                 let incoming = inspection == nil ? try self.objects.readBacklinks(to: reference.object) : []
                 let shown = CoreResourcePresentation(id: inspection == nil && filteredSource == nil ? UUID() : job, reference: reference, page: page,
-                    inspection: inspection, read: read, visual: visual)
+                    searchSource: searchSource, inspection: inspection, read: read, visual: visual)
                 if deferPresentation { self.finishDeferredResourcePreview(shown, searchSource: searchSource, viewingOnly: viewingOnly) }
                 else { self.resourcePreview = shown }
                 if inspection != nil { afterPresentingInspection?() }
@@ -466,7 +465,7 @@ final class CoreWorkspaceSession {
             } catch {
                 guard let self, self.resourcePreviewGeneration == job,
                       self.acceptsInspectionRead(job, on: shownTab, initiallyPresented: afterPresentingInspection != nil && retainedInspection == nil),
-                      filteredSource == nil || self.acceptsResourceSearch(searchSource, filtered: true, on: shownTab) else { return }
+                      filteredSource == nil || self.acceptsResourceSearch(searchSource, filtered: true, on: shownTab, input: smartInput) else { return }
                 if let retainedInspection, self.currentTrashInspection?.id != retainedInspection.id ||
                     command.map(resources.commandBuffer.matches) == false {
                     self.resourcePreviewWork = nil

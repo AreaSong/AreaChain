@@ -122,9 +122,9 @@ struct CoreClipboardCollectTests {
         #expect(throws: CoreClipboardFailure.invalidTarget) { try f.files.collectionToOpen(ref) }
     }
 
-    private func rename(_ old: ManualCollectionSnapshot, in store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+    private func rename(_ old: CollectionSnapshot, in store: TemporaryTaskStore) throws -> CollectionSnapshot {
         let object = old.reference.object
-        let updated = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+        let updated = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
             title: "Later name", createdAt: old.createdAt, modifiedAt: old.modifiedAt, members: old.members)
         _ = try store.commitCollection(.init(reference: .init(library: object.library, invocation: .fresh(), request: .fresh()),
             mutation: .replace(updated, expectedRevision: old.reference.revision)))

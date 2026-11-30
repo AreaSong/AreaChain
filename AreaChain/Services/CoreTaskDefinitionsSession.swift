@@ -124,6 +124,7 @@ final class CoreTaskDefinitionsSession {
         guard try pending.baseline.applying(pending.request.edit) == output, changed == (pending.baseline != output) else {
             throw CoreTaskFailure.unresolvedRequest
         }
+        if changed { session.onConfirmedContentChange?() }
         let object = output.definition.reference.object
         let latest: TaskDefinitionContent
         if session.recycling.isAvailable {

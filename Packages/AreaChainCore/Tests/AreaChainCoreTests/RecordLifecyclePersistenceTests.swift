@@ -196,9 +196,9 @@ final class RecordLifecyclePersistenceTests: XCTestCase {
         try RecordPersistenceExamples.output(store.commitRecord(linkRequest(source, target)))
     }
 
-    private func collectionContaining(_ store: TemporaryTaskStore, _ record: ObjectRef) throws -> ManualCollectionSnapshot {
+    private func collectionContaining(_ store: TemporaryTaskStore, _ record: ObjectRef) throws -> CollectionSnapshot {
         let object = DomainExamples.numberedObject(81), at = try DomainExamples.instant(13)
-        let value = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Links",
+        let value = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Links",
             createdAt: at, modifiedAt: at, members: [.init(id: .fresh(), target: .record(record))])
         guard case .committed(let receipt) = try store.commitCollection(.init(
             reference: RecordPersistenceExamples.request(object.library), mutation: .create(value))) else {

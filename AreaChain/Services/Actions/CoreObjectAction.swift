@@ -40,9 +40,15 @@ enum CoreObjectOperation: String, CaseIterable {
             commandNames: operation.registration.syntax.paths.map { $0.joined(separator: " ") }, category: .diary, recordsUndo: false)
     }
     func invokeClose() -> CoreCommandResult {
-        guard let workspace, operation == .close, workspace.hasPreview || workspace.canReturnFromTagSearch ||
+        guard let workspace, operation == .close, workspace.hasPreview || workspace.currentSmartReturn != nil || workspace.canReturnFromTagSearch ||
                 workspace.definitionSearchReturn != nil || workspace.ocr?.phase == .reading || workspace.ocr?.completedReadOperation != nil else {
             return .init(success: false, messageKey: "core.tasks.invalid")
+        }
+        if let ticket = workspace.currentSmartReturn {
+            do {
+                try workspace.returnToSmartCollection(ticket.id)
+                return .init(success: true, messageKey: "collections.processing")
+            } catch { return .init(success: false, messageKey: "content.search.stale") }
         }
         if workspace.currentTrashInspection != nil {
             let returned = workspace.returnToTrash(nil)
@@ -62,6 +68,10 @@ enum CoreObjectOperation: String, CaseIterable {
         guard let workspace else { throw CoreContentFailure.invalidTarget }
         if operation == .close {
             let submitted = workspace.tasks.commandBuffer.capture(source)
+            if let ticket = workspace.currentSmartReturn {
+                try workspace.returnToSmartCollection(ticket.id, command: submitted)
+                return .init(success: true, messageKey: "collections.processing")
+            }
             let query = workspace.previewSearchQuery
             let result = invokeClose()
             if result.success {

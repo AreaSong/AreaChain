@@ -39,7 +39,7 @@ final class CollectionPersistenceTests: XCTestCase {
         let collection = try value(targets: targets), create = request(.create(collection))
         XCTAssertEqual(try output(store.commitCollection(create)), collection)
         XCTAssertEqual(try output(XCTUnwrap(store.resolveCollection(create.reference))), collection)
-        let noChange = try ManualCollectionSnapshot(reference: .init(object: collection.reference.object, revision: .fresh()),
+        let noChange = try CollectionSnapshot(reference: .init(object: collection.reference.object, revision: .fresh()),
             title: collection.title, createdAt: collection.createdAt, modifiedAt: now, members: collection.members)
         guard case .noChange = try store.commitCollection(request(.replace(noChange, expectedRevision: collection.reference.revision))) else {
             return XCTFail("相同成员与标题必须明确noChange")
@@ -100,13 +100,13 @@ final class CollectionPersistenceTests: XCTestCase {
         let fixture = try TaskStoreExamples(), store = try fixture.open()
         let first = try value(), create = request(.create(first))
         XCTAssertEqual(try output(store.commitCollection(create)), first)
-        let second = try ManualCollectionSnapshot(reference: .init(object: first.reference.object, revision: .fresh()),
+        let second = try CollectionSnapshot(reference: .init(object: first.reference.object, revision: .fresh()),
             title: "Second revision", createdAt: first.createdAt, modifiedAt: DomainExamples.instant(20), members: [])
         let edit = request(.replace(second, expectedRevision: first.reference.revision))
         XCTAssertEqual(try output(store.commitCollection(edit)), second)
         try store.close()
         let reopened = try fixture.open(); defer { try? reopened.close() }
-        let reused = try ManualCollectionSnapshot(reference: first.reference, title: "Reused revision",
+        let reused = try CollectionSnapshot(reference: first.reference, title: "Reused revision",
             createdAt: first.createdAt, modifiedAt: DomainExamples.instant(30), members: [])
         let replace = request(.replace(reused, expectedRevision: second.reference.revision))
         let delete = request(.delete(.init(object: first.reference.object, expectedRevision: second.reference.revision,
@@ -125,10 +125,10 @@ final class CollectionPersistenceTests: XCTestCase {
         let fixture = try TaskStoreExamples(), store = try fixture.open()
         let first = try value()
         _ = try store.commitCollection(request(.create(first)))
-        let second = try ManualCollectionSnapshot(reference: .init(object: first.reference.object, revision: .fresh()),
+        let second = try CollectionSnapshot(reference: .init(object: first.reference.object, revision: .fresh()),
             title: "Second revision", createdAt: first.createdAt, modifiedAt: DomainExamples.instant(20), members: [])
         _ = try store.commitCollection(request(.replace(second, expectedRevision: first.reference.revision)))
-        let reused = try ManualCollectionSnapshot(reference: first.reference, title: "Corrupted history",
+        let reused = try CollectionSnapshot(reference: first.reference, title: "Corrupted history",
             createdAt: first.createdAt, modifiedAt: DomainExamples.instant(30), members: [])
         let fake = request(.replace(reused, expectedRevision: second.reference.revision))
         let change = try CollectionPreparation.apply(fake.mutation, current: second)
@@ -157,7 +157,7 @@ final class CollectionPersistenceTests: XCTestCase {
             _ = try store.commitResource(resourceRequest)
             let original = try value(targets: [.task(task.definition.reference.object)]), create = request(.create(original))
             _ = try store.commitCollection(create)
-            let empty = try ManualCollectionSnapshot(reference: .init(object: original.reference.object, revision: .fresh()),
+            let empty = try CollectionSnapshot(reference: .init(object: original.reference.object, revision: .fresh()),
                 title: original.title, createdAt: original.createdAt, modifiedAt: DomainExamples.instant(20), members: [])
             _ = try store.commitCollection(request(.replace(empty, expectedRevision: original.reference.revision)))
             let invalid: CollectionMemberTarget
@@ -166,7 +166,7 @@ final class CollectionPersistenceTests: XCTestCase {
             case 1: invalid = .record(task.definition.reference.object)
             default: invalid = .resource(.fixed(.init(object: resource.metadata.reference.object, contentRevision: .fresh())))
             }
-            let forged = try ManualCollectionSnapshot(reference: original.reference, title: original.title,
+            let forged = try CollectionSnapshot(reference: original.reference, title: original.title,
                 createdAt: original.createdAt, modifiedAt: original.modifiedAt,
                 members: [.init(id: original.members[0].id, target: invalid)])
             let fake = LocalCollectionRequest(reference: create.reference, mutation: .create(forged))
@@ -210,7 +210,7 @@ final class CollectionPersistenceTests: XCTestCase {
     func testUnexpectedCanonicalRequestAndCurrentReplacementInsideWriteRollsBackInsteadOfIssuingFalseReceipt() throws {
         let fixture = try TaskStoreExamples(), store = try fixture.open(); defer { try? store.close() }
         let original = try value(), create = request(.create(original))
-        let injected = try ManualCollectionSnapshot(reference: .init(object: original.reference.object, revision: .fresh()),
+        let injected = try CollectionSnapshot(reference: .init(object: original.reference.object, revision: .fresh()),
             title: "injected alternate", createdAt: original.createdAt, modifiedAt: original.modifiedAt, members: [])
         let fake = LocalCollectionRequest(reference: create.reference, mutation: .create(injected))
         let input = try CollectionSnapshotCoding.encode(fake).map { String(format: "%02x", $0) }.joined()
@@ -230,7 +230,7 @@ final class CollectionPersistenceTests: XCTestCase {
         XCTAssertNil(try store.resolveCollection(create.reference))
     }
     private func value(targets: [CollectionMemberTarget] = [], members: [CollectionMember]? = nil,
-                       title: String = "Manual collection") throws -> ManualCollectionSnapshot {
+                       title: String = "Manual collection") throws -> CollectionSnapshot {
         let at = try DomainExamples.instant(10)
         return try .init(reference: .init(object: .init(library: DomainExamples.scope.library, object: .fresh()), revision: .fresh()),
             title: title, createdAt: at, modifiedAt: at,
@@ -239,7 +239,7 @@ final class CollectionPersistenceTests: XCTestCase {
     private func request(_ mutation: LocalCollectionMutation) -> LocalCollectionRequest {
         .init(reference: RecordPersistenceExamples.request(DomainExamples.scope.library), mutation: mutation)
     }
-    private func output(_ outcome: CommitOutcome<ManualCollectionSnapshot>) throws -> ManualCollectionSnapshot {
+    private func output(_ outcome: CommitOutcome<CollectionSnapshot>) throws -> CollectionSnapshot {
         switch outcome {
         case .committed(let receipt), .alreadyCommitted(let receipt): receipt.output
         case .noChange(let receipt): receipt.output

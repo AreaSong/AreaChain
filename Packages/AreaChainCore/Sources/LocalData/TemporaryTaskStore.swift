@@ -389,6 +389,7 @@ extension TemporaryTaskStore: ContentSearchPort {
     public func openSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
                               location: ContentSearchLocation) throws -> ContentSearchOpened {
         guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        guard snapshot.collectionOrigin == nil else { throw ContentSearchError.staleHit }
         try validate(object)
         do { return try ownedQueue.read { db in
             try validateAggregateRead(db); return try openedSearchHit(snapshot, object: object, location: location, bytes: resourceBytes, in: db)

@@ -4,9 +4,9 @@ import Domain
 import Foundation
 
 package enum CollectionSnapshotCoding {
-    package static func encode(_ value: ManualCollectionSnapshot) throws -> Data { try canonical(Snapshot(value)) }
+    package static func encode(_ value: CollectionSnapshot) throws -> Data { try canonical(Snapshot(value)) }
     package static func encode(_ value: LocalCollectionRequest) throws -> Data { try canonical(Request(value)) }
-    package static func snapshot(from data: Data) throws -> ManualCollectionSnapshot {
+    package static func snapshot(from data: Data) throws -> CollectionSnapshot {
         let value = try StoreCoding.decode(Snapshot.self, from: data).value()
         guard try encode(value) == data else { throw TaskPersistenceError.corruptRecord }; return value
     }
@@ -16,7 +16,9 @@ package enum CollectionSnapshotCoding {
     }
     package static func header(from data: Data) throws -> (reference: ObjectRevisionRef, title: String, deleted: Bool) {
         let header = try StoreCoding.decode(StoredCollectionHeader.self, from: data)
-        guard header.format == 1, header.protection == CollectionProtection.ordinary.rawValue else { throw TaskPersistenceError.corruptRecord }
+        guard [1, 2].contains(header.format), header.protection == CollectionProtection.ordinary.rawValue else {
+            throw TaskPersistenceError.corruptRecord
+        }
         return try (.init(object: StoreCoding.object(library: header.library, object: header.object),
                           revision: .init(rawValue: StoreCoding.uuid(header.revision))), header.title, header.deleted)
     }
@@ -35,19 +37,52 @@ private struct Snapshot: Codable {
     let library: String, object: String, revision: String, title: String, protection: String
     let created: Double, modified: Double
     let deleted: Bool
-    let members: [Member]
-    init(_ value: ManualCollectionSnapshot) {
-        format = 1; library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
+    let members: [Member]?
+    let query: Query?
+    init(_ value: CollectionSnapshot) {
+        format = value.kind == .manual ? 1 : 2
+        library = value.reference.object.library.rawValue.uuidString; object = value.reference.object.object.rawValue.uuidString
         revision = value.reference.revision.rawValue.uuidString; title = value.title; protection = value.protection.rawValue
         created = value.createdAt.value.timeIntervalSinceReferenceDate; modified = value.modifiedAt.value.timeIntervalSinceReferenceDate
-        deleted = value.isDeleted; members = value.members.map(Member.init)
+        deleted = value.isDeleted
+        members = value.kind == .manual ? value.members.map(Member.init) : nil
+        query = value.query.map(Query.init)
     }
-    func value() throws -> ManualCollectionSnapshot {
-        guard format == 1, let protection = CollectionProtection(rawValue: protection) else { throw TaskPersistenceError.corruptRecord }
-        return try .init(reference: .init(object: StoreCoding.object(library: library, object: object),
+    func value() throws -> CollectionSnapshot {
+        guard let protection = CollectionProtection(rawValue: protection) else { throw TaskPersistenceError.corruptRecord }
+        let reference = try StoreCoding.object(library: library, object: object)
+        let contents: CollectionContents
+        switch (format, members, query) {
+        case (1, let members?, nil): contents = try .manual(members.map { try $0.value() })
+        case (2, nil, let query?): contents = try .smart(query.value(library: reference.library))
+        default: throw TaskPersistenceError.corruptRecord
+        }
+        return try .init(reference: .init(object: reference,
             revision: .init(rawValue: StoreCoding.uuid(revision))), title: title,
             createdAt: Instant(Date(timeIntervalSinceReferenceDate: created)), modifiedAt: Instant(Date(timeIntervalSinceReferenceDate: modified)),
-            protection: protection, isDeleted: deleted, members: members.map { try $0.value() })
+            protection: protection, isDeleted: deleted, contents: contents)
+    }
+}
+
+private struct Query: Codable {
+    let text: String
+    let locale: String
+    let types: [String]
+    let tags: [String]
+
+    init(_ value: ContentSearchQuery) {
+        text = value.text; locale = value.localeIdentifier
+        types = (value.types ?? []).map(\.rawValue).sorted()
+        tags = value.directTags.map { $0.object.rawValue.uuidString }.sorted()
+    }
+
+    func value(library: LibraryID) throws -> ContentSearchQuery {
+        let kinds = try types.map { raw in
+            guard let kind = ContentSearchObjectKind(rawValue: raw) else { throw TaskPersistenceError.corruptRecord }
+            return kind
+        }
+        let tags = try tags.map { ObjectRef(library: library, object: .init(rawValue: try StoreCoding.uuid($0))) }
+        return .init(library: library, text: text, localeIdentifier: locale, types: Set(kinds), directTags: Set(tags))
     }
 }
 private struct Member: Codable {
@@ -84,11 +119,11 @@ private struct Request: Codable {
     let mutation: Mutation
     init(_ value: LocalCollectionRequest) {
         mutation = .init(value.mutation)
-        format = mutation.timed ? 2 : 1; library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
+        format = mutation.format; library = value.reference.library.rawValue.uuidString; invocation = value.reference.invocation.rawValue.uuidString
         request = value.reference.request.rawValue.uuidString
     }
     func value() throws -> LocalCollectionRequest {
-        guard format == (mutation.timed ? 2 : 1) else { throw TaskPersistenceError.corruptRecord }
+        guard format == mutation.format else { throw TaskPersistenceError.corruptRecord }
         return try .init(reference: .init(library: .init(rawValue: StoreCoding.uuid(library)), invocation: .init(rawValue: StoreCoding.uuid(invocation)),
             request: .init(rawValue: StoreCoding.uuid(request))), mutation: mutation.value())
     }
@@ -97,10 +132,10 @@ private enum Mutation: Codable {
     case create(Snapshot), replace(Snapshot, String), delete(String, String, String, String, Double, Double?)
     case restore(String, String, String, String, Double, Double?)
 
-    var timed: Bool {
+    var format: Int {
         switch self {
-        case .delete(_, _, _, _, _, let time), .restore(_, _, _, _, _, let time): time != nil
-        default: false
+        case .create(let snapshot), .replace(let snapshot, _): snapshot.format == 2 ? 3 : 1
+        case .delete(_, _, _, _, _, let time), .restore(_, _, _, _, _, let time): time == nil ? 1 : 2
         }
     }
     init(_ value: LocalCollectionMutation) {

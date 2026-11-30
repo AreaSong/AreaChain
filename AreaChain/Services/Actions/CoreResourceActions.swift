@@ -122,7 +122,10 @@ enum CoreResourceOperation: String, CaseIterable {
                 }
                 if let gallery = input.imageGallery { try workspace.validateImageGallery(gallery) }
                 guard let reference = input.reference ?? input.target.map(ContentReference.current) else { throw CoreResourceFailure.invalidInput }
-                let source = workspace.resourcePreview?.reference.object == reference.object ? workspace.resourcePreviewSearchSource : nil
+                let sameObject = workspace.resourcePreview?.reference.object == reference.object
+                let source = sameObject ? (input.previewID == nil ? workspace.ordinaryResourceSearchSource :
+                    workspace.resourcePreviewSearchSource) : nil
+                if let source, workspace.searchSession(for: source) == nil { return result(false, "content.search.stale") }
                 workspace.startResourcePreview(reference, page: input.page, command: command, searchSource: source,
                     imageGallery: input.imageGallery)
                 return result(false, "resources.processing")

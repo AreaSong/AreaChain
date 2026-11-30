@@ -71,8 +71,10 @@ enum CoreSearchOperation: String, CaseIterable {
         case .next: workspace.dismissPreview(); work = search.loadMore(from: input.source)
         case .open:
             guard let object = input.object else { return .init(success: false, messageKey: "core.tasks.invalid") }
-            if search.query?.hasFilters != true { workspace.dismissPreview() }
-            work = search.open(object, location: input.location, from: input.source)
+            let isCollection = search.snapshot?.hit(for: object)?.kind == .collection
+            if !isCollection, search.query?.hasFilters != true { workspace.dismissPreview() }
+            let current = isCollection ? workspace.collectionSearchOpeningGuard(search, command: command) : nil
+            work = search.open(object, location: input.location, from: input.source, acceptsPresentation: current)
         case .cancel:
             if let query = search.query {
                 search.cancel()

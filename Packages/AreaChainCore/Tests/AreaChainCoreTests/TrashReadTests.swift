@@ -127,7 +127,7 @@ final class TrashReadTests: XCTestCase {
         _ = try value(store.commitBookmark(.init(reference: request(), mutation: .create(bookmark))))
         _ = try value(store.commitBookmark(.init(reference: request(), mutation: .setRecycled(.init(object: bookmark.reference.object,
             expected: bookmark.reference.revision, revision: .fresh(), modifiedAt: time, recycled: true, effectiveAt: at(.bookmark))))))
-        let collection = try ManualCollectionSnapshot(reference: reference(), title: "Shelf", createdAt: time, modifiedAt: time, members: [])
+        let collection = try CollectionSnapshot(reference: reference(), title: "Shelf", createdAt: time, modifiedAt: time, members: [])
         _ = try value(store.commitCollection(.init(reference: request(), mutation: .create(collection))))
         _ = try value(store.commitCollection(.init(reference: request(), mutation: .delete(.init(object: collection.reference.object,
             expectedRevision: collection.reference.revision, newRevision: .fresh(), modifiedAt: time, effectiveAt: at(.collection))))))

@@ -4,9 +4,9 @@ import Domain
 
 /// 同一对象的已提交变更必须组成一条从创建到当前头的完整路径。
 struct CollectionRestorationLineage {
-    private let lineage: ObjectRestorationLineage<ManualCollectionSnapshot>
+    private let lineage: ObjectRestorationLineage<CollectionSnapshot>
 
-    init?(current: ManualCollectionSnapshot, history: [CollectionStoredResult]) {
+    init?(current: CollectionSnapshot, history: [CollectionStoredResult]) {
         guard !current.isDeleted, history.allSatisfy({ $0.commitID != nil }) else { return nil }
         let steps = history.map { result in
             let restored = if case .restore = result.request.mutation { true } else { false }
@@ -16,7 +16,7 @@ struct CollectionRestorationLineage {
         self.lineage = lineage
     }
 
-    func proves(from tombstone: ManualCollectionSnapshot) -> Bool { lineage.proves(tombstone, reference: \.reference) }
+    func proves(from tombstone: CollectionSnapshot) -> Bool { lineage.proves(tombstone, reference: \.reference) }
 }
 
 struct ObjectRestorationStep<Value: Equatable> {

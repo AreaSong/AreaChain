@@ -65,7 +65,7 @@ enum WorkspaceMixedCorpus {
                 followup: offset == 91 ? .bookmark(archive) : nil)
         case 92..<96:
             let member = CollectionMember(id: relation(index, offset: 8), target: .record(object(start + 8, library: library)))
-            let collection = try ManualCollectionSnapshot(reference: reference, title: "Collection \(index)",
+            let collection = try CollectionSnapshot(reference: reference, title: "Collection \(index)",
                 createdAt: now, modifiedAt: now, members: [member])
             let archive = LocalCollectionRequest(reference: next, mutation: .delete(.init(object: reference.object,
                 expectedRevision: reference.revision, newRevision: following.revision, modifiedAt: now, effectiveAt: now)))

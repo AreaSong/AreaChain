@@ -51,8 +51,13 @@ private struct SearchPredicate {
 }
 
 extension TemporaryTaskStore {
+    func validateSearchCriteria(_ query: ContentSearchQuery, in db: Database) throws {
+        _ = try SearchPredicate(query, in: db, scope: scope)
+    }
+
     public func searchPage(_ snapshot: ContentSearchSnapshot, after cursor: ContentSearchCursor, limit: Int) throws -> ContentSearchPage {
         guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        guard snapshot.collectionOrigin == nil else { throw ContentSearchError.cursorMismatch }
         if snapshot.query.hasFilters {
             try taskDefinitionStore.queue.read { db in
                 try validateAggregateRead(db)
@@ -66,6 +71,7 @@ extension TemporaryTaskStore {
 
     public func verifySearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef, location: ContentSearchLocation) throws {
         guard snapshot.query.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
+        guard snapshot.collectionOrigin == nil else { throw ContentSearchError.staleHit }
         try validate(object)
         try taskDefinitionStore.queue.read { db in
             try validateAggregateRead(db)
@@ -73,11 +79,13 @@ extension TemporaryTaskStore {
         }
     }
 
-    func searchSnapshot(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation, in db: Database) throws -> ContentSearchSnapshot {
+    func searchSnapshot(_ request: ContentSearchRequest, cancellation: ContentSearchCancellation, in db: Database,
+                        collection: ObjectRevisionRef? = nil) throws -> ContentSearchSnapshot {
         var hits: [ContentSearchHit] = [], scanned = 0
         let readStamp = try request.query.hasFilters ? listReadStamp(in: db) : nil
         func snapshot(_ status: ContentSearchStatus) -> ContentSearchSnapshot {
-            .init(query: request.query, hits: status == .cancelled ? [] : hits, status: status, scannedObjects: scanned, readStamp: readStamp)
+            .init(query: request.query, hits: status == .cancelled ? [] : hits, status: status,
+                scannedObjects: scanned, readStamp: readStamp, collectionOrigin: collection)
         }
         do {
             try cancellation.check()
@@ -139,8 +147,8 @@ extension TemporaryTaskStore {
         }
     }
 
-    private func qualifiedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
-                                    location: ContentSearchLocation, in db: Database) throws -> (ContentSearchHit, SearchObjectValue) {
+    func qualifiedSearchHit(_ snapshot: ContentSearchSnapshot, object: ObjectRef,
+                            location: ContentSearchLocation, in db: Database) throws -> (ContentSearchHit, SearchObjectValue) {
         guard snapshot.status != .cancelled else { throw ContentSearchError.cancelled }
         guard let hit = snapshot.hit(for: object) else { throw ContentSearchError.unknownHit }
         guard hit.locations.contains(location) else { throw ContentSearchError.invalidLocation }

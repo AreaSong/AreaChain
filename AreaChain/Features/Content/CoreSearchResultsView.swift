@@ -28,7 +28,11 @@ struct CoreSearchResultsView: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
-                    ForEach(search.items, id: \.object.object) { hit in result(hit, source: source) }
+                    ForEach(search.items, id: \.object.object) { hit in
+                        CoreContentSearchHitRow(hit: hit) { location in
+                            workspace.invokeSearch(.open, input: .init(object: hit.object.object, location: location, source: source))
+                        }
+                    }
                     if search.next != nil {
                         Button("content.search.action.next") { workspace.invokeSearch(.next, input: .init(source: source)) }
                             .disabled(search.phase == .searching || search.isOpening)
@@ -49,10 +53,18 @@ struct CoreSearchResultsView: View {
         .accessibilityIdentifier("content.search.results")
     }
 
-    private func result(_ hit: ContentSearchHit, source: CoreSearchSource) -> some View {
+}
+
+struct CoreContentSearchHitRow: View {
+    @Environment(\.locale) private var locale
+    let hit: ContentSearchHit
+    var identifier = "content.search.hit"
+    let open: (ContentSearchLocation?) -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             Button {
-                workspace.invokeSearch(.open, input: .init(object: hit.object.object, location: hit.locations.first, source: source))
+                open(hit.locations.first)
             } label: {
                 HStack(alignment: .top, spacing: DaybookSpacing.sm) {
                     Image(systemName: icon(hit.kind))
@@ -61,13 +73,14 @@ struct CoreSearchResultsView: View {
                 }
             }
             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .accessibilityIdentifier(identifier)
             if hit.locations != [.object] {
                 Text(hit.preview).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                     .lineLimit(3).textSelection(.enabled)
                 Menu {
                     ForEach(Array(hit.locations.enumerated()), id: \.offset) { index, location in
                         Button(locationTitle(location, index: index)) {
-                            workspace.invokeSearch(.open, input: .init(object: hit.object.object, location: location, source: source))
+                            open(location)
                         }
                     }
                 } label: {

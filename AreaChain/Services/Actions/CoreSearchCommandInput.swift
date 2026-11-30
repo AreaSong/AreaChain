@@ -42,7 +42,8 @@ import Foundation
         value = input
     }
 
-    static func criteria(text: String, types: String?, tags: String?, workspace: CoreWorkspaceSession) throws -> ContentSearchQuery {
+    static func criteria(text: String, types: String?, tags: String?, workspace: CoreWorkspaceSession,
+                         defaultTypes: Set<ContentSearchObjectKind>? = nil) throws -> ContentSearchQuery {
         let selectedTypes = try types.map { raw in
             try terms(raw).map {
                 guard let kind = ContentSearchObjectKind(rawValue: $0.lowercased()) else { throw CoreContentFailure.invalidTarget }
@@ -60,7 +61,7 @@ import Foundation
             }
         } ?? []
         let query = ContentSearchQuery(library: workspace.library, text: text, localeIdentifier: workspace.searchLocaleIdentifier,
-            types: selectedTypes.map(Set.init), directTags: Set(selectedTags))
+            types: selectedTypes.map(Set.init) ?? defaultTypes, directTags: Set(selectedTags))
         guard query.hasConditions, selectedTags.count <= ContentSearchQuery.maximumDirectTags else { throw CoreContentFailure.invalidTarget }
         return query
     }
@@ -74,11 +75,13 @@ import Foundation
     private static func uuid(_ value: String) throws -> UUID {
         guard let id = UUID(uuidString: value) else { throw CoreContentFailure.invalidTarget }; return id
     }
-    private static func target(_ word: CommandWord, workspace: CoreWorkspaceSession) throws -> ObjectRef {
+    static func target(_ word: CommandWord, workspace: CoreWorkspaceSession, snapshot offered: ContentSearchSnapshot? = nil) throws -> ObjectRef {
         switch try CommandTargetResolver.classify(word, in: .init(library: workspace.library)) {
         case .lookup(.definition(let object)): return object
         case .lookup(.name(let name)):
-            guard let search = workspace.search, let snapshot = search.snapshot, let query = search.query,
+            guard let snapshot = offered ?? workspace.search?.snapshot else { throw CoreContentFailure.invalidTarget }
+            let query = snapshot.query
+            guard
                   snapshot.status == .complete, query.library == workspace.library else { throw CoreContentFailure.invalidTarget }
             var matches: [ObjectRef] = [], cursor: ContentSearchCursor?
             repeat {

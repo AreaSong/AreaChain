@@ -117,6 +117,49 @@ struct CoreCollectionsNativeRenderingTests {
 
 @Suite(.serialized) @MainActor
 struct CoreCollectionsNativeInputTests {
+    @Test(arguments: ["en", "zh-Hans"])
+    func nativeSmartQueryOpensOriginalRecordAndReturnsAfterItsEdit(language: String) async throws {
+        let f = try CollectionsAppFixture(); defer { f.close() }
+        try #require(f.workspace.submit("/record create \"Original body\" --title Original"))
+        let object = try f.base.task.store.readRecordTarget(.name("Original")).metadata.reference.object
+        f.workspace.navigation.selectedTab = .collections
+        let host = try CoreTaskNativeHost(data: f.base.task, language: language, workspace: f.workspace)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        let create = language == "en" ? "/collection create-smart --title Smart --text Original --types record"
+            : "/集合 创建智能 --title Smart --text Original --types record"
+        try await submitSmartCommand(create, host: host)
+        await f.collections.work?.value; await f.collections.smartSearch?.session.pendingOperation?.value
+        let first = try #require(f.collections.smartSearch)
+        #expect(first.session.items.map(\.object.object) == [object])
+        try await click("collection.query.open", host: host)
+        await first.session.pendingOperation?.value
+        #expect(f.workspace.preview?.object.owner.object == object)
+        let target = "id:\(object.library.rawValue.uuidString)/\(object.object.rawValue.uuidString)"
+        try await submitSmartCommand("/record open " + target, host: host)
+        try await SystemPageHost.settle(host.window)
+        let title = try #require(host.fields.first { $0.stringValue == "Original" })
+        try await type("Updated", into: title, host: host)
+        try await submitSmartCommand("/record draft-save " + target, host: host)
+        #expect(try f.base.task.store.readRecord(object)?.metadata.title == "Updated")
+        try await click("workspace.header.action.collection.back-to-query", host: host)
+        await f.collections.work?.value; await f.collections.smartSearch?.session.pendingOperation?.value
+        #expect(f.collections.smartSearch?.session.items.first?.title == "Updated")
+        try await submitSmartCommand("/collection edit-query Smart --types record --text Missing", host: host)
+        await f.collections.work?.value; await f.collections.smartSearch?.session.pendingOperation?.value
+        #expect(f.collections.smartSearch?.session.items.isEmpty == true)
+        try await submitSmartCommand("/undo", host: host)
+        await f.workspace.businessHistory?.work?.value; await f.collections.smartSearch?.session.pendingOperation?.value
+        #expect(f.collections.smartSearch?.session.items.map(\.object.object) == [object])
+    }
+
+    private func submitSmartCommand(_ source: String, host: CoreTaskNativeHost) async throws {
+        try await SystemPageHost.settle(host.window)
+        let placeholder = L10n.string("content.search.currentList", locale: host.locale)
+        try await type(source, into: field(placeholder, host: host), host: host)
+        host.window.sendEvent(try host.returnEvent())
+    }
+
     @Test func hierarchyButtonsMoveOpenAndDetachWithoutSavingTheTitleDraft() async throws {
         let f = try CoreResourceWorkspaceFixture(); defer { f.close() }
         let collections = installCollectionHierarchy(f)
@@ -214,7 +257,7 @@ struct CoreCollectionsNativeInputTests {
     private func node(_ id: String, host: CoreTaskNativeHost) throws -> NSObject {
         try #require(SettingsButtonTestSupport.elements(host.window.contentView).first {
             SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == id
-        })
+        }, "Missing accessibility element: \(id)")
     }
     private func click(_ id: String, host: CoreTaskNativeHost) async throws {
         let value = try node(id, host: host)

@@ -320,7 +320,11 @@ bindings追加保存OCR源修订和完整typed目标请求，旧payload不可覆
 
 ### 手动集合与请求核对
 
-[ManualCollectionSnapshot](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift) 保存普通集合标题、修订、创建与修改时间、墓碑及有序成员。成员有稳定的 RelationID，引用同库原事项定义、记录、资源或收藏。资源 current 与各个 fixed 版本是可并存的完整目标。同一目标重复加入保留原快照，移动保留关系身份，回收保留成员关系和原对象。
+[CollectionSnapshot](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift) 保存集合标题、修订、时间及墓碑。手动集合保存有序成员，智能集合保存查询。类型一经创建即固定。手动成员有稳定的 RelationID，引用同库原事项定义、记录、资源或收藏。资源 current 与各个 fixed 版本是可并存的完整目标。同一目标重复加入保留原快照，移动保留关系身份，回收保留成员关系和原对象。
+
+智能集合显式保存四类内容范围或其子集，使用同一 `ContentSearchQuery` 及原直接标签谓词。查询修改沿同一个集合请求及撤销账本保存精确前后值，名称和查询可同时撤销。创建时冻结匹配 locale，后续只改条件不重算 locale。标签后来进入回收站时，集合和条件仍可读，执行时返回条件不可用。集合回收、检查和恢复只处理集合本身，不执行查询。持久化集合 payload 和原请求仅智能变体使用新格式。schema 41 保留对旧库的拒开边界，旧手动请求仍沿原编码。
+
+页游标与打开命中绑定集合修订、查询及同次搜索快照。发布结果前再次核当前资格，资源在实际呈现前也核原视图来源。回到原集合重新读取已保存查询。工作台确认内容或标签改动后，重读可见的智能集合并保留未保存草稿。另一连接的改动通过显式刷新、返回及旧操作票失效反映。结果只引用原对象，未创建成员或副本。
 
 [CollectionPersistencePort](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift) 统一提交、列表、权威目标读取与历史核对。手动集合在 schema13 引入 collections 和 collection_members，当前 schema24 沿用原对象根、写审计与全局 requests。提交以预期修订校验，在同一 IMMEDIATE 事务保存快照、成员索引与请求结果；集合变更不可重复使用该对象已发布的修订，历史准入也核对成功修订的唯一性。准入检查快照、关系顺序、目标种类、固定版本与完整请求历史。task、record、resource、ocr、collection 共用请求主键，错类型明确拒绝。旧 schema12 非空合成库通过原格式夹具验证只读拒绝，主库、WAL 与受管字节保留。CoreData2 未装配集合。
 

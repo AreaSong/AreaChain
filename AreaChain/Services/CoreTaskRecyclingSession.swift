@@ -147,6 +147,7 @@ final class CoreTaskRecyclingSession {
         guard receipt.request == pending.request.reference, pending.request.accepts(receipt.output, from: pending.baseline) else {
             throw CoreTaskFailure.unresolvedRequest
         }
+        session.onConfirmedContentChange?()
         self.pending = nil
         if let command = pending.command { session.commandBuffer.acknowledge(command) }
         let object = pending.request.expected.object

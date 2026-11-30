@@ -3,6 +3,7 @@ import Domain
 
 public enum BusinessEffectKind: String, Equatable, Sendable {
     case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
+    case collectionQueryEdit
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
     case tag, taskPriority, taskReminders, taskSchedule, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
@@ -148,7 +149,7 @@ public struct BusinessHistoryApplied: Equatable, Sendable {
 }
 
 public enum BusinessHistoryOutput: Equatable, Sendable {
-    case collection(ManualCollectionSnapshot)
+    case collection(CollectionSnapshot)
     case occurrence(TaskAggregateSnapshot)
     case taskReminders(TaskAggregateSnapshot)
     case taskSchedule(TaskAggregateSnapshot)

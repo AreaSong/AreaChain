@@ -147,9 +147,9 @@ final class ResourceLifecycleTests: XCTestCase {
         XCTAssertThrowsError(try staged.source.read(offset: 0, maximumByteCount: 1))
     }
 
-    private func createCollection(_ target: ResourceSnapshot, in store: TemporaryTaskStore) throws -> ManualCollectionSnapshot {
+    private func createCollection(_ target: ResourceSnapshot, in store: TemporaryTaskStore) throws -> CollectionSnapshot {
         let object = DomainExamples.numberedObject(922), at = try DomainExamples.instant(13)
-        let value = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Links",
+        let value = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "Links",
             createdAt: at, modifiedAt: at, members: [.init(id: .fresh(), target: .resource(.fixed(target.content.reference)))])
         guard case .committed(let receipt) = try store.commitCollection(.init(
             reference: RecordPersistenceExamples.request(object.library), mutation: .create(value))) else {

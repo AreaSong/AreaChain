@@ -43,15 +43,15 @@ public struct CollectionChildCursor: Equatable, Sendable {
 }
 
 public struct CollectionParentRelations: Equatable, Sendable {
-    public let owner: ManualCollectionSnapshot
+    public let owner: CollectionSnapshot
     public let assignment: CollectionParentAssignment
     /// 父已回收也保留权威值；children 仅列当前活动的直接子集合。
-    public let parent: ManualCollectionSnapshot?
-    public let children: [ManualCollectionSnapshot]
+    public let parent: CollectionSnapshot?
+    public let children: [CollectionSnapshot]
     public let next: CollectionChildCursor?
 
-    public init(owner: ManualCollectionSnapshot, assignment: CollectionParentAssignment, parent: ManualCollectionSnapshot?,
-                children: [ManualCollectionSnapshot], next: CollectionChildCursor?) {
+    public init(owner: CollectionSnapshot, assignment: CollectionParentAssignment, parent: CollectionSnapshot?,
+                children: [CollectionSnapshot], next: CollectionChildCursor?) {
         self.owner = owner
         self.assignment = assignment
         self.parent = parent

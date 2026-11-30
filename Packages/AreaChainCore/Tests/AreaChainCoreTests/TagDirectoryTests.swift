@@ -19,7 +19,7 @@ final class TagDirectoryTests: XCTestCase {
         let bookmark = try makeBookmark()
         _ = try store.commitBookmark(.init(reference: ref(), mutation: .create(bookmark)))
         let at = try DomainExamples.instant(10)
-        let collection = try ManualCollectionSnapshot(reference: revision(25), title: "Collection",
+        let collection = try CollectionSnapshot(reference: revision(25), title: "Collection",
             createdAt: at, modifiedAt: at, members: [])
         _ = try store.commitCollection(.init(reference: ref(), mutation: .create(collection)))
         let members: [TagMemberRef] = [.init(object: task.definition.reference.object, kind: .task),

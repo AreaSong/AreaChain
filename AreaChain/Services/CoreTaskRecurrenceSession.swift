@@ -138,6 +138,7 @@ import Observation
     }
 
     private func finish(_ message: String, session: CoreTaskSession) {
+        session.onConfirmedContentChange?()
         if case .command(_, let submitted) = originalInput, let submitted { session.commandBuffer.acknowledge(submitted) }
         if case .composer(let submitted) = originalInput { session.createDraft.acknowledge(submitted) }
         self.pending = nil

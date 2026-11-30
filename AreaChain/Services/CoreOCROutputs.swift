@@ -40,6 +40,7 @@ enum CoreOCROutputAttempt { case submitted, resolve, retry }
     @ObservationIgnored var onRecordSaved: ((RecordAggregateSnapshot) throws -> Void)?
     @ObservationIgnored var onTaskDescriptionSaved: ((TaskDefinitionContent) throws -> Void)?
     @ObservationIgnored var allowsTaskContentWrite: ((ObjectRef) -> Bool)?
+    @ObservationIgnored var onConfirmedContentChange: (() -> Void)?
     init(tasks: any TaskAggregatePersistencePort, records: any RecordPersistencePort) { self.tasks = tasks; self.records = records }
     func replace(tasks: any TaskAggregatePersistencePort, records: any RecordPersistencePort) {
         self.tasks = tasks; self.records = records; generation = UUID()
@@ -100,10 +101,12 @@ enum CoreOCROutputAttempt { case submitted, resolve, retry }
                     result = try await Self.io { try port.commit(request) }
                 }
                 else { result = nil }
+                guard generation == self.generation, !Task.isCancelled else { return false }
                 guard let result else { states[reference] = .notRecorded; return false }
                 guard let output = try accepted(result, request: reference) else { return false }
                 guard output.occurrence.reference == target.coreTaskReference else { throw CoreOCRSessionError.invalidInput }
                 states[reference] = .completed(output.definition.reference.object)
+                if case .noChange = result {} else { onConfirmedContentChange?() }
                 do {
                     guard let latest = try await Self.io({ try port.readTask(output.occurrence.reference) }),
                           latest.occurrence.reference == output.occurrence.reference else { throw CoreOCRSessionError.invalidInput }
@@ -118,10 +121,12 @@ enum CoreOCROutputAttempt { case submitted, resolve, retry }
                 if let found { result = found }
                 else if attempt != .resolve { result = try await Self.io { try port.commitRecord(request) } }
                 else { result = nil }
+                guard generation == self.generation, !Task.isCancelled else { return false }
                 guard let result else { states[reference] = .notRecorded; return false }
                 guard let output = try accepted(result, request: reference) else { return false }
                 guard output.metadata.reference.object == target.coreTargetObject else { throw CoreOCRSessionError.invalidInput }
                 states[reference] = .completed(output.metadata.reference.object)
+                if case .noChange = result {} else { onConfirmedContentChange?() }
                 do {
                     guard let latest = try await Self.io({ try port.readRecord(output.metadata.reference.object) }),
                           latest.metadata.reference.object == output.metadata.reference.object else { throw CoreOCRSessionError.invalidInput }
@@ -159,6 +164,7 @@ enum CoreOCROutputAttempt { case submitted, resolve, retry }
         guard let output = try accepted(result, request: reference) else { return false }
         guard append.confirms(output) else { throw CoreOCRSessionError.invalidInput }
         states[reference] = .completed(append.target)
+        onConfirmedContentChange?()
         do {
             let latest = try await Self.io { try definitions.readTaskDefinitionContent(.definition(append.target)) }
             guard generation == self.generation, !Task.isCancelled else { return false }

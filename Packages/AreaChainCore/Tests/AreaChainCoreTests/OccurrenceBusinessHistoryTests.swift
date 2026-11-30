@@ -51,11 +51,11 @@ final class OccurrenceBusinessHistoryTests: XCTestCase {
         _ = try original.commitTaskParent(.init(reference: ref(), child: child.definition.reference.object, parent: parent.definition.reference.object,
             context: .init(expectedRevision: graph.revision, newRevision: .fresh())))
         let at = try DomainExamples.instant(200), object = DomainExamples.numberedObject(3)
-        let a = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "A", createdAt: at, modifiedAt: at, members: [])
+        let a = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "A", createdAt: at, modifiedAt: at, members: [])
         _ = try original.commitCollection(.init(reference: ref(), mutation: .create(a)))
         let first = try state(.complete, from: parent, occurred: .known(at), guarded: true)
         let completed = try TaskAggregateExamples.output(original.commit(first))
-        let b = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "B", createdAt: at, modifiedAt: at, members: [])
+        let b = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()), title: "B", createdAt: at, modifiedAt: at, members: [])
         _ = try original.commitCollection(.init(reference: ref(), mutation: .replace(b, expectedRevision: a.reference.revision)))
         let reopen = try state(.reopen, from: completed, occurred: .known(DomainExamples.instant(250)))
         let opened = try TaskAggregateExamples.output(original.commit(reopen))

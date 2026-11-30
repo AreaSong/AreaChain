@@ -425,6 +425,8 @@
 
 ### 手动集合
 
+集合模型和原页面同样用于智能集合。条件编辑复用 [CoreSearchFilterControls.swift](../AreaChain/Features/Content/CoreSearchFilterControls.swift) 的类型及标签控件，动态结果复用 [CoreSearchResultsView.swift](../AreaChain/Features/Content/CoreSearchResultsView.swift) 的对象行与同一搜索会话。权威集合快照与查询端口见 [CollectionSearchPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionSearchPort.swift)。
+
 | 入口 | 源码 | 当前复用与消费者 |
 |---|---|---|
 | 关系与请求 | [ManualCollection.swift](../Packages/AreaChainCore/Sources/Domain/ManualCollection.swift)、[CollectionPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionPersistencePort.swift)、[CollectionStoredResult.swift](../Packages/AreaChainCore/Sources/ApplicationCore/CollectionStoredResult.swift) | 复用 ObjectRef、RelationID、ContentReference 及原 LocalRequestLedger。LocalData 保存有序关系与墓碑。集合页与导入批次共用批量恢复证明，在同一只读事务验证各候选的当前活动头和原请求链，单项核对也沿此入口 |

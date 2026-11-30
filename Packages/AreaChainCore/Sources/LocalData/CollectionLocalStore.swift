@@ -13,13 +13,13 @@ final class CollectionLocalStore: Sendable {
     init(store: TemporaryTaskStore, queue: DatabaseQueue, audit: WriteAuditState) {
         self.store = store; self.queue = queue; scope = store.scope; self.audit = audit
     }
-    func read(_ object: ObjectRef) throws -> ManualCollectionSnapshot? {
+    func read(_ object: ObjectRef) throws -> CollectionSnapshot? {
         try queue.read { db in try validate(db); return try CollectionStoreValidation.read(object, in: db, scope: scope) }
     }
-    func target(_ target: CollectionTargetLookup, restoring: Bool = false) throws -> ManualCollectionSnapshot {
+    func target(_ target: CollectionTargetLookup, restoring: Bool = false) throws -> CollectionSnapshot {
         try queue.read { db in
             try validate(db)
-            let value: ManualCollectionSnapshot?
+            let value: CollectionSnapshot?
             switch target {
             case .reference(let object): value = try CollectionStoreValidation.read(object, in: db, scope: scope)
             case .name(let title):
@@ -55,7 +55,7 @@ final class CollectionLocalStore: Sendable {
         return try queue.read { db in
             try validate(db)
             let objects = Set(eligible.map(\.current.reference.object))
-            var heads: [ObjectRef: ManualCollectionSnapshot] = [:]
+            var heads: [ObjectRef: CollectionSnapshot] = [:]
             for object in objects { heads[object] = try CollectionStoreValidation.read(object, in: db, scope: scope) }
             let matching = Set(eligible.filter { heads[$0.current.reference.object] == $0.current }.map(\.current.reference.object))
             let history = try CollectionRequestRecord.committed(for: matching, in: db, scope: scope)
@@ -72,7 +72,7 @@ final class CollectionLocalStore: Sendable {
             }
         }
     }
-    func resolve(_ ref: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? {
+    func resolve(_ ref: CommitRequestRef) throws -> CommitOutcome<CollectionSnapshot>? {
         guard ref.library == scope.library else { return .rejected(.scopeMismatch) }
         return try queue.read { db in
             try validate(db)
@@ -90,7 +90,7 @@ final class CollectionLocalStore: Sendable {
             return try CollectionRequestRecord.read(ref, in: db, scope: scope)?.result
         }
     }
-    func commit(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> {
+    func commit(_ request: LocalCollectionRequest) throws -> CommitOutcome<CollectionSnapshot> {
         guard request.reference.library == scope.library, request.mutation.target.library == scope.library else { return .rejected(.scopeMismatch) }
         return try transaction(request.reference) { db, _ in try apply(request, in: db) }
     }
@@ -244,7 +244,7 @@ final class CollectionLocalStore: Sendable {
         }
     }
     private func apply(_ request: LocalCollectionRequest, history: BusinessHistoryCommand? = nil,
-                       in db: Database) throws -> CommitOutcome<ManualCollectionSnapshot> {
+                       in db: Database) throws -> CommitOutcome<CollectionSnapshot> {
         if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .collection { return .rejected(.requestIdentityMismatch) }
         if let old = try CollectionRequestRecord.read(request.reference, in: db, scope: scope) {
             let prior = try BusinessEffectLedger.read(request.reference, in: db, scope: scope)
@@ -268,6 +268,10 @@ final class CollectionLocalStore: Sendable {
         let baseline = try CollectionStoreValidation.read(object, in: db, scope: scope)
         let change = try CollectionPreparation.apply(request.mutation, current: baseline)
         try CollectionStoreValidation.validateTargets(change.snapshot, in: db, scope: scope)
+        if history == nil, let query = change.snapshot.query, query != baseline?.query {
+            do { try store.validateSearchCriteria(query, in: db) }
+            catch ContentSearchError.unavailableTag { return .rejected(.referenceUnavailable) }
+        }
         let prior = Dictionary(uniqueKeysWithValues: (baseline?.members ?? []).map { ($0.id, $0.target) })
         for member in change.snapshot.members where prior[member.id] != member.target {
             if case .task(let target) = member.target, try store.taskIsRecycled(target, in: db) {
@@ -298,7 +302,7 @@ final class CollectionLocalStore: Sendable {
         if let commit = record.commit { return .committed(.init(request: request.reference, commit: commit, output: record.output)) }
         return record.outcome
     }
-    private func save(_ value: ManualCollectionSnapshot, replacing old: ManualCollectionSnapshot?, in db: Database) throws {
+    private func save(_ value: CollectionSnapshot, replacing old: CollectionSnapshot?, in db: Database) throws {
         let library = scope.library.rawValue.uuidString, object = value.reference.object.object.rawValue.uuidString
         if let old {
             try db.execute(sql: "UPDATE collections SET revision=?,deleted=?,payload=? WHERE library=? AND object=? AND revision=?",
@@ -333,19 +337,19 @@ extension TemporaryTaskStore: BusinessHistoryPersistencePort {
 }
 
 extension TemporaryTaskStore: CollectionPersistencePort {
-    public func readCollection(_ reference: ObjectRef) throws -> ManualCollectionSnapshot? { try collectionStore.read(reference) }
-    public func readCollectionTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot { try collectionStore.target(target) }
+    public func readCollection(_ reference: ObjectRef) throws -> CollectionSnapshot? { try collectionStore.read(reference) }
+    public func readCollectionTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot { try collectionStore.target(target) }
     public func listCollections(limit: Int, after: ObjectID? = nil) throws -> CollectionPage { try collectionStore.page(limit, after: after) }
     public func listRecycledCollections(limit: Int, after: ObjectID? = nil) throws -> CollectionPage {
         try collectionStore.page(limit, after: after, deleted: true)
     }
-    public func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+    public func readCollectionRestoreTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot {
         try collectionStore.target(target, restoring: true)
     }
     public func verifyCollectionRestorations(_ checks: [CollectionRestorationCheck]) throws -> [CollectionRestorationVerification] {
         try collectionStore.verifyRestorations(checks)
     }
-    public func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> { try collectionStore.commit(request) }
-    public func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? { try collectionStore.resolve(reference) }
+    public func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<CollectionSnapshot> { try collectionStore.commit(request) }
+    public func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<CollectionSnapshot>? { try collectionStore.resolve(reference) }
     public func readCollectionResult(_ reference: CommitRequestRef) throws -> CollectionStoredResult? { try collectionStore.result(reference) }
 }

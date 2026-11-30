@@ -22,6 +22,7 @@ enum CoreSearchPhase: Equatable {
 }
 
 struct CoreSearchSource: Equatable {
+    let session: UUID
     let context: UUID
     let snapshot: UUID?
 }
@@ -41,7 +42,8 @@ final class CoreSearchSession {
     private(set) var isPresented = false
     private(set) var isOpening = false
     private var context = UUID()
-    var source: CoreSearchSource { .init(context: context, snapshot: snapshot?.id) }
+    private let identity = UUID()
+    var source: CoreSearchSource { .init(session: identity, context: context, snapshot: snapshot?.id) }
     func dismissResultsForNavigation() { isPresented = false }
     func accepts(_ source: CoreSearchSource?) -> Bool { source == nil || source == self.source }
     private var generation = UUID()
@@ -50,7 +52,7 @@ final class CoreSearchSession {
     private var cancellation: ContentSearchCancellation?
     @ObservationIgnored private var work: Task<Void, Never>?
     var pendingOperation: Task<Void, Never>? { work }
-    @ObservationIgnored var onOpen: ((ContentSearchOpened, [RelationRef]) throws -> Void)?
+    @ObservationIgnored var onOpen: (@MainActor (ContentSearchOpened, [RelationRef]) async throws -> Void)?
     @ObservationIgnored var awaitFilteredOpen: ((ContentSearchHit) async throws -> Void)?
     let settle: Duration
     let pageSize: Int
@@ -171,7 +173,8 @@ final class CoreSearchSession {
     }
 
     @discardableResult func open(_ object: ObjectRef, location: ContentSearchLocation? = nil,
-                                from source: CoreSearchSource? = nil) -> Task<Void, Never>? {
+                                from source: CoreSearchSource? = nil,
+                                acceptsPresentation: (() -> Bool)? = nil) -> Task<Void, Never>? {
         guard accepts(source) else { return nil }
         stopWork(); isPresented = query != nil
         guard let snapshot, let query, query.library == library, let hit = snapshot.hit(for: object),
@@ -189,14 +192,16 @@ final class CoreSearchSession {
                 }
                 let (value, incoming) = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
                 guard let self, self.generation == job, self.query == query, !Task.isCancelled else { return }
+                guard acceptsPresentation?() != false else { self.isOpening = false; self.work = nil; return }
                 guard value.hit == hit else { throw ContentSearchError.staleHit }
-                try self.onOpen?(value, incoming)
+                try await self.onOpen?(value, incoming)
                 if snapshot.query.hasFilters { try await self.awaitFilteredOpen?(hit) }
                 guard self.generation == job, self.query == query, !Task.isCancelled else { return }
                 self.phase = Self.phase(snapshot); self.completedOperation = job; self.isOpening = false; self.work = nil
             } catch {
                 guard let self, self.generation == job else { return }
-                self.phase = Self.failure(error); self.isOpening = false; self.work = nil
+                if acceptsPresentation?() != false { self.phase = Self.failure(error) }
+                self.isOpening = false; self.work = nil
             }
         }
         work = task; return task

@@ -23,7 +23,7 @@ package enum PipelineRunCoding {
     }
 
     package static func encode(_ snapshot: ContentSearchSnapshot) throws -> Data {
-        guard !snapshot.query.hasFilters else { throw PipelineRunError.invalidOutput }
+        guard snapshot.collectionOrigin == nil, !snapshot.query.hasFilters else { throw PipelineRunError.invalidOutput }
         try validateLocations(snapshot.hits)
         return try canonical(StoredPipelineSearch(snapshot))
     }

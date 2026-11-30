@@ -144,7 +144,7 @@ import Testing
     }
 
     private func secondaryObjects(in data: CoreTaskSessionFixture) throws
-        -> (resource: ResourceSnapshot, bookmark: BookmarkSnapshot, collection: ManualCollectionSnapshot) {
+        -> (resource: ResourceSnapshot, bookmark: BookmarkSnapshot, collection: CollectionSnapshot) {
         let time = try Instant(Date(timeIntervalSince1970: 100)), store = data.store
         func reference() -> ObjectRevisionRef { .init(object: .init(library: data.library, object: .fresh()), revision: .fresh()) }
         let resource = reference(), request = data.request()
@@ -154,7 +154,7 @@ import Testing
             content: content)
         let bookmark = try BookmarkSnapshot(reference: reference(), url: "https://example.test/", title: "Bookmark", notes: "",
             createdAt: time, modifiedAt: time)
-        let collection = try ManualCollectionSnapshot(reference: reference(), title: "Collection", createdAt: time, modifiedAt: time, members: [])
+        let collection = try CollectionSnapshot(reference: reference(), title: "Collection", createdAt: time, modifiedAt: time, members: [])
         guard case .committed = try store.commitResource(.init(reference: request, mutation: .create(saved))),
               case .committed = try store.commitBookmark(.init(reference: data.request(), mutation: .create(bookmark))),
               case .committed = try store.commitCollection(.init(reference: data.request(), mutation: .create(collection))) else {

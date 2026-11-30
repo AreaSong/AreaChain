@@ -169,7 +169,7 @@ struct CollectionParentStore: Sendable {
         return false
     }
 
-    private func active(_ object: ObjectRef, in db: Database) throws -> ManualCollectionSnapshot {
+    private func active(_ object: ObjectRef, in db: Database) throws -> CollectionSnapshot {
         guard let value = try CollectionStoreValidation.read(object, in: db, scope: scope), !value.isDeleted else {
             throw TaskPersistenceError.missingObject
         }

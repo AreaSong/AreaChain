@@ -9,7 +9,6 @@ struct CoreSearchFilterControls: View {
     @Binding var isPresented: Bool
     @State private var types: Set<ContentSearchObjectKind>
     @State private var selectedTags: Set<ObjectRef>
-    @State private var tagListFailed = false
     @State private var presentation = UUID()
 
     init(workspace: CoreWorkspaceSession, isPresented: Binding<Bool>) {
@@ -22,20 +21,9 @@ struct CoreSearchFilterControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             Text(label("content.search.filters")).font(DaybookType.headline)
-            Text(label("content.search.filters.types")).font(DaybookType.label)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading) {
-                ForEach(ContentSearchObjectKind.allCases, id: \.self) { kind in
-                    let active = types.contains(kind)
-                    Button {
-                        if active { types.remove(kind) } else { types.insert(kind) }
-                    } label: {
-                        Text(verbatim: label("core.trash.kind." + kind.rawValue))
-                    }.buttonStyle(DaybookButtonStyle(active ? .active : .quiet, size: .compact))
-                        .accessibilityAddTraits(active ? [.isSelected] : [])
-                        .accessibilityIdentifier("content.search.filter.type." + kind.rawValue)
-                }
-            }
-            if let tags = workspace.tags { tagChoices(tags) }
+            CoreSearchFilterFields(workspace: workspace, kinds: ContentSearchObjectKind.allCases,
+                types: $types, selectedTags: $selectedTags, identifierPrefix: "content.search.filter",
+                moreIdentifier: "content.search.filters.moreTags")
             HStack {
                 Button(label("content.search.filters.reset")) { types = []; selectedTags = [] }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
@@ -55,30 +43,7 @@ struct CoreSearchFilterControls: View {
         .onDisappear { presentation = UUID() }
     }
 
-    private func tagChoices(_ tags: CoreTagsSession) -> some View {
-        VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
-            Text(label("content.search.filters.tags")).font(DaybookType.label)
-            if tagListFailed { Text(label("core.tags.unavailable")).font(DaybookType.caption) }
-            ScrollView {
-                CoreTagCatalogRows(items: tags.activeCatalog, next: tags.nextActiveTag, identifier: "content.search.filter.tag",
-                                   moreIdentifier: "content.search.filters.moreTags", selected: selectedTags) { tag in
-                    let object = tag.reference.object
-                    if selectedTags.contains(object) { selectedTags.remove(object) }
-                    else if selectedTags.count < ContentSearchQuery.maximumDirectTags { selectedTags.insert(object) }
-                } more: { cursor in
-                    loadTags(tags, after: cursor)
-                }
-            }.frame(maxHeight: DaybookMetrics.inputHeight * 5)
-        }
-        .task(id: tags.updates) { loadTags(tags) }
-    }
-
     private func label(_ key: String) -> String { L10n.string(String.LocalizationValue(key), locale: locale) }
-
-    private func loadTags(_ tags: CoreTagsSession, after cursor: TagCursor? = nil) {
-        do { try tags.loadActiveCatalog(after: cursor); tagListFailed = false }
-        catch { tagListFailed = true }
-    }
 
     private func apply() {
         let draft = workspace.tasks.commandBuffer.text
@@ -99,5 +64,60 @@ struct CoreSearchFilterControls: View {
             await work.value
             if presentation == shown, search.completedOperation == id { isPresented = false }
         }
+    }
+}
+
+struct CoreSearchFilterFields: View {
+    @Environment(\.locale) private var locale
+    let workspace: CoreWorkspaceSession
+    let kinds: [ContentSearchObjectKind]
+    @Binding var types: Set<ContentSearchObjectKind>
+    @Binding var selectedTags: Set<ObjectRef>
+    let identifierPrefix: String
+    let moreIdentifier: String
+    @State private var tagListFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            Text(label("content.search.filters.types")).font(DaybookType.label)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading) {
+                ForEach(kinds, id: \.self) { kind in
+                    let active = types.contains(kind)
+                    Button {
+                        if active { types.remove(kind) } else { types.insert(kind) }
+                    } label: {
+                        Text(verbatim: label("core.trash.kind." + kind.rawValue))
+                    }.buttonStyle(DaybookButtonStyle(active ? .active : .quiet, size: .compact))
+                        .accessibilityAddTraits(active ? [.isSelected] : [])
+                        .accessibilityIdentifier(identifierPrefix + ".type." + kind.rawValue)
+                }
+            }
+            if let tags = workspace.tags { tagChoices(tags) }
+        }
+    }
+
+    private func tagChoices(_ tags: CoreTagsSession) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+            Text(label("content.search.filters.tags")).font(DaybookType.label)
+            if tagListFailed { Text(label("core.tags.unavailable")).font(DaybookType.caption) }
+            ScrollView {
+                CoreTagCatalogRows(items: tags.activeCatalog, next: tags.nextActiveTag, identifier: identifierPrefix + ".tag",
+                                   moreIdentifier: moreIdentifier, selected: selectedTags) { tag in
+                    let object = tag.reference.object
+                    if selectedTags.contains(object) { selectedTags.remove(object) }
+                    else if selectedTags.count < ContentSearchQuery.maximumDirectTags { selectedTags.insert(object) }
+                } more: { cursor in
+                    loadTags(tags, after: cursor)
+                }
+            }.frame(maxHeight: DaybookMetrics.inputHeight * 5)
+        }
+        .task(id: tags.updates) { loadTags(tags) }
+    }
+
+    private func label(_ key: String) -> String { L10n.string(String.LocalizationValue(key), locale: locale) }
+
+    private func loadTags(_ tags: CoreTagsSession, after cursor: TagCursor? = nil) {
+        do { try tags.loadActiveCatalog(after: cursor); tagListFailed = false }
+        catch { tagListFailed = true }
     }
 }

@@ -27,7 +27,8 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
 @MainActor @Observable final class CoreBookmarkSession {
     let library: LibraryID
     private var port: any BookmarkPersistencePort
-    var archive: CoreBookmarkArchiveSession?
+    var archive: CoreBookmarkArchiveSession? { didSet { archive?.onConfirmedContentChange = onConfirmedContentChange } }
+    @ObservationIgnored var onConfirmedContentChange: (() -> Void)? { didSet { archive?.onConfirmedContentChange = onConfirmedContentChange } }
     private let buffer: CoreCommandBuffer
     private let clock: () -> Date
     private(set) var creator = CoreBookmarkDraft()
@@ -289,6 +290,7 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
         }
         rememberTombstone(intent.baseline)
         rememberTombstone(intent.expected)
+        if changed { onConfirmedContentChange?() }
         pending[reference] = nil
         if let command = intent.command { buffer.acknowledge(command) }
         if intent.origin == creator.id, intent.creatorGeneration == creator.generation { creator = .init() }

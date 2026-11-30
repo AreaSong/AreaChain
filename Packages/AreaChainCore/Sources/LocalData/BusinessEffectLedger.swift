@@ -42,7 +42,7 @@ enum BusinessEffectLedger {
         if let command {
             try recordControl(command, request: ref, commit: commit, in: db)
         } else {
-            let kind: BusinessEffectKind = BusinessHistoryProjection.isRename(record) ? .collectionRename : .collection
+            let kind = BusinessHistoryProjection.collectionKind(record)
             try recordRequest(ref, kind: kind, commit: commit, lifecycle: lifecycle, in: db)
         }
     }

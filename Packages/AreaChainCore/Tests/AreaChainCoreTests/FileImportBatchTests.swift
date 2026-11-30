@@ -139,7 +139,7 @@ extension FileImportBatchTests {
         }
         let output = original.output
         XCTAssertEqual(output.members.map(\.target), [.resource(.current(member.resource.metadata.reference.object))])
-        let renamed = try ManualCollectionSnapshot(reference: .init(object: output.reference.object, revision: .fresh()),
+        let renamed = try CollectionSnapshot(reference: .init(object: output.reference.object, revision: .fresh()),
             title: "Later name", createdAt: output.createdAt, modifiedAt: output.modifiedAt, members: output.members)
         _ = try store.commitCollection(.init(reference: RecordPersistenceExamples.request(output.reference.object.library),
             mutation: .replace(renamed, expectedRevision: output.reference.revision)))
@@ -181,7 +181,7 @@ extension FileImportBatchTests {
             let version = member.resource.content.reference
             return .init(id: .fresh(), target: .resource(mode == .current ? .current(version.object) : .fixed(version)))
         }
-        let expected = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+        let expected = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
             title: "Frozen import", createdAt: now, modifiedAt: now, members: values)
         let request = LocalCollectionRequest(reference: RecordPersistenceExamples.request(ref.library), mutation: .create(expected))
         return try .init(reference: ref, capturedAt: now, members: members, collectionRequest: request)

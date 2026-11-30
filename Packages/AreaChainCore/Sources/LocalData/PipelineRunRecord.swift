@@ -138,7 +138,7 @@ enum PipelineRunRecord {
     }
 
     private static func validateSearch(_ value: ContentSearchSnapshot, for intent: PipelineRunIntent) throws {
-        guard value.query == intent.query.query, value.status == .complete,
+        guard value.collectionOrigin == nil, value.query == intent.query.query, value.status == .complete,
               (0...intent.query.budget.maxObjects).contains(value.scannedObjects),
               value.knownCount <= min(intent.query.budget.maxMatches, value.scannedObjects) else { throw PipelineRunError.invalidOutput }
         var previous = ""

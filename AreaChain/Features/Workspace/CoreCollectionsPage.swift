@@ -40,8 +40,26 @@ struct CoreCollectionsPage: View {
                                 placeholder: L10n.string("collections.name", locale: locale),
                                 focus: $creatorFocused, onSubmit: {}, allowsShiftNewline: false).accessibilityIdentifier("collections.creator.title")
                         }, trailing: { EmptyView() })
+                        if collections.supportsSmartCollections {
+                            DaybookPicker("collections.kind", selection: Binding<CollectionKind>(
+                                get: { collections.creator.query == nil ? .manual : .smart },
+                                set: { kind in
+                                    collections.creator.query = kind == .smart
+                                        ? .init(library: workspace.library, text: "", localeIdentifier: workspace.searchLocaleIdentifier,
+                                            types: CollectionSnapshot.smartTypes)
+                                        : nil
+                                }
+                            ), options: [.init(.manual, "collections.kind.manual"), .init(.smart, "collections.kind.smart")])
+                            .accessibilityIdentifier("collection.creator.kind").disabled(busy)
+                            if collections.creator.query != nil {
+                                CoreSmartCollectionFields(workspace: workspace,
+                                    query: Binding(get: { collections.creator.query }, set: { collections.creator.query = $0 }),
+                                    identifier: "collection.creator.query")
+                            }
+                        }
                         HStack {
-                            button(.create, input: .init(title: collections.creator.title, creator: true)).disabled(busy)
+                            button(collections.creator.query == nil ? .create : .createSmart,
+                                input: .init(title: collections.creator.title, creator: true, query: collections.creator.query)).disabled(busy)
                             button(.discard, input: .init(target: .reference(collections.creator.object))).disabled(busy)
                         }
                         if let draft = collections.activeDraft {
@@ -83,12 +101,23 @@ struct CoreCollectionsPage: View {
                 }.padding(DaybookSpacing.md)
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("collections.page")
+            .task(id: workspace.navigation.tabGeneration) {
+                if collections.activeDraft?.baseline.query != nil, collections.work == nil {
+                    workspace.smartCollectionSourceChanged()
+                }
+            }
+            .onChange(of: collections.listMode) { _, mode in
+                if mode == .active, collections.activeDraft?.baseline.kind == .smart, collections.smartSearch == nil {
+                    workspace.smartCollectionSourceChanged()
+                }
+            }
     }
 
-    private func inspection(_ value: ManualCollectionSnapshot) -> some View {
+    private func inspection(_ value: CollectionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             DaybookSectionHeader(title: "core.trash.inspect", icon: "folder")
             Text(verbatim: value.title).textSelection(.enabled)
+            if value.kind == .smart { CoreSmartCollectionQuerySummary(workspace: workspace, value: value) }
             ForEach(value.members, id: \.id) { member in
                 Text(verbatim: workspace.cachedReferenceDisplayTitle(member.target.object) ?? member.target.object.object.rawValue.uuidString)
                     .font(DaybookType.body)
@@ -125,13 +154,13 @@ struct CoreCollectionsPage: View {
         }.disabled(busy)
     }
 
-    @ViewBuilder private func collectionRow(_ value: ManualCollectionSnapshot) -> some View {
+    @ViewBuilder private func collectionRow(_ value: CollectionSnapshot) -> some View {
         let target = CollectionTargetLookup.reference(value.reference.object)
         if value.isDeleted {
             HStack {
                 Text(value.title)
                 Spacer()
-                Text("\(value.members.count)").font(DaybookType.caption)
+                badge(value)
                 if let parents = collections.parents {
                     Button("collections.parent.action.parent-history") {
                         workspace.invokeCollectionParent(.history, input: .init(owner: target))
@@ -143,9 +172,16 @@ struct CoreCollectionsPage: View {
             }
         } else {
             Button { workspace.invokeCollection(.open, input: .init(target: target)) } label: {
-                HStack { Text(value.title); Spacer(); Text("\(value.members.count)").font(DaybookType.caption) }
+                HStack { Text(value.title); Spacer(); badge(value) }
             }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).disabled(busy)
         }
+    }
+
+    private func badge(_ value: CollectionSnapshot) -> some View {
+        Group {
+            if value.kind == .smart { Text("collections.kind.smart") }
+            else { Text("\(value.members.count)") }
+        }.font(DaybookType.caption)
     }
 
     private func button(_ operation: CoreCollectionOperation, input: CoreCollectionActionInput = .init()) -> some View {
@@ -168,9 +204,23 @@ private struct CoreCollectionEditor: View {
             DaybookDivider()
             Text("collections.editing").font(DaybookType.title)
             field($draft.title, key: "collections.name", id: "collections.editor.title", focus: $titleFocused)
+            if draft.baseline.kind == .smart {
+                CoreSmartCollectionFields(workspace: workspace, query: $draft.query, identifier: "collection.editor.query").disabled(busy)
+            }
             HStack { button(.save, input: .init(target: target)); button(.discard, input: .init(target: target)) }.disabled(busy)
             if draft.isDirty { Text("collections.dirty").font(DaybookType.caption) }
             if let parents = collections.parents { CoreCollectionParentDetails(workspace: workspace, collections: collections, parents: parents, draft: draft) }
+            if draft.baseline.kind == .manual { manualMembers }
+            else if let selected = collections.smartSearch, selected.snapshot.reference.object == draft.baseline.reference.object,
+                    collections.listMode == .active {
+                CoreSmartCollectionResults(workspace: workspace, selected: selected)
+            }
+            button(.delete, input: .init(target: target)).disabled(busy || draft.isDirty)
+        }.task(id: draft.baseline.reference) { workspace.refreshCollectionTitles(draft.baseline) }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("collections.editor")
+    }
+
+    @ViewBuilder private var manualMembers: some View {
             Picker("collections.member.kind", selection: $collections.memberKind) {
                 Text("collections.kind.task").tag("task"); Text("collections.kind.record").tag("record")
                 Text("collections.kind.resource").tag("resource")
@@ -210,9 +260,6 @@ private struct CoreCollectionEditor: View {
                     }.disabled(busy || draft.isDirty)
                 }.accessibilityElement(children: .contain).accessibilityIdentifier("collection.member." + member.id.rawValue.uuidString)
             }
-            button(.delete, input: .init(target: target)).disabled(busy || draft.isDirty)
-        }.task(id: draft.baseline.reference) { workspace.refreshCollectionTitles(draft.baseline) }
-            .accessibilityElement(children: .contain).accessibilityIdentifier("collections.editor")
     }
     private func memberIcon(_ target: CollectionMemberTarget) -> String {
         switch target {

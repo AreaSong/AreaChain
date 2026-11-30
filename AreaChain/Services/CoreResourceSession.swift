@@ -43,6 +43,7 @@ final class CoreResourceSession {
     private(set) var heldDrafts: Set<ObjectRef> = []
     private(set) var creatorIsHeld = false
     @ObservationIgnored var onLifecycleRead: ((ObjectRef, Bool) -> Void)?
+    @ObservationIgnored var onConfirmedContentChange: (() -> Void)?
     private(set) var messageKey = "core.tasks.ready"
 
     init(port: any ResourcePersistencePort, library: LibraryID, commandBuffer: CoreCommandBuffer,
@@ -296,6 +297,10 @@ final class CoreResourceSession {
     @discardableResult func loadMore() -> Bool {
         run { if let next = self.next { try self.load(after: next) } }
     }
+    @discardableResult func refreshAfterPublication() -> Bool {
+        defer { onConfirmedContentChange?() }
+        return refresh()
+    }
 
     @discardableResult func discardCreator() -> Bool {
         run {
@@ -382,6 +387,7 @@ final class CoreResourceSession {
             }
             feedback = edit.recycled ? "resources.recycled.saved" : "resources.restored.saved"
         } else if output.metadata.isRecycled { throw CoreResourceFailure.invalidInput }
+        if case .noChange = outcome {} else { onConfirmedContentChange?() }
         let current = try? readTarget(.reference(object))
         let archived = current == nil && (try? readRecycled(.reference(object))) != nil
         if let current, current.metadata.lifecycleRevision == output.metadata.lifecycleRevision {

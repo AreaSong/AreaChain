@@ -58,7 +58,7 @@ public struct FileImportBatchInput: Equatable, Sendable {
     }
 
     private static func validate(_ request: LocalCollectionRequest, library: LibraryID, members: [FileImportMember]) throws {
-        guard case .create(let value) = request.mutation, value.protection == .ordinary, !value.isDeleted,
+        guard case .create(let value) = request.mutation, value.kind == .manual, value.protection == .ordinary, !value.isDeleted,
               request.reference.library == library, value.reference.object.library == library,
               !members.contains(where: { $0.request.reference == request.reference || $0.resource.metadata.reference.object == value.reference.object }),
               value.members.count == members.count else { throw CollectionValidation.invalidMutation }
@@ -95,8 +95,8 @@ public struct FileImportBatchSnapshot: Equatable, Sendable {
 /// 只读取原集合回执和它的权威当前值；两者都不是新的发布记录。
 public struct FileImportCollectionProjection: Equatable, Sendable {
     public let result: CollectionStoredResult
-    public let current: ManualCollectionSnapshot
-    public init(result: CollectionStoredResult, current: ManualCollectionSnapshot) throws {
+    public let current: CollectionSnapshot
+    public init(result: CollectionStoredResult, current: CollectionSnapshot) throws {
         guard case .create = result.request.mutation, result.baseline == nil, result.commitID != nil,
               current.reference.object == result.output.reference.object, current.createdAt == result.output.createdAt,
               current.protection == .ordinary, current.modifiedAt.value >= result.output.modifiedAt.value,
@@ -132,5 +132,5 @@ public protocol FileImportBatchPort: CollectionRestorationVerificationPort {
     func publishFileImportMember(_ reference: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>
     func resolveFileImportMember(_ reference: FileImportBatchRef, member: UUID) throws -> CommitOutcome<ResourceSnapshot>?
     /// 仅提交该批次冻结的原集合请求。完成检查在集合写事务内执行。
-    func publishFileImportCollection(_ reference: FileImportBatchRef) throws -> CommitOutcome<ManualCollectionSnapshot>
+    func publishFileImportCollection(_ reference: FileImportBatchRef) throws -> CommitOutcome<CollectionSnapshot>
 }

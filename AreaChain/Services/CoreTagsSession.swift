@@ -29,6 +29,7 @@ final class CoreTagsSession {
     private(set) var pending: Pending?
     private(set) var portGeneration = UUID()
     private(set) var updates = UUID()
+    @ObservationIgnored var onConfirmedContentChange: (() -> Void)?
     var createName = ""
     var renameNames: [ObjectRef: String] = [:]
     var memberNames: [TagMemberRef: String] = [:]
@@ -186,6 +187,7 @@ final class CoreTagsSession {
             else { acknowledgeDraft(pending.request.mutation, value: value) }
         }
         pending = nil; updates = UUID()
+        if changed { onConfirmedContentChange?() }
         do {
             let member = memberResult
             try list()

@@ -40,6 +40,7 @@ typealias CoreBookmarkArchiveWriteObservation = @Sendable (CoreBookmarkArchiveWr
     private(set) var next: ContentRevision?
     private(set) var messageKey = "bookmarks.offline.ready"
     var onFeedback: ((String) -> Void)?
+    var onConfirmedContentChange: (() -> Void)?
 
     init(port: any BookmarkOfflinePersistencePort, resources: any ResourcePersistencePort, client: CoreBookmarkHTTP?,
          buffer: CoreCommandBuffer, clock: @escaping @Sendable () -> Date = { .now },
@@ -56,6 +57,7 @@ typealias CoreBookmarkArchiveWriteObservation = @Sendable (CoreBookmarkArchiveWr
         isRetired = true
         reader = nil
         onFeedback = nil
+        onConfirmedContentChange = nil
     }
 
     func acceptsReader(_ id: UUID) -> Bool { !isRetired && reader?.id == id }
@@ -310,6 +312,7 @@ typealias CoreBookmarkArchiveWriteObservation = @Sendable (CoreBookmarkArchiveWr
                     reading.cancel()
                 }
                 self.unconfirmed[reference] = nil
+                if result.snapshot != nil { self.onConfirmedContentChange?() }
                 if let command, result.acknowledges { self.buffer.acknowledge(command) }
                 if let object = result.snapshot?.version.object, self.owner == object {
                     do { try self.list(object) }

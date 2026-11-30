@@ -25,7 +25,7 @@ final class CollectionStoredResultTests: XCTestCase {
         let before = try CandidateFileBytes(fixture.url)
         let count = try fresh.queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM requests") }
         let requests = [create, replace, noop, deletion]
-        let baselines: [ManualCollectionSnapshot?] = [nil, first, edited, edited]
+        let baselines: [CollectionSnapshot?] = [nil, first, edited, edited]
         let outputs = [first, edited, edited, deleted]
         for index in requests.indices {
             let value = try XCTUnwrap(fresh.readCollectionResult(requests[index].reference))
@@ -59,7 +59,7 @@ final class CollectionStoredResultTests: XCTestCase {
         let valid = try CollectionStoredResult(request: create, baseline: nil, output: first, commitID: .init(rawValue: UUID()))
         XCTAssertEqual(valid.request, create); XCTAssertEqual(valid.output, first)
     }
-    private func snapshot(object: ObjectRef? = nil, title: String, at time: Double) throws -> ManualCollectionSnapshot {
+    private func snapshot(object: ObjectRef? = nil, title: String, at time: Double) throws -> CollectionSnapshot {
         try .init(reference: .init(object: object ?? .init(library: DomainExamples.scope.library, object: .fresh()), revision: .fresh()),
             title: title, createdAt: DomainExamples.instant(10), modifiedAt: DomainExamples.instant(time), members: [])
     }

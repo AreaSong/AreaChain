@@ -34,7 +34,7 @@ struct CoreFileImportObservation: Sendable {
                 let reference: ContentReference = options.mode == .current ? .current(version.object) : .fixed(version)
                 return .init(id: .fresh(), target: .resource(reference))
             }
-            let value = try ManualCollectionSnapshot(reference: .init(object: object, revision: .fresh()),
+            let value = try CollectionSnapshot(reference: .init(object: object, revision: .fresh()),
                 title: options.title, createdAt: now, modifiedAt: now, members: targets)
             return .init(reference: .init(library: library, invocation: .fresh(), request: .fresh()), mutation: .create(value))
         }

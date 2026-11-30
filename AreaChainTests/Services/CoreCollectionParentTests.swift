@@ -228,9 +228,9 @@ struct CoreCollectionParentTests {
         "/collection \(command) --request \(reference.request.rawValue) --invocation \(reference.invocation.rawValue)"
     }
 
-    func seed(_ title: String) throws -> ManualCollectionSnapshot {
+    func seed(_ title: String) throws -> CollectionSnapshot {
         let time = try Instant(Date(timeIntervalSinceReferenceDate: 100))
-        let value = try ManualCollectionSnapshot(reference: .init(object: .init(library: workspace.library, object: .fresh()), revision: .fresh()),
+        let value = try CollectionSnapshot(reference: .init(object: .init(library: workspace.library, object: .fresh()), revision: .fresh()),
             title: title, createdAt: time, modifiedAt: time, members: [])
         guard case .committed(let receipt) = try store.commitCollection(.init(reference: request(), mutation: .create(value))) else {
             throw CoreCollectionFailure.invalidInput
@@ -238,14 +238,14 @@ struct CoreCollectionParentTests {
         return receipt.output
     }
 
-    func attach(_ child: ManualCollectionSnapshot, to parent: ManualCollectionSnapshot, expected: ObjectRevision? = nil) throws {
+    func attach(_ child: CollectionSnapshot, to parent: CollectionSnapshot, expected: ObjectRevision? = nil) throws {
         let graph = try expected ?? store.readCollectionRelations(child.reference.object, limit: 1, after: nil).assignment.revision
         let input = CollectionParentRequest(reference: request(), child: child.reference, parent: parent.reference,
             context: .init(expectedRevision: graph, newRevision: .fresh()))
         guard case .committed = try store.commitCollectionParent(input) else { throw CoreCollectionFailure.invalidInput }
     }
 
-    func recycle(_ value: ManualCollectionSnapshot) throws -> ManualCollectionSnapshot {
+    func recycle(_ value: CollectionSnapshot) throws -> CollectionSnapshot {
         let time = try Instant(Date(timeIntervalSinceReferenceDate: 200))
         let edit = CollectionDeletion(object: value.reference.object, expectedRevision: value.reference.revision, newRevision: .fresh(), modifiedAt: time,
             effectiveAt: time)
@@ -299,17 +299,17 @@ private final class CollectionHierarchyFault: CollectionParentPersistencePort, C
         return page
     }
 
-    func readCollectionTarget(_ target: CollectionTargetLookup) throws -> ManualCollectionSnapshot {
+    func readCollectionTarget(_ target: CollectionTargetLookup) throws -> CollectionSnapshot {
         let latch = lock.withLock { let old = pauseTarget; pauseTarget = nil; return old }
         let value = try store.readCollectionTarget(target)
         try latch?.pause()
         return value
     }
 
-    func readCollection(_ object: ObjectRef) throws -> ManualCollectionSnapshot? { try store.readCollection(object) }
+    func readCollection(_ object: ObjectRef) throws -> CollectionSnapshot? { try store.readCollection(object) }
     func listCollections(limit: Int, after: ObjectID?) throws -> CollectionPage { try store.listCollections(limit: limit, after: after) }
-    func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<ManualCollectionSnapshot> { try store.commitCollection(request) }
-    func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<ManualCollectionSnapshot>? { try store.resolveCollection(reference) }
+    func commitCollection(_ request: LocalCollectionRequest) throws -> CommitOutcome<CollectionSnapshot> { try store.commitCollection(request) }
+    func resolveCollection(_ reference: CommitRequestRef) throws -> CommitOutcome<CollectionSnapshot>? { try store.resolveCollection(reference) }
     func readCollectionResult(_ reference: CommitRequestRef) throws -> CollectionStoredResult? { try store.readCollectionResult(reference) }
 }
 
