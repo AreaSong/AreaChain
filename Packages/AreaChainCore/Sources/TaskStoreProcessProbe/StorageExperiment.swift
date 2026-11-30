@@ -15,6 +15,7 @@ struct StorageExperimentEvidence: Encodable {
     let requestedJournal: String
     let requestedBuild: String
     let requestedBusyMilliseconds: Int
+    var scenario: String?
     var writerSettingsApplicability: String
     var actualWriterSettings: StorageExperimentWriterSettings?
     var secondWriterSettings: StorageExperimentWriterSettings?
@@ -50,6 +51,24 @@ struct StorageExperimentEvidence: Encodable {
     var status = "running"
     var limitReason: String?
     var peakResidentBytes: Int64 = 0
+    var userCPUSeconds: Double?
+    var systemCPUSeconds: Double?
+    var resources: Int?
+    var bookmarks: Int?
+    var collections: Int?
+    var tags: Int?
+    var recycled: Int?
+    var documentVersions: Int?
+    var requests: Int?
+    var effects: Int?
+    var databaseBytes: Int64?
+    var walBytes: Int64?
+    var resourceBytes: Int64?
+    var resourceVersions: Int?
+    var seedAssetStageSeconds: Double?
+    var seedCommitSeconds: Double?
+    var searchCoverage: String?
+    var searchScannedObjects: Int?
 }
 
 struct ExperimentLease: Sendable {
@@ -66,13 +85,15 @@ enum StorageExperiment {
     static func run(_ input: StorageExperimentInput, root: URL, library: LibraryID, busyMilliseconds: Int) throws {
         var evidence = StorageExperimentEvidence(engine: input.engine.rawValue, requested: input.scale,
             requestedJournal: input.journal.rawValue, requestedBuild: input.build.rawValue, requestedBusyMilliseconds: busyMilliseconds,
-            writerSettingsApplicability: input.engine == .grdb ? "pending" : "notApplicable")
+            scenario: input.scenario?.rawValue, writerSettingsApplicability: input.engine == .grdb ? "pending" : "notApplicable")
         do {
             let bound = try input.bindingBusyMilliseconds(busyMilliseconds)
             try bound.validate()
             let start = now()
             try emit("experimentStarted", evidence: evidence)
-            try execute(bound, root: root, library: library, start: start, evidence: &evidence)
+            if bound.scenario == .workspaceMixed {
+                try WorkspaceMixedExperiment.run(bound, root: root, library: library, start: start, evidence: &evidence)
+            } else { try execute(bound, root: root, library: library, start: start, evidence: &evidence) }
         } catch {
             try failureEvent(evidence, error: error).emit()
             throw StorageExperimentReportedFailure()
@@ -183,15 +204,32 @@ enum StorageExperiment {
 
     static func limited(_ root: URL, start: UInt64, evidence: inout StorageExperimentEvidence) throws -> Bool {
         try autoreleasepool {
-            var bytes: Int64 = 0
+            var bytes: Int64 = 0, database: Int64 = 0, wal: Int64 = 0, resources: Int64 = 0
+            let mixedRoot = evidence.scenario == "workspaceMixed" ? root.resolvingSymlinksInPath().path + "/" : nil
             let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
             while let url = enumerator?.nextObject() as? URL {
                 let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
                 guard values.isSymbolicLink != true else { throw TaskPersistenceError.invalidLocation }
-                if values.isRegularFile == true { bytes += Int64(values.fileSize ?? 0) }
+                if values.isRegularFile == true {
+                    let size = Int64(values.fileSize ?? 0)
+                    bytes += size
+                    if let mixedRoot {
+                        let physical = url.resolvingSymlinksInPath().path
+                        guard physical.hasPrefix(mixedRoot) else { throw TaskPersistenceError.invalidLocation }
+                        let path = physical.dropFirst(mixedRoot.count)
+                        if path == "tasks.sqlite" { database += size }
+                        else if path == "tasks.sqlite-wal" { wal += size }
+                        else if path.hasPrefix("tasks.sqlite.resources/") { resources += size }
+                    }
+                }
             }
             evidence.diskBytes = bytes
             var usage = rusage(); _ = getrusage(RUSAGE_SELF, &usage); evidence.peakResidentBytes = Int64(usage.ru_maxrss)
+            if evidence.scenario == "workspaceMixed" {
+                evidence.databaseBytes = database; evidence.walBytes = wal; evidence.resourceBytes = resources
+                evidence.userCPUSeconds = Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000
+                evidence.systemCPUSeconds = Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000
+            }
             let free = (try FileManager.default.attributesOfFileSystem(forPath: root.path)[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
             if elapsed(start) > 180 { evidence.limitReason = "elapsed180sSoft" }
             if evidence.diskBytes > 2_147_483_648 { evidence.limitReason = "temporary2GiB" }

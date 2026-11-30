@@ -215,7 +215,7 @@ def test_checks(root, runner, make_gate, options, helper=None):
 
 
 def run_checks(root, runner, make_gate, build_only=False, storage_scale=None, configuration="debug",
-               storage_engine="all", storage_journal="wal"):
+               storage_engine="all", storage_journal="wal", storage_scenario="legacy"):
     root = Path(root)
     checks = []
     if configuration not in ("debug", "release"):
@@ -248,7 +248,7 @@ def run_checks(root, runner, make_gate, build_only=False, storage_scale=None, co
                 else:
                     checks.append(storage_experiment_gate.run(root, Path(helper["binaryPath"]), storage_scale,
                                                               fingerprint(before), make_gate, configuration=configuration,
-                                                              engine=storage_engine, journal=storage_journal,
+                                                              engine=storage_engine, journal=storage_journal, scenario=storage_scenario,
                                                               linked_libraries=helper["linkedLibraries"]))
             if helper and helper["status"] == "passed":
                 verify_helper_identity(root, helper)

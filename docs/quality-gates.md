@@ -72,6 +72,8 @@ Swift 测试分两轮执行，各起一次标准隔离 QA 测试（`build.sh qa`
 - 依赖 checkout/下载和编译产物位于隔离 scratch，不进入项目源码摘要或 Git；另核对 `Package.resolved` 与真实 checkout 的修订、官方许可证。数据库测试仅写 `TemporaryDirectory` 或 `build/` 下的合成库，关闭连接后清理主库/WAL/SHM，不用内存替身证明关闭重开和两连接争用，也不写 Sources 目录或真实用户库。
 - 包内 `TaskStoreProcessProbe` 是 macOS 隔离测试辅助可执行目标，不是 App 或共享库依赖。唯一门禁在原锁、严格 resolved 下先 `swift build --product TaskStoreProcessProbe`，用同一 scratch 的 `--show-bin-path` 定位，拒绝缺失/不可执行/符号链接逃逸，记录 SHA256 及 `otool -L`；test list可能以测试性设置重链接helper，因此保留初始SHA，发现后/实际执行前无重建地记录即将执行的SHA与链接，测试及实验后再次核同一产物，任何异常变化阻断。前置失败使 XCTest 未到达。探针构建/退出码不计入测试通过，只有实际 XCTest 断言参与发现/执行计数；测试不得嵌套构建或从 PATH/旧目录回退。非 macOS 明确报告探针 skipped，不能冒称其进程场景通过。
 - 长存储探索默认不运行；显式 `python3 -B scripts/quality_gate.py --profile swift --storage-experiment-scale 10 --format json`（10/100/1000/10000/100000可选；1万/10万仅显式GRDB）才在完整包功能门禁后进入同锁内部阶段，不与App/only-testing/build-only混用。`--storage-experiment-engine all|grdb|coreData`与`--storage-experiment-journal wal|delete`明确选择；默认all/WAL，DELETE仅允许显式GRDB，CoreData组合拒绝，不静默改模式。示例Release大档：`python3 -B scripts/quality_gate.py --profile swift --package-configuration release --storage-experiment-engine grdb --storage-experiment-journal wal --storage-experiment-scale 10000 --format json`。已有探针子进程通过结构化stdin接收请求，stdout直写 `build/storage-experiments/<runId>/` JSONL，stderr/request/manifest并存；每engine/scale自建临时根。每子进程180s硬限只kill该Popen并reap后清理，30s为同步操作返回后软预算，2GiB根大小/保留8GiB为实验安全限。超时/limited记录warning及未到达，不能改成该规模通过或产品容量/SLA。GRDB实验显式绑定请求busyMilliseconds=3000并核对实际A/B写连接，构造/第二连接/重开均使用该请求；业务Store默认200毫秒不变，旧实际200失败与新3000属于不同profile。CoreData标notApplicable，不声称消费或观察该设置。失败终态仍带PID/请求身份/阶段/计数和闭合failureCategory，非零退出归failed，不能计complete或被后续passed覆盖。JSONL逐行有界解析，保留全部raw文件，前部错误/缺失尾部不能被末尾完成标记掩盖。manifest关联实际配置、helper SHA/链接、公开硬件/工具链、余盘及thermal命令观测；未知不猜。两遍逐index生成替代整正文数组，完整种库wall包含再生成，扣除再生成的值仅是额外估计；canonical JSON指纹用于两遍语义身份核对，不冒称实际存储字节hash。
+- 现有存储探索可显式选 `--storage-experiment-scenario workspaceMixed --storage-experiment-engine grdb --storage-experiment-journal wal --storage-experiment-scale 100`。默认仍是原 `legacy` 场景。混合场景每百个对象包含 40 事项、40 记录、8 资源、4 收藏、4 集合和 4 标签，其中每类分别产生 1 个墓碑。正文、版本、请求、业务效果和受管资源字节另计。使用正式类型创建、变更及读取端口，测量包含正文搜索及定位、最近回收首屏与续页、单次记录提交及回执、无变化、业务历史和连接重开。首次体量只作为诊断输入。
+- 混合实验另检查实际临时卷，至少留 8 GiB 再预留 2 GiB 临时库预算。每阶段记录样本、累积用户及系统 CPU 时间、峰值 RSS 和主库/WAL/受管文件字节。种库 wall 包含生成和进度/安全监控，字节准备与各次提交另计。关系阶段按资源打开、字节读、反链和标签边次序记录；重开阶段按构造、配置快照、当前记录和原回执次序记录，独立计数另计。同步软限用 API 返回时立即取得的耗时。结束前读回正式结果并从独立只读 SQLite 连接核实际计数。超限仍保留最后确认提交数量和未开始阶段。连接重开保留 OS 缓存。该实验使用同一探针、源码身份及原 JSONL 证据。若大档搜索仅触达搜索候选预算，结果为部分覆盖，即使其它阶段完成仍计警告。限额不定义日用容量或响应阈值。
 - 发现成功后核对编译期类型隔离：先用 `swiftc -typecheck` 证明有效夹具可编译，再验证身份、修订、调用身份三个错型夹具得到明确类型不匹配诊断。缺 SDK/模块等编译错误不能当作预期拒绝。
 - `--build-only` 只编译共享包并报告测试 skipped；`--plan-only` 只预览包/App范围。包声明的 macOS 15、iOS 18、watchOS 11 下限不证明跨 SDK 或设备验收；纯值通过不证明磁盘事务、密码、安全资格或同步实现。
 
@@ -144,6 +146,23 @@ CI 与本地统一调用 `scripts/quality_gate.py`，不维护第二套检查逻
 - 现有局部阈值登记在 [`performance-baselines.json`](performance-baselines.json)；启动、大库重开、合成加密恢复、测试进程 RSS 安全网和重开增长是 Debug 合成数据的 `provisional` 上限。NSApplication 完整冷启动、独立 App 峰值内存和真实恢复仍未建立，不能猜数字。
 - 性能优化必须同时通过功能、取消、资源释放和隐私回归；一次测试很快不等于没有泄漏或规模退化。
 - 失败、重试、部分提交、迟到结果、取消和恢复路径要说明状态所有者及可重复证据。
+
+### GRDB 混合内容测量
+
+同一份 schema 40 源码以 SwiftPM Debug 和 Release 各运行一次 100 对象的 `workspaceMixed`。设备为 Apple M4 Pro（Mac16,8，12 核，24 GiB），macOS 26.6.2 arm64，Xcode 26.6、SDK 26.5、Swift 6.3.3。每档使用新合成库及实际 GRDB/WAL。表中时间单位为秒，CPU 与峰值 RSS 是探针进程累计值。搜索列为本轮多次查询的中位数，其余操作为该轮实测。连接重开保留操作系统文件缓存。
+
+180 秒由父进程按整档设置硬截止。2 GiB 占用、剩余至少 8 GiB 及单次 30 秒在已定义的监测点或同步操作返回后核对。初次构造触及软限后仍有配置观察，关闭与清理也未逐一计时。三档都未触发实际磁盘限额，磁盘故障路径未实测。
+
+| 构建 | 全程 | 种库全程 | 提交及回执核对 | 自身文字搜索 | 回收站首屏 / 续页 | 记录提交 | 用户态 / 内核态 CPU | 峰值 RSS（字节） |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Debug | 17.314 | 13.196 | 13.039 | 0.138 | 0.111 / 0.112 | 0.224 | 16.910 / 0.318 | 29,032,448 |
+| Release | 12.864 | 9.848 | 9.722 | 0.095 | 0.081 / 0.081 | 0.164 | 12.480 / 0.284 | 25,067,520 |
+
+两档各确认 100 个对象、6 个墓碑、80 份正文、81 个正文版本、8 个资源版本、109 个请求和 108 个业务效果。独立计数阶段的主库均为 2,342,912 字节，受管字节均为 2,464。种库全程含再生成、资源准备及进度采集。初轮 Debug 曾完整执行使用阶段，但把同一临时目录的路径别名误作不同位置，文件计量被门禁拒绝。表内为修正及收紧后最终同源结果，各配置包测试 705 例、脚本回归 431 例通过。
+
+Release 的 1,000 对象档在 180.010 秒实验硬限额后停止。最后一条完整事件确认 449 对象及 519 次种库 API 调用，提交及回执核对累计 171.969 秒，资源准备累计 6.425 秒。累计用户态和内核态 CPU 为 174.753 和 3.188 秒，峰值 RSS 为 35,487,744 字节。最后报告的数据库、WAL 和受管字节分别为 8,036,352、3,720,392 和 12,448 字节。种库未结束，搜索、回收站分页、编辑、业务历史和连接重开均未执行。探针 PID 34827 在确认 227 对象时接受一次约 2 秒采样（UTC 2026-11-30 03:40:20.429–03:40:22.648）。样本在记录提交的事务校验中观察到业务账本投影及请求 JSON 解码，尚不能量化各成本占比。探针结束后临时库已清理。
+
+原报告保存于本地忽略目录 `build/WorkspaceMixedEvidence/`，最终两档 100 和受限档分别为 `debug-100.json`、`release-100.json` 和 `release-1000.json`。采样时段及源码、探针身份见同目录 `release-1000-sampling.json`，调用栈见 `release-1000-owned-pid-sample.txt`。三档运行时的源码摘要均为 `06f6dae4199943fef04cdbfc13b146b9dcfccbd295bad7379815f1a226740d83`。独立复核后收紧 Python 结果解析，超出搜索预算的对象规模不能由自报完整的终态通过。以修正后的解析器重读三份原始 JSONL，仍分别得到完整、完整和限额终态。探针和业务实现没有重新修改或重跑。1 万和 10 万对象尚未运行，正式工作台的产品性能基线仍未建立。
 
 ## 覆盖缺口
 

@@ -186,6 +186,71 @@ class StorageExperimentGateTests(unittest.TestCase):
             invoke.assert_not_called()
 
 
+    def test_mixed_selects_only_a_real_grdb_wal_session_and_binds_its_request(self):
+        for scale, engine, journal in ((10, "grdb", "wal"), (100, "all", "wal"), (100, "coreData", "wal"), (100, "grdb", "delete")):
+            self.assertIsNotNone(experiment.validate_options(scale, engine, journal, "workspaceMixed"))
+        self.assertIsNone(experiment.validate_options(100, "grdb", "wal", "workspaceMixed"))
+        request = experiment.request_for("grdb", 100, self.root, scenario="workspaceMixed")
+        self.assertEqual(request["experiment"]["scenario"], "workspaceMixed")
+        with patch.object(quality, "changed_files", return_value=[]):
+            report = quality.run_profile(self.root, "swift", plan_only=True, storage_scale=100,
+                                         storage_engine="grdb", storage_scenario="workspaceMixed")
+        self.assertEqual(report["status"], "passed")
+        self.assertIn("workspaceMixed", report["checks"][-1]["detail"])
+
+    def test_mixed_limit_reports_verified_progress_and_phases_that_did_not_run(self):
+        frames = self.frames()
+        constructor = next(f for f in frames if f["experiment"]["phase"] == "initialConstructorNewStore")
+        constructor["event"] = "operationStarted"
+        constructor["experiment"]["seconds"] = []
+        import copy
+        start = copy.deepcopy(constructor)
+        start["event"] = "operationStarted"
+        start["experiment"].update(phase="mixedGenerateAndEncodeInput", seconds=[])
+        for evidence in (start["experiment"], constructor["experiment"]):
+            evidence.update(requested=100, scenario="workspaceMixed", completed=0)
+        finished = copy.deepcopy(start)
+        finished["event"] = "operationFinished"
+        finished["experiment"].update(seconds=[0.1], userCPUSeconds=0.08, systemCPUSeconds=0.01,
+                                       peakResidentBytes=1024, diskBytes=0, databaseBytes=0, walBytes=0, resourceBytes=0)
+        finish_constructor = copy.deepcopy(finished)
+        finish_constructor["experiment"]["phase"] = "initialConstructorNewStore"
+        seed = copy.deepcopy(constructor)
+        seed["event"] = "operationStarted"
+        seed["experiment"].update(phase="mixedSeedViaRealPorts", completed=0, seconds=[])
+        progress = copy.deepcopy(seed)
+        progress["event"] = "seedProgress"
+        progress["experiment"]["completed"] = 79
+        invocation = {"pid": 123, "exitCode": -9, "timedOut": True}
+        status, evidence = experiment.assess(self.write_frames([start, finished, constructor, finish_constructor, seed, progress]),
+                                             invocation, "grdb", 100, scenario="workspaceMixed")
+        self.assertEqual(status, "warning")
+        self.assertEqual(evidence["lastEvent"]["experiment"]["completed"], 79)
+        self.assertEqual(evidence["startedWithoutCompletion"], ["mixedSeedViaRealPorts"])
+        self.assertIn("mixedRecordEdit", evidence["notReached"])
+        self.assertNotIn("mixedGenerateAndEncodeInput", evidence["notReached"])
+        with self.assertRaises(ValueError):
+            experiment.assess(self.write_frames([constructor, start]), invocation, "grdb", 100, scenario="workspaceMixed")
+        with self.assertRaises(ValueError):
+            experiment.assess(self.write_frames([start, constructor, finished]), invocation, "grdb", 100, scenario="workspaceMixed")
+
+    def test_mixed_terminal_cannot_claim_complete_beyond_the_search_budget(self):
+        samples = {phase: [0.1] for phase in experiment.MIXED_PHASES}
+        result = {"phase": "complete", "completed": 100_000, "documents": 80_000,
+                  "tasks": 40_000, "records": 40_000, "occurrences": 40_000, "resources": 8_000,
+                  "bookmarks": 4_000, "collections": 4_000, "tags": 4_000, "recycled": 6_000,
+                  "documentVersions": 80_001, "resourceVersions": 8_000, "seedAPICalls": 115_000,
+                  "requests": 107_002, "effects": 107_001, "resourceBytes": 24_640,
+                  "seedAssetStageSeconds": 1.0, "seedCommitSeconds": 1.0,
+                  "searchCoverage": "complete", "searchScannedObjects": 10_000}
+        with self.assertRaisesRegex(ValueError, "搜索完整性"):
+            experiment.validate_mixed_terminal(result, samples, 100_000)
+        result["searchCoverage"] = "partial"
+        experiment.validate_mixed_terminal(result, samples, 100_000, search_complete=False)
+        result["searchScannedObjects"] = 9_999
+        with self.assertRaisesRegex(ValueError, "搜索覆盖"):
+            experiment.validate_mixed_terminal(result, samples, 100_000, search_complete=False)
+
     def test_two_pass_or_incomplete_counts_cannot_be_reported_complete(self):
         for key, value in (("generated", 9), ("completed", 9), ("seededPayloadBytes", 99),
                            ("seededFingerprint", "b" * 64), ("generatedFingerprint", ""),
