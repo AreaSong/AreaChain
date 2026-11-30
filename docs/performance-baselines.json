@@ -232,7 +232,7 @@
       "budget": null,
       "status": "not-established",
       "source": "docs/quality-gates.md#grdb-混合内容测量",
-      "note": "合成 GRDB/WAL 混合场景的 Debug 和 Release 各完成 100 对象使用链路。Release 的 1000 对象档在种库时触达实验限额，日常 1 万和压力 10 万对象尚未测量。"
+      "note": "合成 GRDB/WAL 混合场景的 Debug 和 Release 各完成 100 对象使用链路。单次审计内复用请求后，Release 1,000 对象档仍在种库时触达实验限额，日常 1 万和压力 10 万对象尚未测量。"
     }
   ]
 }

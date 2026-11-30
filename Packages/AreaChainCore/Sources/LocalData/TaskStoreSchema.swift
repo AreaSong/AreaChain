@@ -275,12 +275,7 @@ enum TaskStoreSchema {
             try ClipboardRichJournal.validateAll(db, scope: scope, cancellation: cancellation)
             try ImageEditDraftRecord.validateAll(db, scope: scope, cancellation: cancellation)
             try CollectionStoreValidation.validateAll(db, scope: scope)
-            try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
-            let tags = try TagJournalProjection.read(db, scope: scope, cancellation: cancellation)
-            try tags.verifyHeads(db, scope: scope, cancellation: cancellation)
-            try TaskCaptureRows.validate(db, scope: scope, cancellation: cancellation)
-            try TaskRecurrenceRows.validate(db, scope: scope, cancellation: cancellation)
-            _ = try BusinessEffectLedger.project(db, scope: scope, cancellation: cancellation)
+            try BusinessEffectLedger.validateRequestsAndEffects(db, scope: scope, cancellation: cancellation)
             try PipelineRunRecord.validate(db, scope: scope, cancellation: cancellation)
         } catch ContentSearchError.cancelled { throw ContentSearchError.cancelled }
         catch ResourceValidation.unsupportedProtection { throw ResourceValidation.unsupportedProtection }

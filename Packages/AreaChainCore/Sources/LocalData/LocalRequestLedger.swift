@@ -11,6 +11,35 @@ enum LocalRequestKind: String {
     case ocrTaskDescription, taskLifecycle
 }
 
+/// 仅同一次关系审计的事实投影使用。只保留已完成关系验证的值，不保留游标行。
+struct ValidatedEffectRequests {
+    fileprivate enum Request {
+        case task(TaskRequestRecord)
+        case record(RecordRequestRecord)
+    }
+
+    fileprivate struct Entry {
+        let rowID: Int64
+        let request: Request
+    }
+
+    fileprivate let entries: [CommitRequestRef: Entry]
+
+    func task(_ reference: CommitRequestRef, rowID: Int64?) throws -> TaskRequestRecord {
+        guard let entry = entries[reference], entry.rowID == rowID, case .task(let record) = entry.request else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return record
+    }
+
+    func record(_ reference: CommitRequestRef, rowID: Int64?) throws -> RecordRequestRecord {
+        guard let entry = entries[reference], entry.rowID == rowID, case .record(let record) = entry.request else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return record
+    }
+}
+
 /// 本地业务共用身份键和结果表；这里只分派已知编码，不提供任意事务或运行时框架。
 enum LocalRequestLedger {
     static func clipboardRecordReserves(_ object: ObjectRef, in db: Database) throws -> Bool {
@@ -112,8 +141,7 @@ enum LocalRequestLedger {
         return value
     }
 
-    private static func validateTaskHistory(_ row: Row, lifecycle: TaskLifecycleReplay, in db: Database, scope: LibraryScope) throws {
-        let record = try TaskRequestRecord(row: row, scope: scope)
+    private static func validateTaskHistory(_ record: TaskRequestRecord, lifecycle: TaskLifecycleReplay, in db: Database) throws {
         try OccurrenceRevisionHistory.requireRecorded(record.output.occurrence, in: db)
         try ContentRevisionHistory.require(.definition, metadata: record.output.definition.reference, document: record.output.document, in: db)
         if let baseline = record.baseline {
@@ -132,9 +160,29 @@ enum LocalRequestLedger {
             """) == nil else { throw TaskPersistenceError.corruptRecord }
     }
 
-    static func validateAll(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws {
+    private static func validateEffectRequest(_ row: Row, lifecycle: TaskLifecycleReplay, in db: Database, scope: LibraryScope)
+        throws -> (CommitRequestRef, ValidatedEffectRequests.Entry)? {
+        if row["kind"] as String == "task" {
+            let record = try TaskRequestRecord(row: row, scope: scope)
+            try validateTaskHistory(record, lifecycle: lifecycle, in: db)
+            guard record.commitID != nil else { return nil }
+            return (record.request.reference, .init(rowID: row["sequence"], request: .task(record)))
+        }
+        let record = try RecordRequestRecord(row: row, scope: scope)
+        try ContentRevisionHistory.require(.record, metadata: record.output.metadata.reference, document: record.output.document, in: db)
+        if let baseline = record.baseline {
+            try ContentRevisionHistory.require(.record, metadata: baseline.metadata.reference, document: baseline.document, in: db)
+        }
+        try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "record", in: db)
+        guard record.commitID != nil else { return nil }
+        return (record.request.reference, .init(rowID: row["sequence"], request: .record(record)))
+    }
+
+    static func validateAll(_ db: Database, scope: LibraryScope,
+                            cancellation: ContentSearchCancellation?) throws -> ValidatedEffectRequests {
         try validateDistinctPreparedObjects(db)
-        let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM requests ORDER BY rowid")
+        let cursor = try Row.fetchCursor(db, sql: "SELECT rowid AS sequence, * FROM requests ORDER BY rowid")
+        var effectRequests: [CommitRequestRef: ValidatedEffectRequests.Entry] = [:]
         var committedCollectionRevisions = Set<ObjectRevisionRef>()
         var parentRequests: [TaskParentRequestRecord] = []
         var collectionParentRequests: [CollectionParentRequestRecord] = []
@@ -157,15 +205,10 @@ enum LocalRequestLedger {
                     throw TaskPersistenceError.corruptRecord
                 }
                 collectionParentRequests.append(record)
-            case "task":
-                try validateTaskHistory(row, lifecycle: taskLifecycles, in: db, scope: scope)
-            case "record":
-                let record = try RecordRequestRecord(row: row, scope: scope)
-                try ContentRevisionHistory.require(.record, metadata: record.output.metadata.reference, document: record.output.document, in: db)
-                if let baseline = record.baseline {
-                    try ContentRevisionHistory.require(.record, metadata: baseline.metadata.reference, document: baseline.document, in: db)
+            case "task", "record":
+                if let (reference, entry) = try validateEffectRequest(row, lifecycle: taskLifecycles, in: db, scope: scope) {
+                    effectRequests[reference] = entry
                 }
-                try CollectionStoreValidation.validateHistoryRoot(record.output.metadata.reference.object, kind: "record", in: db)
             case "resource":
                 let record = try ResourceRequestRecord(row: row, scope: scope)
                 try ResourceStoreValidation.validateHistory(record, in: db, scope: scope)
@@ -214,5 +257,6 @@ enum LocalRequestLedger {
         try CollectionParentRows.validate(collectionParentRequests, in: db, scope: scope, cancellation: cancellation)
         try BookmarkStoreRows.validateHeads(bookmarkHistory, in: db, scope: scope, cancellation: cancellation)
         try BookmarkOfflineRows.validateAll(db, scope: scope, bookmarks: bookmarkHistory, cancellation: cancellation)
+        return ValidatedEffectRequests(entries: effectRequests)
     }
 }

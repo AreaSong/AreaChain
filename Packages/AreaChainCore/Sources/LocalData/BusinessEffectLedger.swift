@@ -186,6 +186,20 @@ enum BusinessEffectLedger {
     }
 
     static func project(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation? = nil) throws -> BusinessHistoryProjection {
+        try project(db, scope: scope, cancellation: cancellation, validatedRequests: nil)
+    }
+
+    static func validateRequestsAndEffects(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
+        let requests = try LocalRequestLedger.validateAll(db, scope: scope, cancellation: cancellation)
+        let tags = try TagJournalProjection.read(db, scope: scope, cancellation: cancellation)
+        try tags.verifyHeads(db, scope: scope, cancellation: cancellation)
+        try TaskCaptureRows.validate(db, scope: scope, cancellation: cancellation)
+        try TaskRecurrenceRows.validate(db, scope: scope, cancellation: cancellation)
+        _ = try project(db, scope: scope, cancellation: cancellation, validatedRequests: requests)
+    }
+
+    private static func project(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?,
+                                validatedRequests: ValidatedEffectRequests?) throws -> BusinessHistoryProjection {
         var expected = try BusinessEffectProofs.read(db, scope: scope, cancellation: cancellation)
         var projection = BusinessHistoryProjection(), lastRequest: Int64 = 0
         var lifecycle = LifecycleEffectAudit()
@@ -193,7 +207,7 @@ enum BusinessEffectLedger {
         while let row = try cursor.next() {
             try cancellation?.check()
             let fact = try BusinessEffectRecord(row, scope: scope)
-            let evidence = try expected.consume(fact, after: &lastRequest, in: db, scope: scope)
+            let evidence = try expected.consume(fact, after: &lastRequest, in: db, scope: scope, validatedRequests: validatedRequests)
             try lifecycle.observe(fact)
             try projection.append(fact, evidence: evidence)
         }

@@ -56,7 +56,8 @@ struct BusinessEffectProofs {
         return result
     }
 
-    mutating func consume(_ fact: BusinessEffectRecord, after lastRequest: inout Int64, in db: Database, scope: LibraryScope) throws -> BusinessEffectEvidence? {
+    mutating func consume(_ fact: BusinessEffectRecord, after lastRequest: inout Int64, in db: Database, scope: LibraryScope,
+                          validatedRequests: ValidatedEffectRequests?) throws -> BusinessEffectEvidence? {
         guard let request = fact.request else {
             try validatePrimitive(fact, in: db)
             return nil
@@ -78,7 +79,9 @@ struct BusinessEffectProofs {
             return .collection(row)
         }
         if source.kind == .task {
-            guard let row = try TaskRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit else {
+            let record = try validatedRequests?.task(request, rowID: source.requestOrdinal) ??
+                TaskRequestRecord.read(request, in: db, scope: scope)
+            guard let row = record, row.commitID == fact.commit else {
                 throw TaskPersistenceError.corruptRecord
             }
             if case .priorityHistory = row.request.mutation {
@@ -94,7 +97,9 @@ struct BusinessEffectProofs {
             return .task(row)
         }
         if source.kind == .record {
-            guard let row = try RecordRequestRecord.read(request, in: db, scope: scope), row.commitID == fact.commit,
+            let record = try validatedRequests?.record(request, rowID: source.requestOrdinal) ??
+                RecordRequestRecord.read(request, in: db, scope: scope)
+            guard let row = record, row.commitID == fact.commit,
                   fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
             if row.request.mutation.isHistoryEdit {
                 guard case .recordContent? = fact.command?.candidate.current else { throw TaskPersistenceError.corruptRecord }
