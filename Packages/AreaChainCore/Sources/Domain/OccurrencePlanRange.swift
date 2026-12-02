@@ -39,6 +39,32 @@ public struct OccurrencePlanRange: Hashable, Sendable {
     package func verifyZoneData() throws {
         guard zoneDataVersion == TimeZone.timeZoneDataVersion else { throw DomainValidation.invalidTimeZone }
     }
+
+    // 投影只用于生成候选。绝对边缘跨出民事日期支持域时，域外没有有效坐标。
+    func civilEnvelope(in zone: TimeZone) throws -> CivilDateInterval {
+        guard let first = instantSpans.first, let last = instantSpans.last else { return dates }
+        var start = dates.start, end = dates.endExclusive
+        let latest = try CivilDate(daysSinceUnixEpoch: CivilDate.supportedOrdinals.upperBound)
+        let absolute = first.lowerBound.value..<last.upperBound.value
+        var work = 0
+        for span in CivilTimeZoneDay.edges(of: absolute, width: 2 * CivilTimeZoneDay.maximumOffset) {
+            var current = span.lowerBound
+            while current < span.upperBound {
+                guard work < CivilTimeZoneDay.maximumZoneProbes else { throw TaskRecurrenceValidation.workBudget }
+                work += 1
+                let following = zone.nextDaylightSavingTimeTransition(after: current) ?? span.upperBound
+                let stop = min(following, span.upperBound)
+                guard current < stop else { throw DomainValidation.invalidTimeZone }
+                let offset = zone.secondsFromGMT(for: current)
+                let left = try RecurrenceWallClock.civilDay(at: current, offset: offset, clampingToSupportedDates: true)
+                let right = try RecurrenceWallClock.civilDay(at: stop, offset: offset, clampingToSupportedDates: true)
+                start = min(start, left)
+                end = max(end, right == latest ? latest : try right.nextDay())
+                current = stop
+            }
+        }
+        return try .init(start: start, endExclusive: end)
+    }
 }
 
 extension TaskRecurrenceRule {
@@ -70,9 +96,9 @@ extension TaskRecurrenceRule {
             case .allDay(let count):
                 dates = try preceding(query.dates, days: count - 1)
             case .point:
-                dates = try civilEnvelope(query, zone: timeZone, lookBehind: 0)
+                dates = try query.civilEnvelope(in: timeZone)
             case .interval(_, _, let offset):
-                dates = try civilEnvelope(query, zone: timeZone, lookBehind: offset)
+                dates = try preceding(query.civilEnvelope(in: timeZone), days: offset)
             }
             return .civil(dates)
         case .elapsed(_, _, let timing):
@@ -91,31 +117,6 @@ extension TaskRecurrenceRule {
         let oldest = try CivilDate(year: 1, month: 1, day: 1)
         let lookBehind = min(dates.start.daysSinceUnixEpoch - oldest.daysSinceUnixEpoch, days)
         return try .init(start: dates.start.adding(days: -lookBehind), endExclusive: dates.endExclusive)
-    }
-
-    private func civilEnvelope(_ query: OccurrencePlanRange, zone: TimeZone, lookBehind: Int) throws -> CivilDateInterval {
-        var start = query.dates.start, end = query.dates.endExclusive
-        guard let first = query.instantSpans.first, let last = query.instantSpans.last else {
-            return try preceding(query.dates, days: lookBehind)
-        }
-        let absolute = first.lowerBound.value..<last.upperBound.value
-        var work = 0
-        for span in CivilTimeZoneDay.edges(of: absolute, width: 2 * CivilTimeZoneDay.maximumOffset) {
-            var current = span.lowerBound
-            while current < span.upperBound {
-                guard work < CivilTimeZoneDay.maximumZoneProbes else { throw TaskRecurrenceValidation.workBudget }
-                work += 1
-                let following = zone.nextDaylightSavingTimeTransition(after: current) ?? span.upperBound
-                let stop = min(following, span.upperBound)
-                guard current < stop else { throw DomainValidation.invalidTimeZone }
-                let first = try RecurrenceWallClock.civilDay(of: .init(current), in: zone)
-                let last = try RecurrenceWallClock.civilDay(at: stop, offset: zone.secondsFromGMT(for: current))
-                start = min(start, first)
-                end = max(end, try last.nextDay())
-                current = stop
-            }
-        }
-        return try preceding(.init(start: start, endExclusive: end), days: lookBehind)
     }
 
     private static func elapsedEnvelope(_ spans: [Range<Instant>], lookBehind: Int) throws -> RecurrenceCoordinateRange? {

@@ -62,8 +62,7 @@ struct CoreTaskStateControls: View {
 
     private func isCurrent(_ range: CoreTaskRangeTicket?) -> Bool {
         if let browseSource {
-            guard let lane = session.activePlanBrowse else { return false }
-            return lane.workspace?.planBrowseSource(lane) == browseSource && lane.item(item.reference) == item
+            return session.acceptsPlanItem(item, source: browseSource)
         }
         if let range { return range.matches(in: session) }
         guard case .recorded(let snapshot) = item else { return false }

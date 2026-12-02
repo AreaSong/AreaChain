@@ -31,7 +31,7 @@ enum CoreTaskPlanRangeRead {
             unresolved: (previous?.unresolved ?? []) + page.unresolved, next: page.next)
     }
 
-    private static func validScope(_ row: TaskRecurrencePlanItem, library: LibraryID) -> Bool {
+    static func validScope(_ row: TaskRecurrencePlanItem, library: LibraryID) -> Bool {
         guard row.reference.task.library == library else { return false }
         switch row {
         case .recorded(let value): return !value.definition.isRecycled && value.definition.reference.object == row.reference.task

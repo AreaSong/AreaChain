@@ -2901,6 +2901,102 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "移动重复事项会改变该事项所有执行的优先级。"}}
       }
     },
+    "core.pending.plan-passed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Plan Passed"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "计划已过"}}
+      }
+    },
+    "core.pending.deadline-overdue": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Deadline Overdue"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "截止逾期"}}
+      }
+    },
+    "core.pending.upcoming": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Upcoming"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "即将"}}
+      }
+    },
+    "core.pending.futurePlan": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Upcoming plan"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "即将开始的计划"}}
+      }
+    },
+    "core.pending.futureDeadline": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Upcoming deadline"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "即将到期的截止"}}
+      }
+    },
+    "core.pending.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to Pending"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回待处理"}}
+      }
+    },
+    "core.pending.empty": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No matching occurrences"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "没有符合条件的执行"}}
+      }
+    },
+    "core.pending.invalid": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "This selection is unavailable. Open Pending and choose again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前选择已不可用。请打开待处理后重新选择。"}}
+      }
+    },
+    "core.pending.ready": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Pending is ready."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "待处理已就绪。"}}
+      }
+    },
+    "core.pending.readFailed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Pending occurrences could not be loaded."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法读取待处理的执行。"}}
+      }
+    },
+    "core.pending.latestFirst": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Most recent first"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "最近发生的优先"}}
+      }
+    },
+    "core.pending.nearestFirst": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Nearest first"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "最接近的优先"}}
+      }
+    },
+    "core.pending.days %lld": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "%lld days"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "%lld 天"}}
+      }
+    },
+    "core.pending.count %lld": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Matching occurrences: %lld"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "符合条件的执行：%lld 次"}}
+      }
+    },
+    "core.pending.observed %@ %@": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "As of %1$@ \u00b7 %2$@"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "截至 %1$@ · %2$@"}}
+      }
+    },
+    "core.pending.window %@ %@": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "From %1$@ through %2$@"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "%1$@ 至 %2$@"}}
+      }
+    },
     "core.today.back": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Back to Today"}},

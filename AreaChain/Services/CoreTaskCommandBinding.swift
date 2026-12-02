@@ -6,7 +6,9 @@ extension CoreTaskSession {
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
         case .open:
-            if let item = input.planBrowseOpening, let lane = activePlanBrowse, let workspace = lane.workspace {
+            if let item = input.planBrowseOpening, attention.isCurrentPage, let workspace = attention.workspace {
+                try workspace.openAttentionItem(item, command: input.origin?.commandSubmission)
+            } else if let item = input.planBrowseOpening, let lane = activePlanBrowse, let workspace = lane.workspace {
                 try workspace.openPlanItem(item, from: lane, command: input.origin?.commandSubmission)
             } else { try openTaskEditor(input) }
         case .draftSave:
@@ -176,12 +178,12 @@ extension CoreTaskSession {
     private func bindVisiblePlanTarget(_ word: CommandWord, operationID: String, input: inout CoreTaskActionInput) throws -> Bool {
         guard let operation = CoreTaskOperation(rawValue: operationID) else { return false }
         if operation == .open || (operation == .priority && activePlanBrowse === quadrant) {
-            guard let item = try activePlanBrowse?.taskCommandItem(word, library: library) else { return false }
+            guard let item = try visiblePlanCommandItem(word) else { return false }
             if operation == .open { input.planBrowseOpening = item } else { input.quadrantPriorityItem = item }
             return true
         }
         guard operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation) else { return false }
-        if let item = try activePlanBrowse?.taskCommandItem(word, library: library) {
+        if let item = try visiblePlanCommandItem(word) {
             input.target = item.reference
             switch item {
             case .recorded(let snapshot): input.snapshot = snapshot
@@ -193,6 +195,13 @@ extension CoreTaskSession {
               let selection = recurrenceSelection(reference) else { return false }
         input.target = reference; input.recurrenceTarget = selection
         return true
+    }
+
+    private func visiblePlanCommandItem(_ word: CommandWord) throws -> TaskRecurrencePlanItem? {
+        if attention.workspace?.navigation.selectedTab == .pending {
+            return try attention.explicitItem(word, library: library)
+        }
+        return try activePlanBrowse?.taskCommandItem(word, library: library)
     }
 
     private func lifecycleTarget(_ word: CommandWord, operation: CoreTaskOperation) throws -> ObjectRevisionRef {

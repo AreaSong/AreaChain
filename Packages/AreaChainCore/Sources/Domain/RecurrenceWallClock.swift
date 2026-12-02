@@ -86,8 +86,16 @@ enum RecurrenceWallClock {
     }
 
     static func civilDay(at date: Date, offset: Int) throws -> CivilDate {
+        try civilDay(at: date, offset: offset, clampingToSupportedDates: false)
+    }
+
+    static func civilDay(at date: Date, offset: Int, clampingToSupportedDates: Bool) throws -> CivilDate {
         let local = date.timeIntervalSince1970 + TimeInterval(offset)
-        let ordinal = floor(local / CivilTimeZoneDay.secondsPerDay)
+        var ordinal = floor(local / CivilTimeZoneDay.secondsPerDay)
+        if clampingToSupportedDates {
+            let limits = CivilDate.supportedOrdinals
+            ordinal = min(max(ordinal, Double(limits.lowerBound)), Double(limits.upperBound))
+        }
         guard let index = Int(exactly: ordinal) else { throw DomainValidation.invalidDate }
         return try CivilDate(daysSinceUnixEpoch: index)
     }

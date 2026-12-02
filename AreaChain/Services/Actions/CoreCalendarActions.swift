@@ -125,6 +125,7 @@ extension CoreWorkspaceSession {
         tasks.calendar.workspace = self
         tasks.quadrant.workspace = self
         tasks.today.workspace = self
+        tasks.attention.workspace = self
         let port = tasks.documentPortGeneration
         tasks.onConfirmedContentChange = { [weak self] in
             guard let self, self.tasks.documentEditingAvailable, self.tasks.documentPortGeneration == port else { return }
@@ -134,13 +135,18 @@ extension CoreWorkspaceSession {
         if tasks.recurrence.isAvailable { registry.register(CoreCalendarOperation.allCases.map { CoreCalendarAction($0, workspace: self) }) }
         installQuadrant()
         installToday()
+        installAttention()
     }
 
     var calendarSource: CorePlanBrowseSource { planBrowseSource(tasks.calendar) }
 
     func planBrowseSource(_ lane: CorePlanBrowseSession) -> CorePlanBrowseSource {
+        planBrowseSource(tab: lane.tab, generation: lane.generation)
+    }
+
+    func planBrowseSource(tab: WorkspaceTab, generation: UUID) -> CorePlanBrowseSource {
         let buffer = tasks.commandBuffer
-        return .init(lane: lane.tab, range: lane.generation, tab: navigation.tabGeneration, port: tasks.documentPortGeneration,
+        return .init(lane: tab, range: generation, tab: navigation.tabGeneration, port: tasks.documentPortGeneration,
             input: buffer.capture(buffer.text))
     }
 

@@ -221,7 +221,9 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
             return result!
         }
     }
-    func validateAggregateRead(_ db: Database) throws { try audit.validateExisting(db, scope: scope) }
+    func validateAggregateRead(_ db: Database, cancellation: ContentSearchCancellation? = nil) throws {
+        try audit.validateExisting(db, scope: scope, cancellation: cancellation)
+    }
 
     private func fullAudit(_ db: Database) throws {
         try TaskStoreSchema.validateRelations(db, scope: scope)

@@ -6,6 +6,8 @@ public struct CivilDate: Hashable, Comparable, Sendable {
     public let month: Int
     public let day: Int
 
+    static let supportedOrdinals = (-daysBeforeYear(1970))...(daysBeforeYear(10000) - daysBeforeYear(1970) - 1)
+
     public init(year: Int, month: Int, day: Int) throws {
         guard (1...9999).contains(year), (1...12).contains(month),
               (1...Self.days(in: month, year: year)).contains(day) else {

@@ -190,6 +190,13 @@ private struct CoreTaskEditor: View {
     var body: some View {
         let ticket = CoreTaskSharedTicket(draft, in: session, navigation: workspace?.navigation)
         VStack(spacing: DaybookSpacing.sm) {
+            if let workspace, let origin = workspace.currentAttentionReturn {
+                let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
+                Button("core.pending.back") {
+                    workspace.invokeAttention(.back, input: .init(returnID: origin.id, returnInput: submitted))
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.pending.back")
+            }
             if let workspace, let origin = workspace.currentTodayReturn {
                 let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
                 Button("core.today.back") {

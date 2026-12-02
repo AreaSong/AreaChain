@@ -11,7 +11,8 @@ struct CorePlanExecutionRow: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let selected = workspace.tasks.activePlanBrowse?.occurrence == item.reference
+        let selection = source.lane == .pending ? workspace.tasks.attention.occurrence : workspace.tasks.activePlanBrowse?.occurrence
+        let selected = selection == item.reference
         HStack(spacing: DaybookSpacing.sm) {
             VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
                 Button(action: onSelect) { Text(verbatim: item.definition.title) }

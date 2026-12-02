@@ -120,6 +120,10 @@
 
 持久控制动作共用原注册表。 `/pipeline runs`（`/管道 运行列表`）打开运行列表，可查看更早记录并选择；`/pipeline select --run <运行ID>`（`/管道 选择`）直接选择。 `/pipeline close`（`/管道 关闭列表`）只关列表。 `/pipeline status`、`pause`、`resume`、`cancel`、`resolve`、`retry` 的中文分别为「状态」「暂停」「继续」「停止」「核对」「重试」。运行控制可指定 `--run`。按钮固定渲染时的当前资料库挂载、原运行和保存修订。打开、选择、状态及核对均只读。暂停保留运行，用户明确继续时使用已保存的步骤和请求。停止后不再继续，已确认的业务效果保留。控制命令在相应操作确认后才消费其输入，运行原输入仍按原代次独立确认。见 [管道契约](architecture.md#core-命令管道) 和 [操作方法](usage.md#隔离-qa-中的命令管道)。
 
+### Core 待处理
+
+`/pending show`（`/待处理 打开`）打开待处理。`/pending filters plan-passed|deadline-overdue|upcoming` 选择范围，中文路径为 `/待处理 范围`。即将默认从今天起七个民事日期，`/pending filters upcoming --days 14` 可调整窗口。页面的刷新、更多、选择、完成、打开执行及返回沿同一动作。明确选中时仍可用原 `/task complete @current` 或给出原区间参数的 `/task schedule @current`。重开已完成的执行用其完整引用或原业务撤销；已关闭执行不在待处理列表。
+
 ### Core 今日
 
 `/today show`（`/今日 打开`）打开当前系统时区的今日安排。`/today refresh`、`/today more` 与刷新和更多按钮共用动作。方向键选择执行，空格完成该次执行，Return 打开原事项详情。可以使用 `/task complete @current` 和 `/task reopen @current`。原详情的「返回今日」重读当天安排。若在详情中跨日或变更显示时区，需要重新打开今日再选择执行。

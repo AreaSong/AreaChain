@@ -6,7 +6,6 @@ import SwiftUI
 struct CoreTodayPage: View {
     let workspace: CoreWorkspaceSession
     @Environment(\.locale) private var locale
-    @State private var clockSignal = UUID()
     private var lane: CorePlanBrowseSession { workspace.tasks.today }
 
     var body: some View {
@@ -26,12 +25,7 @@ struct CoreTodayPage: View {
                 act(.refresh, .init(source: lane.context == nil ? nil : source))
             }
         ])
-        .task(id: clockSignal) { await observeDayBoundary() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in wakeClock(force: true) }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in wakeClock() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in wakeClock() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in wakeClock() }
-        .onChange(of: workspace.tasks.documentPortGeneration) { _, _ in wakeClock() }
+        .modifier(CorePlanClockObservation(tasks: workspace.tasks, observe: { workspace.observeToday(force: $0) }))
         .quadrantKeys(ids: (rows.scheduled + rows.unresolved).map(\.reference),
             focusedID: Binding(get: { lane.occurrence }, set: { selected in
                 if let item = selected.flatMap(lane.item) { act(.select, .init(item: item, source: source)) }
@@ -94,20 +88,6 @@ struct CoreTodayPage: View {
         return Text("core.today.counts \(open) \(counts[.completed, default: 0]) \(counts[.skipped, default: 0]) \(counts[.cancelled, default: 0])")
             .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
             .accessibilityIdentifier("core.today.counts")
-    }
-
-    private func observeDayBoundary() async {
-        while !Task.isCancelled, workspace.tasks.documentEditingAvailable {
-            workspace.observeToday()
-            guard let seconds = try? lane.timeUntilNextDay() else { return }
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-        }
-    }
-
-    private func wakeClock(force: Bool = false) {
-        // 端口退役后也推进任务标识，以取消仍在等待的边界计时。
-        workspace.observeToday(force: force)
-        clockSignal = UUID()
     }
 
     private func act(_ operation: CoreTodayOperation, _ input: CoreTodayInput) {

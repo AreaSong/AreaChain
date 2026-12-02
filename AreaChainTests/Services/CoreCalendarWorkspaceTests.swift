@@ -209,13 +209,15 @@ struct CoreCalendarWorkspaceTests {
 }
 
 final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
-    TaskDefinitionContentPort, @unchecked Sendable {
+    TaskDefinitionContentPort, TaskAttentionPersistencePort, @unchecked Sendable {
     private let store: TemporaryTaskStore
     private let lock = NSLock()
     private var barrier: CoreSearchBarrier?
     private var queries: [OccurrencePlanRange] = []
+    private var attentionQueries: [TaskAttentionQuery] = []
     private var definitionHook: (remaining: Int, run: @Sendable () throws -> Void)?
     var requested: [OccurrencePlanRange] { lock.withLock { queries } }
+    var requestedAttention: [TaskAttentionQuery] { lock.withLock { attentionQueries } }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func hold(_ barrier: CoreSearchBarrier) { lock.withLock { self.barrier = barrier } }
     func afterDefinitionRead(_ count: Int, run: @escaping @Sendable () throws -> Void) {
@@ -226,6 +228,15 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
             queries.append(query); defer { barrier = nil }; return barrier
         }
         let saved = try store.listTaskPlans(in: query, limit: limit, after: after)
+        gate?.pause()
+        return saved
+    }
+    func listTaskAttention(_ query: TaskAttentionQuery, limit: Int, after: TaskAttentionCursor?,
+                           cancellation: ContentSearchCancellation) throws -> TaskAttentionPage {
+        let gate = lock.withLock {
+            attentionQueries.append(query); defer { barrier = nil }; return barrier
+        }
+        let saved = try store.listTaskAttention(query, limit: limit, after: after, cancellation: cancellation)
         gate?.pause()
         return saved
     }

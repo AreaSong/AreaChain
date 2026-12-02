@@ -27,6 +27,7 @@ final class CoreTaskSession {
     let calendar = CorePlanBrowseSession()
     let quadrant = CorePlanBrowseSession(tab: .quadrant)
     let today = CorePlanBrowseSession(tab: .today)
+    let attention = CoreTaskAttentionSession()
     let planReads = CorePlanBrowseReadQueue()
     var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
@@ -95,7 +96,7 @@ final class CoreTaskSession {
     }
 
     func invalidatePlanBrowsers() {
-        calendar.invalidate(); quadrant.invalidate(); today.invalidate(); quadrantDrag = nil
+        calendar.invalidate(); quadrant.invalidate(); today.invalidate(); attention.invalidate(); quadrantDrag = nil
     }
 
     var activePlanBrowse: CorePlanBrowseSession? {
@@ -108,6 +109,10 @@ final class CoreTaskSession {
     }
 
     func recurrenceSelection(_ reference: OccurrenceRef) -> TaskRecurrenceSelection? {
+        if attention.isCurrentPage {
+            if case .derived(_, let selection) = attention.item(reference) { return selection }
+            return nil
+        }
         guard let lane = activePlanBrowse else { return recurrence.selection(reference) }
         if case .derived(_, let selection) = lane.item(reference) { return selection }
         return nil

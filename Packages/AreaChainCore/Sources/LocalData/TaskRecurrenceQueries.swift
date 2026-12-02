@@ -61,46 +61,23 @@ private struct TaskRecurrencePlanRead {
     }
 
     private mutating func readRecorded(after: OccurrenceRef?, in db: Database) throws {
-        let task = after?.task.object.rawValue.uuidString ?? "", occurrence = after?.occurrence.rawValue.uuidString ?? ""
-        guard let row = try Row.fetchOne(db, sql: """
-            SELECT task,occurrence,revision,payload FROM occurrences
-            WHERE library=? AND (task>? OR (task=? AND occurrence>?)) ORDER BY task,occurrence LIMIT 1
-            """, arguments: [store.scope.library.rawValue.uuidString, task, task, occurrence]) else {
+        guard let found = try store.nextPlanOccurrence(after: after, in: db) else {
             position = .derived(task: nil, application: nil, after: nil)
             return
         }
-        let reference = try store.occurrenceReference(row)
+        let reference = found.reference
         position = .recorded(after: reference)
-        let found = try TaskStoreRowValidation.occurrence(row, reference: reference)
-        guard let definition = try store.definition(reference.task, in: db) else { throw TaskPersistenceError.corruptRecord }
-        guard !definition.isRecycled else { return }
-        if definition.kind == .repeating, !found.isProtectedFromRecurrenceChanges { return }
+        guard try store.planDefinition(for: found, in: db) != nil else { return }
         guard query.contains(found.timing.plan) || query.includesUnresolved(found.timing.plan) else { return }
         guard let snapshot = try store.aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
         append(.recorded(snapshot))
     }
 
     private mutating func readDerived(task: ObjectRef?, application ordinal: Int?, after: RecurrenceCoordinate?, in db: Database) throws {
-        let library = store.scope.library.rawValue.uuidString
-        let row: Row?
-        if let task, let ordinal, after != nil {
-            row = try Row.fetchOne(db, sql: TaskRecurrenceRows.applications + " WHERE a.library=? AND a.task=? AND a.ordinal=?",
-                arguments: [library, task.object.rawValue.uuidString, ordinal])
-            guard row != nil else { throw TaskPersistenceError.corruptRecord }
-        } else {
-            let object = task?.object.rawValue.uuidString ?? ""
-            row = try Row.fetchOne(db, sql: TaskRecurrenceRows.applications + """
-                 WHERE a.library=? AND (a.task>? OR (a.task=? AND a.ordinal>?)) ORDER BY a.task,a.ordinal LIMIT 1
-                """, arguments: [library, object, object, ordinal ?? -1])
-        }
-        guard let row else { position = nil; return }
-        let object = try ObjectRef(library: store.scope.library, object: .init(validating: row["task"]))
-        let application = try TaskRecurrenceRows.application(row)
+        guard let (object, application) = try store.planApplication(task: task, ordinal: ordinal, continuing: after != nil, in: db)
+        else { position = nil; return }
         let rule = application.rule
-        guard let definition = try store.definition(object, in: db), definition.kind == .repeating else {
-            throw TaskPersistenceError.corruptRecord
-        }
-        if definition.isRecycled {
+        guard let definition = try store.planDefinition(for: object, in: db) else {
             position = .derived(task: object, application: application.ordinal, after: nil)
             return
         }
@@ -116,17 +93,9 @@ private struct TaskRecurrencePlanRead {
         remainingTimeZoneWork -= projected.inspected * slotWork
         for slot in projected.slots {
             guard query.contains(slot.plan) || query.includesUnresolved(slot.plan) else { continue }
-            if definition.lifecycle != nil, try store.wasRecycled(at: slot, rule: rule, task: object, in: db) { continue }
-            let occurrence = RecurrenceOccurrenceIdentity.reference(task: object, key: slot.key)
-            let basis: TaskRecurrenceSelection.Basis
-            if let existing = try store.occurrence(occurrence, in: db) {
-                guard existing.recurrence?.origin.key == slot.key else { throw TaskPersistenceError.corruptRecord }
-                if existing.isProtectedFromRecurrenceChanges { continue }
-                basis = .unprotected(existing.revision)
-            } else { basis = .absent }
-            append(.derived(definition: definition,
-                target: .init(reference: occurrence, slot: slot, basis: basis, application: application.ordinal,
-                    lifecycleRevision: definition.lifecycle?.revision)))
+            if let target = try store.plannedSelection(slot, definition: definition, application: application, in: db) {
+                append(.derived(definition: definition, target: target))
+            }
         }
         position = .derived(task: object, application: application.ordinal, after: projected.next)
     }
