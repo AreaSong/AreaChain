@@ -333,7 +333,7 @@ final class CoreTaskSession {
         if scope == .tasks { refreshSelectedTaskLifecycle() }
     }
 
-    private func refreshAll() throws {
+    func refreshAll() throws {
         let page = try port.listTasks(limit: 100, after: nil)
         items = page.items; next = page.next
     }

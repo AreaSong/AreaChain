@@ -26,8 +26,8 @@ struct OrdinaryLibraryWorkspaceTests {
         #expect(!closedAction.invoke().success)
         #expect(OrdinaryLibraryWorkspaceFixture.submit("/task create --title \"\(storeName) task\"", in: host))
         #expect(OrdinaryLibraryWorkspaceFixture.submit("/record create \"Stored body\" --title \"\(storeName) record\"", in: host))
-        let task = try #require(workspace.tasks.items.first)
-        let record = try #require(workspace.records.items.first)
+        let task = try workspace.tasks.readTarget(.name("\(storeName) task"))
+        let record = try workspace.records.readTarget(.name("\(storeName) record"))
         let source = try fixture.resourceFile()
         let command = "/resource import --source \"\(source.path)\" --name \"\(storeName) file\""
         #expect(!OrdinaryLibraryWorkspaceFixture.submit(command, in: host))
@@ -57,7 +57,8 @@ struct OrdinaryLibraryWorkspaceTests {
         await fresh.work?.value
         let reopened = try #require(fresh.workspace)
         #expect(reopened !== workspace && reopened.library == workspace.library)
-        #expect(reopened.tasks.items == [task] && reopened.records.items == [record])
+        #expect(try reopened.tasks.readTarget(.occurrence(task.occurrence.reference)) == task)
+        #expect(try reopened.records.readTarget(.reference(record.metadata.reference.object)) == record)
         #expect(reopened.resources?.items == [resource])
         let reader = try #require(reopened.resources)
         let saved = try await reader.openContent(.fixed(resource.content.reference))
@@ -153,6 +154,71 @@ struct OrdinaryLibraryWorkspaceTests {
         #expect(reopened.library == original.library)
         #expect(try reopened.store.readDefinition(object) == definition)
         #expect(try reopened.store.readOccurrence(occurrence.reference) == occurrence)
+        let owner = DocumentOwner(object: object, kind: .taskDescription)
+        #expect(try reopened.store.readDocument(owner) == nil)
+        let document = try ContentDocument(owner: owner, revision: .fresh(), blocks: [])
+        try reopened.store.createDocument(document)
+        try reopened.store.close()
+
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit(command, in: host))
+        host.commandBuffer.text = "Later input while retrying"
+        await host.work?.value
+        let workspace = try #require(host.workspace)
+        #expect(host.messageKey == "library.opened" && host.commandBuffer.text == "Later input while retrying")
+        #expect(workspace.library == original.library)
+        let aggregate = try workspace.tasks.readTarget(.occurrence(occurrence.reference))
+        #expect(aggregate.definition == definition && aggregate.occurrence == occurrence && aggregate.document == document)
+        #expect(workspace.tasks.planReads.work(for: .tab(.allItems)) == nil)
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host))
+    }
+
+    @Test func cancelledOpenReleasesTheAcquiredSlotAndKeepsNewInput() async throws {
+        let f = try OrdinaryLibraryWorkspaceFixture(), host = f.makeSession()
+        let original = try f.slot.createAndOpen()
+        try original.store.close()
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: host))
+        let work = try #require(host.work)
+        work.cancel()
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: host))
+        #expect(host.messageKey == "library.processing")
+        host.commandBuffer.text = "Later input after cancelling"
+        await work.value
+        #expect(host.workspace == nil && host.work == nil)
+        #expect(host.commandBuffer.text == "Later input after cancelling" && host.messageKey != "library.opened")
+        let lease = try f.slot.openExisting()
+        #expect(lease.library == original.library)
+        try lease.store.close()
+
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: host))
+        await host.work?.value
+        #expect(host.workspace?.library == original.library && host.commandBuffer.text.isEmpty && host.messageKey == "library.opened")
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host))
+    }
+
+    @Test func freshMountAcceptsARepeatingDefinitionWithOnlyVirtualOccurrences() async throws {
+        let f = try OrdinaryLibraryWorkspaceFixture(), host = f.makeSession()
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library create", in: host))
+        await host.work?.value
+        let original = try #require(host.workspace)
+        let create = "/task create Loop --repeat daily --repeat-from 2026-03-08 --repeat-until 2026-03-10"
+            + " --repeat-zone UTC --repeat-plan all-day"
+        try #require(OrdinaryLibraryWorkspaceFixture.submit(create, in: host))
+        let originalPort = try #require(original.tasks.port as? any TaskRecurrencePersistencePort)
+        let head = try originalPort.readRecurringTask(.name("Loop"))
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host))
+
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library open", in: host))
+        await host.work?.value
+        let reopened = try #require(host.workspace)
+        let port = try #require(reopened.tasks.port as? any TaskRecurrencePersistencePort)
+        #expect(try port.readRecurringTask(.name("Loop")) == head)
+        let dates = try CivilDateInterval(start: .init(year: 2026, month: 3, day: 8),
+            endExclusive: .init(year: 2026, month: 3, day: 10))
+        let plan = try port.listTaskPlans(in: .init(dates: dates, zone: .init("UTC")), limit: 10)
+        #expect(plan.items.count == 2 && plan.items.allSatisfy { $0.reference.task == head.task })
+        for item in plan.items { #expect(try reopened.tasks.port.readTask(item.reference) == nil) }
+        #expect(reopened.tasks.planReads.work(for: .tab(.allItems)) == nil)
+        #expect(OrdinaryLibraryWorkspaceFixture.submit("/library close", in: host))
     }
 }
 

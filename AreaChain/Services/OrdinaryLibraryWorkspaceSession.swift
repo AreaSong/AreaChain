@@ -217,6 +217,7 @@ import Observation
             do {
                 let opened = try await Task.detached { try create ? slot.createAndOpen() : slot.openExisting() }.value
                 do {
+                    try Task.checkCancellation()
                     let buffer = CoreCommandBuffer()
                     if command.map(input.matches) != true { buffer.text = input.text }
                     let navigation = WorkspaceNavigation(boardSelection: BoardSelection())
@@ -244,10 +245,11 @@ import Observation
                     }
                     workspace.installCollections(.init(port: opened.store, library: opened.library, commandBuffer: buffer))
                     if let files { workspace.installClipboardFiles(files) }
-                    try workspace.tasks.refresh()
+                    try workspace.tasks.prepareForLibraryMount()
                     guard workspace.records.refresh(), resources.refresh() else { throw CoreContentFailure.invalidTarget }
                     workspace.registry.register(StandardActionCatalog.ordinaryLibraryActions([.close], workspace: self))
                     self.installQuitAction(in: workspace.registry)
+                    try Task.checkCancellation()
                     self.active = .init(store: opened.store, workspace: workspace)
                 } catch {
                     try? opened.store.close()
@@ -342,5 +344,13 @@ import Observation
         messageKey = key
         messageArguments = arguments
         return .init(success: success, messageKey: key, messageArguments: arguments)
+    }
+}
+
+private extension CoreTaskSession {
+    /// 新会话沿原聚合首读准入，列表页面挂载后再启动自身的读取。
+    func prepareForLibraryMount() throws {
+        try refreshAll()
+        reportListRefresh()
     }
 }
