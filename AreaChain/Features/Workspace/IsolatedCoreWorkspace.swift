@@ -6,23 +6,7 @@ struct IsolatedCoreWorkspace {
     let tasks: CoreTaskSession?
     let workspace: CoreWorkspaceSession?
 
-    var tabs: [WorkspaceTab] {
-        var tabs: [WorkspaceTab] = []
-        if workspace?.todayAvailable == true { tabs.append(.today) }
-        if workspace?.attentionAvailable == true { tabs.append(.pending) }
-        if tasks != nil { tabs.append(.allItems) }
-        if let workspace, workspace.tasks.recurrence.isAvailable { tabs.append(.calendar) }
-        if workspace?.quadrantAvailable == true { tabs.append(.quadrant) }
-        if workspace?.ganttAvailable == true { tabs.append(.gantt) }
-        if workspace != nil { tabs.append(.diary) }
-        if workspace?.collections != nil { tabs.append(.collections) }
-        if workspace?.tags != nil { tabs.append(.tags) }
-        if workspace?.bookmarks != nil { tabs.append(.bookmarks) }
-        if workspace?.resources != nil { tabs.append(.attachments) }
-        if workspace?.clipboard != nil { tabs.append(.clipboard) }
-        if workspace?.trash != nil { tabs.append(.trash) }
-        return tabs
-    }
+    var tabs: [WorkspaceTab] { workspace?.availableTabs ?? (tasks == nil ? [] : [.allItems]) }
 
     @ViewBuilder func page(for tab: WorkspaceTab) -> some View {
         if !tabs.contains(tab) {

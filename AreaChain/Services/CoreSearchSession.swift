@@ -39,7 +39,10 @@ final class CoreSearchSession {
     private(set) var items: [ContentSearchHit] = []
     private(set) var next: ContentSearchCursor?
     private(set) var query: ContentSearchQuery?
-    private(set) var isPresented = false
+    private(set) var presentationGeneration = UUID()
+    private(set) var isPresented = false {
+        didSet { if oldValue != isPresented { presentationGeneration = UUID() } }
+    }
     private(set) var isOpening = false
     private var context = UUID()
     private let identity = UUID()

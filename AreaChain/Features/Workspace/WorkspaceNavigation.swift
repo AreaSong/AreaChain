@@ -124,7 +124,10 @@ final class WorkspaceNavigation {
 
     // MARK: - Header Bar Title Visibility
     var isInlineTitleVisible: Bool = false
-    var isShowingShellPreview: Bool = false
+    let pageHelp = WorkspacePageHelp()
+    var isShowingShellPreview: Bool = false {
+        didSet { if oldValue != isShowingShellPreview { pageHelp.invalidate() } }
+    }
 
     // MARK: - Tab & Filter Navigation
     private(set) var tabGeneration = UUID()
@@ -258,6 +261,7 @@ final class WorkspaceNavigation {
     }
 
     private func invalidateInspectorContext() {
+        pageHelp.invalidate()
         closeInspector()
         selectedTaskID = nil
         inspectedReference = nil

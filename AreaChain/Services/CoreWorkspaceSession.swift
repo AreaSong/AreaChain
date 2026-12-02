@@ -26,10 +26,10 @@ final class CoreObjectPreview {
 @MainActor @Observable
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession
-    var collections: CoreCollectionsSession?
+    var collections: CoreCollectionsSession? { didSet { invalidatePageHelpIfChanged(oldValue == nil, collections == nil) } }
     var trash: CoreTrashSession?
-    var tags: CoreTagsSession?
-    var bookmarks: CoreBookmarkSession?
+    var tags: CoreTagsSession? { didSet { invalidatePageHelpIfChanged(oldValue == nil, tags == nil) } }
+    var bookmarks: CoreBookmarkSession? { didSet { invalidatePageHelpIfChanged(oldValue == nil, bookmarks == nil) } }
     let records: CoreRecordSession
     let resources: CoreResourceSession?
     let ocr: CoreOCRSession?
@@ -44,7 +44,7 @@ final class CoreWorkspaceSession {
     let capture: CoreCaptureWorkspace?
     var platformCaptureControls: CoreCaptureWorkspace? { capture?.hasPlatformDirectory == true ? capture : nil }
     let resourceSourceReader: CoreResourceSourceReader?
-    var resourcePreview: CoreResourcePresentation?
+    var resourcePreview: CoreResourcePresentation? { didSet { invalidatePageHelpIfChanged(oldValue == nil, resourcePreview == nil) } }
     var resourceWork: Task<Void, Never>?
     var resourcePreviewWork: Task<Void, Never>?
     private var resourcePreviewGeneration = UUID()
@@ -52,9 +52,8 @@ final class CoreWorkspaceSession {
     private(set) var objects: any DocumentObjectPersistencePort
     let navigation: WorkspaceNavigation
     var referencePicker: CoreReferencePickerState?
-    var preview: CoreObjectPreview?
-    private(set) var metadataPreview: ContentSearchHit?
-    var hasPreview: Bool { preview != nil || metadataPreview != nil || resourcePreview != nil }
+    var preview: CoreObjectPreview? { didSet { invalidatePageHelpIfChanged(oldValue == nil, preview == nil) } }
+    private(set) var metadataPreview: ContentSearchHit? { didSet { invalidatePageHelpIfChanged(oldValue == nil, metadataPreview == nil) } }
     private var previewFromSearch = false
     var previewSearchQuery: ContentSearchQuery? {
         representsOrdinaryPreviewSearch ? definitionSearchReturn?.query ?? (previewFromSearch || canReturnFromTagSearch ? search?.query : nil) : nil
@@ -96,6 +95,7 @@ final class CoreWorkspaceSession {
         registry.register(StandardActionCatalog.coreDocumentActions(workspace: self))
         registry.register(StandardActionCatalog.coreObjectActions(workspace: self))
         registry.register(StandardActionCatalog.coreSearchActions(workspace: self))
+        registry.register(StandardActionCatalog.corePageHelpActions(workspace: self))
         installCalendar()
         installBusinessHistory(objects as? any BusinessHistoryPersistencePort)
         registry.register(StandardActionCatalog.coreBusinessHistoryActions(workspace: self))
@@ -224,7 +224,7 @@ final class CoreWorkspaceSession {
     }
 
     func replaceObjectPort(_ port: any DocumentObjectPersistencePort) {
-        tableImport.cancel(); objects = port
+        tableImport.cancel(); navigation.pageHelp.invalidate(); objects = port
         installBusinessHistory(port as? any BusinessHistoryPersistencePort)
         installCatalogQueries(port)
         if search != nil { pipeline.install(port as? any PipelineRunPersistencePort, library: library) }

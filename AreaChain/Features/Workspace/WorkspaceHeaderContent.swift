@@ -74,11 +74,11 @@ extension WorkspaceTab {
         case .collections: "collections.scope"
         case .bookmarks: "bookmarks.scope"
         case .tags: "tags.page.subtitle"
-        case .diary: "diary.page.subtitle"
-        case .clipboard: "clipboard.subtitle"
-        case .attachments: "attachments.hint"
+        case .diary: forCore ? "core.records.page.help" : "diary.page.subtitle"
+        case .clipboard: forCore ? "core.clipboard.page.help" : "clipboard.subtitle"
+        case .attachments: forCore ? "core.resources.page.help" : "attachments.hint"
         case .gantt: forCore ? "core.gantt.help" : "gantt.hint"
-        case .quadrant: "quadrant.hint"
+        case .quadrant: forCore ? "core.quadrant.definitionPriority" : "quadrant.hint"
         default: nil
         }
     }

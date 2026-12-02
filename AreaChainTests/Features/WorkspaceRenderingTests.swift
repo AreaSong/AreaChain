@@ -138,7 +138,7 @@ struct WorkspaceRenderingTests {
         #expect(editor.font == taskField.font)
         let fields = nativeFields(in: view)
         let search = try #require(fields.first { field in
-            (field.delegate as? DaybookTextField.Coordinator)?.parent.autocomplete?.context == .tagSearch
+            (field.delegate as? BaseSingleLineTextField.Coordinator)?.parent.autocomplete?.context == .tagSearch
         })
         #expect(search.font?.pointSize == DaybookType.subtitleSize)
         #expect(try fixture.container.mainContext.fetchCount(FetchDescriptor<TodoItem>()) == 6)

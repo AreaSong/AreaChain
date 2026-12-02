@@ -11,7 +11,7 @@ struct WorkspaceHeaderBar: View {
     var coreWorkspace: CoreWorkspaceSession?
     var coreTabs: [WorkspaceTab]?
     var library: OrdinaryLibraryWorkspaceSession?
-    @State private var showsHelp = false
+    @State private var pageHelpMount = UUID()
 
     var body: some View {
         WorkspaceHeaderRowLayout {
@@ -29,7 +29,8 @@ struct WorkspaceHeaderBar: View {
         .background(SyntaxViewAnchor("syntax.workspace.header.bounds"))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace.header.bar")
-        .onChange(of: navigation.contentIdentity) { _, _ in showsHelp = false }
+        .onAppear { navigation.pageHelp.mount(pageHelpMount) }
+        .onDisappear { navigation.pageHelp.unmount(pageHelpMount) }
     }
 
     @ViewBuilder private var privacyStatus: some View {
@@ -76,22 +77,7 @@ struct WorkspaceHeaderBar: View {
                     WorkspaceHeaderDate()
                 }
             }
-            if let helpKey {
-                DaybookIconButton(systemName: "info.circle", label: "workspace.page.info", size: .inline) {
-                    showsHelp.toggle()
-                }
-                .help(Text(helpKey))
-                .popover(isPresented: $showsHelp, arrowEdge: .bottom) {
-                    Text(helpKey)
-                        .font(DaybookType.body)
-                        .padding(DaybookSpacing.md)
-                        .frame(idealWidth: 280, maxWidth: 320, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onExitCommand { showsHelp = false }
-                }
-                .background(SyntaxViewAnchor("syntax.workspace.help.bounds"))
-                .accessibilityIdentifier("workspace.header.help")
-            }
+            if let source = pageHelpSource { pageHelpButton(source) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace.header.title")
@@ -117,11 +103,41 @@ struct WorkspaceHeaderBar: View {
         }
     }
 
-    private var helpKey: LocalizedStringKey? {
-        if corePageUnavailable || coreWorkspace?.search?.isPresented == true || navigation.isSearching || navigation.selectedTagID != nil { return nil }
-        if navigation.isShowingShellPreview { return WorkspaceTab.today.helpKey }
-        if coreWorkspace?.resources != nil && navigation.selectedTab == .attachments { return "resources.help" }
-        return navigation.selectedTab.helpKeyName(forCore: coreWorkspace != nil).map { LocalizedStringKey($0) }
+    private var pageHelpSource: WorkspacePageHelpSource? {
+        if let coreWorkspace { return coreWorkspace.pageHelpSource }
+        return coreTabs == nil && library == nil ? navigation.legacyPageHelpSource : nil
+    }
+
+    private func pageHelpButton(_ source: WorkspacePageHelpSource) -> some View {
+        let help = navigation.pageHelp
+        let key = LocalizedStringKey(source.key)
+        let presentation = help.presentation(for: source)
+        let dismiss = { if let presentation { setPageHelp(false, from: source, presentation: presentation) } }
+        return DaybookIconButton(systemName: "info.circle", label: "workspace.page.info", size: .inline) {
+            setPageHelp(presentation == nil, from: source, presentation: presentation)
+        }
+        .help(Text(key))
+        .popover(isPresented: Binding(get: { help.presentation(for: source) != nil }, set: { if !$0 { dismiss() } }),
+                 arrowEdge: .bottom) {
+            Text(key)
+                .font(DaybookType.body)
+                .padding(DaybookSpacing.md)
+                .frame(idealWidth: 280, maxWidth: 320, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("workspace.header.help.description")
+                .onExitCommand(perform: dismiss)
+        }
+        .background(SyntaxViewAnchor("syntax.workspace.help.bounds"))
+        .accessibilityIdentifier("workspace.header.help")
+    }
+
+    private func setPageHelp(_ visible: Bool, from source: WorkspacePageHelpSource, presentation: UUID?) {
+        if let coreWorkspace {
+            let action = coreWorkspace.registry.action(for: CorePageHelpAction.actionID) as? CorePageHelpAction
+            _ = action?.invoke(visible, from: source, presentation: presentation)
+        } else if source == pageHelpSource {
+            navigation.pageHelp.set(visible, source: source, presentation: presentation)
+        }
     }
 
     private var visibleActions: [WorkspaceHeaderAction] {

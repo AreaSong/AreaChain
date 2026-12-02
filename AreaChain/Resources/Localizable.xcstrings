@@ -2907,6 +2907,57 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "事项执行"}}
       }
     },
+    "core.clipboard.page.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review items you saved from the clipboard."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看从剪贴板保留的内容。"
+          }
+        }
+      }
+    },
+    "core.records.page.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create and edit records, or browse them by date."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建和编辑记录，也可以按日期浏览。"
+          }
+        }
+      }
+    },
+    "core.resources.page.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse saved resources and preview supported files."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览已保存的资源，预览支持的文件。"
+          }
+        }
+      }
+    },
     "core.gantt.help": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Use the arrow keys to select an occurrence, Return to open its details, and Space to complete it."}},
@@ -53436,6 +53487,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "示例已放进搜索框，没有执行。"
+          }
+        }
+      }
+    },
+    "unified.help.page.closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page help closed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭页面说明。"
           }
         }
       }
