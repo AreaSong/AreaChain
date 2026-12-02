@@ -128,11 +128,6 @@
       "reason": "三个清单入口的菜单节点找不到（nodes.count=0）"
     },
     {
-      "test": "WorkspaceRenderingTests.diaryComposerKeepsNewlinesAndSavesOnce",
-      "firstSeen": "d77da2e",
-      "reason": "手记输入框滚动外框与输入外壳尺寸不一致"
-    },
-    {
       "test": "YesterdayCardActionTests.failedMovesKeepModelsRowsAndOriginalFeedback",
       "firstSeen": "d77da2e",
       "reason": "昨日卡片的原生按钮/候选项找不到"

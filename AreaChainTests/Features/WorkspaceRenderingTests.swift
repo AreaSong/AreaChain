@@ -145,12 +145,14 @@ struct WorkspaceRenderingTests {
         #expect(try fixture.container.mainContext.fetchCount(FetchDescriptor<DiaryEntry>()) == 3)
     }
 
-    @Test func diaryComposerKeepsNewlinesAndSavesOnce() async throws {
+    @Test(arguments: routeAppearances)
+    private func diaryComposerKeepsNewlinesAndSavesOnce(_ appearance: RouteAppearance) async throws {
         let previous = NavigationSnapshot()
         let previousAppearance = NSApp.appearance
         defer { previous.restore(); NSApp.appearance = previousAppearance }
         let fixture = try makeFixture()
-        let window = try makeWindow(fixture, scheme: .light)
+        let window = try makeWindow(fixture, scheme: appearance.scheme, minimumSize: appearance.minimumSize,
+            localeIdentifier: appearance.language)
         defer { release(window) }
         let view = try #require(window.contentView)
         WorkspaceNavigation.shared.revealTab(.diary)
@@ -158,6 +160,9 @@ struct WorkspaceRenderingTests {
         let editor = try #require(noteEditor(in: view))
         try #require(window.makeFirstResponder(editor))
         try await settle(view)
+        let pixel = 1 / window.backingScaleFactor
+        let initial = try composerFrame(editor, in: view, pixel: pixel)
+        #expect(editor.string.isEmpty && abs(initial.height - 28) <= pixel)
         editor.insertText("工作台第一行", replacementRange: editor.selectedRange())
         try await settle(view)
         let returnEvent = try #require(NSEvent.keyEvent(
@@ -171,8 +176,12 @@ struct WorkspaceRenderingTests {
         try await settle(view)
         #expect(editor.string == "工作台第一行\n第二行")
         #expect(try fixture.container.mainContext.fetchCount(FetchDescriptor<DiaryEntry>()) == 3)
-        let inputFrame = editor.enclosingScrollView?.frame
-        try snapshot(view, name: imageName("diary-editing", scheme: .light))
+        let expanded = try composerFrame(editor, in: view, pixel: pixel)
+        #expect(expanded.height > initial.height)
+        #expect(expanded.height >= 104 - pixel && expanded.height <= 196 + pixel)
+        let name = imageName("diary-editing", scheme: appearance.scheme, minimumSize: appearance.minimumSize,
+            localeIdentifier: appearance.language)
+        try snapshot(view, name: name)
         let saveEvent = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
@@ -183,7 +192,19 @@ struct WorkspaceRenderingTests {
         let notes = try fixture.container.mainContext.fetch(FetchDescriptor<DiaryEntry>())
         #expect(notes.count == 4 && notes.filter { $0.text == "工作台第一行\n第二行" }.count == 1)
         #expect(editor.string.isEmpty && window.firstResponder === editor)
-        #expect(editor.enclosingScrollView?.frame == inputFrame)
+        let restored = try composerFrame(editor, in: view, pixel: pixel)
+        #expect(abs(restored.minX - initial.minX) <= pixel && abs(restored.minY - initial.minY) <= pixel)
+        #expect(abs(restored.width - initial.width) <= pixel && abs(restored.height - initial.height) <= pixel)
+        let geometry = "content=\(view.bounds) scale=\(window.backingScaleFactor) initial=\(initial) expanded=\(expanded) restored=\(restored)"
+        Attachment.record(Data(geometry.utf8), named: name + "-geometry.txt")
+    }
+
+    private func composerFrame(_ editor: NSTextView, in view: NSView, pixel: CGFloat) throws -> CGRect {
+        let scroll = try #require(editor.enclosingScrollView)
+        let frame = scroll.frame
+        #expect(frame.width > 0 && frame.height > 0)
+        #expect(view.bounds.insetBy(dx: -pixel, dy: -pixel).contains(scroll.convert(scroll.bounds, to: view)))
+        return frame
     }
 
     @Test(arguments: [ColorScheme.light, .dark])
