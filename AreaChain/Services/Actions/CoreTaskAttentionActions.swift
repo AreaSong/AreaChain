@@ -115,8 +115,12 @@ struct CoreAttentionReturn {
 extension CoreWorkspaceSession {
     private var attention: CoreTaskAttentionSession { tasks.attention }
     var attentionAvailable: Bool { tasks.port is any TaskAttentionPersistencePort && tasks.definitions.isAvailable }
-    var attentionSource: CorePlanBrowseSource { planBrowseSource(tab: .pending, generation: attention.generation) }
+    var attentionSource: CorePlanBrowseSource { planBrowseSource(attention.location, generation: attention.generation) }
     var currentAttentionReturn: CoreAttentionReturn? {
+        currentAttentionReturn(for: attention)
+    }
+
+    func currentAttentionReturn(for attention: CoreTaskAttentionSession) -> CoreAttentionReturn? {
         guard let ticket = attention.returnedFrom,
               activePlanEditorMatches(port: ticket.port, tab: ticket.tab, editor: ticket.editor, draft: ticket.draft),
               attention.isCurrent(ticket.query, through: ticket.through) else { return nil }
@@ -136,11 +140,16 @@ extension CoreWorkspaceSession {
     }
 
     func observeAttention(force: Bool = false) {
-        guard attentionAvailable, attention.isCurrentPage, tasks.documentEditingAvailable else { return }
+        guard attentionAvailable else { return }
+        observeAttention(attention, scope: attention.scope, force: force)
+    }
+
+    func observeAttention(_ attention: CoreTaskAttentionSession, scope: CoreTaskAttentionSession.Scope, force: Bool) {
+        guard attention.isCurrentPage, tasks.documentEditingAvailable else { return }
         if attention.isReading, attention.currentEnvironment { return }
-        if !force, attention.currentEnvironment, attention.query != nil, attention.next != nil || !attention.rows.isEmpty || attention.complete ||
-            attention.messageKey != nil { return }
-        do { try attention.read(attention.scope) }
+        if !force, attention.scope == scope, attention.currentEnvironment, attention.query != nil,
+           attention.next != nil || !attention.rows.isEmpty || attention.complete || attention.messageKey != nil { return }
+        do { try attention.read(scope) }
         catch { tasks.reportFeedback("core.pending.invalid") }
     }
 
@@ -190,17 +199,19 @@ extension CoreWorkspaceSession {
         try attention.read(scope, extending: operation == .more, command: command)
     }
 
-    func openAttentionItem(_ item: TaskRecurrencePlanItem, command: CoreCommandSubmission?) throws {
+    func openAttentionItem(_ item: TaskRecurrencePlanItem, command: CoreCommandSubmission?, in session: CoreTaskAttentionSession? = nil) throws {
+        let attention = session ?? self.attention
         guard let query = attention.query, attention.item(item.reference) == item else { throw CoreTaskFailure.invalidInput }
         let scope = attention.scope
-        var source = attentionSource
+        var source = attention.source
         let draft = try openPlanExecution(item, command: command, assertCurrent: {
-            guard self.attentionSource == source, self.attention.item(item.reference) == item else {
+            guard attention.source == source, attention.item(item.reference) == item else {
                 throw CoreCalendarPresentationError.staleSource
             }
         }, select: {
-            attention.select(item.reference); source = attentionSource
+            attention.select(item.reference); source = attention.source
         })
+        if let preview = attention.location.preview { tasks.todayPreviews.focused = preview }
         attention.returnedFrom = .init(scope: scope, query: query, through: attention.nextChange,
             occurrence: item.reference, port: tasks.documentPortGeneration,
             tab: navigation.tabGeneration, editor: tasks.editorSelectionGeneration, draft: draft.id)

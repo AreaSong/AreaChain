@@ -6,8 +6,8 @@ extension CoreTaskSession {
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
         case .open:
-            if let item = input.planBrowseOpening, attention.isCurrentPage, let workspace = attention.workspace {
-                try workspace.openAttentionItem(item, command: input.origin?.commandSubmission)
+            if let item = input.planBrowseOpening, let attention = planCommandAttention, let workspace = attention.workspace {
+                try workspace.openAttentionItem(item, command: input.origin?.commandSubmission, in: attention)
             } else if let item = input.planBrowseOpening, let lane = activePlanBrowse, let workspace = lane.workspace {
                 try workspace.openPlanItem(item, from: lane, command: input.origin?.commandSubmission)
             } else { try openTaskEditor(input) }
@@ -198,7 +198,7 @@ extension CoreTaskSession {
     }
 
     private func visiblePlanCommandItem(_ word: CommandWord) throws -> TaskRecurrencePlanItem? {
-        if attention.workspace?.navigation.selectedTab == .pending {
+        if let attention = planCommandAttention {
             return try attention.explicitItem(word, library: library)
         }
         return try activePlanBrowse?.taskCommandItem(word, library: library)

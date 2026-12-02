@@ -42,14 +42,15 @@ enum CoreCalendarOperation: String, CaseIterable {
 }
 
 struct CorePlanBrowseSource: Equatable {
-    let lane: WorkspaceTab
+    let location: CorePlanReadLocation
+    var lane: WorkspaceTab { location.tab }
     let range: UUID
     let tab: UUID
     let port: UUID
     let input: CoreCommandSubmission
 
     func hasSamePresentation(as other: Self) -> Bool {
-        lane == other.lane && range == other.range && tab == other.tab && port == other.port
+        location == other.location && range == other.range && tab == other.tab && port == other.port
     }
 }
 
@@ -127,6 +128,7 @@ extension CoreWorkspaceSession {
         tasks.today.workspace = self
         tasks.gantt.workspace = self
         tasks.attention.workspace = self
+        tasks.todayPreviews.attach(to: self)
         let port = tasks.documentPortGeneration
         tasks.onConfirmedContentChange = { [weak self] in
             guard let self, self.tasks.documentEditingAvailable, self.tasks.documentPortGeneration == port else { return }
@@ -143,12 +145,12 @@ extension CoreWorkspaceSession {
     var calendarSource: CorePlanBrowseSource { planBrowseSource(tasks.calendar) }
 
     func planBrowseSource(_ lane: CorePlanBrowseSession) -> CorePlanBrowseSource {
-        planBrowseSource(tab: lane.tab, generation: lane.generation)
+        planBrowseSource(lane.location, generation: lane.generation)
     }
 
-    func planBrowseSource(tab: WorkspaceTab, generation: UUID) -> CorePlanBrowseSource {
+    func planBrowseSource(_ location: CorePlanReadLocation, generation: UUID) -> CorePlanBrowseSource {
         let buffer = tasks.commandBuffer
-        return .init(lane: tab, range: generation, tab: navigation.tabGeneration, port: tasks.documentPortGeneration,
+        return .init(location: location, range: generation, tab: navigation.tabGeneration, port: tasks.documentPortGeneration,
             input: buffer.capture(buffer.text))
     }
 

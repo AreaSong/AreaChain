@@ -204,6 +204,18 @@ private struct CoreTaskEditor: View {
                 }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.today.back")
             }
+            if let workspace {
+                ForEach(CoreTodayPreviewKind.allCases, id: \.self) { kind in
+                    if let id = workspace.todayPreviewReturnID(kind) {
+                        let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
+                        Button("core.today.back") {
+                            workspace.invokeTodayPreview(kind, .back, input: .init(returnID: id, returnInput: submitted))
+                        }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                        .accessibilityIdentifier("core.today." + kind.rawValue + ".back")
+                    }
+                }
+            }
             if let workspace, let origin = workspace.currentCalendarReturn {
                 let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
                 Button("core.calendar.back") {

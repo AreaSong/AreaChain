@@ -128,6 +128,8 @@
 
 `/today show`（`/今日 打开`）打开当前系统时区的今日安排。`/today refresh`、`/today more` 与刷新和更多按钮共用动作。方向键选择执行，空格完成该次执行，Return 打开原事项详情。可以使用 `/task complete @current` 和 `/task reopen @current`。原详情的「返回今日」重读当天安排。若在详情中跨日或变更显示时区，需要重新打开今日再选择执行。
 
+`/today yesterday show`（`/今日 昨天 展开`）和 `/today upcoming show`（`/今日 即将 展开`）展开两个预览。各区的 `collapse`、`refresh`、`more`、`select`、`open`、`complete` 和 `back` 对应区内控件及键盘操作。完整执行引用或当前区的明确选择可作为动作目标。今日页首刷新重读当天列表及已展开预览。
+
 ### Core 计划日历
 
 计划日历使用原事项资料库。月、周、选日、前后段、今天、更多和刷新有同一套按钮和命令。可输入 `/calendar mode week`（`/日历 视图 week`）或 `/calendar day 2026-03-09 --zone Asia/Shanghai`（`/日历 选日`）。方向键移动日期，Return 进入当日清单，选中条目后可打开原事项详情。明确选择执行后，`/task complete @current` 和带原区间参数的 `/task schedule @current` 使用该次执行。返回时重读原日期范围。阅读和打开详情不生成执行记录。

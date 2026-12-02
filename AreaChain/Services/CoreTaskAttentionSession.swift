@@ -10,6 +10,7 @@ import Observation
         var upcomingDays = 7
     }
 
+    let location: CorePlanReadLocation
     private(set) var scope = Scope()
     private(set) var query: TaskAttentionQuery?
     private(set) var rows: [TaskAttentionRow] = []
@@ -25,11 +26,14 @@ import Observation
     @ObservationIgnored private var cancellation: ContentSearchCancellation?
     private var hasPage = false
 
-    var isCurrentPage: Bool {
-        workspace?.navigation.selectedTab == .pending && workspace?.hasPreview == false && workspace?.search?.isPresented != true
+    init(location: CorePlanReadLocation = .tab(.pending)) { self.location = location }
+
+    var isCurrentPage: Bool { workspace?.showsPlanLocation(location) == true }
+    var source: CorePlanBrowseSource? { workspace?.planBrowseSource(location, generation: generation) }
+    var work: Task<Void, Never>? { workspace?.tasks.planReads.work(for: location) }
+    var isReading: Bool {
+        workspace?.tasks.planReads.contains(reading) == true && readingTab == workspace?.navigation.tabGeneration
     }
-    var work: Task<Void, Never>? { workspace?.tasks.planReads.work(for: .pending) }
-    var isReading: Bool { workspace?.tasks.planReads.contains(reading) == true }
     var complete: Bool { hasPage && next == nil && !isReading && messageKey == nil && currentEnvironment }
     var canExtend: Bool { next != nil && !isReading && messageKey == nil && currentEnvironment }
     var currentEnvironment: Bool { query.map { isCurrent($0, through: nextChange) } == true }
@@ -37,7 +41,7 @@ import Observation
     func stopReading(from tab: UUID? = nil) {
         guard tab == nil || readingTab == tab else { return }
         cancellation?.cancel(); cancellation = nil
-        workspace?.tasks.planReads.removePending(for: .pending)
+        workspace?.tasks.planReads.removePending(for: location)
         reading = UUID()
         readingTab = nil
     }
@@ -55,7 +59,7 @@ import Observation
     }
 
     func explicitItem(_ word: CommandWord, library: LibraryID) throws -> TaskRecurrencePlanItem? {
-        guard workspace?.navigation.selectedTab == .pending else { return nil }
+        guard workspace?.navigation.selectedTab == location.tab else { return nil }
         switch try CommandTargetResolver.classify(word, in: .init(library: library)) {
         case .current, .selected:
             guard let item = occurrence.flatMap(item) else { throw CoreTaskFailure.invalidInput }
@@ -85,10 +89,10 @@ import Observation
             invalidate()
             scope = desired; query = requested
         }
-        let job = UUID(), cancel = ContentSearchCancellation(), source = workspace.attentionSource
+        let job = UUID(), cancel = ContentSearchCancellation(), source = workspace.planBrowseSource(location, generation: generation)
         let storeScope = workspace.library
         reading = job; readingTab = source.tab; cancellation = cancel
-        workspace.tasks.planReads.submit(tab: .pending, job: job, accepts: { [weak self] in
+        workspace.tasks.planReads.submit(location: location, job: job, accepts: { [weak self] in
             self?.accepts(job: job, source: source, query: requested) == true
         }) { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
@@ -108,7 +112,7 @@ import Observation
 
     private func publish(_ result: Result<TaskAttentionPage, Error>, intent: ReadIntent, after: TaskAttentionCursor?, library: LibraryID) {
         guard accepts(job: intent.job, source: intent.source, query: intent.query), let workspace else { return }
-        if let command = intent.command, !workspace.tasks.commandBuffer.matches(command) {
+        if location.preview == nil, let command = intent.command, !workspace.tasks.commandBuffer.matches(command) {
             // 刷新同一仍显示的查询，无需替已过期的命令确认输入。
             if after == nil { try? read(scope) }
             return
@@ -141,7 +145,7 @@ import Observation
     private func accepts(job: UUID, source: CorePlanBrowseSource, query: TaskAttentionQuery) -> Bool {
         guard reading == job, let workspace, isCurrentPage, workspace.tasks.documentEditingAvailable, isCurrent(query, through: nextChange),
               self.query == query else { return false }
-        let active = workspace.attentionSource
+        let active = workspace.planBrowseSource(location, generation: generation)
         // 选择代次保护行操作。清除选择不会废弃同一页面和端口的读取。
         guard source.tab == active.tab, source.port == active.port else { return false }
         return true

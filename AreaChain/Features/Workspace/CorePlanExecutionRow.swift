@@ -12,7 +12,7 @@ struct CorePlanExecutionRow: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let selection = source.lane == .pending ? workspace.tasks.attention.occurrence : workspace.tasks.activePlanBrowse?.occurrence
+        let selection = workspace.tasks.selectedPlanReference(at: source.location)
         let selected = selection == item.reference
         HStack(spacing: DaybookSpacing.sm) {
             VStack(alignment: .leading, spacing: DaybookSpacing.xs) {

@@ -7,31 +7,60 @@ struct CoreTodayPage: View {
     let workspace: CoreWorkspaceSession
     @Environment(\.locale) private var locale
     private var lane: CorePlanBrowseSession { workspace.tasks.today }
+    private var previews: CoreTodayPreviews { workspace.tasks.todayPreviews }
 
     var body: some View {
         let source = workspace.todaySource
         let rows = lane.dayRows()
+        let kinds = CoreTodayPreviewKind.allCases.filter { workspace.todayPreviewAvailable($0) }
         DaybookPage(minWidth: 0, minHeight: 0) {
             if let context = lane.context, lane.hasCurrentDate(context) {
                 Text(verbatim: CorePlanDateLabel.text(CoreRecordDates.key(context.day), template: "yMMMdEEE", locale: locale)
                      + " · " + context.zone.identifier)
                     .font(DaybookType.subtitle).accessibilityIdentifier("core.today.day")
             }
+            chips(kinds)
             feedback
-            list(rows.scheduled, unresolved: rows.unresolved, source: source)
+            list(rows.scheduled, unresolved: rows.unresolved, kinds: kinds, source: source)
         }
         .workspaceHeader(actions: [
             .init(id: "today.refresh", title: "core.task.refresh", systemImage: "arrow.clockwise") {
                 act(.refresh, .init(source: lane.context == nil ? nil : source))
             }
         ])
-        .modifier(CorePlanClockObservation(tasks: workspace.tasks, observe: { workspace.observeToday(force: $0) }))
-        .quadrantKeys(ids: (rows.scheduled + rows.unresolved).map(\.reference),
-            focusedID: Binding(get: { lane.occurrence }, set: { selected in
-                if let item = selected.flatMap(lane.item) { act(.select, .init(item: item, source: source)) }
-                else if selected == nil { act(.clearSelection, .init(source: source)) }
-            }), onToggle: { act(.complete, .init(source: source)) }, onInspect: { act(.open, .init(source: source)) }, requiresHost: true)
+        .modifier(CorePlanClockObservation(tasks: workspace.tasks, nextChange: previews.upcoming.nextChange, observe: { force in
+            workspace.observeToday(force: force)
+            workspace.observeTodayPreviews(force: force)
+        }))
+        .onDisappear { previews.suspend(from: source.tab) }
+        .quadrantKeys(ids: keyOrder(kinds, main: rows.scheduled + rows.unresolved),
+            focusedID: Binding(get: { focusedKey }, set: { select($0, source: source) }),
+            onToggle: { actOnFocus(.complete, source: source) },
+            onInspect: { actOnFocus(.open, source: source) }, requiresHost: true)
         .accessibilityIdentifier("core.today.page")
+    }
+
+    private func chips(_ kinds: [CoreTodayPreviewKind]) -> some View {
+        HStack(spacing: DaybookSpacing.sm) {
+            ForEach(kinds, id: \.self) { kind in
+                let expanded = previews.expanded.contains(kind), source = workspace.todayPreviewSource(kind)
+                let key = "core.today." + kind.rawValue
+                DaybookChip(isSelected: expanded, action: {
+                    workspace.invokeTodayPreview(kind, expanded ? .collapse : .show, input: .init(source: source))
+                }) {
+                    HStack(spacing: DaybookSpacing.xs) {
+                        Text(LocalizedStringKey(key))
+                        if expanded, previewComplete(kind) { DaybookCount(count: previews.rows(in: kind).count) }
+                    }
+                }
+                .accessibilityLabel(Text(LocalizedStringKey(key)))
+                .accessibilityIdentifier(key + ".chip")
+            }
+        }
+    }
+
+    private func previewComplete(_ kind: CoreTodayPreviewKind) -> Bool {
+        kind == .yesterday ? previews.yesterday.isComplete : previews.upcoming.complete
     }
 
     @ViewBuilder private var feedback: some View {
@@ -49,10 +78,13 @@ struct CoreTodayPage: View {
     }
 
     private func list(_ scheduled: [TaskRecurrencePlanItem], unresolved: [TaskRecurrencePlanItem],
-                      source: CorePlanBrowseSource) -> some View {
+                      kinds: [CoreTodayPreviewKind], source: CorePlanBrowseSource) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                    ForEach(kinds.filter { previews.expanded.contains($0) }, id: \.self) { kind in
+                        CoreTodayPreviewSection(workspace: workspace, kind: kind)
+                    }
                     if let counts = lane.todayScheduleCounts {
                         if scheduled.isEmpty, unresolved.isEmpty {
                             DaybookEmptyState(title: "core.task.list.empty", compact: true, alignment: .leading)
@@ -61,10 +93,10 @@ struct CoreTodayPage: View {
                             stateCounts(counts)
                         }
                     }
-                    ForEach(scheduled, id: \.reference) { row($0, source: source).id($0.reference) }
+                    ForEach(scheduled, id: \.reference) { row($0, source: source).id(CoreTodayRowKey(reference: $0.reference)) }
                     if !unresolved.isEmpty {
                         DaybookSectionHeader(title: "core.task.recurrence.unresolved", icon: "calendar.badge.exclamationmark")
-                        ForEach(unresolved, id: \.reference) { row($0, source: source).id($0.reference) }
+                        ForEach(unresolved, id: \.reference) { row($0, source: source).id(CoreTodayRowKey(reference: $0.reference)) }
                     }
                     if lane.canExtend, let cursor = lane.range?.next {
                         Button("core.task.more") { act(.more, .init(source: source, cursor: cursor)) }
@@ -73,7 +105,42 @@ struct CoreTodayPage: View {
                 }
             }
             .daybookScroll()
-            .onChange(of: lane.occurrence) { _, occurrence in if let occurrence { proxy.scrollTo(occurrence) } }
+            .onChange(of: focusedKey, initial: true) { _, key in if let key { proxy.scrollTo(key) } }
+        }
+    }
+
+    private var focusedKey: CoreTodayRowKey? {
+        if let kind = previews.focused {
+            guard let ref = previews.occurrence(in: kind), previews.item(ref, in: kind) != nil else { return nil }
+            return .init(kind: kind, reference: ref)
+        }
+        guard let ref = lane.occurrence, lane.item(ref) != nil else { return nil }
+        return .init(reference: ref)
+    }
+
+    private func keyOrder(_ kinds: [CoreTodayPreviewKind], main: [TaskRecurrencePlanItem]) -> [CoreTodayRowKey] {
+        kinds.filter { previews.expanded.contains($0) }.flatMap { kind in
+            previews.rows(in: kind).map { .init(kind: kind, reference: $0.reference) }
+        } + main.map { .init(reference: $0.reference) }
+    }
+
+    private func select(_ key: CoreTodayRowKey?, source: CorePlanBrowseSource) {
+        if let key {
+            if let kind = key.kind, let item = previews.item(key.reference, in: kind) {
+                workspace.invokeTodayPreview(kind, .select, input: .init(item: item, source: workspace.todayPreviewSource(kind)))
+            } else if key.kind == nil, let item = lane.item(key.reference) {
+                act(.select, .init(item: item, source: source))
+            }
+        } else if let kind = previews.focused {
+            workspace.invokeTodayPreview(kind, .clearSelection, input: .init(source: workspace.todayPreviewSource(kind)))
+        } else { act(.clearSelection, .init(source: source)) }
+    }
+
+    private func actOnFocus(_ operation: CoreTodayPreviewOperation, source: CorePlanBrowseSource) {
+        if let kind = previews.focused {
+            workspace.invokeTodayPreview(kind, operation, input: .init(source: workspace.todayPreviewSource(kind)))
+        } else {
+            act(operation == .complete ? .complete : .open, .init(source: source))
         }
     }
 

@@ -29,6 +29,7 @@ final class CoreTaskSession {
     let today = CorePlanBrowseSession(tab: .today)
     let gantt = CorePlanBrowseSession(tab: .gantt)
     let attention = CoreTaskAttentionSession()
+    let todayPreviews = CoreTodayPreviews()
     let planReads = CorePlanBrowseReadQueue()
     var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
@@ -96,28 +97,14 @@ final class CoreTaskSession {
         invalidatePlanBrowsers()
     }
 
-    func invalidatePlanBrowsers() {
-        calendar.invalidate(); quadrant.invalidate(); today.invalidate(); gantt.invalidate(); attention.invalidate(); quadrantDrag = nil
-    }
-
     var activePlanBrowse: CorePlanBrowseSession? {
         switch calendar.navigation?.selectedTab {
         case .calendar: calendar
         case .quadrant: quadrant
-        case .today: today
+        case .today: todayPreviews.focused == .yesterday ? todayPreviews.yesterday : today
         case .gantt: gantt
         default: nil
         }
-    }
-
-    func recurrenceSelection(_ reference: OccurrenceRef) -> TaskRecurrenceSelection? {
-        if attention.isCurrentPage {
-            if case .derived(_, let selection) = attention.item(reference) { return selection }
-            return nil
-        }
-        guard let lane = activePlanBrowse else { return recurrence.selection(reference) }
-        if case .derived(_, let selection) = lane.item(reference) { return selection }
-        return nil
     }
 
     func installReconnect(_ reconnect: @escaping () throws -> any TaskAggregatePersistencePort) { self.reconnect = reconnect }

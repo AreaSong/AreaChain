@@ -3045,6 +3045,18 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回今日"}}
       }
     },
+    "core.today.yesterday": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Unfinished Yesterday"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "昨天未完成"}}
+      }
+    },
+    "core.today.upcoming": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Upcoming"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "即将"}}
+      }
+    },
     "core.today.counts %lld %lld %lld %lld": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Scheduled today: %1$lld open, %2$lld completed, %3$lld skipped, %4$lld cancelled"}},

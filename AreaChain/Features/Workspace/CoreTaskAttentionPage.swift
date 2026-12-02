@@ -107,17 +107,7 @@ struct CoreTaskAttentionPage: View {
             CorePlanExecutionRow(workspace: workspace, item: row.item, source: source, identifier: "core.pending",
                 onSelect: { act(.select, .init(item: row.item, source: source)) },
                 onOpen: { act(.open, .init(item: row.item, source: source)) })
-            if row.match.plan {
-                Text(session.scope.lane == .upcoming ? "core.pending.futurePlan" : "core.pending.plan-passed")
-                    .font(DaybookType.caption)
-            }
-            if row.match.deadline {
-                Text(session.scope.lane == .upcoming ? "core.pending.futureDeadline" : "core.pending.deadline-overdue")
-                    .font(DaybookType.caption)
-                if case .recorded(let value) = row.item, let deadline = value.occurrence.timing.deadline {
-                    Text(verbatim: CoreTaskTimingDisplay.deadline(deadline, locale: locale)).font(DaybookType.caption)
-                }
-            }
+            CoreTaskAttentionReasons(row: row, lane: session.scope.lane)
         }
     }
 

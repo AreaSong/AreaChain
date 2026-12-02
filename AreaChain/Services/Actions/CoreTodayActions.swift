@@ -105,6 +105,7 @@ extension CoreWorkspaceSession {
     func installToday() {
         if todayAvailable { registry.register(CoreTodayOperation.allCases.map { CoreTodayAction($0, workspace: self) }) }
         else { for operation in CoreTodayOperation.allCases { registry.unregister(.init(operation.id)) } }
+        installTodayPreviews()
     }
 
     @discardableResult func invokeToday(_ operation: CoreTodayOperation, input: CoreTodayInput = .init()) -> Bool {
@@ -133,6 +134,7 @@ extension CoreWorkspaceSession {
         switch operation {
         case .show, .refresh, .more:
             try showToday(operation, command: command)
+            if operation == .refresh { observeTodayPreviews(force: true) }
             return .init(success: true, messageKey: "core.today.ready")
         case .back:
             return try backToPlanBrowser(lane, id: input.returnID, command: command)
@@ -142,7 +144,7 @@ extension CoreWorkspaceSession {
         case .select, .complete, .open:
             guard let item = input.item ?? lane.occurrence.flatMap(lane.item),
                   lane.item(item.reference) == item else { throw CoreTaskFailure.invalidInput }
-            if operation == .select { lane.selectOccurrence(item.reference) }
+            if operation == .select { lane.selectOccurrence(item.reference); tasks.todayPreviews.focused = nil }
             if operation == .open { try openPlanItem(item, from: lane, command: command) }
             if operation == .complete {
                 var target = item.executionInput
