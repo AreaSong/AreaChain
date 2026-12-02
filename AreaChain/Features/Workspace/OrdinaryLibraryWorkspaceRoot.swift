@@ -29,7 +29,8 @@ extension EnvironmentValues {
 
 extension OrdinaryLibraryWorkspaceSession {
     func appearanceSettings(choose: @escaping (LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?) -> some View {
-        SettingsView(appearanceChoice: choose)
+        SettingsView(appearanceChoice: choose,
+            searchShortcutAction: registry.action(for: CoreSearchShortcutAction.actionID) as? CoreSearchShortcutAction)
             .id(navigation.tabGeneration)
             .id(registry.action(for: "pref.theme").map(ObjectIdentifier.init))
     }

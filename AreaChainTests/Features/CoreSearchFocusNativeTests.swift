@@ -209,17 +209,20 @@ struct CoreSearchFocusNativeTests {
         #expect(workspace.records.discardCreator())
     }
 
-    private func verifyOtherWindow(_ fixture: FocusFixture, in window: NSWindow) async throws {
+    func verifyOtherWindow(_ fixture: FocusFixture, in window: NSWindow,
+                                   shortcut: ShortcutChord = ShortcutAction.search.defaultChord) async throws {
         let outside = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 320, height: 200),
             styleMask: [.titled], backing: .buffered, defer: false)
         outside.isReleasedWhenClosed = false
         defer { SystemPageHost.release(outside) }
         let view = OutsideEditor(frame: outside.contentView?.bounds ?? .zero)
+        view.shortcut = shortcut
         outside.contentView?.addSubview(view)
         outside.makeKeyAndOrderFront(nil)
         try await NativeSyntaxUI.prepareFocus(in: outside)
         try #require(outside.makeFirstResponder(view))
-        try await fixture.pressSearch(in: outside)
+        if shortcut == ShortcutAction.search.defaultChord { try await fixture.pressSearch(in: outside) }
+        else { try await fixture.press(key: UInt16(shortcut.keyCode), text: "k", flags: [.command, .shift], in: outside) }
         fixture.chooseMenu()
         #expect(outside.isKeyWindow && outside.firstResponder === view && !window.isKeyWindow)
         #expect(view.searchKeys == 1)
@@ -250,9 +253,10 @@ struct CoreSearchFocusNativeTests {
 
     private final class OutsideEditor: NSTextView {
         private(set) var searchKeys = 0
+        var shortcut = ShortcutAction.search.defaultChord
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            guard ShortcutAction.search.defaultChord.matches(event) else { return super.performKeyEquivalent(with: event) }
+            guard shortcut.matches(event) else { return super.performKeyEquivalent(with: event) }
             searchKeys += 1
             return true
         }
@@ -262,7 +266,7 @@ struct CoreSearchFocusNativeTests {
         }
     }
 
-    @MainActor private final class FocusFixture {
+    @MainActor final class FocusFixture {
         let disk: OrdinaryLibraryWorkspaceFixture
         let delegate: AppDelegate
         let host: OrdinaryLibraryWorkspaceHost
@@ -335,7 +339,16 @@ struct CoreSearchFocusNativeTests {
 
         func pressSearch(in window: NSWindow) async throws {
             let chord = ShortcutAction.search.defaultChord
-            try await SettingsButtonTestSupport.key(UInt16(chord.keyCode), flags: .command, in: window)
+            try await press(key: UInt16(chord.keyCode), text: "f", flags: .command, in: window)
+        }
+
+        func press(key: UInt16, text: String, flags: NSEvent.ModifierFlags, in window: NSWindow, direct: Bool = false) async throws {
+            try #require(window.isKeyWindow)
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: key))
+            if direct { window.sendEvent(event) } else { NSApp.postEvent(event, atStart: false) }
+            try await SystemPageHost.settle(window)
         }
 
         func enter(_ text: String, field: DaybookAppKitTextField, in window: NSWindow) async throws {

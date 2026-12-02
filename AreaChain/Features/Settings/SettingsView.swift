@@ -4,8 +4,10 @@ import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppPreferences.self) private var prefs
+    @Environment(\.ordinaryLibraryWorkspace) private var ordinaryLibrary
     var observesSystemStatus = true
     var appearanceChoice: ((LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?)?
+    var searchShortcutAction: CoreSearchShortcutAction?
     @State private var markers: Set<String> = []
 
     var body: some View {
@@ -15,6 +17,8 @@ struct SettingsView: View {
                     Section("settings.chrome") {
                         AppearanceLanguageSettingsControls(prefs: prefs, apply: appearanceChoice)
                     }
+                    if let searchShortcutAction { OrdinarySearchShortcutSetting(action: searchShortcutAction) }
+                    if let ordinaryLibrary { OrdinarySettingsPreferenceFeedback(library: ordinaryLibrary) }
                 }
                 .formStyle(.grouped)
                 .daybookScroll()
@@ -26,6 +30,25 @@ struct SettingsView: View {
         .navigationTitle("AreaChain")
         .accessibilityIdentifier("settings.preferences")
         .accessibilityValue(markers.sorted().joined(separator: " "))
+    }
+}
+
+private struct OrdinarySettingsPreferenceFeedback: View {
+    @Bindable var library: OrdinaryLibraryWorkspaceSession
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        if let tasks = library.workspace?.tasks {
+            if tasks.messageKey.hasPrefix("pref.feedback.") {
+                CoreCommandFeedbackText(session: tasks)
+                    .background(SyntaxViewAnchor("syntax.settings.preference.feedback"))
+            }
+        } else if library.messageKey.hasPrefix("pref.feedback.") {
+            Text(verbatim: library.feedbackText(locale: locale))
+                .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(SyntaxViewAnchor("syntax.settings.preference.feedback"))
+        }
     }
 }
 

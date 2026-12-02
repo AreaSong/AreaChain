@@ -93,6 +93,8 @@ import Foundation
         return try perform()
     }
 
+    func validateReplayContext() throws { try replayValidation?() }
+
     func replay(_ transition: Transition, undo: Bool, prefs: AppPreferences) throws -> String? {
         let origin = undo ? transition.afterValue : transition.beforeValue
         let target = undo ? transition.beforeValue : transition.afterValue

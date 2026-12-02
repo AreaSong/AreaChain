@@ -106,9 +106,10 @@ struct CoreSearchFocusTicket: Equatable {
         }
     }
 
-    func invoke(ticket: CoreSearchFocusTicket? = nil, command: CoreCommandSubmission? = nil) -> CoreCommandResult {
+    func invoke(ticket: CoreSearchFocusTicket? = nil, command: CoreCommandSubmission? = nil,
+                validateShortcut: (() -> Bool)? = nil) -> CoreCommandResult {
         let unavailable = CoreCommandResult(success: false, messageKey: "search.focus.unavailable")
-        guard let buffer, command.map(buffer.matches) != false, let (window, mounted, field) = currentField(),
+        guard let buffer, validateShortcut?() != false, command.map(buffer.matches) != false, let (window, mounted, field) = currentField(),
               ticket.map({ $0 == .init(context: mounted.context, mount: mounted.mount) }) != false,
               (window.firstResponder as? NSTextView).map(DaybookTextEditing.isProtected) != true,
               field.focusForCommand?() == true else { return unavailable }
@@ -116,7 +117,8 @@ struct CoreSearchFocusTicket: Equatable {
         guard let (verifiedWindow, verifiedMount, verifiedField) = currentField(),
               verifiedWindow === window, verifiedField === field,
               verifiedMount.context == mounted.context, verifiedMount.mount == mounted.mount,
-              let editor = field.currentEditor(), window.firstResponder === editor else { return unavailable }
+              let editor = field.currentEditor(), window.firstResponder === editor,
+              validateShortcut?() != false else { return unavailable }
         verifiedMount.closePopovers()
         if let command, buffer.matches(command) {
             if let workspace { workspace.restoreSearchInput("") }

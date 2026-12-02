@@ -110,6 +110,7 @@ final class AppPreferences {
     @ObservationIgnored private var isApplyingLocalSetting = false
     let localPreferenceSource: LocalPreferenceSource
     let ordinaryWindowSuite: String?
+    let ordinarySearchShortcut: OrdinarySearchShortcut?
     private(set) var localPreferenceBackend: LocalPreferenceBackendState
     private(set) var lastLocalPreferenceCommit: LocalPreferenceFileCommit?
     private(set) var lastLocalPreferenceRecovery: LocalPreferenceFileRecovery?
@@ -191,9 +192,12 @@ final class AppPreferences {
     var resolvedColorScheme: ColorScheme? { appearance.resolvedColorScheme }
 
     /// 普通候选只接由此构造的独立域，UserDefaults 实例身份不能证明所属域。
-    static func ordinaryWindow() throws -> AppPreferences {
-        let suite = "AreaChain.OrdinaryWindow." + UUID().uuidString
-        guard AppStartup.requireAllowed() == .testing, let defaults = UserDefaults(suiteName: suite) else {
+    static func ordinaryWindow(reopening previous: AppPreferences? = nil) throws -> AppPreferences {
+        let prefix = "AreaChain.OrdinaryWindow."
+        let suite = previous?.ordinaryWindowSuite ?? (prefix + UUID().uuidString)
+        guard AppStartup.requireAllowed() == .testing, previous == nil || previous?.ordinaryWindowSuite == suite,
+              suite.hasPrefix(prefix), UUID(uuidString: String(suite.dropFirst(prefix.count))) != nil,
+              let defaults = UserDefaults(suiteName: suite) else {
             throw AppLaunchPolicy.Rejection.testRuntime
         }
         return .init(defaults: defaults, localStorage: nil, effects: nil, ordinaryWindowSuite: suite)
@@ -219,6 +223,7 @@ final class AppPreferences {
     private init(defaults: UserDefaults, localStorage: LocalPreferenceStorage?, effects: LocalPreferenceEffects?, ordinaryWindowSuite: String?) {
         self.defaults = defaults
         self.ordinaryWindowSuite = ordinaryWindowSuite
+        ordinarySearchShortcut = ordinaryWindowSuite.map { OrdinarySearchShortcut(defaults: defaults, suite: $0) }
         let storage = localStorage ?? LocalPreferenceStorage(defaults: defaults)
         self.localStorage = storage
         fileStore = nil
@@ -250,6 +255,7 @@ final class AppPreferences {
          effects: LocalPreferenceEffects) {
         self.defaults = defaults
         ordinaryWindowSuite = nil
+        ordinarySearchShortcut = nil
         localStorage = nil
         self.fileStore = fileStore
         self.effects = effects

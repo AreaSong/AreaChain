@@ -245,6 +245,8 @@ final class PanelWindowController: BaseWindow {
             if let target = try? scope.resolve(nil) {
                 ordinaryCloseSession.installPreferences(for: target)
                 installSearchFocus(target, registry: actions, buffer: buffer, workspace: ordinaryCloseSession.workspace)
+                (hostedWindow as? WorkspacePanelWindow)?.ordinarySearchShortcut =
+                    StandardActionCatalog.installCoreSearchShortcut(target: target, session: ordinaryCloseSession)
             }
         } else if let managedCloseWorkspace {
             managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
@@ -369,6 +371,13 @@ final class WorkspacePanelWindow: NSWindow {
         didSet { resumeSearchFocusAfterOpening() }
     }
     var coreSearchFocusOpening: CoreSearchFocusOpening?
+    var ordinarySearchShortcut: OrdinarySearchShortcut?
+    var ordinaryShortcutRecording: (id: UUID, cancel: () -> Void)?
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let accepted = super.makeFirstResponder(responder)
+        if accepted, (firstResponder as? NSTextView)?.isEditable == true { ordinaryShortcutRecording?.cancel() }
+        return accepted
+    }
 
     override func becomeKey() {
         super.becomeKey()
@@ -427,9 +436,15 @@ final class WorkspacePanelWindow: NSWindow {
     }
 
     private func focusCoreSearch(_ event: NSEvent) -> Bool {
-        guard let coreSearchFocusAction, event.type == .keyDown, event.window === self,
-              ShortcutAction.search.defaultChord.matches(event) else { return false }
-        return coreSearchFocusAction.invoke().success
+        guard let coreSearchFocusAction, event.type == .keyDown, event.window === self else { return false }
+        guard let ordinarySearchShortcut else {
+            return ShortcutAction.search.defaultChord.matches(event) &&
+                !OrdinarySearchShortcut.conflicts(event) && coreSearchFocusAction.invoke().success
+        }
+        guard let ticket = ordinarySearchShortcut.match(event), !OrdinarySearchShortcut.conflicts(event) else { return false }
+        return coreSearchFocusAction.invoke(validateShortcut: {
+            ordinarySearchShortcut.matches(ticket) && ordinarySearchShortcut.chord?.matches(event) == true
+        }).success
     }
 
     private func shouldZoomOnTitlebarDoubleClick(at point: NSPoint) -> Bool {

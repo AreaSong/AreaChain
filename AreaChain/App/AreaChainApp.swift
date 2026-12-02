@@ -1,5 +1,6 @@
 import AppKit
 import LocalData
+import Observation
 import SwiftUI
 
 @main
@@ -16,10 +17,12 @@ enum AreaChainEntry {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var terminationPolicy = AppStartup.requireAllowed()
     private var interactiveQA: InteractiveQAWorkspace?
-    private var ordinaryWorkspace: OrdinaryLibraryWorkspaceHost?
+    @Published private var ordinaryWorkspace: OrdinaryLibraryWorkspaceHost? {
+        didSet { observeSearchMenuLabel() }
+    }
     var terminationLocale: () -> Locale = { AppLanguage.system.resolvedLocale }
     private var startupFailure: OrdinaryWorkspaceLaunchFailure?
     private var hasPendingUnsupportedEntry = false
@@ -110,6 +113,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func focusOrdinaryWorkspaceSearch(_ sender: Any?) {
         _ = ordinaryWorkspace?.focusSearch()
+    }
+
+    var ordinarySearchMenuLabel: String {
+        let preferences = ordinaryWorkspace?.session.preferences
+        let locale = preferences?.resolvedLocale ?? AppLanguage.system.resolvedLocale
+        let title = L10n.string("shortcut.search", locale: locale)
+        guard let chord = preferences?.ordinarySearchShortcut?.chord else { return title }
+        return title + " (" + chord.displayName(locale: locale) + ")"
+    }
+
+    private func observeSearchMenuLabel() {
+        let host = ordinaryWorkspace
+        withObservationTracking { _ = ordinarySearchMenuLabel } onChange: { [weak self, weak host] in
+            Task { @MainActor in
+                guard let self, let host, self.ordinaryWorkspace === host else { return }
+                self.objectWillChange.send()
+                self.observeSearchMenuLabel()
+            }
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -227,12 +249,12 @@ struct AreaChainApp: App {
 }
 
 private struct AreaChainCommands: Commands {
-    let delegate: AppDelegate
+    @ObservedObject var delegate: AppDelegate
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("window.workspace") { delegate.showOrdinaryWorkspace() }
-            Button("shortcut.search") { delegate.focusOrdinaryWorkspaceSearch(nil) }
+            Button { delegate.focusOrdinaryWorkspaceSearch(nil) } label: { Text(verbatim: delegate.ordinarySearchMenuLabel) }
         }
         CommandGroup(replacing: .appSettings) {
             Button("window.settings") { delegate.showOrdinaryWorkspace(settings: true) }
