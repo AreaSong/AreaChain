@@ -19,8 +19,6 @@ final class CoreTaskSession {
     private(set) var next: OccurrenceRef?
     var planDayList: (query: OccurrencePlanDay, items: [TaskAggregateSnapshot], next: TaskPlanDayListCursor?)?
     var planDayQuery: OccurrencePlanDay? { planDayList?.query }
-    var listItems: [TaskAggregateSnapshot] { listIsFiltered ? taskFilters.list?.items ?? [] : planDayList?.items ?? items }
-    var listHasMore: Bool { listIsFiltered ? taskFilters.list?.next != nil : planDayList.map { $0.next != nil } ?? (next != nil) }
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     let recurrence: CoreTaskRecurrenceSession
@@ -31,6 +29,7 @@ final class CoreTaskSession {
     let attention = CoreTaskAttentionSession()
     let todayPreviews = CoreTodayPreviews()
     let taskFilters = CoreTaskFilters()
+    let taskCatalog = CoreTaskCatalogSession()
     let planReads = CorePlanBrowseReadQueue()
     var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
@@ -317,8 +316,9 @@ final class CoreTaskSession {
             try setPlanDayList(query)
         } else {
             guard planDay == nil, zone == nil else { throw CoreTaskFailure.invalidPlanDay }
-            if listIsFiltered { try readFilteredList(day: nil) } else { try refreshAll() }
             planDayList = nil
+            if taskCatalogAvailable { taskCatalog.invalidate(in: self) }
+            else if listIsFiltered { try readFilteredList(day: nil) } else { try refreshAll() }
         }
         reportListRefresh()
     }
@@ -327,6 +327,7 @@ final class CoreTaskSession {
         if scope == .references, definitions.isAvailable { try definitions.load(more: false, library: library) }
         if scope == .tasks, let current = recurrence.range { try recurrence.list(current.query, filter: taskFilters.value(for: .allItems)) }
         else if scope == .tasks, let query = planDayQuery { try setPlanDayList(query) }
+        else if scope == .tasks, usesTaskCatalog { try readTaskCatalog() }
         else if scope == .tasks, listIsFiltered { try readFilteredList(day: nil) }
         else { try refreshAll() }
         reportListRefresh()
@@ -360,6 +361,7 @@ final class CoreTaskSession {
             guard range.filter == taskFilters.value(for: .allItems) else { throw TaskPlanDayQueryError.staleCursor }
             try recurrence.more(); reportListRefresh(); return
         }
+        if scope == .tasks, usesTaskCatalog { try readTaskCatalog(extending: true); return }
         if scope == .tasks, listIsFiltered { try readFilteredList(day: planDayQuery, extending: true); reportListRefresh(); return }
         if scope == .tasks, let current = planDayList {
             guard let after = current.next else { return }

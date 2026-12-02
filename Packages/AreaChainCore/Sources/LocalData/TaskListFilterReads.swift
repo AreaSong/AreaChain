@@ -20,7 +20,12 @@ struct TaskListReadPredicate {
     }
 
     func matches(_ definition: TaskDefinition, reminders: Bool, in db: Database) throws -> Bool {
-        guard filter.matches(definition, hasSavedReminders: reminders) else { return false }
+        guard filter.matchesReminders(reminders) else { return false }
+        return try matchesDefinition(definition, in: db)
+    }
+
+    func matchesDefinition(_ definition: TaskDefinition, in db: Database) throws -> Bool {
+        guard filter.matchesPriority(of: definition) else { return false }
         let member = definition.reference.object
         switch filter.tags {
         case .any:

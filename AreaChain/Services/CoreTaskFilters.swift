@@ -56,6 +56,18 @@ import Observation
 }
 
 extension CoreTaskSession {
+    var listItems: [TaskAggregateSnapshot] {
+        if usesTaskCatalog {
+            return taskCatalog.items.compactMap { if case .oneTime(let item) = $0 { item } else { nil } }
+        }
+        return listIsFiltered ? taskFilters.list?.items ?? [] : planDayList?.items ?? items
+    }
+
+    var listHasMore: Bool {
+        if usesTaskCatalog { return taskCatalog.messageKey == nil && taskCatalog.next != nil }
+        return listIsFiltered ? taskFilters.list?.next != nil : planDayList.map { $0.next != nil } ?? (next != nil)
+    }
+
     var visibleItems: [TaskAggregateSnapshot] {
         guard !query.isEmpty else { return listItems }
         return listItems.filter { $0.definition.title.localizedStandardContains(query) }
@@ -88,7 +100,7 @@ extension CoreTaskSession {
         case .todayPreview(.yesterday): todayPreviews.yesterday.range?.filterEvidence
         case .todayPreview(.upcoming): todayPreviews.upcoming.filterEvidence
         case .tab(.pending): attention.filterEvidence
-        case .tab(.allItems): recurrence.range?.filterEvidence ?? taskFilters.list?.evidence
+        case .tab(.allItems): usesTaskCatalog ? taskCatalog.evidence : recurrence.range?.filterEvidence ?? taskFilters.list?.evidence
         default: nil
         }
     }

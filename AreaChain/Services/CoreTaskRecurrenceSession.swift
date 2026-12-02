@@ -82,8 +82,10 @@ import Observation
 
     func change(_ operation: CoreTaskOperation, input: CoreTaskActionInput, session: CoreTaskSession) throws {
         guard !session.hasPendingWrite, let port, let lookup = input.recurrenceLookup else { throw CoreTaskFailure.invalidRecurrence }
+        try input.beforeLifecycleAction?()
         let before = try port.readRecurringTask(lookup)
         let request = try CoreTaskRecurrenceInput.change(operation, head: before, fields: input.fields)
+        try input.beforeLifecycleAction?()
         pendingChange = (request, before)
         originalInput = input.origin
         try acceptChange(port.changeRecurringTask(request), session: session)

@@ -1,4 +1,5 @@
 import ApplicationCore
+import CoreContracts
 import SwiftUI
 
 /// 共享核心替换原工作台全部事项的数据入口；仅在显式装配会话时呈现。
@@ -12,8 +13,9 @@ struct CoreTaskItemsView: View {
     var body: some View {
         @Bindable var createDraft = session.createDraft
         DaybookPage(title: "tab.allItems", systemImage: "list.bullet", minWidth: 480, minHeight: 480) {
-            ScrollView {
-              VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             DaybookInputShell(kind: .composer, focused: focused, leading: { EmptyView() }, field: {
                 DaybookTextField(text: $session.createTitle, placeholder: L10n.string("core.tasks.title", locale: locale), focus: $focused,
                     onSubmit: create, allowsShiftNewline: false)
@@ -51,25 +53,45 @@ struct CoreTaskItemsView: View {
                         if range.filter == session.taskFilters.value(for: .allItems) {
                             CoreTaskPlanRangeRows(session: session, range: range, navigation: workspace?.navigation)
                         }
+                    } else if session.usesTaskCatalog, let workspace {
+                        CoreTaskCatalogView(workspace: workspace)
                     } else {
                         taskListEmptyState
                         ForEach(session.visibleItems, id: \.occurrence.reference) { item in
                             CoreTaskItemRow(session: session, item: item, navigation: workspace?.navigation)
                         }
                     }
-                    if session.recurrence.range.map({ $0.filter == session.taskFilters.value(for: .allItems) && $0.next != nil })
-                        ?? session.listHasMore {
+                    if showsMore {
                         Button("core.task.more") { session.invoke(.more) }
                     }
                 }
             }
-              }
+                    }
+                }
+                .onChange(of: revealedObject) { _, object in
+                    if let object {
+                        scroll.scrollTo(object)
+                        session.taskCatalog.reveal = nil
+                    }
+                }
             }
         }
         .workspaceHeader(actions: [
             .init(id: "task.refresh", title: "core.task.refresh", systemImage: "arrow.clockwise", perform: { session.invoke(.refresh) }),
             .init(id: "task.reconnect", title: "core.task.reconnect", systemImage: "externaldrive", perform: { session.invoke(.reconnect) })
         ])
+    }
+
+    private var revealedObject: ObjectRef? {
+        guard session.usesTaskCatalog, let object = session.taskCatalog.reveal,
+              session.taskCatalog.items.contains(where: { $0.object == object }) else { return nil }
+        return object
+    }
+
+    private var showsMore: Bool {
+        if session.usesTaskCatalog, let workspace, session.taskCatalog.isReading(in: workspace) { return false }
+        return session.recurrence.range.map({ $0.filter == session.taskFilters.value(for: .allItems) && $0.next != nil })
+            ?? session.listHasMore
     }
 
     @ViewBuilder private var taskListEmptyState: some View {
@@ -208,6 +230,13 @@ private struct CoreTaskEditor: View {
     var body: some View {
         let ticket = CoreTaskSharedTicket(draft, in: session, navigation: workspace?.navigation)
         VStack(spacing: DaybookSpacing.sm) {
+            if let workspace, let origin = workspace.currentTaskCatalogReturn {
+                let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
+                Button("core.task.catalog.back") {
+                    workspace.invokeTaskCatalog(.back, input: .init(returnID: origin.id, returnInput: submitted))
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.task.catalog.back")
+            }
             if let workspace, let origin = workspace.currentAttentionReturn {
                 let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
                 Button("core.pending.back") {
@@ -274,6 +303,9 @@ private struct CoreTaskEditor: View {
             if let execution {
                 CoreTaskTimingRows(timing: execution.baseline.occurrence.timing, identifierPrefix: "core.task.detail", showsEmptyFields: true)
                 CoreTaskReminderControls(session: session, draft: execution, navigation: workspace?.navigation)
+            }
+            if draft.baseline.definition.kind == .repeating, session.recurrence.isAvailable {
+                CoreTaskRecurrenceCreateControls(session: session, series: ticket).id(draft.object)
             }
             CoreTaskPriorityControls(session: session, shared: draft, execution: execution, navigation: workspace?.navigation)
             if session.taskParents.isEnabled { CoreTaskParentDetails(session: session) }

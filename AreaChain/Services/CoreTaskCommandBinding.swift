@@ -27,22 +27,8 @@ extension CoreTaskSession {
             try recycling.execute(operation, input: input, session: self)
             if operation != .recycle && operation != .restore { finishCommand(input.origin) }
             return
-        case .list:
-            recycling.showActive()
-            if CoreTaskRecurrenceInput.rangeKeys.contains(where: { input.fields[$0] != nil }) {
-                try recurrence.list(CoreTaskRecurrenceInput.range(input.fields), filter: taskFilters.value(for: .allItems))
-                planDayList = nil; reportListRefresh()
-            } else {
-                try list(planDay: input.fields["plan-day"], zone: input.fields["zone"]); recurrence.clearRange()
-            }
-            revealTasks?()
-        case .refresh:
-            if recycling.showingRecycled, input.listScope == .tasks {
-                try recycling.showRecycled(library: library)
-                refreshSelectedTaskLifecycle()
-            }
-            else { try refresh(scope: input.listScope) }
-        case .more: try loadMore(scope: input.listScope)
+        case .list, .refresh, .more:
+            if try executeTaskList(operation, input: input) { return }
         case .reconnect:
             guard pipelineRequest == nil, !recurrence.hasPending, !definitions.hasPending, !recycling.hasPending,
                   !hasPendingReminder, blocksReconnect?() != true else {
@@ -80,6 +66,33 @@ extension CoreTaskSession {
         if operation.occurrenceCommand == nil, ![.create, .edit, .schedule, .reminders, .priority, .parent, .unparent, .fixRepeat].contains(operation) {
             finishCommand(input.origin)
         }
+    }
+
+    private func executeTaskList(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws -> Bool {
+        if operation == .list {
+            recycling.showActive()
+            if CoreTaskRecurrenceInput.rangeKeys.contains(where: { input.fields[$0] != nil }) {
+                try recurrence.list(CoreTaskRecurrenceInput.range(input.fields), filter: taskFilters.value(for: .allItems))
+                planDayList = nil; reportListRefresh()
+            } else {
+                try list(planDay: input.fields["plan-day"], zone: input.fields["zone"])
+                recurrence.clearRange()
+            }
+            revealTasks?()
+        }
+        if input.listScope == .tasks, usesTaskCatalog, calendar.workspace?.showsPlanLocation(.tab(.allItems)) == true {
+            try readTaskCatalog(extending: operation == .more, command: input.origin?.commandSubmission)
+            return true
+        }
+        if operation == .refresh {
+            if recycling.showingRecycled, input.listScope == .tasks {
+                try recycling.showRecycled(library: library)
+                refreshSelectedTaskLifecycle()
+            } else { try refresh(scope: input.listScope) }
+        } else if operation == .more {
+            try loadMore(scope: input.listScope)
+        }
+        return false
     }
 
     private func openCommandTarget(_ input: CoreTaskActionInput) throws {

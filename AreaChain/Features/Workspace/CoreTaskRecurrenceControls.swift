@@ -3,14 +3,23 @@ import SwiftUI
 
 struct CoreTaskRecurrenceCreateControls: View {
     @Bindable var session: CoreTaskSession
+    private let series: CoreTaskSharedTicket?
     @State private var pattern = "daily"
     @State private var timing = "all-day"
     @State private var fields: [String: String] = [:]
-    @State private var mode = "create"
+    @State private var mode: String
 
     private let patterns = ["daily", "weekly", "month-day", "month-end", "month-weekday", "yearly", "elapsed"]
     private let timings = ["all-day", "point", "interval"]
-    private let modes = ["create", "repeat-rule", "pause-repeat", "resume-repeat", "end-repeat"]
+    private var modes: [String] {
+        let actions = ["repeat-rule", "pause-repeat", "resume-repeat", "end-repeat"]
+        return series == nil ? ["create"] + actions : actions
+    }
+
+    init(session: CoreTaskSession, series: CoreTaskSharedTicket? = nil) {
+        self.session = session; self.series = series
+        _mode = State(initialValue: series == nil ? "create" : "repeat-rule")
+    }
 
     var body: some View {
         DisclosureGroup("core.task.recurrence.manage") {
@@ -29,20 +38,25 @@ struct CoreTaskRecurrenceCreateControls: View {
                 }
                 Button(LocalizedStringKey("core.task.recurrence.option." + mode), action: create)
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-                    .disabled(session.hasPendingWrite || (mode == "create" ? session.createTitle.isEmpty : fields["series", default: ""].isEmpty))
+                    .disabled(session.hasPendingWrite || !hasTarget)
                     .accessibilityIdentifier("core.task.recurrence.create")
             }
         }
     }
 
     private var activeFields: [String] {
-        let target = mode == "create" ? [] : ["series", "from-slot"]
+        let target = mode == "create" ? [] : series == nil ? ["series", "from-slot"] : ["from-slot"]
         guard takesRule else { return target }
         let newTrack = mode == "repeat-rule" ? ["new-from", "new-from-zone"] : []
         return target + ["repeat-from", "repeat-until", "repeat-zone"] + CoreTaskRecurrenceInput.usedKeys(pattern: pattern, shape: timing) + newTrack
     }
 
     private var takesRule: Bool { mode == "create" || mode == "repeat-rule" }
+
+    private var hasTarget: Bool {
+        if let series { return series.matches(in: session) }
+        return mode == "create" ? !session.createTitle.isEmpty : !fields["series", default: ""].isEmpty
+    }
 
     private func options(_ keys: [String]) -> [DaybookPickerOption<String>] {
         keys.map { .init($0, String.LocalizationValue("core.task.recurrence.option." + $0)) }
@@ -54,7 +68,14 @@ struct CoreTaskRecurrenceCreateControls: View {
         })
         var specification = visible
         if takesRule { specification["repeat"] = pattern; specification["repeat-plan"] = timing }
-        if mode == "create" {
+        if let series, let operation = CoreTaskOperation(rawValue: "task." + mode) {
+            guard series.matches(in: session) else { return }
+            let verify = {
+                guard series.matches(in: session) else { throw CoreTaskFailure.invalidInput }
+            }
+            session.invoke(operation, input: .init(beforeLifecycleAction: verify, fields: specification,
+                recurrenceLookup: .definition(series.content.definition.reference.object)))
+        } else if mode == "create" {
             session.createFromDraft(fields: specification)
         } else if let operation = CoreTaskOperation(rawValue: "task." + mode), let series = specification.removeValue(forKey: "series") {
             session.invoke(operation, input: .init(fields: specification, recurrenceLookup: .name(series)))

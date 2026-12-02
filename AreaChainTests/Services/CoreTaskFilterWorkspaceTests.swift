@@ -7,15 +7,17 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreTaskFilterWorkspaceTests {
-    @Test func buttonsFrozenBeforeClearingCannotWriteOrOpenTheSameUnfilteredRow() throws {
+    @Test func buttonsFrozenBeforeClearingCannotWriteOrOpenTheSameUnfilteredRow() async throws {
         let fixture = try CoreCalendarFixture(); defer { fixture.close() }
         let workspace = fixture.workspace, tasks = workspace.tasks
         try #require(fixture.command("/task create Same"))
         try #require(fixture.command("/task list"))
         try #require(fixture.command("/task filter --priority p4"))
+        await tasks.taskCatalog.work(in: workspace)?.value
         let row = try #require(tasks.visibleItems.first)
         let old = CoreTaskRangeTicket(.recorded(row), in: tasks, navigation: workspace.navigation, inRange: false)
         try #require(fixture.command("/task filter"))
+        await tasks.taskCatalog.work(in: workspace)?.value
         #expect(tasks.visibleItems.contains(row))
         tasks.commandDraft = "/record create Later"
         var input = CoreTaskActionInput(target: row.occurrence.reference, snapshot: row)

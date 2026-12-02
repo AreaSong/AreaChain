@@ -73,22 +73,30 @@ extension TemporaryTaskStore {
             try validate(after.after)
             guard after.stamp == stamp, after.recycled == recycled else { throw TaskPlanDayQueryError.staleCursor }
         }
-        let rows = try Row.fetchAll(db, sql: """
-            SELECT t.library,t.object,t.revision,t.payload,t.recycled,d.revision AS content_revision
-            FROM tasks t JOIN documents d ON d.library=t.library AND d.object=t.object AND d.kind='taskDescription'
-            WHERE t.library=? AND t.recycled=? AND t.object>? ORDER BY t.object LIMIT ?
-            """, arguments: [scope.library.rawValue.uuidString, recycled ? 1 : 0, after?.after.object.rawValue.uuidString ?? "", limit + 1])
-        let items = try rows.prefix(limit).map { row -> TaskDefinitionPage.Candidate in
-            let reference = try targetDefinitionReference(row)
-            return try .init(definition: TaskStoreRowValidation.definition(row, reference: reference),
-                content: .init(object: reference, contentRevision: .init(validating: row["content_revision"])))
-        }
+        let (sql, arguments) = taskDefinitionOrdering(after: after?.after, recycled: recycled)
+        let rows = try Row.fetchAll(db, sql: sql + " LIMIT ?", arguments: arguments + [limit + 1])
+        let items = try rows.prefix(limit).map(taskDefinitionCandidate)
         guard try listReadStamp(in: db) == stamp else { throw TaskPlanDayQueryError.staleCursor }
         let next = rows.count > limit ? items.last.map { TaskDefinitionCursor(after: $0.definition.reference.object, stamp: stamp, recycled: recycled) } : nil
         return .init(items: items, next: next)
     }
 
-    private func aggregateForDefinition(_ definition: TaskDefinition, in db: Database) throws -> TaskAggregateSnapshot {
+    func taskDefinitionOrdering(after: ObjectRef?, recycled: Bool) -> (String, StatementArguments) {
+        let sql = """
+            SELECT t.library,t.object,t.revision,t.payload,t.recycled,d.revision AS content_revision
+            FROM tasks t JOIN documents d ON d.library=t.library AND d.object=t.object AND d.kind='taskDescription'
+            WHERE t.library=? AND t.recycled=? AND t.object>? ORDER BY t.object
+            """
+        return (sql, [scope.library.rawValue.uuidString, recycled ? 1 : 0, after?.object.rawValue.uuidString ?? ""])
+    }
+
+    func taskDefinitionCandidate(_ row: Row) throws -> TaskDefinitionPage.Candidate {
+        let reference = try targetDefinitionReference(row)
+        return try .init(definition: TaskStoreRowValidation.definition(row, reference: reference),
+            content: .init(object: reference, contentRevision: .init(validating: row["content_revision"])))
+    }
+
+    func aggregateForDefinition(_ definition: TaskDefinition, in db: Database) throws -> TaskAggregateSnapshot {
         let reference = definition.reference.object
         guard definition.kind == .oneTime else { throw TaskTargetLookupError.ambiguousDefinition }
         // 两个不同执行足以证明歧义；绝不能 LIMIT 1 后把首项当作唯一执行。

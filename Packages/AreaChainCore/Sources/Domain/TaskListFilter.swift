@@ -26,11 +26,16 @@ public struct TaskListFilter: Equatable, Sendable {
     public var isActive: Bool { self != Self() }
 
     public func matches(_ definition: TaskDefinition, hasSavedReminders: Bool) -> Bool {
-        let matchesPriority: Bool = switch priority {
+        matchesPriority(of: definition) && matchesReminders(hasSavedReminders)
+    }
+
+    public func matchesPriority(of definition: TaskDefinition) -> Bool {
+        switch priority {
         case .all: true
         case .highPriorityOnly: definition.priority != .unmarked
         case .p1, .p2, .p3, .p4: definition.priority.rawValue == priority.rawValue
         }
-        return matchesPriority && (reminders == .all || (reminders == .set) == hasSavedReminders)
     }
+
+    public func matchesReminders(_ hasSavedReminders: Bool) -> Bool { reminders == .all || (reminders == .set) == hasSavedReminders }
 }

@@ -27583,6 +27583,83 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "清除事项筛选"}}
       }
     },
+    "core.task.catalog.active": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Active"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "进行中"}}
+      }
+    },
+    "core.task.catalog.paused": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Paused"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已暂停"}}
+      }
+    },
+    "core.task.catalog.ended": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Ended"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已结束"}}
+      }
+    },
+    "core.task.catalog.repeating": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Recurring task"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "重复事项"}}
+      }
+    },
+    "core.task.catalog.reminders.range %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To filter recurring occurrences by reminders, set “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要按次筛选重复事项的提醒，请设置「%@」。"
+          }
+        }
+      }
+    },
+    "core.task.catalog.open": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "打开"}}
+      }
+    },
+    "core.task.catalog.open %@": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open recurring task %@"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "打开重复事项 %@"}}
+      }
+    },
+    "core.task.catalog.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to All Items"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回全部事项"}}
+      }
+    },
+    "core.task.catalog.loading": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Loading items…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在读取事项…"}}
+      }
+    },
+    "core.task.catalog.empty": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No tasks yet."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "还没有事项。"}}
+      }
+    },
+    "core.task.catalog.failed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The task list is unavailable. Refresh and try again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前事项列表不可用，请刷新后重试。"}}
+      }
+    },
     "core.task.filter.unavailable": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "The task filter is unavailable. Check the selected tag or refresh the list."}},

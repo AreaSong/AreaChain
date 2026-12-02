@@ -300,7 +300,7 @@ extension TaskRecurrencePlanItem {
 extension CoreTaskSession {
     func invalidatePlanBrowsers() {
         calendar.invalidate(); quadrant.invalidate(); today.invalidate(); gantt.invalidate()
-        attention.invalidate(); todayPreviews.invalidate(); quadrantDrag = nil
+        attention.invalidate(); todayPreviews.invalidate(); taskCatalog.invalidate(in: self); quadrantDrag = nil
     }
 
     var planCommandAttention: CoreTaskAttentionSession? {
@@ -386,6 +386,7 @@ extension CoreWorkspaceSession {
 
     func refreshPlanBrowsersAfterChange() {
         tasks.invalidatePlanBrowsers()
+        if refreshVisibleTaskCatalog() { return }
         if tasks.attention.isCurrentPage {
             observeAttention(force: true)
             return

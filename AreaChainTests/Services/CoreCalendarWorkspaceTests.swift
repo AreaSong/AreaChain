@@ -209,7 +209,7 @@ struct CoreCalendarWorkspaceTests {
 }
 
 final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
-    TaskDefinitionContentPort, TaskAttentionPersistencePort, TaskListFilterPersistencePort, TaskListFilteredCommitPort, @unchecked Sendable {
+    TaskDefinitionContentPort, TaskAttentionPersistencePort, TaskMixedListPersistencePort, TaskListFilteredCommitPort, @unchecked Sendable {
     private let store: TemporaryTaskStore
     private let lock = NSLock()
     private var barrier: CoreSearchBarrier?
@@ -261,6 +261,13 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     func listFilteredTasks(_ query: FilteredTaskListQuery, limit: Int, after: FilteredTaskListCursor?,
                            cancellation: ContentSearchCancellation) throws -> FilteredTaskListPage {
         try store.listFilteredTasks(query, limit: limit, after: after, cancellation: cancellation)
+    }
+    func listTaskCatalog(_ query: TaskMixedListQuery, limit: Int, after: TaskMixedListCursor?,
+                         cancellation: ContentSearchCancellation) throws -> TaskMixedListPage {
+        let gate = lock.withLock { defer { barrier = nil }; return barrier }
+        let page = try store.listTaskCatalog(query, limit: limit, after: after, cancellation: cancellation)
+        gate?.pause()
+        return page
     }
     func verifyTaskListFilter(_ evidence: TaskListFilterEvidence) throws { try store.verifyTaskListFilter(evidence) }
     func commit(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection) throws -> CommitOutcome<TaskAggregateSnapshot> {

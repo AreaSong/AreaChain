@@ -106,7 +106,16 @@ enum CoreTaskReminderChange {
 
     func qualify(_ input: inout CoreTaskActionInput, in session: CoreTaskSession) -> Bool {
         guard matches(in: session) else { return false }
-        do { input.filterSelection = try session.captureTaskListSelection(item.reference, evidence: evidence, filter: filter); return true }
+        do {
+            if !filter.isActive, session.usesTaskCatalog {
+                guard let evidence, let reader = session.port as? any TaskMixedListPersistencePort else {
+                    throw TaskPlanDayQueryError.staleCursor
+                }
+                try reader.verifyTaskListFilter(evidence)
+            }
+            input.filterSelection = try session.captureTaskListSelection(item.reference, evidence: evidence, filter: filter)
+            return true
+        }
         catch { session.reportFeedback("core.task.list.refreshNeeded"); return false }
     }
 }
