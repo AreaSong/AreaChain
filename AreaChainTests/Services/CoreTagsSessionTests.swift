@@ -141,11 +141,16 @@ struct CoreTagsSessionTests {
     }
 }
 
-private struct CoreTagTestPort: TagPersistencePort {
+struct CoreTagTestPort: TagPersistencePort {
     let store: TemporaryTaskStore
     var losesReply = true
     var memberPageSize: Int?
-    func readTag(_ target: TagLookup) throws -> LibraryTag? { try store.readTag(target) }
+    var afterTagRead: (@Sendable (TagLookup, LibraryTag?) throws -> LibraryTag?)?
+    func readTag(_ target: TagLookup) throws -> LibraryTag? {
+        let tag = try store.readTag(target)
+        if let afterTagRead { return try afterTagRead(target, tag) }
+        return tag
+    }
     func listTags(recycled: Bool, limit: Int, after: TagCursor?) throws -> TagPage {
         try store.listTags(recycled: recycled, limit: limit, after: after)
     }

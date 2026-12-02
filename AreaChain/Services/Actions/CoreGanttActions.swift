@@ -140,11 +140,17 @@ extension CoreWorkspaceSession {
     private func applyGanttRowAction(_ operation: CoreGanttOperation, input: CoreGanttInput,
                                      command: CoreCommandSubmission?) throws -> CoreCommandResult {
         let lane = tasks.gantt
-        guard let item = input.item ?? lane.occurrence.flatMap(lane.item), lane.item(item.reference) == item else {
+        guard lane.isCurrentPage, let item = input.item ?? lane.occurrence.flatMap(lane.item), lane.item(item.reference) == item else {
             throw CoreTaskFailure.invalidInput
         }
+        let source = ganttSource
+        let qualification = Result { try tasks.captureTaskListSelection(item.reference, from: lane.location) }
+        guard lane.isCurrentPage, ganttSource == source, lane.item(item.reference) == item,
+              command.map(tasks.commandBuffer.matches) != false else { throw CoreCalendarPresentationError.staleSource }
+        let filterSelection = try qualification.get()
         if operation == .complete {
             var target = item.executionInput
+            target.filterSelection = filterSelection
             target.origin = command.map { .command(source: $0.source, submission: $0) }
             guard tasks.invoke(.complete, input: target) else { throw CoreTaskFailure.reportedFailure }
             return .init(success: true, messageKey: tasks.messageKey, messageArguments: tasks.messageArguments)

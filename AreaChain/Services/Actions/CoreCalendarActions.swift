@@ -166,7 +166,7 @@ extension CoreWorkspaceSession {
     func performCalendar(_ operation: CoreCalendarOperation, input: CoreCalendarInput,
                          command: CoreCommandSubmission?) throws -> CoreCommandResult {
         let calendar = tasks.calendar
-        if operation == .back { return try backToCalendar(input.returnID, command: command) }
+        if operation == .back { return try backToPlanBrowser(calendar, id: input.returnID, command: command) }
         let locale = Locale(identifier: searchLocaleIdentifier)
         let initial = try calendar.initial(locale: locale)
         switch operation {

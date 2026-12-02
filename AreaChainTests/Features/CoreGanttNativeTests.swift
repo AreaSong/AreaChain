@@ -13,9 +13,12 @@ struct CoreGanttNativeTests {
         let fixture = try CoreCalendarFixture(); defer { fixture.close() }
         let workspace = fixture.workspace, tasks = workspace.tasks, lane = tasks.gantt
         let clock = try CoreTodayFixtureClock(); clock.attach(lane)
-        let original = "/task create Overnight --plan-start 2026-03-31T22:30:00Z --plan-end 2026-04-01T02:00:00Z --plan-zone UTC"
+        let original = "/task create Overnight --priority p1 --plan-start 2026-03-31T22:30:00Z --plan-end 2026-04-01T02:00:00Z --plan-zone UTC"
             + " --deadline-at 2026-04-03T03:00:00Z"
         try #require(fixture.command(original))
+        let afternoon = "/task create Afternoon --priority p2 --plan-start 2026-04-01T12:00:00Z"
+            + " --plan-end 2026-04-01T13:00:00Z --plan-zone UTC"
+        try #require(fixture.command(afternoon))
         try #require(fixture.command("/gantt month 2026-03-31 --zone UTC"))
         await lane.work?.value
         let host = try CoreTaskNativeHost(data: fixture.task, language: language, scheme: language == "en" ? .light : .dark,
@@ -33,6 +36,14 @@ struct CoreGanttNativeTests {
         try await SystemPageHost.settle(host.window)
         let april = CorePlanDateLabel.text("2026-04-01", template: "yMMMM", locale: host.locale) + " · UTC"
         #expect(try host.strings().contains(april))
+        #expect(try host.strings().contains("Afternoon"))
+        let filter = language == "en" ? "/task filter --priority p1" : "/事项 筛选 --priority p1"
+        _ = try enter(filter, host: host)
+        try await key(36, "\r", host: host)
+        await lane.work?.value
+        try await SystemPageHost.settle(host.window)
+        let filtered = try host.strings()
+        #expect(lane.range?.filter.priority == .p1 && !filtered.contains("Afternoon"))
         let row = try #require(lane.rows.first)
         #expect(lane.isComplete && lane.context?.day.month == 4)
         #expect(lane.ganttTimeline?.placements[row.reference]?.columns == [0..<1])
@@ -49,6 +60,7 @@ struct CoreGanttNativeTests {
         try #require(host.window.makeFirstResponder(nil))
         try await key(36, "\r", host: host)
         #expect(workspace.currentGanttReturn?.occurrence == row.reference && workspace.navigation.selectedTab == .allItems)
+        #expect(workspace.currentGanttReturn?.filter.priority == .p1)
         try await click("core.gantt.back", host: host)
         await lane.work?.value
         try await SystemPageHost.settle(host.window)
@@ -60,6 +72,13 @@ struct CoreGanttNativeTests {
         #expect(try fixture.task.store.readTask(row.reference)?.occurrence.state == .completed)
         #expect(lane.item(row.reference)?.planBrowseState == .completed)
 
+        let clear = try SettingsButtonTestSupport.button("core.task.filter.clear", locale: language, in: host.window, unique: true)
+        try await SettingsButtonTestSupport.reveal(clear, in: host.window)
+        try await SettingsButtonTestSupport.click(clear, in: host.window)
+        await lane.work?.value
+        try await SystemPageHost.settle(host.window)
+        let cleared = try host.strings()
+        #expect(lane.range?.filter.isActive == false && cleared.contains("Afternoon"))
         try await click("period.today", host: host)
         await lane.work?.value
         #expect(lane.context?.day.month == 3 && lane.context?.zone.identifier == "UTC")

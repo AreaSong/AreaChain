@@ -27,6 +27,98 @@ struct CoreTaskFilterWorkspaceTests {
     }
 
     @Test(arguments: [false, true])
+    func scheduleTagValidationCannotApplyAfterTheMonthOrInputChanged(switchesMonth: Bool) async throws {
+        let fixture = try CoreCalendarFixture(); defer { fixture.close() }
+        let workspace = fixture.workspace, tasks = workspace.tasks
+        _ = try createFilterTag(fixture.task)
+        try #require(fixture.command("/gantt month 2026-03-01 --zone UTC"))
+        await tasks.gantt.work?.value
+        let request = "/task filter --tag Lab"
+        let port = CoreTagTestPort(store: fixture.task.store, afterTagRead: { lookup, tag in
+            MainActor.assumeIsolated {
+                guard case .reference = lookup else { return tag }
+                if switchesMonth { #expect(workspace.invokeGantt(.next)) }
+                // 同字节重新输入也不沿用原提交代次。
+                tasks.commandDraft = switchesMonth ? "/record create Later" : request
+                return tag
+            }
+        })
+        workspace.tags = .init(port: port, library: tasks.library, buffer: tasks.commandBuffer)
+        #expect(!fixture.command(request))
+        await tasks.gantt.work?.value
+        #expect(tasks.gantt.context?.day.month == (switchesMonth ? 4 : 3))
+        #expect(!tasks.taskFilters.value(for: .gantt).isActive)
+        #expect(tasks.commandDraft == (switchesMonth ? "/record create Later" : request))
+    }
+
+    @Test(arguments: [false, true])
+    func unavailableTagFromAnOldMonthDoesNotReplaceCurrentFeedback(readThrows: Bool) async throws {
+        let fixture = try CoreCalendarFixture(); defer { fixture.close() }
+        let workspace = fixture.workspace, tasks = workspace.tasks
+        let tag = try createFilterTag(fixture.task)
+        try #require(fixture.command("/gantt month 2026-03-01 --zone UTC"))
+        await tasks.gantt.work?.value
+        let port = CoreTagTestPort(store: fixture.task.store, afterTagRead: { _, _ in
+            MainActor.assumeIsolated {
+                #expect(workspace.invokeGantt(.next))
+                tasks.reportFeedback("Keep new month feedback")
+            }
+            if readThrows { throw ContentSearchError.unavailableTag }
+            return nil
+        })
+        workspace.tags = .init(port: port, library: tasks.library, buffer: tasks.commandBuffer)
+        let source = try #require(workspace.taskFilterSource)
+        #expect(!workspace.invokeTaskFilter(.init(tags: .direct(tag.reference.object)), source: source))
+        await tasks.gantt.work?.value
+        #expect(tasks.gantt.context?.day.month == 4 && !tasks.taskFilters.value(for: .gantt).isActive)
+        #expect(tasks.messageKey == "Keep new month feedback")
+    }
+
+    @Test func scheduleFiltersMatchEachOccurrenceAndRejectOldTagEvidenceBeforeOpeningOrCompleting() async throws {
+        let fixture = try CoreCalendarFixture(); defer { fixture.close() }
+        let workspace = fixture.workspace, tasks = workspace.tasks, lane = tasks.gantt
+        let tag = try createFilterTag(fixture.task)
+        try #require(fixture.command("/task create Repeat --priority p1" + catalogRepeatRule))
+        let timing = " --plan-start 2026-03-08T03:00:00Z --plan-end 2026-03-08T04:00:00Z --plan-zone UTC"
+            + " --remind-at 2026-03-08T02:00:00Z"
+        try #require(fixture.command("/task create Tagged --priority p2" + timing))
+        try #require(fixture.command("/task create Untagged --priority p1" + timing))
+        let tagged = try tasks.readTarget(.name("Tagged"))
+        _ = try setFilterTag(tag, on: tagged.occurrence.reference.task, in: fixture.task.store)
+        try #require(fixture.command("/gantt month 2026-03-01 --zone UTC"))
+        await lane.work?.value
+        let repeatRows = lane.rows.filter { $0.definition.title == "Repeat" }
+        try #require(repeatRows.count == 2)
+        let reminded = repeatRows[0].reference, other = repeatRows[1].reference
+        let edge = try setFilterTag(tag, on: reminded.task, in: fixture.task.store)
+        let word = "occ:\(reminded.task.library.rawValue)/\(reminded.task.object.rawValue)/\(reminded.occurrence.rawValue)"
+        try #require(fixture.command("/task reminders " + word + " --at 2026-03-08T02:00:00Z"))
+
+        try #require(fixture.command("/task filter --tag Lab --priority p1 --reminders unset"))
+        await lane.work?.value
+        #expect(lane.rows.map(\.reference) == [other] && lane.range?.filter.reminders == .unset)
+        try #require(fixture.command("/task filter --reminders set"))
+        await lane.work?.value
+        try #require(lane.rows.map(\.reference) == [reminded])
+        let row = try #require(lane.item(reminded))
+        let ticket = CoreGanttInput(item: row, source: workspace.ganttSource)
+        let external = try TemporaryTaskStore(temporaryRoot: fixture.task.root, scope: .init(library: fixture.task.library))
+        defer { try? external.close() }
+        let unlinked = try setFilterTag(tag, on: reminded.task, prior: edge, linked: false, in: external)
+        _ = try setFilterTag(tag, on: reminded.task, prior: unlinked, in: external)
+        #expect(!workspace.invokeGantt(.open, input: ticket) && !workspace.invokeGantt(.complete, input: ticket))
+        #expect(try external.readTask(reminded)?.occurrence.state == .pending)
+        try #require(fixture.command("/gantt refresh"))
+        await lane.work?.value
+        try #require(fixture.command("/gantt complete " + word))
+        await Task.yield()
+        await lane.work?.value
+        #expect(try external.readTask(reminded)?.occurrence.state == .completed)
+        #expect(try external.readTask(other) == nil)
+        #expect(tasks.taskFilters.value(for: .allItems) == .init())
+    }
+
+    @Test(arguments: [false, true])
     func listAliasesCannotFallBackToAnotherRetainedEditor(dirty: Bool) async throws {
         let fixture = try CoreCalendarFixture(); defer { fixture.close() }
         let workspace = fixture.workspace, tasks = workspace.tasks
@@ -91,7 +183,7 @@ struct CoreTaskFilterWorkspaceTests {
         try seedTodayPreviews(fixture)
         let overnight = try tasks.readTarget(.name("Overnight"))
         let tag = try createFilterTag(fixture.task)
-        let edge = try setFilterTag(tag, on: overnight.occurrence.reference.task, in: fixture.task)
+        let edge = try setFilterTag(tag, on: overnight.occurrence.reference.task, in: fixture.task.store)
         let edit = TaskRemindersEdit(reference: overnight.occurrence.reference,
             context: .init(expectedRevision: overnight.occurrence.revision, newRevision: .fresh()),
             reminders: [try .init(todayFixtureDate("2026-03-08T00:15:00Z"))])
@@ -111,7 +203,7 @@ struct CoreTaskFilterWorkspaceTests {
         #expect(tasks.today.range?.filterEvidence == previews.upcoming.filterEvidence)
         let row = try #require(tasks.today.item(ref))
         let source = workspace.todaySource
-        _ = try setFilterTag(tag, on: ref.task, prior: edge, linked: false, in: fixture.task)
+        _ = try setFilterTag(tag, on: ref.task, prior: edge, linked: false, in: fixture.task.store)
         #expect(!workspace.invokeToday(.complete, input: .init(item: row, source: source)))
         #expect(try fixture.task.store.readTask(ref)?.occurrence.state == .pending)
         try #require(fixture.command("/today refresh"))
@@ -180,11 +272,12 @@ struct CoreTaskFilterWorkspaceTests {
 }
 
 @MainActor private func setFilterTag(_ tag: LibraryTag, on object: ObjectRef, prior: TagMembership? = nil,
-                                    linked: Bool = true, in fixture: CoreTaskSessionFixture) throws -> TagMembership {
+                                    linked: Bool = true, in store: TemporaryTaskStore) throws -> TagMembership {
     let member = TagMemberRef(object: object, kind: .task)
     let edge = TagMembership(tag: tag.reference.object, member: member, id: prior?.id ?? .fresh(), revision: .fresh(), isLinked: linked)
     let change = TagMembershipEdit(tag: tag.reference, expectedRevision: prior?.revision, proposed: edge)
-    guard case .committed(let receipt) = try fixture.store.commitTag(.init(reference: fixture.request(), mutation: .membership(change))) else {
+    let request = CommitRequestRef(library: object.library, invocation: .fresh(), request: .fresh())
+    guard case .committed(let receipt) = try store.commitTag(.init(reference: request, mutation: .membership(change))) else {
         throw TaskPersistenceError.unavailable
     }
     return try #require(receipt.output.membership)

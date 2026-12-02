@@ -407,11 +407,16 @@ extension CoreWorkspaceSession {
     func openPlanItem(_ item: TaskRecurrencePlanItem, from lane: CorePlanBrowseSession, command: CoreCommandSubmission?) throws {
         guard let context = lane.context, lane.item(item.reference) == item else { throw CoreTaskFailure.invalidInput }
         var source = planBrowseSource(lane)
-        let draft = try openPlanExecution(item, command: command, assertCurrent: {
-            guard source == self.planBrowseSource(lane), lane.item(item.reference) == item else {
+        func requireCurrentSource() throws {
+            guard lane.isCurrentPage, source == planBrowseSource(lane), lane.item(item.reference) == item else {
                 throw CoreCalendarPresentationError.staleSource
             }
-            _ = try self.tasks.captureTaskListSelection(item.reference, from: lane.location)
+        }
+        let draft = try openPlanExecution(item, command: command, assertCurrent: {
+            try requireCurrentSource()
+            let qualification = Result { try self.tasks.captureTaskListSelection(item.reference, from: lane.location) }
+            try requireCurrentSource()
+            _ = try qualification.get()
         }, select: {
             lane.selectOccurrence(item.reference); source = self.planBrowseSource(lane)
         })
@@ -479,21 +484,16 @@ extension CoreWorkspaceSession {
             tasks.editorSelectionGeneration == editor && tasks.activeSharedDraft?.id == draft
     }
 
-    func backToCalendar(_ id: UUID?, command: CoreCommandSubmission?) throws -> CoreCommandResult {
-        try backToPlanBrowser(tasks.calendar, id: id, command: command)
-    }
-
     func backToPlanBrowser(_ lane: CorePlanBrowseSession, id: UUID?, command: CoreCommandSubmission?) throws -> CoreCommandResult {
         guard let ticket = currentPlanReturn(from: lane), id == nil || ticket.id == id else { throw CoreTaskFailure.invalidInput }
         lane.returnedFrom = nil
         if lane.tab == .today { tasks.todayPreviews.focused = lane.location.preview }
         navigation.selectedTab = lane.tab
         try lane.read(ticket.context, in: self, reload: true, preservingSelection: true, command: command)
-        let key: String
-        switch lane.tab {
-        case .today: key = "core.today.ready"
-        case .gantt: key = "core.gantt.ready"
-        default: key = "core.calendar.ready"
+        let key = switch lane.tab {
+        case .today: "core.today.ready"
+        case .gantt: "core.gantt.ready"
+        default: "core.calendar.ready"
         }
         return .init(success: true, messageKey: key)
     }

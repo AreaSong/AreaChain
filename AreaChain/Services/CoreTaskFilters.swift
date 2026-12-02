@@ -100,6 +100,7 @@ extension CoreTaskSession {
         case .todayPreview(.yesterday): todayPreviews.yesterday.range?.filterEvidence
         case .todayPreview(.upcoming): todayPreviews.upcoming.filterEvidence
         case .tab(.pending): attention.filterEvidence
+        case .tab(.gantt): gantt.range?.filterEvidence
         case .tab(.allItems): usesTaskCatalog ? taskCatalog.evidence : recurrence.range?.filterEvidence ?? taskFilters.list?.evidence
         default: nil
         }

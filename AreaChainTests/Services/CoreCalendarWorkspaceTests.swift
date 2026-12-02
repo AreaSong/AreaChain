@@ -216,12 +216,16 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     private var queries: [OccurrencePlanRange] = []
     private var attentionQueries: [TaskAttentionQuery] = []
     private var definitionHook: (remaining: Int, run: @Sendable () throws -> Void)?
+    private var filterHook: (remaining: Int, run: @Sendable () throws -> Void)?
     var requested: [OccurrencePlanRange] { lock.withLock { queries } }
     var requestedAttention: [TaskAttentionQuery] { lock.withLock { attentionQueries } }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func hold(_ barrier: CoreSearchBarrier) { lock.withLock { self.barrier = barrier } }
     func afterDefinitionRead(_ count: Int, run: @escaping @Sendable () throws -> Void) {
         lock.withLock { definitionHook = (count, run) }
+    }
+    func afterFilterVerification(_ count: Int, run: @escaping @Sendable () throws -> Void) {
+        lock.withLock { filterHook = (count, run) }
     }
     func listTaskPlans(in query: OccurrencePlanRange, limit: Int, after: TaskPlanRangeCursor?) throws -> TaskPlanRangePage {
         let gate = lock.withLock {
@@ -269,7 +273,16 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
         gate?.pause()
         return page
     }
-    func verifyTaskListFilter(_ evidence: TaskListFilterEvidence) throws { try store.verifyTaskListFilter(evidence) }
+    func verifyTaskListFilter(_ evidence: TaskListFilterEvidence) throws {
+        try store.verifyTaskListFilter(evidence)
+        let hook = lock.withLock { () -> (@Sendable () throws -> Void)? in
+            guard let pending = filterHook else { return nil }
+            if pending.remaining > 1 { filterHook = (pending.remaining - 1, pending.run); return nil }
+            filterHook = nil
+            return pending.run
+        }
+        try hook?()
+    }
     func commit(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection) throws -> CommitOutcome<TaskAggregateSnapshot> {
         try store.commit(request, requiring: selection)
     }

@@ -26,11 +26,13 @@ import Foundation
 
     func invoke(_ filter: TaskListFilter, source: CorePlanBrowseSource,
                 command: CoreCommandSubmission? = nil) throws -> CoreCommandResult {
-        guard let workspace, workspace.registry.action(for: id) === self, workspace.taskFilterSource == source,
-              command.map(workspace.tasks.commandBuffer.matches) != false else { throw CoreCalendarPresentationError.staleSource }
+        guard let workspace else { throw CoreCalendarPresentationError.staleSource }
+        try requireCurrent(workspace, source: source, command: command)
         var tagName: String?
         if case .direct(let object) = filter.tags {
-            guard let tag = try workspace.tags?.port.readTag(.reference(object)),
+            let read = Result { try workspace.tags?.port.readTag(.reference(object)) }
+            try requireCurrent(workspace, source: source, command: command)
+            guard let tag = try read.get(),
                   !tag.isRecycled, tag.reference.object == object, object.library == workspace.library else {
                 throw ContentSearchError.unavailableTag
             }
@@ -41,26 +43,37 @@ import Foundation
         return .init(success: true, messageKey: "core.tasks.ready")
     }
 
+    private func requireCurrent(_ workspace: CoreWorkspaceSession, source: CorePlanBrowseSource,
+                                command: CoreCommandSubmission?) throws {
+        guard workspace.registry.action(for: id) === self, workspace.taskFilterSource == source,
+              command.map(workspace.tasks.commandBuffer.matches) != false else { throw CoreCalendarPresentationError.staleSource }
+    }
+
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace, let origin = workspace.taskFilterSource, step.registration == registration,
               step.parameters["tag"] == nil || step.parameters["tags"] == nil else { throw CoreTaskFailure.invalidInput }
+        let submitted = workspace.tasks.commandBuffer.capture(source)
         if step.parameters["more-tags"] == [.boolean(true)], step.parameters.count == 1 {
             try moreTags(origin)
-            workspace.tasks.commandBuffer.acknowledge(workspace.tasks.commandBuffer.capture(source))
+            try requireCurrent(workspace, source: origin, command: submitted)
+            workspace.tasks.commandBuffer.acknowledge(submitted)
             return .init(success: true, messageKey: "core.tasks.ready")
         }
         var filter = step.parameters.isEmpty ? TaskListFilter() : workspace.tasks.taskFilters.value(for: origin.lane)
         for (key, values) in step.parameters {
             guard values.count == 1 else { throw CoreTaskFailure.invalidInput }
             switch (key, values[0]) {
-            case ("tag", .target(let word)): filter.tags = .direct(try tagReference(word, workspace: workspace))
+            case ("tag", .target(let word)):
+                let read = Result { try tagReference(word, workspace: workspace) }
+                try requireCurrent(workspace, source: origin, command: submitted)
+                filter.tags = .direct(try read.get())
             case ("tags", .choice(let raw)): filter.tags = raw == "untagged" ? .untagged : .any
             case ("priority", .choice(let raw)): filter.priority = TaskListFilter.Priority(rawValue: raw) ?? .all
             case ("reminders", .choice(let raw)): filter.reminders = TaskListFilter.Reminders(rawValue: raw) ?? .all
             default: throw CoreTaskFailure.invalidInput
             }
         }
-        return try invoke(filter, source: origin, command: workspace.tasks.commandBuffer.capture(source))
+        return try invoke(filter, source: origin, command: submitted)
     }
 
     func moreTags(_ source: CorePlanBrowseSource, cursor: TagCursor? = nil) throws {
@@ -100,6 +113,7 @@ extension CoreWorkspaceSession {
     var taskFilterSource: CorePlanBrowseSource? {
         let tab = navigation.selectedTab
         guard tasks.taskFiltersAvailable, tasks.documentEditingAvailable, showsPlanLocation(.tab(tab)) else { return nil }
+        if tab == .gantt { return ganttAvailable ? ganttSource : nil }
         guard tab == .today && todayAvailable || tab == .pending && attentionAvailable ||
               tab == .allItems && !tasks.recycling.showingRecycled else { return nil }
         return planBrowseSource(.tab(tab), generation: tasks.taskFilters.generation)
@@ -130,6 +144,8 @@ extension CoreWorkspaceSession {
         case .pending:
             tasks.attention.invalidate()
             observeAttention(force: true)
+        case .gantt:
+            _ = try performGantt(.refresh, input: .init(), command: nil)
         case .allItems:
             try tasks.refresh()
         default: throw CoreTaskFailure.invalidInput

@@ -12,10 +12,12 @@ struct CoreGanttPage: View {
         let rows = lane.monthRows()
         DaybookPage(minWidth: 0, minHeight: 0, fullWidth: true) {
             if let context = lane.context { period(context, source: source) }
+            CoreTaskFilterBar(workspace: workspace)
             feedback
             if let timeline = lane.ganttTimeline {
                 if lane.isComplete, rows.scheduled.isEmpty, rows.unresolved.isEmpty {
-                    DaybookEmptyState(title: "gantt.empty", systemImage: "calendar")
+                    DaybookEmptyState(title: lane.range?.filter.isActive == true ? "core.task.filter.empty" : "gantt.empty",
+                        systemImage: "calendar")
                 } else {
                     month(timeline, scheduled: rows.scheduled, unresolved: rows.unresolved, source: source)
                 }

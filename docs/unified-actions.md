@@ -154,7 +154,7 @@
 
 ### Core 事项共用筛选
 
-从今日、待处理或全部事项输入 `/task filter --tag 工作 --priority p1 --reminders set`（`/事项 筛选`）。标签单选，可用 `/task filter --tags untagged` 查看无活动直接标签的执行。`--priority all` 或 `--reminders all` 分别清除单项，无参数的 `/task filter` 清除当前页全部筛选。`/task filter --more-tags` 继续读取筛选菜单的标签选项。命令与页内筛选控件使用同一动作。时间范围、当前文档及其它事项页的筛选保持独立。
+从今日、待处理、全部事项或安排输入 `/task filter --tag 工作 --priority p1 --reminders set`（`/事项 筛选`）。标签单选，可用 `/task filter --tags untagged` 查看无活动直接标签的执行。`--priority all` 或 `--reminders all` 分别清除单项，无参数的 `/task filter` 清除当前页全部筛选。`/task filter --more-tags` 继续读取筛选菜单的标签选项。命令与页内筛选控件使用同一动作。时间范围、当前文档及其它事项页的筛选保持独立。
 
 在今日、待处理、日历、四象限或安排中，`@current` 和 `@selected` 只供可绑定当前列表执行的命令。命令不支持该列表目标时保留输入并反馈不可用。明确对象引用可继续使用原直接操作，打开详情后可沿详情原语义使用 `@current`。
 

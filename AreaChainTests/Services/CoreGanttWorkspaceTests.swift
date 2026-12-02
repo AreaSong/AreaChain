@@ -53,21 +53,20 @@ struct CoreGanttWorkspaceTests {
         #expect(try fixture.task.store.readTask(unresolved.reference) == nil)
     }
 
-    @Test func emptyFirstPageContinuesAndRetainsOncePerOccurrence() async throws {
+    @Test func emptyFilteredFirstPageContinuesAndRetainsOncePerOccurrence() async throws {
         let fixture = try CoreCalendarFixture(); defer { fixture.close() }
+        let timing = try OccurrenceTiming(plan: .allDay(.init(start: date(3, 8), endExclusive: date(3, 9))))
         for index in 0..<512 {
-            let mutation = try CoreTaskRequests.mutation(.create, fields: ["title": "Unscheduled \(index)"], item: nil,
-                library: fixture.task.library)
-            guard case .committed = try fixture.task.store.commit(.init(reference: fixture.task.request(), mutation: mutation)) else {
-                Issue.record("Expected a stored task"); return
-            }
+            _ = try seed("Excluded planned \(index)", timing, in: fixture)
         }
-        try #require(fixture.command(dailyRule))
+        try #require(fixture.command(dailyRule + " --priority p1"))
         try #require(fixture.command("/gantt month 2026-03-08 --zone UTC"))
         let workspace = fixture.workspace, lane = workspace.tasks.gantt
+        try #require(fixture.command("/task filter --priority p1"))
         await lane.work?.value
         #expect(lane.rows.isEmpty && lane.canExtend && !lane.isComplete)
         let cursor = try #require(lane.range?.next)
+        #expect(cursor.filter.priority == .p1)
         try #require(workspace.invokeGantt(.more, input: .init(source: workspace.ganttSource, cursor: cursor)))
         await lane.work?.value
         #expect(!workspace.invokeGantt(.more, input: .init(source: workspace.ganttSource, cursor: cursor)))
@@ -83,17 +82,22 @@ struct CoreGanttWorkspaceTests {
             navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
         let first = CoreSearchBarrier(), second = CoreSearchBarrier()
         defer { first.release(); second.release() }
-        port.hold(first)
         try #require(submit("/gantt month 2026-01-08 --zone UTC", through: tasks))
+        await tasks.gantt.work?.value
+        port.hold(first)
+        try #require(submit("/task filter --priority p1", through: tasks))
         try await first.wait()
-        try #require(submit("/gantt next", through: tasks))
+        let oldFilter = try #require(workspace.taskFilterSource)
+        try #require(workspace.invokeGantt(.next))
+        #expect(!workspace.invokeTaskFilter(.init(priority: .p2), source: oldFilter))
         try #require(submit("/gantt next", through: tasks))
         tasks.commandDraft = "/record create Later"
         let waiting = tasks.gantt.work
         first.release()
         await waiting?.value
-        #expect(port.requested.map { $0.dates.start.month } == [1, 3])
+        #expect(port.requested.map { $0.dates.start.month } == [1, 1, 3])
         #expect(tasks.gantt.isComplete && tasks.gantt.range?.query.dates.start.month == 3)
+        #expect(tasks.gantt.range?.filter.priority == .p1)
         #expect(tasks.commandDraft == "/record create Later")
 
         port.hold(second)
@@ -106,6 +110,48 @@ struct CoreGanttWorkspaceTests {
         #expect(workspace.navigation.selectedTab == .calendar && tasks.gantt.range == nil)
         #expect(tasks.calendar.range?.query.dates.start.month == 6 && tasks.commandDraft.isEmpty)
         #expect(!workspace.invokeGantt(.next, input: .init(source: stale)))
+    }
+
+    @Test func replacementPortRejectsTheOldScheduleFilterControl() async throws {
+        let fixture = try CoreCalendarFixture(); defer { fixture.close() }
+        let workspace = fixture.workspace, tasks = workspace.tasks
+        try #require(fixture.command("/gantt month 2026-03-08 --zone UTC"))
+        await tasks.gantt.work?.value
+        let old = try #require(workspace.taskFilterSource)
+        tasks.installReplacementPort(BlockingCalendarPort(fixture.task.store))
+        let current = try #require(workspace.taskFilterSource)
+        #expect(old.port != current.port)
+        #expect(!workspace.invokeTaskFilter(.init(priority: .p1), source: old))
+        #expect(!tasks.taskFilters.value(for: .gantt).isActive)
+    }
+
+    @Test(arguments: [false, true])
+    func verifyingAFilteredRowCannotFinishAnActionAfterTheMonthChanged(opensDetail: Bool) async throws {
+        let fixture = try CoreTaskSessionFixture(); defer { fixture.close() }
+        let port = BlockingCalendarPort(fixture.store), tasks = CoreTaskSession(port: port, library: fixture.library)
+        let workspace = try CoreWorkspaceAssembly(tasks: tasks, recordPort: fixture.store, objects: fixture.store, search: fixture.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
+        let plan = " --plan-start 2026-03-08T03:00:00Z --plan-end 2026-03-08T04:00:00Z --plan-zone UTC"
+        try #require(submit("/task create Old --priority p1" + plan, through: tasks))
+        try #require(submit("/gantt month 2026-03-08 --zone UTC", through: tasks))
+        try #require(submit("/task filter --priority p1", through: tasks))
+        await tasks.gantt.work?.value
+        let reference = try #require(tasks.gantt.rows.first?.reference)
+        let later = "/record create Later"
+        port.afterFilterVerification(opensDetail ? 3 : 1) {
+            MainActor.assumeIsolated {
+                #expect(workspace.invokeGantt(.next))
+                if !opensDetail { tasks.commandDraft = later }
+            }
+        }
+        let verb = opensDetail ? "open" : "complete"
+        let command = "/gantt " + verb + " " + referenceWord(reference)
+        #expect(!submit(command, through: tasks))
+        await tasks.gantt.work?.value
+        #expect(workspace.navigation.selectedTab == .gantt && tasks.gantt.context?.day.month == 4)
+        #expect(tasks.activeSharedDraft == nil && workspace.currentGanttReturn == nil)
+        #expect(tasks.commandDraft == (opensDetail ? command : later))
+        #expect(try fixture.store.readTask(reference)?.occurrence.state == .pending)
     }
 
     @Test func fullReferenceReturnsToItsMonthAndCompletionKeepsTheOtherExecutionAndDraft() async throws {
