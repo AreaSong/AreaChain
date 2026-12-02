@@ -80,10 +80,15 @@ struct CoreSearchFocusTicket: Equatable {
         return .init(context: mounted.context, mount: mounted.mount)
     }
 
-    func deferAfterOpening(_ window: WorkspacePanelWindow, navigation: WorkspaceNavigation) {
-        guard let context = currentContext, let buffer, (try? target.resolve().window) === window,
-              !window.isKeyWindow || window.coreSearchFocusField == nil,
-              !(window.firstResponder is NSTextView) else { return }
+    func deferAfterOpening(_ window: WorkspacePanelWindow, navigation: WorkspaceNavigation, retainMountedFocus: Bool = false) {
+        guard let context = currentContext, let buffer, (try? target.resolve().window) === window else { return }
+        if retainMountedFocus {
+            guard let (_, _, field) = currentField(), let editor = field.currentEditor() as? NSTextView,
+                  window.firstResponder === editor, !DaybookTextEditing.isProtected(editor) else { return }
+        } else {
+            guard !window.isKeyWindow || window.coreSearchFocusField == nil,
+                  !(window.firstResponder is NSTextView) else { return }
+        }
         let input = buffer.capture(buffer.text), tab = navigation.tabGeneration
         let originalResponder = window.firstResponder, deadline = ContinuousClock.now + .seconds(1)
         let previous = window.coreSearchFocusField.flatMap { $0.context == context ? $0.mount : nil }

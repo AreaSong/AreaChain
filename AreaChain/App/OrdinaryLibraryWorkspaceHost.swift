@@ -70,9 +70,10 @@ enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source
         if opening { show() }
         guard let panel = window.hostedWindow as? WorkspacePanelWindow, let action = panel.coreSearchFocusAction else { return false }
         panel.contentView?.layoutSubtreeIfNeeded()
-        if action.invoke().success { return true }
-        if opening { action.deferAfterOpening(panel, navigation: session.navigation) }
-        return false
+        let focused = action.invoke().success
+        // AppKit 重显窗口后的布局可能恢复先前的首响应者。重用原窗口的有界焦点票。
+        if opening { action.deferAfterOpening(panel, navigation: session.navigation, retainMountedFocus: focused) }
+        return focused
     }
 
     private var windowOpening: AppWindows.WorkspaceOpening {

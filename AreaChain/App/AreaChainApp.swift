@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         if hasPendingUnsupportedEntry { candidate.reportUnavailableEntry(); hasPendingUnsupportedEntry = false }
     }
 
+    func ownsOrdinaryWorkspace(_ host: OrdinaryLibraryWorkspaceHost) -> Bool { ordinaryWorkspace === host }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             try AppStartup.requireAllowed().construct(application: startApplicationServices, testing: {
@@ -242,20 +244,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
 struct AreaChainApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var statusMenu = OrdinaryStatusMenuPresentation.shared
     init() { AppStartup.requireAllowed() }
 
     var body: some Scene {
-        let showOrdinaryMenu = AppStartup.requireAllowed().showsOrdinaryStatusMenu
-        // 关闭工作台后，普通 App 仍需要菜单栏入口。隔离宿主继续显式挂载。
-        MenuBarExtra(isInserted: .constant(showOrdinaryMenu)) {
-            OrdinaryWorkspaceMenu(delegate: appDelegate)
+        let application = AppStartup.requireAllowed().showsOrdinaryStatusMenu
+        let lease = statusMenu.lease
+        let owner = lease?.owner ?? appDelegate
+        MenuBarExtra(isInserted: statusMenu.insertion(application: application, leaseID: lease?.id)) {
+            OrdinaryWorkspaceMenu(delegate: owner, isCurrent: { application || statusMenu.accepts(lease?.id, owner: owner) })
         } label: {
-            Image(nsImage: MenuBarStatusImage.make(status: nil))
-                .accessibilityLabel(Text("a11y.app"))
+            statusMenu.label()
         }
         .menuBarExtraStyle(.menu)
         .commands {
-            if showOrdinaryMenu {
+            if application {
                 AreaChainCommands(delegate: appDelegate)
             }
         }
