@@ -253,7 +253,7 @@ struct CoreCalendarWorkspaceTests {
 
 final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
     TaskDefinitionContentPort, TaskAttentionPersistencePort, TaskMixedListPersistencePort, TaskListFilteredCommitPort,
-    TaskDefinitionFilteredPriorityPort, @unchecked Sendable {
+    TaskDefinitionFilteredPriorityPort, TaskOrderedPlanReadingPort, @unchecked Sendable {
     struct PriorityWrite: Equatable {
         let request: TaskDefinitionRequest
         let selection: TaskListFilterSelection
@@ -263,6 +263,7 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     private let lock = NSLock()
     private var barrier: CoreSearchBarrier?
     private var queries: [OccurrencePlanRange] = []
+    private var orders: [TaskPlanRangeOrder] = []
     private var attentionQueries: [TaskAttentionQuery] = []
     private var definitionHook: (remaining: Int, run: @Sendable () throws -> Void)?
     private var filterHook: (remaining: Int, run: @Sendable () throws -> Void)?
@@ -270,6 +271,7 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     private var priorityWrites: [PriorityWrite] = []
     var filteredPriorityWrites: [PriorityWrite] { lock.withLock { priorityWrites } }
     var requested: [OccurrencePlanRange] { lock.withLock { queries } }
+    var requestedOrders: [TaskPlanRangeOrder] { lock.withLock { orders } }
     var requestedAttention: [TaskAttentionQuery] { lock.withLock { attentionQueries } }
     init(_ store: TemporaryTaskStore) { self.store = store }
     func hold(_ barrier: CoreSearchBarrier) { lock.withLock { self.barrier = barrier } }
@@ -303,6 +305,15 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
             queries.append(query); defer { barrier = nil }; return barrier
         }
         let saved = try store.listTaskPlans(in: query, filter: filter, limit: limit, after: after, cancellation: cancellation)
+        gate?.pause()
+        return saved
+    }
+    func listTaskPlans(in query: OccurrencePlanRange, filter: TaskListFilter, order: TaskPlanRangeOrder, limit: Int,
+                       after: TaskPlanRangeCursor?, cancellation: ContentSearchCancellation) throws -> TaskPlanRangePage {
+        let gate = lock.withLock {
+            queries.append(query); orders.append(order); defer { barrier = nil }; return barrier
+        }
+        let saved = try store.listTaskPlans(in: query, filter: filter, order: order, limit: limit, after: after, cancellation: cancellation)
         gate?.pause()
         return saved
     }

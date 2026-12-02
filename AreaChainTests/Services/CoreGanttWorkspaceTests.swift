@@ -53,7 +53,8 @@ struct CoreGanttWorkspaceTests {
         #expect(try fixture.task.store.readTask(unresolved.reference) == nil)
     }
 
-    @Test func emptyFilteredFirstPageContinuesAndRetainsOncePerOccurrence() async throws {
+    @Test(arguments: TaskPlanRangeOrder.allCases)
+    func emptyFilteredFirstPageContinuesAndRetainsOncePerOccurrence(order: TaskPlanRangeOrder) async throws {
         let fixture = try CoreCalendarFixture(); defer { fixture.close() }
         let timing = try OccurrenceTiming(plan: .allDay(.init(start: date(3, 8), endExclusive: date(3, 9))))
         for index in 0..<512 {
@@ -63,10 +64,11 @@ struct CoreGanttWorkspaceTests {
         try #require(fixture.command("/gantt month 2026-03-08 --zone UTC"))
         let workspace = fixture.workspace, lane = workspace.tasks.gantt
         try #require(fixture.command("/task filter --priority p1"))
+        if order == .priority { try #require(fixture.command("/gantt sort priority")) }
         await lane.work?.value
         #expect(lane.rows.isEmpty && lane.canExtend && !lane.isComplete)
         let cursor = try #require(lane.range?.next)
-        #expect(cursor.filter.priority == .p1)
+        #expect(cursor.filter.priority == .p1 && cursor.order == order)
         try #require(workspace.invokeGantt(.more, input: .init(source: workspace.ganttSource, cursor: cursor)))
         await lane.work?.value
         #expect(!workspace.invokeGantt(.more, input: .init(source: workspace.ganttSource, cursor: cursor)))
@@ -123,6 +125,60 @@ struct CoreGanttWorkspaceTests {
         #expect(old.port != current.port)
         #expect(!workspace.invokeTaskFilter(.init(priority: .p1), source: old))
         #expect(!tasks.taskFilters.value(for: .gantt).isActive)
+    }
+
+    @Test func priorityOrderKeepsTheMonthSelectionAndOriginalDraftOnReturn() async throws {
+        let f = try CoreCalendarFixture(); defer { f.close() }
+        let workspace = f.workspace, tasks = workspace.tasks, lane = tasks.gantt
+        let plan = " --plan-start 2026-03-08T03:00:00Z --plan-end 2026-03-08T04:00:00Z --plan-zone UTC"
+        try #require(f.command("/task create Saved --priority p2" + plan))
+        try #require(f.command(dailyRule + " --priority p1"))
+        try #require(f.command("/gantt month 2026-03-01 --zone UTC"))
+        await lane.work?.value
+        try #require(f.command("/task filter --reminders unset"))
+        await lane.work?.value
+        let previous = try #require(lane.rows.first)
+        let previousSource = workspace.ganttSource
+        #expect(previous.definition.title == "Saved")
+        try #require(f.command("/gantt sort priority"))
+        await lane.work?.value
+        #expect(lane.range?.order == .priority)
+        #expect(lane.rows.map(\.definition.title) == ["Repeat", "Repeat", "Saved"])
+        #expect(!workspace.invokeGantt(.open, input: .init(item: previous, source: previousSource)))
+        let row = try #require(lane.rows.first)
+        try #require(workspace.invokeGantt(.open, input: .init(item: row, source: workspace.ganttSource)))
+        let returned = try #require(workspace.currentGanttReturn)
+        let draft = try #require(tasks.activeSharedDraft)
+        draft.title = "Unsaved after sorting"
+        #expect(returned.order == .priority && returned.filter.reminders == .unset)
+        try #require(f.command("/gantt back"))
+        await lane.work?.value
+        #expect(lane.context == returned.context && lane.occurrence == row.reference && lane.range?.order == .priority)
+        #expect(tasks.activeSharedDraft === draft && draft.title == "Unsaved after sorting")
+        #expect(try f.task.store.readTask(row.reference) == nil)
+        #expect(!f.command("/gantt sort day") && lane.order == .priority)
+    }
+
+    @Test func olderPriorityReadCannotReplaceNewOrderOrAcknowledgeLaterInput() async throws {
+        let f = try CoreTaskSessionFixture(); defer { f.close() }
+        let port = BlockingCalendarPort(f.store), tasks = CoreTaskSession(port: port, library: f.library)
+        let workspace = try CoreWorkspaceAssembly(tasks: tasks, recordPort: f.store, objects: f.store, search: f.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
+        try #require(submit("/gantt month 2026-03-01 --zone UTC", through: tasks))
+        await tasks.gantt.work?.value
+        let held = CoreSearchBarrier(); defer { held.release() }
+        port.hold(held)
+        try #require(submit("/gantt sort priority", through: tasks))
+        try await held.wait()
+        let old = workspace.ganttSource
+        try #require(submit("/gantt sort stable", through: tasks))
+        tasks.commandDraft = "/record create Later"
+        held.release()
+        await tasks.gantt.work?.value
+        #expect(port.requestedOrders == [.priority])
+        #expect(tasks.gantt.isComplete && tasks.gantt.range?.order == .stable)
+        #expect(tasks.commandDraft == "/record create Later")
+        #expect(!workspace.invokeGantt(.sort, input: .init(source: old, order: .priority)))
     }
 
     @Test(arguments: [false, true])

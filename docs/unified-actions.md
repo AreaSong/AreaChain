@@ -172,6 +172,8 @@
 
 `/gantt show`（`/安排 打开`）打开安排。`/gantt month 2026-03-15 --zone Asia/Shanghai`（`/安排 选月`）打开日期所在的月份。`/gantt previous`、`next`、`current` 分别对应上月、下月和本月。页面刷新及更多沿 `/gantt refresh`、`/gantt more`。选择、打开详情和完成操作可传当前执行或完整执行引用，原详情沿 `/gantt back` 返回。统一搜索仍支持用原事项命令对明确执行提交区间改期。
 
+安排页的下拉排序与 `/gantt sort stable`、`/gantt sort priority`（`/安排 排序`）共用动作。两种顺序都保留原月份和筛选。优先级在已安排和未决两个区块内各自排序。
+
 ### Core 四象限
 
 在原四象限页用 `/quadrant day 2026-03-08 --zone UTC`（`/四象限 选日`）选择计划日期。可前后换日、回今天、加载更多、刷新及打开明确的执行。方向键选卡片，空格完成所选执行，Return 打开原事项详情。拖格或使用卡片菜单修改实际事项的定义优先级。可用 `/task priority @current --priority p1` 或 `/quad-move @current --quadrant p1`，撤销和重做沿原业务历史。同一重复事项的所有执行会重新分组。

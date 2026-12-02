@@ -2964,6 +2964,24 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "用方向键选中一次执行，按回车查看详情，按空格完成。"}}
       }
     },
+    "core.gantt.sort.stable": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Default order"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "默认顺序"}}
+      }
+    },
+    "core.gantt.sort.priority": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Priority by section"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "分区按优先级"}}
+      }
+    },
+    "core.gantt.sort.more": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Read more to continue sorting this month."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "继续读取以完成本月排序。"}}
+      }
+    },
     "core.gantt.invalid": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "The schedule selection is unavailable. Select a month or occurrence again."}},

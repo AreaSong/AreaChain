@@ -32,6 +32,7 @@ import Observation
     private(set) var context: Context?
     private(set) var today: CivilDate?
     private(set) var range: CoreTaskPlanRange?
+    private(set) var order = TaskPlanRangeOrder.stable
     private(set) var ganttTimeline: CoreGanttTimeline?
     private(set) var generation = UUID()
     private(set) var occurrence: OccurrenceRef?
@@ -70,6 +71,7 @@ import Observation
         let library: LibraryID
         let query: OccurrencePlanRange
         let filter: TaskListFilter
+        let order: TaskPlanRangeOrder
         let cancellation: ContentSearchCancellation
         let previous: CoreTaskPlanRange?
     }
@@ -206,7 +208,7 @@ import Observation
 
     func read(_ requested: Context, in workspace: CoreWorkspaceSession, reload: Bool,
               extending: Bool = false, preservingSelection: Bool = false, command: CoreCommandSubmission? = nil,
-              confirmedRefresh: Bool = false) throws {
+              confirmedRefresh: Bool = false, order requestedOrder: TaskPlanRangeOrder? = nil) throws {
         let tasks = workspace.tasks, nav = workspace.navigation
         guard navigation === nav, tasks.documentEditingAvailable, hasCurrentDate(requested), !confirmedRefresh || command == nil,
               let port = tasks.port as? any TaskRecurrencePersistencePort else {
@@ -214,18 +216,23 @@ import Observation
         }
         let query = try OccurrencePlanRange(dates: requested.dates, zone: requested.zone)
         let filter = tasks.taskFilters.value(for: tab)
+        let order = requestedOrder ?? self.order
+        guard order == .stable || (tab == .gantt && port is any TaskOrderedPlanReadingPort) else { throw TaskPersistenceError.unavailable }
         if windowScope != query {
             windows = try dayWindows(query)
             windowScope = query
         }
         let previous = extending ? range : nil
-        if extending, !canExtend || previous?.query != query || previous?.filter != filter { throw TaskPlanDayQueryError.staleCursor }
+        if extending, !canExtend || previous?.query != query || previous?.filter != filter || previous?.order != order {
+            throw TaskPlanDayQueryError.staleCursor
+        }
         if !preservingSelection, context?.day != requested.day || context?.zone != requested.zone {
             occurrence = nil; listFocused = false
         }
         if context != requested { generation = UUID() }
+        self.order = order
         context = requested; today = try today(in: requested.zone)
-        if !reload, !extending, !hasCurrentRead, range?.query == query, range?.filter == filter, messageKey == nil {
+        if !reload, !extending, !hasCurrentRead, range?.query == query, range?.filter == filter, range?.order == order, messageKey == nil {
             if let command { tasks.commandBuffer.acknowledge(command) }
             return
         }
@@ -237,7 +244,7 @@ import Observation
         reading = job; readingTab = nav.tabGeneration; messageKey = nil
         let intent = ReadIntent(job: job, source: workspace.planBrowseSource(self), buffer: buffer, submitted: submitted,
             command: command, confirmedRefresh: confirmedRefresh, port: port, library: tasks.library, query: query,
-            filter: filter, cancellation: cancellation, previous: previous)
+            filter: filter, order: order, cancellation: cancellation, previous: previous)
         tasks.planReads.submit(intent, to: self)
     }
 
@@ -258,7 +265,7 @@ import Observation
     }
 
     fileprivate func accepts(_ request: ReadIntent) -> Bool {
-        guard request.job == reading, let workspace, isCurrentPage, hasCurrentDate(context),
+        guard request.job == reading, request.order == order, let workspace, isCurrentPage, hasCurrentDate(context),
               request.filter == workspace.tasks.taskFilters.value(for: tab) else { return false }
         let current = workspace.planBrowseSource(self)
         if tab == .gantt || tab == .today {
@@ -340,29 +347,17 @@ extension CorePlanBrowseReadQueue {
     fileprivate func submit(_ intent: CorePlanBrowseSession.ReadIntent, to lane: CorePlanBrowseSession) {
         submit(location: lane.location, job: intent.job, accepts: { lane.accepts(intent) }) {
             let query = intent.query, library = intent.library, port = intent.port, previous = intent.previous
-            let filter = intent.filter, cancellation = intent.cancellation
+            let filter = intent.filter, order = intent.order, cancellation = intent.cancellation
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
                     try CoreTaskPlanRangeRead.read(query, library: library, port: port, continuing: previous,
-                        filter: filter, cancellation: cancellation)
+                        filter: filter, order: order, cancellation: cancellation)
                 }
             }.value
             lane.publish(result, for: intent)
         }
     }
 
-}
-
-struct CorePlanBrowseReturn: Equatable {
-    let id = UUID()
-    let origin: WorkspaceTab
-    let context: CorePlanBrowseSession.Context
-    let occurrence: OccurrenceRef
-    let filter: TaskListFilter
-    let port: UUID
-    let tab: UUID
-    let editor: UUID
-    let draft: UUID
 }
 
 extension CorePlanBrowseSession {
@@ -422,7 +417,7 @@ extension CoreWorkspaceSession {
         })
         if lane.tab == .today { tasks.todayPreviews.focused = lane.location.preview }
         lane.returnedFrom = .init(origin: lane.tab, context: context, occurrence: item.reference,
-            filter: tasks.taskFilters.value(for: lane.tab), port: tasks.documentPortGeneration,
+            filter: tasks.taskFilters.value(for: lane.tab), order: lane.order, port: tasks.documentPortGeneration,
             tab: navigation.tabGeneration, editor: tasks.editorSelectionGeneration, draft: draft.id)
     }
 
@@ -462,7 +457,7 @@ extension CoreWorkspaceSession {
 
     func currentPlanReturn(from lane: CorePlanBrowseSession) -> CorePlanBrowseReturn? {
         guard let ticket = planReturnForCurrentEditor(from: lane), lane.hasCurrentDate(ticket.context),
-              ticket.filter == tasks.taskFilters.value(for: lane.tab) else { return nil }
+              ticket.filter == tasks.taskFilters.value(for: lane.tab), ticket.order == lane.order else { return nil }
         return ticket
     }
 

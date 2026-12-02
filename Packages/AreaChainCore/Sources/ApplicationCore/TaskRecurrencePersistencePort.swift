@@ -86,17 +86,21 @@ public struct TaskPlanRangeCursor: Equatable, Sendable {
 
     public let query: OccurrencePlanRange
     public let filter: TaskListFilter
+    public let order: TaskPlanRangeOrder
     package let position: Position
     package let stamp: ListReadStamp
     package let filteredLimit: Int?
+    package let priorityScan: TaskPlanPriorityScan?
 
     package init(query: OccurrencePlanRange, position: Position, stamp: ListReadStamp,
-                 filter: TaskListFilter = .init(), filteredLimit: Int? = nil) {
+                 filter: TaskListFilter = .init(), filteredLimit: Int? = nil, priorityScan: TaskPlanPriorityScan? = nil) {
         self.query = query
         self.filter = filter
         self.position = position
         self.stamp = stamp
         self.filteredLimit = filteredLimit
+        self.priorityScan = priorityScan
+        order = priorityScan == nil ? .stable : .priority
     }
 }
 

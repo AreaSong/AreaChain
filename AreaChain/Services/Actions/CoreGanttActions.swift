@@ -5,6 +5,7 @@ import Foundation
 
 enum CoreGanttOperation: String, CaseIterable {
     case show, month, previous, next, current, refresh, more, select, clearSelection = "clear-selection", open, complete, back
+    case sort
 
     var chinese: String {
         switch self {
@@ -20,6 +21,7 @@ enum CoreGanttOperation: String, CaseIterable {
         case .open: "打开执行"
         case .complete: "完成执行"
         case .back: "返回安排"
+        case .sort: "排序"
         }
     }
 
@@ -28,6 +30,8 @@ enum CoreGanttOperation: String, CaseIterable {
         let parameters: [CommandParameter] = switch self {
         case .month: [.init(key: "date", type: .text, required: true, positional: true), .init(key: "zone", type: .text)]
         case .select, .open, .complete: [.init(key: "target", type: .target, positional: true)]
+        case .sort:
+            [.init(key: "order", type: .choice(TaskPlanRangeOrder.allCases.map(\.rawValue)), required: true, positional: true)]
         default: []
         }
         return .init(contract: .init(id: id, version: 1), syntax: .init(paths: [["gantt", rawValue], ["安排", chinese]],
@@ -43,6 +47,7 @@ struct CoreGanttInput {
     var cursor: TaskPlanRangeCursor?
     var returnID: UUID?
     var returnInput: CoreCommandSubmission?
+    var order: TaskPlanRangeOrder?
 }
 
 @MainActor final class CoreGanttAction: BaseAction, CoreCommandAction {
@@ -77,6 +82,7 @@ struct CoreGanttInput {
             switch (key, values[0]) {
             case ("date", .text(let raw)): input.day = try CoreRecordDates.explicitDay(raw, validation: .storedCivilDate)
             case ("zone", .text(let raw)): input.zone = try PlanningTimeZone(raw)
+            case ("order", .choice(let raw)): input.order = TaskPlanRangeOrder(rawValue: raw)
             case ("target", .target(let word)):
                 guard let item = try workspace.tasks.gantt.taskCommandItem(word, library: workspace.library) else {
                     throw CoreTaskFailure.invalidInput
@@ -99,17 +105,23 @@ struct CoreGanttInput {
 
 extension StandardActionCatalog {
     static func coreGanttActions(workspace: CoreWorkspaceSession) -> [CoreGanttAction] {
-        CoreGanttOperation.allCases.map { CoreGanttAction($0, workspace: workspace) }
+        CoreGanttOperation.allCases.filter { $0 != .sort || workspace.ganttSortAvailable }.map { CoreGanttAction($0, workspace: workspace) }
     }
 }
 
 extension CoreWorkspaceSession {
     var ganttAvailable: Bool { tasks.recurrence.isAvailable && tasks.definitions.isAvailable }
+    var supportsGanttPriority: Bool { tasks.port is any TaskOrderedPlanReadingPort }
+    var ganttSortAvailable: Bool { supportsGanttPriority || tasks.gantt.order == .priority }
     var ganttSource: CorePlanBrowseSource { planBrowseSource(tasks.gantt) }
 
     func installGantt() {
-        if ganttAvailable { registry.register(StandardActionCatalog.coreGanttActions(workspace: self)) }
-        else { for operation in CoreGanttOperation.allCases { registry.unregister(.init(operation.id)) } }
+        if ganttAvailable {
+            registry.register(StandardActionCatalog.coreGanttActions(workspace: self))
+            if !ganttSortAvailable { registry.unregister(.init(CoreGanttOperation.sort.id)) }
+        } else {
+            for operation in CoreGanttOperation.allCases { registry.unregister(.init(operation.id)) }
+        }
     }
 
     @discardableResult func invokeGantt(_ operation: CoreGanttOperation, input: CoreGanttInput = .init()) -> Bool {
@@ -131,6 +143,12 @@ extension CoreWorkspaceSession {
             if let command { tasks.commandBuffer.acknowledge(command) }
         case .select, .open, .complete:
             return try applyGanttRowAction(operation, input: input, command: command)
+        case .sort:
+            guard lane.isCurrentPage, let order = input.order, order == .stable || supportsGanttPriority else {
+                throw CoreTaskFailure.invalidInput
+            }
+            let context = try lane.initial(locale: Locale(identifier: searchLocaleIdentifier), systemZone: lane.displayZone())
+            try lane.read(context, in: self, reload: order != lane.order, command: command, order: order)
         default:
             try showGantt(operation, input: input, command: command)
         }

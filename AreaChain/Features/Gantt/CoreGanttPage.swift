@@ -5,6 +5,7 @@ import SwiftUI
 struct CoreGanttPage: View {
     let workspace: CoreWorkspaceSession
     @Environment(\.locale) private var locale
+    @State private var sortExpanded = false
     private var lane: CorePlanBrowseSession { workspace.tasks.gantt }
 
     var body: some View {
@@ -12,7 +13,10 @@ struct CoreGanttPage: View {
         let rows = lane.monthRows()
         DaybookPage(minWidth: 0, minHeight: 0, fullWidth: true) {
             if let context = lane.context { period(context, source: source) }
-            CoreTaskFilterBar(workspace: workspace)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DaybookSpacing.sm) { controls(source: source) }
+                VStack(alignment: .leading, spacing: DaybookSpacing.sm) { controls(source: source) }
+            }
             feedback
             if let timeline = lane.ganttTimeline {
                 if lane.isComplete, rows.scheduled.isEmpty, rows.unresolved.isEmpty {
@@ -43,6 +47,26 @@ struct CoreGanttPage: View {
         .accessibilityIdentifier("core.gantt.page")
     }
 
+    @ViewBuilder private func controls(source: CorePlanBrowseSource) -> some View {
+        CoreTaskFilterBar(workspace: workspace)
+        if workspace.ganttSortAvailable { orderMenu(source: source) }
+    }
+
+    private func orderMenu(source: CorePlanBrowseSource) -> some View {
+        let orders = workspace.supportsGanttPriority ? TaskPlanRangeOrder.allCases : [.stable]
+        return BoardFilterDropdownButton(icon: "arrow.up.arrow.down", title: orderTitle(lane.order), active: lane.order != .stable,
+            isExpanded: $sortExpanded, allOption: nil, items: orders.map { order in
+                .init(id: order.rawValue, title: orderTitle(order), isSelected: order == lane.order) {
+                    act(.sort, .init(source: source, order: order))
+                }
+            })
+            .accessibilityIdentifier("core.gantt.sort")
+    }
+
+    private func orderTitle(_ order: TaskPlanRangeOrder) -> String {
+        L10n.string(String.LocalizationValue("core.gantt.sort." + order.rawValue), locale: locale)
+    }
+
     private func period(_ context: CorePlanBrowseSession.Context, source: CorePlanBrowseSource) -> some View {
         let month = CorePlanDateLabel.text(CoreRecordDates.key(context.day), template: "yMMMM", locale: locale)
         let showsCurrent = lane.today.map { $0.year != context.day.year || $0.month != context.day.month } ?? false
@@ -59,13 +83,18 @@ struct CoreGanttPage: View {
         if let error = lane.messageKey {
             Text(LocalizedStringKey(error)).font(DaybookType.caption).accessibilityIdentifier("core.gantt.status")
         } else if !lane.isComplete {
-            Text(lane.canExtend ? "core.task.recurrence.incomplete" : "core.calendar.loading")
+            Text(lane.canExtend ? continuationStatus : "core.calendar.loading")
                 .font(DaybookType.caption).accessibilityIdentifier("core.gantt.status")
         }
         if !["core.tasks.ready", "core.gantt.ready"].contains(workspace.tasks.messageKey),
            workspace.tasks.messageKey != lane.messageKey {
             Text(verbatim: workspace.tasks.feedbackText(locale: locale)).font(DaybookType.caption)
         }
+    }
+
+    private var continuationStatus: LocalizedStringKey {
+        if lane.order == .priority, lane.rows.isEmpty { return "core.gantt.sort.more" }
+        return "core.task.recurrence.incomplete"
     }
 
     private func month(_ timeline: CoreGanttTimeline, scheduled: [TaskRecurrencePlanItem], unresolved: [TaskRecurrencePlanItem],

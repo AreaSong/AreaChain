@@ -37,6 +37,11 @@ struct CoreGanttNativeTests {
         let april = CorePlanDateLabel.text("2026-04-01", template: "yMMMM", locale: host.locale) + " · UTC"
         #expect(try host.strings().contains(april))
         #expect(try host.strings().contains("Afternoon"))
+        let sort = language == "en" ? "/gantt sort priority" : "/安排 排序 priority"
+        _ = try enter(sort, host: host)
+        try await key(36, "\r", host: host)
+        await lane.work?.value
+        #expect(lane.range?.order == .priority && lane.rows.map(\.definition.title) == ["Overnight", "Afternoon"])
         let filter = language == "en" ? "/task filter --priority p1" : "/事项 筛选 --priority p1"
         _ = try enter(filter, host: host)
         try await key(36, "\r", host: host)
@@ -61,6 +66,7 @@ struct CoreGanttNativeTests {
         try await key(36, "\r", host: host)
         #expect(workspace.currentGanttReturn?.occurrence == row.reference && workspace.navigation.selectedTab == .allItems)
         #expect(workspace.currentGanttReturn?.filter.priority == .p1)
+        #expect(workspace.currentGanttReturn?.order == .priority)
         try await click("core.gantt.back", host: host)
         await lane.work?.value
         try await SystemPageHost.settle(host.window)
@@ -79,9 +85,33 @@ struct CoreGanttNativeTests {
         try await SystemPageHost.settle(host.window)
         let cleared = try host.strings()
         #expect(lane.range?.filter.isActive == false && cleared.contains("Afternoon"))
+        try await chooseDefaultOrder(host)
+        await lane.work?.value
+        #expect(lane.range?.order == .stable)
         try await click("period.today", host: host)
         await lane.work?.value
         #expect(lane.context?.day.month == 3 && lane.context?.zone.identifier == "UTC")
+    }
+
+    private func chooseDefaultOrder(_ host: CoreTaskNativeHost) async throws {
+        let window = host.window
+        let menu = try SettingsButtonTestSupport.button("core.gantt.sort.priority", locale: host.locale.identifier, in: window, unique: true)
+        try await SettingsButtonTestSupport.reveal(menu, in: window)
+        try await SettingsButtonTestSupport.click(menu, in: window)
+        let label = L10n.string("core.gantt.sort.stable", locale: host.locale)
+        let option = try #require(([window] + (window.childWindows ?? [])).compactMap { owner in
+            SettingsButtonTestSupport.buttons(in: owner).first {
+                SettingsButtonTestSupport.value($0, "accessibilityLabel") as? String == label ||
+                    SettingsButtonTestSupport.value($0, "accessibilityTitle") as? String == label
+            }.map { (node: $0, window: owner) }
+        }.first, "Expected the default-order option in this arrangement popover")
+        if option.window.isKeyWindow { try await SettingsButtonTestSupport.click(option.node, in: option.window) }
+        else {
+            let press = NSSelectorFromString("accessibilityPerformPress")
+            try #require(option.node.responds(to: press))
+            _ = option.node.perform(press)
+            try await SystemPageHost.settle(window)
+        }
     }
 
     private func preservesTextFocus(_ host: CoreTaskNativeHost, workspace: CoreWorkspaceSession, reference: OccurrenceRef) async throws {
