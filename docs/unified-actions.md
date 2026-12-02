@@ -130,6 +130,12 @@
 
 `/today yesterday show`（`/今日 昨天 展开`）和 `/today upcoming show`（`/今日 即将 展开`）展开两个预览。各区的 `collapse`、`refresh`、`more`、`select`、`open`、`complete` 和 `back` 对应区内控件及键盘操作。完整执行引用或当前区的明确选择可作为动作目标。今日页首刷新重读当天列表及已展开预览。
 
+### Core 事项共用筛选
+
+从今日、待处理或全部事项输入 `/task filter --tag 工作 --priority p1 --reminders set`（`/事项 筛选`）。标签单选，可用 `/task filter --tags untagged` 查看无活动直接标签的执行。`--priority all` 或 `--reminders all` 分别清除单项，无参数的 `/task filter` 清除当前页全部筛选。`/task filter --more-tags` 继续读取筛选菜单的标签选项。命令与页内筛选控件使用同一动作。时间范围、当前文档及其它事项页的筛选保持独立。
+
+在今日、待处理、日历、四象限或安排中，`@current` 和 `@selected` 只供可绑定当前列表执行的命令。命令不支持该列表目标时保留输入并反馈不可用。明确对象引用可继续使用原直接操作，打开详情后可沿详情原语义使用 `@current`。
+
 ### Core 计划日历
 
 计划日历使用原事项资料库。月、周、选日、前后段、今天、更多和刷新有同一套按钮和命令。可输入 `/calendar mode week`（`/日历 视图 week`）或 `/calendar day 2026-03-09 --zone Asia/Shanghai`（`/日历 选日`）。方向键移动日期，Return 进入当日清单，选中条目后可打开原事项详情。明确选择执行后，`/task complete @current` 和带原区间参数的 `/task schedule @current` 使用该次执行。返回时重读原日期范围。阅读和打开详情不生成执行记录。

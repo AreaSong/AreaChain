@@ -16,6 +16,8 @@ import Observation
     private(set) var rows: [TaskAttentionRow] = []
     private(set) var next: TaskAttentionCursor?
     private(set) var nextChange: Instant?
+    private(set) var filterEvidence: TaskListFilterEvidence?
+    private var readFilter = TaskListFilter()
     private(set) var messageKey: String?
     private(set) var occurrence: OccurrenceRef?
     private(set) var generation = UUID()
@@ -48,7 +50,7 @@ import Observation
 
     func invalidate() {
         stopReading()
-        rows = []; next = nil; nextChange = nil; hasPage = false; messageKey = nil
+        rows = []; next = nil; nextChange = nil; hasPage = false; messageKey = nil; filterEvidence = nil
         generation = UUID()
     }
 
@@ -78,8 +80,9 @@ import Observation
         guard let workspace, isCurrentPage, workspace.tasks.documentEditingAvailable,
               let port = workspace.tasks.port as? any TaskAttentionPersistencePort else { throw CoreTaskFailure.invalidInput }
         let requested: TaskAttentionQuery, after: TaskAttentionCursor?
+        let filter = workspace.tasks.taskFilters.value(for: location.tab)
         if extending {
-            guard desired == scope, canExtend, let query, let next else { throw TaskPlanDayQueryError.staleCursor }
+            guard desired == scope, readFilter == filter, canExtend, let query, let next else { throw TaskPlanDayQueryError.staleCursor }
             requested = query; after = next
         } else {
             requested = try makeQuery(desired); after = nil
@@ -91,14 +94,20 @@ import Observation
         }
         let job = UUID(), cancel = ContentSearchCancellation(), source = workspace.planBrowseSource(location, generation: generation)
         let storeScope = workspace.library
-        reading = job; readingTab = source.tab; cancellation = cancel
+        reading = job; readingTab = source.tab; cancellation = cancel; readFilter = filter
         workspace.tasks.planReads.submit(location: location, job: job, accepts: { [weak self] in
             self?.accepts(job: job, source: source, query: requested) == true
         }) { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
-                Result { try port.listTaskAttention(requested, limit: 50, after: after, cancellation: cancel) }
+                Result {
+                    if filter.isActive {
+                        guard let capable = port as? any TaskListFilterPersistencePort else { throw TaskPersistenceError.unavailable }
+                        return try capable.listTaskAttention(requested, filter: filter, limit: 50, after: after, cancellation: cancel)
+                    }
+                    return try port.listTaskAttention(requested, limit: 50, after: after, cancellation: cancel)
+                }
             }.value
-            self?.publish(result, intent: .init(job: job, source: source, query: requested, command: command),
+            self?.publish(result, intent: .init(job: job, source: source, query: requested, filter: filter, command: command),
                 after: after, library: storeScope)
         }
     }
@@ -107,6 +116,7 @@ import Observation
         let job: UUID
         let source: CorePlanBrowseSource
         let query: TaskAttentionQuery
+        let filter: TaskListFilter
         let command: CoreCommandSubmission?
     }
 
@@ -123,18 +133,23 @@ import Observation
             guard let now = currentInstant else { throw CoreTaskFailure.invalidInput }
             let current = try intent.query.observing(at: now)
             if let change = page.nextChange { nextChange = min(nextChange ?? change, change) }
-            guard page.rows.count <= 50, Set(references).count == references.count,
+            guard (page.filterEvidence?.filter ?? .init()) == intent.filter,
+                  page.filterEvidence.map({ $0.library == library }) != false,
+                  after == nil || page.filterEvidence == filterEvidence,
+                  page.rows.count <= 50, Set(references).count == references.count,
                   page.rows.allSatisfy({ CoreTaskPlanRangeRead.validScope($0.item, library: library) && !existing.contains($0.item.reference) }),
-                  page.next.map({ $0.query == intent.query && $0 != after }) != false,
+                  page.next.map({ $0.query == intent.query && $0.filter == intent.filter && $0 != after }) != false,
                   nextChange.map({ now < $0 }) != false,
                   page.rows.allSatisfy({
                       $0.match == classification($0.item, in: intent.query) && matches($0, in: current)
                   }) else { throw TaskPlanDayQueryError.staleCursor }
-            rows += page.rows; next = page.next; hasPage = true
+            rows += page.rows; next = page.next; hasPage = true; filterEvidence = page.filterEvidence
             if next == nil, occurrence.flatMap(item) == nil { occurrence = nil }
             if let command = intent.command { workspace.tasks.commandBuffer.acknowledge(command) }
         } catch TaskRecurrenceValidation.invalidClock {
             messageKey = "core.calendar.unavailableTiming"
+        } catch ContentSearchError.unavailableTag {
+            messageKey = "core.task.filter.unavailable"
         } catch TaskPlanDayQueryError.staleCursor, TaskPlanDayQueryError.cursorMismatch {
             messageKey = "core.task.list.refreshNeeded"
         } catch {
@@ -144,7 +159,7 @@ import Observation
 
     private func accepts(job: UUID, source: CorePlanBrowseSource, query: TaskAttentionQuery) -> Bool {
         guard reading == job, let workspace, isCurrentPage, workspace.tasks.documentEditingAvailable, isCurrent(query, through: nextChange),
-              self.query == query else { return false }
+              self.query == query, readFilter == workspace.tasks.taskFilters.value(for: location.tab) else { return false }
         let active = workspace.planBrowseSource(location, generation: generation)
         // 选择代次保护行操作。清除选择不会废弃同一页面和端口的读取。
         guard source.tab == active.tab, source.port == active.port else { return false }

@@ -29,7 +29,10 @@ struct CoreTodayPreviewSection: View {
             Button("core.task.refresh") { act(.refresh, source: source) }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier(prefix + ".refresh")
         }
-        if isComplete, rows.isEmpty { DaybookEmptyState(title: "core.task.list.empty", compact: true, alignment: .leading) }
+        if isComplete, rows.isEmpty {
+            DaybookEmptyState(title: workspace.tasks.taskFilters.value(for: .today).isActive ?
+                "core.task.filter.empty" : "core.task.list.empty", compact: true, alignment: .leading)
+        }
         occurrences(rows, source: source)
         if let cursor = previews.cursor(in: kind) {
             Button("core.task.more") { act(.more, source: source, cursor: cursor) }

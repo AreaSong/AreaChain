@@ -49,6 +49,7 @@ struct CoreAttentionReturn {
     let query: TaskAttentionQuery
     let through: Instant?
     let occurrence: OccurrenceRef
+    let filter: TaskListFilter
     let port: UUID
     let tab: UUID
     let editor: UUID
@@ -123,7 +124,8 @@ extension CoreWorkspaceSession {
     func currentAttentionReturn(for attention: CoreTaskAttentionSession) -> CoreAttentionReturn? {
         guard let ticket = attention.returnedFrom,
               activePlanEditorMatches(port: ticket.port, tab: ticket.tab, editor: ticket.editor, draft: ticket.draft),
-              attention.isCurrent(ticket.query, through: ticket.through) else { return nil }
+              attention.isCurrent(ticket.query, through: ticket.through),
+              ticket.filter == tasks.taskFilters.value(for: attention.location.tab) else { return nil }
         return ticket
     }
 
@@ -165,10 +167,12 @@ extension CoreWorkspaceSession {
         case .select, .open, .complete:
             guard let item = input.item ?? attention.occurrence.flatMap(attention.item),
                   attention.item(item.reference) == item else { throw CoreTaskFailure.invalidInput }
+            let filterSelection = try tasks.captureTaskListSelection(item.reference, from: attention.location)
             if operation == .select { attention.select(item.reference) }
             if operation == .open { try openAttentionItem(item, command: command) }
             if operation == .complete {
                 var target = item.executionInput
+                target.filterSelection = filterSelection
                 target.origin = command.map { .command(source: $0.source, submission: $0) }
                 guard tasks.invoke(.complete, input: target) else { throw CoreTaskFailure.reportedFailure }
                 return .init(success: true, messageKey: tasks.messageKey, messageArguments: tasks.messageArguments)
@@ -208,12 +212,13 @@ extension CoreWorkspaceSession {
             guard attention.source == source, attention.item(item.reference) == item else {
                 throw CoreCalendarPresentationError.staleSource
             }
+            _ = try self.tasks.captureTaskListSelection(item.reference, from: attention.location)
         }, select: {
             attention.select(item.reference); source = attention.source
         })
         if let preview = attention.location.preview { tasks.todayPreviews.focused = preview }
         attention.returnedFrom = .init(scope: scope, query: query, through: attention.nextChange,
-            occurrence: item.reference, port: tasks.documentPortGeneration,
+            occurrence: item.reference, filter: tasks.taskFilters.value(for: attention.location.tab), port: tasks.documentPortGeneration,
             tab: navigation.tabGeneration, editor: tasks.editorSelectionGeneration, draft: draft.id)
     }
 }

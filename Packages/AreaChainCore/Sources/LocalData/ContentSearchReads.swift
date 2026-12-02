@@ -31,9 +31,7 @@ private struct SearchPredicate {
             arguments += StatementArguments(kinds)
         }
         for tag in query.directTags.sorted(by: { $0.object.rawValue.uuidString < $1.object.rawValue.uuidString }) {
-            try scope.validate(tag)
-            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM tags WHERE library=? AND object=?", arguments: TagRows.objectKey(tag)),
-                  try !TagRows.tag(row, scope: scope).isRecycled else { throw ContentSearchError.unavailableTag }
+            try TagRows.requireActive(tag, in: db, scope: scope)
             clauses.append("""
                 EXISTS (SELECT 1 FROM tag_memberships m
                 WHERE m.library=o.library AND m.tag=? AND m.member=o.object AND m.member_kind=o.kind AND m.linked=1)

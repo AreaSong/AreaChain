@@ -85,13 +85,18 @@ public struct TaskPlanRangeCursor: Equatable, Sendable {
     }
 
     public let query: OccurrencePlanRange
+    public let filter: TaskListFilter
     package let position: Position
     package let stamp: ListReadStamp
+    package let filteredLimit: Int?
 
-    package init(query: OccurrencePlanRange, position: Position, stamp: ListReadStamp) {
+    package init(query: OccurrencePlanRange, position: Position, stamp: ListReadStamp,
+                 filter: TaskListFilter = .init(), filteredLimit: Int? = nil) {
         self.query = query
+        self.filter = filter
         self.position = position
         self.stamp = stamp
+        self.filteredLimit = filteredLimit
     }
 }
 
@@ -100,11 +105,14 @@ public struct TaskPlanRangePage: Equatable, Sendable {
     public let unresolved: [TaskRecurrencePlanItem]
     /// 结果尚未覆盖整个范围时返回位置，包括本页没有项目的情况。
     public let next: TaskPlanRangeCursor?
+    public let filterEvidence: TaskListFilterEvidence?
 
-    package init(items: [TaskRecurrencePlanItem], unresolved: [TaskRecurrencePlanItem], next: TaskPlanRangeCursor?) {
+    package init(items: [TaskRecurrencePlanItem], unresolved: [TaskRecurrencePlanItem], next: TaskPlanRangeCursor?,
+                 filterEvidence: TaskListFilterEvidence? = nil) {
         self.items = items
         self.unresolved = unresolved
         self.next = next
+        self.filterEvidence = filterEvidence
     }
 }
 

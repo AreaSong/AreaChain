@@ -19,6 +19,7 @@ struct CoreTodayPage: View {
                      + " · " + context.zone.identifier)
                     .font(DaybookType.subtitle).accessibilityIdentifier("core.today.day")
             }
+            CoreTaskFilterBar(workspace: workspace)
             chips(kinds)
             feedback
             list(rows.scheduled, unresolved: rows.unresolved, kinds: kinds, source: source)
@@ -87,7 +88,8 @@ struct CoreTodayPage: View {
                     }
                     if let counts = lane.todayScheduleCounts {
                         if scheduled.isEmpty, unresolved.isEmpty {
-                            DaybookEmptyState(title: "core.task.list.empty", compact: true, alignment: .leading)
+                            DaybookEmptyState(title: workspace.tasks.taskFilters.value(for: .today).isActive ?
+                                "core.task.filter.empty" : "core.task.list.empty", compact: true, alignment: .leading)
                                 .accessibilityIdentifier("core.today.empty")
                         } else if !scheduled.isEmpty {
                             stateCounts(counts)

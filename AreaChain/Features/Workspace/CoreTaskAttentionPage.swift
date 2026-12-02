@@ -12,6 +12,7 @@ struct CoreTaskAttentionPage: View {
         let rows = session.currentEnvironment && session.messageKey == nil ? session.rows : []
         DaybookPage(minWidth: 0, minHeight: 0) {
             filters(source)
+            CoreTaskFilterBar(workspace: workspace)
             context
             feedback
             list(rows, source: source)
@@ -83,7 +84,8 @@ struct CoreTaskAttentionPage: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                     if session.complete, rows.isEmpty {
-                        DaybookEmptyState(title: "core.pending.empty", compact: true, alignment: .leading)
+                        DaybookEmptyState(title: workspace.tasks.taskFilters.value(for: .pending).isActive ?
+                            "core.task.filter.empty" : "core.pending.empty", compact: true, alignment: .leading)
                     } else if session.complete {
                         Text("core.pending.count \(rows.count)").font(DaybookType.caption)
                             .accessibilityIdentifier("core.pending.count")

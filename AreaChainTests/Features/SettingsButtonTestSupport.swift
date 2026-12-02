@@ -69,13 +69,14 @@ final class SettingsButtonTestSupport {
         elements(window.contentView).filter { value($0, "accessibilityRole") as? String == "AXButton" }
     }
 
-    static func button(_ key: String, locale: String = "en", in window: NSWindow) throws -> NSObject {
+    static func button(_ key: String, locale: String = "en", in window: NSWindow, unique: Bool = false) throws -> NSObject {
         let title = L10n.string(String.LocalizationValue(key), locale: Locale(identifier: locale))
-        return try #require(buttons(in: window).first {
+        let matches = buttons(in: window).filter {
             value($0, "accessibilityIdentifier") as? String == key
                 || value($0, "accessibilityLabel") as? String == title
                 || value($0, "accessibilityTitle") as? String == title
-        }, "未找到生产按钮：\(key)")
+        }
+        return try #require(!unique || matches.count == 1 ? matches.first : nil, "按钮 \(key)（\(title)）命中 \(matches.count) 项")
     }
 
     static func frame(_ node: NSObject, in window: NSWindow) throws -> CGRect {

@@ -11,22 +11,31 @@ extension TemporaryTaskStore {
 }
 
 extension TaskRecurrenceStore {
-    func planPage(_ query: OccurrencePlanRange, limit: Int, after: TaskPlanRangeCursor?) throws -> TaskPlanRangePage {
+    func planPage(_ query: OccurrencePlanRange, filter: TaskListFilter = .init(), limit: Int, after: TaskPlanRangeCursor?,
+                  cancellation: ContentSearchCancellation? = nil) throws -> TaskPlanRangePage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        try cancellation?.check()
         return try queue.read { db in
             try query.verifyZoneData()
             let stamp = try store.listReadStamp(in: db)
             if let after {
-                guard after.query == query else { throw TaskPlanDayQueryError.cursorMismatch }
+                guard after.query == query, after.filter == filter,
+                      after.filteredLimit == (filter.isActive ? limit : nil) else { throw TaskPlanDayQueryError.cursorMismatch }
                 guard after.stamp == stamp else { throw TaskPlanDayQueryError.staleCursor }
             }
-            try store.validateAggregateRead(db)
-            var read = TaskRecurrencePlanRead(query: query, limit: limit, store: store, position: after?.position ?? .recorded(after: nil))
-            try read.run(in: db)
+            try store.validateAggregateRead(db, cancellation: cancellation)
+            let predicate = try TaskListReadPredicate(filter, in: db, scope: store.scope)
+            var read = TaskRecurrencePlanRead(query: query, limit: limit, store: store, predicate: predicate,
+                position: after?.position ?? .recorded(after: nil))
+            try read.run(in: db, cancellation: cancellation)
+            try cancellation?.check()
             try query.verifyZoneData()
             guard try store.listReadStamp(in: db) == stamp else { throw TaskPlanDayQueryError.staleCursor }
-            return .init(items: read.items, unresolved: read.unresolved,
-                next: read.position.map { .init(query: query, position: $0, stamp: stamp) })
+            let next = read.position.map {
+                TaskPlanRangeCursor(query: query, position: $0, stamp: stamp, filter: filter, filteredLimit: filter.isActive ? limit : nil)
+            }
+            let evidence = filter.isActive ? TaskListFilterEvidence(library: store.scope.library, filter: filter, stamp: stamp) : nil
+            return .init(items: read.items, unresolved: read.unresolved, next: next, filterEvidence: evidence)
         }
     }
 }
@@ -35,6 +44,7 @@ private struct TaskRecurrencePlanRead {
     let query: OccurrencePlanRange
     let limit: Int
     let store: TemporaryTaskStore
+    let predicate: TaskListReadPredicate
     var position: TaskPlanRangeCursor.Position?
     private(set) var items: [TaskRecurrencePlanItem] = []
     private(set) var unresolved: [TaskRecurrencePlanItem] = []
@@ -43,15 +53,18 @@ private struct TaskRecurrencePlanRead {
 
     private var space: Int { limit - items.count - unresolved.count }
 
-    init(query: OccurrencePlanRange, limit: Int, store: TemporaryTaskStore, position: TaskPlanRangeCursor.Position) {
+    init(query: OccurrencePlanRange, limit: Int, store: TemporaryTaskStore, predicate: TaskListReadPredicate,
+         position: TaskPlanRangeCursor.Position) {
         self.query = query
         self.limit = limit
         self.store = store
+        self.predicate = predicate
         self.position = position
     }
 
-    mutating func run(in db: Database) throws {
+    mutating func run(in db: Database, cancellation: ContentSearchCancellation?) throws {
         while space > 0, remainingWork > 1, let position {
+            try cancellation?.check()
             remainingWork -= 1
             switch position {
             case .recorded(let after): try readRecorded(after: after, in: db)
@@ -67,8 +80,9 @@ private struct TaskRecurrencePlanRead {
         }
         let reference = found.reference
         position = .recorded(after: reference)
-        guard try store.planDefinition(for: found, in: db) != nil else { return }
         guard query.contains(found.timing.plan) || query.includesUnresolved(found.timing.plan) else { return }
+        guard let definition = try store.planDefinition(for: found, in: db),
+              try predicate.matches(definition, reminders: !found.timing.reminders.isEmpty, in: db) else { return }
         guard let snapshot = try store.aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
         append(.recorded(snapshot))
     }
@@ -77,7 +91,8 @@ private struct TaskRecurrencePlanRead {
         guard let (object, application) = try store.planApplication(task: task, ordinal: ordinal, continuing: after != nil, in: db)
         else { position = nil; return }
         let rule = application.rule
-        guard let definition = try store.planDefinition(for: object, in: db) else {
+        guard let definition = try store.planDefinition(for: object, in: db),
+              try predicate.matches(definition, reminders: false, in: db) else {
             position = .derived(task: object, application: application.ordinal, after: nil)
             return
         }

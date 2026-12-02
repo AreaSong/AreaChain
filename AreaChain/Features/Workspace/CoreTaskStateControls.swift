@@ -11,14 +11,20 @@ struct CoreTaskStateControls: View {
 
     var body: some View {
         let port = session.documentPortGeneration, page = navigation?.tabGeneration, range = session.recurrence.rangeGeneration
-        let rangeTicket = inRange && browseSource == nil ? CoreTaskRangeTicket(item, in: session, navigation: navigation) : nil
+        let rangeTicket = browseSource == nil ? CoreTaskRangeTicket(item, in: session, navigation: navigation, inRange: inRange) : nil
         HStack(spacing: DaybookSpacing.xs) {
             ForEach(actions, id: \.rawValue) { operation in
                 Button {
                     guard session.documentEditingAvailable, session.documentPortGeneration == port,
                           navigation?.tabGeneration == page, browseSource != nil || session.recurrence.rangeGeneration == range,
                           isCurrent(rangeTicket) else { return }
-                    session.invoke(operation, input: input)
+                    var action = input
+                    if let rangeTicket {
+                        guard rangeTicket.qualify(&action, in: session) else { return }
+                    } else if let browseSource {
+                        guard session.qualifyFilterInput(&action, reference: item.reference, location: browseSource.location) else { return }
+                    }
+                    session.invoke(operation, input: action)
                 } label: {
                     let label = LocalizedStringKey("core." + operation.rawValue)
                     if !inRange && (operation == .complete || operation == .reopen) {
@@ -64,9 +70,7 @@ struct CoreTaskStateControls: View {
         if let browseSource {
             return session.acceptsPlanItem(item, source: browseSource)
         }
-        if let range { return range.matches(in: session) }
-        guard case .recorded(let snapshot) = item else { return false }
-        return session.recurrence.range == nil && session.visibleItems.contains(snapshot)
+        return range?.matches(in: session) == true
     }
 }
 

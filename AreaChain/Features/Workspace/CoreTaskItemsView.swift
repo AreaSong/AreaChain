@@ -44,20 +44,21 @@ struct CoreTaskItemsView: View {
                 CoreTaskRecycledRows(session: session, navigation: workspace?.navigation)
             } else {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                    if let workspace { CoreTaskFilterBar(workspace: workspace) }
                     CoreTaskPlanDayFilter(session: session)
                     if session.recurrence.isAvailable { CoreTaskPlanRangeControls(session: session) }
                     if let range = session.recurrence.range {
-                        CoreTaskPlanRangeRows(session: session, range: range, navigation: workspace?.navigation)
-                    } else {
-                        if session.planDayQuery != nil, session.visibleItems.isEmpty {
-                            DaybookEmptyState(title: session.listItems.isEmpty ? "core.task.list.empty" : "core.task.list.searchEmpty",
-                                compact: true, alignment: .leading)
+                        if range.filter == session.taskFilters.value(for: .allItems) {
+                            CoreTaskPlanRangeRows(session: session, range: range, navigation: workspace?.navigation)
                         }
+                    } else {
+                        taskListEmptyState
                         ForEach(session.visibleItems, id: \.occurrence.reference) { item in
                             CoreTaskItemRow(session: session, item: item, navigation: workspace?.navigation)
                         }
                     }
-                    if session.recurrence.range.map({ $0.next != nil }) ?? session.listHasMore {
+                    if session.recurrence.range.map({ $0.filter == session.taskFilters.value(for: .allItems) && $0.next != nil })
+                        ?? session.listHasMore {
                         Button("core.task.more") { session.invoke(.more) }
                     }
                 }
@@ -69,6 +70,13 @@ struct CoreTaskItemsView: View {
             .init(id: "task.refresh", title: "core.task.refresh", systemImage: "arrow.clockwise", perform: { session.invoke(.refresh) }),
             .init(id: "task.reconnect", title: "core.task.reconnect", systemImage: "externaldrive", perform: { session.invoke(.reconnect) })
         ])
+    }
+
+    @ViewBuilder private var taskListEmptyState: some View {
+        if session.visibleItems.isEmpty, !session.listHasMore, !session.listIsFiltered || session.taskFilters.list != nil {
+            DaybookEmptyState(title: session.listIsFiltered ? "core.task.filter.empty" :
+                session.listItems.isEmpty ? "core.task.list.empty" : "core.task.list.searchEmpty", compact: true, alignment: .leading)
+        }
     }
 
     private func create() {
@@ -103,7 +111,9 @@ private struct CoreTaskPlanDayFilter: View {
             if let query = session.planDayQuery {
                 VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
                     Text(L10n.format("core.task.list.dayScope", locale: locale, CoreRecordDates.key(query.day), query.zone.identifier))
-                    Text(L10n.format("core.task.list.loaded", locale: locale, session.listItems.count))
+                    if !session.listIsFiltered || !session.listItems.isEmpty || !session.listHasMore && session.taskFilters.list != nil {
+                        Text(L10n.format("core.task.list.loaded", locale: locale, session.listItems.count))
+                    }
                 }
                 .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -138,6 +148,7 @@ struct CoreTaskItemRow: View {
     var navigation: WorkspaceNavigation?
 
     var body: some View {
+        let ticket = CoreTaskRangeTicket(.recorded(item), in: session, navigation: navigation, inRange: inRange)
         HStack(spacing: DaybookSpacing.sm) {
             CoreTaskStateControls(session: session, item: .recorded(item), inRange: inRange, navigation: navigation)
             VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
@@ -153,7 +164,14 @@ struct CoreTaskItemRow: View {
                 CoreTaskTimingRows(timing: item.occurrence.timing)
             }
             Spacer()
-            Button("core.task.edit") { session.invoke(.open, input: .init(target: item.occurrence.reference, snapshot: item)) }
+            Button("core.task.edit") {
+                var input = CoreTaskActionInput(beforeLifecycleAction: {
+                    var check = CoreTaskActionInput()
+                    guard ticket.qualify(&check, in: session) else { throw TaskPlanDayQueryError.staleCursor }
+                }, target: item.occurrence.reference, snapshot: item)
+                guard ticket.qualify(&input, in: session) else { return }
+                session.invoke(.open, input: input)
+            }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                 .accessibilityIdentifier("core.task.edit")
         }

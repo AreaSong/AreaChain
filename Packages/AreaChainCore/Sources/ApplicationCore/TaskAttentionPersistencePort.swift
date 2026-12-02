@@ -52,6 +52,7 @@ public struct TaskAttentionCursor: Equatable, Sendable {
     }
 
     public let query: TaskAttentionQuery
+    public let filter: TaskListFilter
     package let stamp: ListReadStamp
     package let limit: Int
     package var band: CivilDateInterval
@@ -60,8 +61,8 @@ public struct TaskAttentionCursor: Equatable, Sendable {
     package var candidates: [Candidate]
     package var earlier: CivilDate?
 
-    package init(query: TaskAttentionQuery, stamp: ListReadStamp, limit: Int, band: CivilDateInterval) {
-        self.query = query; self.stamp = stamp; self.limit = limit; self.band = band
+    package init(query: TaskAttentionQuery, stamp: ListReadStamp, limit: Int, band: CivilDateInterval, filter: TaskListFilter = .init()) {
+        self.query = query; self.filter = filter; self.stamp = stamp; self.limit = limit; self.band = band
         position = .recorded(after: nil); candidates = []
     }
 }
@@ -70,9 +71,10 @@ public struct TaskAttentionPage: Equatable, Sendable {
     public let rows: [TaskAttentionRow]
     public let next: TaskAttentionCursor?
     public let nextChange: Instant?
+    public let filterEvidence: TaskListFilterEvidence?
 
-    package init(rows: [TaskAttentionRow], next: TaskAttentionCursor?, nextChange: Instant?) {
-        self.rows = rows; self.next = next; self.nextChange = nextChange
+    package init(rows: [TaskAttentionRow], next: TaskAttentionCursor?, nextChange: Instant?, filterEvidence: TaskListFilterEvidence? = nil) {
+        self.rows = rows; self.next = next; self.nextChange = nextChange; self.filterEvidence = filterEvidence
     }
 }
 

@@ -64,6 +64,7 @@ struct TaskCreationWriteAudit {
 
 extension TemporaryTaskStore {
     func applyTaskRequest(_ request: LocalTaskRequest, input: Data, in db: Database,
+                          requiring selection: TaskListFilterSelection? = nil,
                           didVerify: (TaskRequestRecord) -> Void = { _ in }) throws -> CommitOutcome<TaskAggregateSnapshot> {
         if let kind = try LocalRequestLedger.kind(request.reference, in: db), kind != .task {
             return .rejected(.requestIdentityMismatch)
@@ -71,6 +72,7 @@ extension TemporaryTaskStore {
         if let stored = try TaskRequestRecord.read(request.reference, in: db, scope: scope) {
             return try TaskAggregateCoding.encode(stored.request) == input ? stored.outcome : .rejected(.requestIdentityMismatch)
         }
+        if let selection { try qualifyTaskFilterCommit(selection, request: request, in: db) }
         return try commitNew(request, in: db, didVerify: didVerify)
     }
 

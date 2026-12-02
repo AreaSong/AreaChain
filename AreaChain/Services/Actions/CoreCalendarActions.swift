@@ -140,6 +140,7 @@ extension CoreWorkspaceSession {
         installToday()
         installGantt()
         installAttention()
+        installTaskFilter()
     }
 
     var calendarSource: CorePlanBrowseSource { planBrowseSource(tasks.calendar) }

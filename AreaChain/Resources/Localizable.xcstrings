@@ -27520,6 +27520,24 @@
         }
       }
     },
+    "core.task.filter.empty": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No occurrences match these filters."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "没有符合筛选条件的执行。"}}
+      }
+    },
+    "core.task.filter.clear": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Clear task filters"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "清除事项筛选"}}
+      }
+    },
+    "core.task.filter.unavailable": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The task filter is unavailable. Check the selected tag or refresh the list."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前事项筛选不可用。请检查所选标签或刷新列表。"}}
+      }
+    },
     "core.task.list.invalid": {
       "extractionState": "manual",
       "localizations": {

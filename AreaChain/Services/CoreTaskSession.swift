@@ -19,8 +19,8 @@ final class CoreTaskSession {
     private(set) var next: OccurrenceRef?
     var planDayList: (query: OccurrencePlanDay, items: [TaskAggregateSnapshot], next: TaskPlanDayListCursor?)?
     var planDayQuery: OccurrencePlanDay? { planDayList?.query }
-    var listItems: [TaskAggregateSnapshot] { planDayList?.items ?? items }
-    var listHasMore: Bool { planDayList.map { $0.next != nil } ?? (next != nil) }
+    var listItems: [TaskAggregateSnapshot] { listIsFiltered ? taskFilters.list?.items ?? [] : planDayList?.items ?? items }
+    var listHasMore: Bool { listIsFiltered ? taskFilters.list?.next != nil : planDayList.map { $0.next != nil } ?? (next != nil) }
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
     let recurrence: CoreTaskRecurrenceSession
@@ -30,6 +30,7 @@ final class CoreTaskSession {
     let gantt = CorePlanBrowseSession(tab: .gantt)
     let attention = CoreTaskAttentionSession()
     let todayPreviews = CoreTodayPreviews()
+    let taskFilters = CoreTaskFilters()
     let planReads = CorePlanBrowseReadQueue()
     var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
@@ -76,11 +77,6 @@ final class CoreTaskSession {
         registry.register(StandardActionCatalog.coreTaskActions(session: self))
     }
 
-    var visibleItems: [TaskAggregateSnapshot] {
-        guard !query.isEmpty else { return listItems }
-        return listItems.filter { $0.definition.title.localizedStandardContains(query) }
-    }
-
     var activeEditDraft: CoreTaskEditDraft? {
         editing.flatMap { recycling.holds($0.task) ? nil : editDrafts[$0] }
     }
@@ -94,6 +90,7 @@ final class CoreTaskSession {
 
     func installReplacementPort(_ replacement: any TaskAggregatePersistencePort) {
         port = replacement
+        taskFilters.invalidateList()
         invalidatePlanBrowsers()
     }
 
@@ -255,12 +252,12 @@ final class CoreTaskSession {
     func executeWrite(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
         if input.definitionContent != nil {
-            guard operation == .edit || operation == .priority else { throw CoreTaskFailure.invalidInput }
+            guard input.filterSelection == nil, operation == .edit || operation == .priority else { throw CoreTaskFailure.invalidInput }
             try definitions.write(input, session: self); return
         }
         if operation == .create, input.fields["repeat"] != nil { try recurrence.create(input, session: self); return }
-        if let selected = input.recurrenceTarget,
-           input.target != selected.reference || selected != recurrenceSelection(selected.reference) {
+        if let selected = input.recurrenceTarget, input.target != selected.reference ||
+           input.filterSelection == nil && selected != recurrenceSelection(selected.reference) {
             throw TaskPlanDayQueryError.staleCursor
         }
         if try handleDerivedReadOnly(operation, input: input) { return }
@@ -283,6 +280,7 @@ final class CoreTaskSession {
 
     func write(_ operation: CoreTaskOperation, input: CoreTaskActionInput, item: TaskAggregateSnapshot?,
                        completion: CoreTaskPipelineCompletion? = nil) throws -> CoreTaskWriteConfirmation {
+        guard input.filterSelection == nil || (completion == nil && taskFiltersAvailable) else { throw CoreTaskFailure.invalidInput }
         let mutation = try CoreTaskRequests.mutation(operation, fields: input.fields, item: item, library: library,
             document: input.documentSubmission, completion: completion, reminders: input.reminders, recurrence: input.recurrenceTarget)
         let request = LocalTaskRequest(reference: completion?.request ?? .init(library: library, invocation: .fresh(), request: .fresh()),
@@ -294,12 +292,13 @@ final class CoreTaskSession {
         } else if case .state(let edit) = mutation, let item {
             pendingOccurrenceEffect = try item.occurrence.applying(edit.command, context: edit.context, fact: edit.fact)
         }
+        taskFilters.pendingSelection = input.filterSelection
         pendingRequest = request; pendingOrigin = input.origin; pendingCommand = input.commandSubmission
         if case .editor(let ref, _, _, _) = input.origin {
             pendingEditorGeneration = editDrafts[ref]?.shared.generation
         }
         pipelineRequest = completion?.request
-        return try accept(port.commit(request))
+        return try accept(commitPending(request))
     }
 
     private func blocksDirtyDraft(_ operation: CoreTaskOperation, input: CoreTaskActionInput) -> Bool {
@@ -318,7 +317,7 @@ final class CoreTaskSession {
             try setPlanDayList(query)
         } else {
             guard planDay == nil, zone == nil else { throw CoreTaskFailure.invalidPlanDay }
-            try refreshAll()
+            if listIsFiltered { try readFilteredList(day: nil) } else { try refreshAll() }
             planDayList = nil
         }
         reportListRefresh()
@@ -326,8 +325,9 @@ final class CoreTaskSession {
 
     func refresh(scope: CoreTaskListScope = .tasks) throws {
         if scope == .references, definitions.isAvailable { try definitions.load(more: false, library: library) }
-        if scope == .tasks, let current = recurrence.range { try recurrence.list(current.query) }
+        if scope == .tasks, let current = recurrence.range { try recurrence.list(current.query, filter: taskFilters.value(for: .allItems)) }
         else if scope == .tasks, let query = planDayQuery { try setPlanDayList(query) }
+        else if scope == .tasks, listIsFiltered { try readFilteredList(day: nil) }
         else { try refreshAll() }
         reportListRefresh()
         if scope == .tasks { refreshSelectedTaskLifecycle() }
@@ -345,13 +345,22 @@ final class CoreTaskSession {
     }
 
     private func setPlanDayList(_ query: OccurrencePlanDay) throws {
+        if listIsFiltered {
+            try readFilteredList(day: query)
+            planDayList = (query, [], nil)
+            return
+        }
         let page = try CoreTaskPlanDayRead.read(query, library: library, port: port, after: nil)
         planDayList = (query, page.items, page.next)
     }
 
     func loadMore(scope: CoreTaskListScope) throws {
         if scope == .references, definitions.isAvailable { try definitions.load(more: true, library: library); return }
-        if scope == .tasks, recurrence.range != nil { try recurrence.more(); reportListRefresh(); return }
+        if scope == .tasks, let range = recurrence.range {
+            guard range.filter == taskFilters.value(for: .allItems) else { throw TaskPlanDayQueryError.staleCursor }
+            try recurrence.more(); reportListRefresh(); return
+        }
+        if scope == .tasks, listIsFiltered { try readFilteredList(day: planDayQuery, extending: true); reportListRefresh(); return }
         if scope == .tasks, let current = planDayList {
             guard let after = current.next else { return }
             let page = try CoreTaskPlanDayRead.read(current.query, library: library, port: port, after: after)
@@ -436,6 +445,7 @@ final class CoreTaskSession {
     }
 
     private func clearPending() {
+        taskFilters.pendingSelection = nil
         pendingEditorGeneration = nil
         pendingRequest = nil; pendingOrigin = nil; pendingCommand = nil; pendingOccurrenceEffect = nil; pipelineRequest = nil
     }

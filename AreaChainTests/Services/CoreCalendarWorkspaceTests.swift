@@ -209,7 +209,7 @@ struct CoreCalendarWorkspaceTests {
 }
 
 final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
-    TaskDefinitionContentPort, TaskAttentionPersistencePort, @unchecked Sendable {
+    TaskDefinitionContentPort, TaskAttentionPersistencePort, TaskListFilterPersistencePort, TaskListFilteredCommitPort, @unchecked Sendable {
     private let store: TemporaryTaskStore
     private let lock = NSLock()
     private var barrier: CoreSearchBarrier?
@@ -239,6 +239,32 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
         let saved = try store.listTaskAttention(query, limit: limit, after: after, cancellation: cancellation)
         gate?.pause()
         return saved
+    }
+    func listTaskPlans(in query: OccurrencePlanRange, filter: TaskListFilter, limit: Int, after: TaskPlanRangeCursor?,
+                       cancellation: ContentSearchCancellation) throws -> TaskPlanRangePage {
+        let gate = lock.withLock {
+            queries.append(query); defer { barrier = nil }; return barrier
+        }
+        let saved = try store.listTaskPlans(in: query, filter: filter, limit: limit, after: after, cancellation: cancellation)
+        gate?.pause()
+        return saved
+    }
+    func listTaskAttention(_ query: TaskAttentionQuery, filter: TaskListFilter, limit: Int, after: TaskAttentionCursor?,
+                           cancellation: ContentSearchCancellation) throws -> TaskAttentionPage {
+        let gate = lock.withLock {
+            attentionQueries.append(query); defer { barrier = nil }; return barrier
+        }
+        let saved = try store.listTaskAttention(query, filter: filter, limit: limit, after: after, cancellation: cancellation)
+        gate?.pause()
+        return saved
+    }
+    func listFilteredTasks(_ query: FilteredTaskListQuery, limit: Int, after: FilteredTaskListCursor?,
+                           cancellation: ContentSearchCancellation) throws -> FilteredTaskListPage {
+        try store.listFilteredTasks(query, limit: limit, after: after, cancellation: cancellation)
+    }
+    func verifyTaskListFilter(_ evidence: TaskListFilterEvidence) throws { try store.verifyTaskListFilter(evidence) }
+    func commit(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        try store.commit(request, requiring: selection)
     }
     func readTask(_ ref: OccurrenceRef) throws -> TaskAggregateSnapshot? { try store.readTask(ref) }
     func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot { try store.readTarget(lookup) }

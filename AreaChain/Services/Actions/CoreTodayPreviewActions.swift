@@ -169,8 +169,10 @@ extension CoreWorkspaceSession {
         let previews = tasks.todayPreviews
         guard let ref = item?.reference ?? previews.occurrence(in: kind),
               let current = previews.item(ref, in: kind), item.map({ $0 == current }) != false else { throw CoreTaskFailure.invalidInput }
+        let filterSelection = try tasks.captureTaskListSelection(ref, from: .todayPreview(kind))
         if operation == .complete {
             var target = current.executionInput
+            target.filterSelection = filterSelection
             target.origin = command.map { .command(source: $0.source, submission: $0) }
             guard tasks.invoke(.complete, input: target) else { throw CoreTaskFailure.reportedFailure }
             return .init(success: true, messageKey: tasks.messageKey, messageArguments: tasks.messageArguments)

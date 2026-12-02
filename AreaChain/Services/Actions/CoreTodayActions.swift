@@ -144,10 +144,12 @@ extension CoreWorkspaceSession {
         case .select, .complete, .open:
             guard let item = input.item ?? lane.occurrence.flatMap(lane.item),
                   lane.item(item.reference) == item else { throw CoreTaskFailure.invalidInput }
+            let filterSelection = try tasks.captureTaskListSelection(item.reference, from: lane.location)
             if operation == .select { lane.selectOccurrence(item.reference); tasks.todayPreviews.focused = nil }
             if operation == .open { try openPlanItem(item, from: lane, command: command) }
             if operation == .complete {
                 var target = item.executionInput
+                target.filterSelection = filterSelection
                 target.origin = command.map { .command(source: $0.source, submission: $0) }
                 guard tasks.invoke(.complete, input: target) else { throw CoreTaskFailure.reportedFailure }
                 return .init(success: true, messageKey: tasks.messageKey, messageArguments: tasks.messageArguments)

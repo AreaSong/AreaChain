@@ -6,11 +6,7 @@ extension CoreTaskSession {
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
         case .open:
-            if let item = input.planBrowseOpening, let attention = planCommandAttention, let workspace = attention.workspace {
-                try workspace.openAttentionItem(item, command: input.origin?.commandSubmission, in: attention)
-            } else if let item = input.planBrowseOpening, let lane = activePlanBrowse, let workspace = lane.workspace {
-                try workspace.openPlanItem(item, from: lane, command: input.origin?.commandSubmission)
-            } else { try openTaskEditor(input) }
+            try openCommandTarget(input)
         case .draftSave:
             try saveTaskEditor(input)
             if input.definitionDraft != nil { return }
@@ -34,7 +30,8 @@ extension CoreTaskSession {
         case .list:
             recycling.showActive()
             if CoreTaskRecurrenceInput.rangeKeys.contains(where: { input.fields[$0] != nil }) {
-                try recurrence.list(CoreTaskRecurrenceInput.range(input.fields)); planDayList = nil; reportListRefresh()
+                try recurrence.list(CoreTaskRecurrenceInput.range(input.fields), filter: taskFilters.value(for: .allItems))
+                planDayList = nil; reportListRefresh()
             } else {
                 try list(planDay: input.fields["plan-day"], zone: input.fields["zone"]); recurrence.clearRange()
             }
@@ -85,6 +82,19 @@ extension CoreTaskSession {
         }
     }
 
+    private func openCommandTarget(_ input: CoreTaskActionInput) throws {
+        if let selection = input.filterSelection {
+            guard let capable = port as? any TaskListFilterPersistencePort else { throw TaskPersistenceError.unavailable }
+            try capable.verifyTaskListFilter(selection.evidence)
+        }
+        let command = input.origin?.commandSubmission
+        if let item = input.planBrowseOpening, let attention = planCommandAttention, let workspace = attention.workspace {
+            try workspace.openAttentionItem(item, command: command, in: attention)
+        } else if let item = input.planBrowseOpening, let lane = activePlanBrowse, let workspace = lane.workspace {
+            try workspace.openPlanItem(item, from: lane, command: command)
+        } else { try openTaskEditor(input) }
+    }
+
     private func settleTaskOperation(retry: Bool) throws {
         guard pipelineRequest == nil else { throw CoreTaskFailure.unresolvedRequest }
         if recycling.hasPending { try recycling.recover(retry: retry, session: self) }
@@ -94,7 +104,9 @@ extension CoreTaskSession {
             if retry { try taskParents.retry(session: self) } else { try taskParents.resolve(session: self) }
         } else if retry {
             guard let request = pendingRequest else { throw CoreTaskFailure.invalidInput }
-            try accept(port.commit(request), recovering: true)
+            if taskFilters.pendingSelection != nil, let resolved = try port.resolve(request.reference) {
+                try accept(resolved, recovering: true)
+            } else { try accept(commitPending(request), recovering: true) }
         } else { try resolve() }
     }
 
@@ -132,6 +144,7 @@ extension CoreTaskSession {
                     continue
                 }
                 if key == "parent" {
+                    try rejectUnboundPlanAlias(word)
                     let parent = try target(word, context: frozen).definition
                     input.parent = parent.reference.object
                     input.parentLifecycle = parent.lifecycle?.revision
@@ -139,6 +152,7 @@ extension CoreTaskSession {
                 }
                 guard key == "target" else { throw CoreTaskFailure.invalidInput }
                 if try bindVisiblePlanTarget(word, operationID: step.registration.contract.id, input: &input) { continue }
+                try rejectUnboundPlanAlias(word)
                 if let operation = CoreTaskOperation(rawValue: step.registration.contract.id), operation.requiresRecycling {
                     input.expectedDefinition = try lifecycleTarget(word, operation: operation)
                     continue
@@ -175,15 +189,34 @@ extension CoreTaskSession {
         return input
     }
 
+    private func rejectUnboundPlanAlias(_ word: CommandWord) throws {
+        guard let location = commandPlanLocation, location.tab != .allItems else { return }
+        switch try CommandTargetResolver.classify(word, in: .init(library: library)) {
+        case .current, .selected: throw CoreTaskFailure.invalidInput
+        case .lookup: return
+        }
+    }
+
     private func bindVisiblePlanTarget(_ word: CommandWord, operationID: String, input: inout CoreTaskActionInput) throws -> Bool {
         guard let operation = CoreTaskOperation(rawValue: operationID) else { return false }
         if operation == .open || (operation == .priority && activePlanBrowse === quadrant) {
             guard let item = try visiblePlanCommandItem(word) else { return false }
+            if let location = commandPlanLocation {
+                input.filterSelection = try captureTaskListSelection(item.reference, from: location)
+                if location == .tab(.allItems), operation == .open {
+                    guard case .recorded(let snapshot) = item else { return false }
+                    input.target = item.reference; input.snapshot = snapshot
+                    return true
+                }
+            }
             if operation == .open { input.planBrowseOpening = item } else { input.quadrantPriorityItem = item }
             return true
         }
         guard operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation) else { return false }
         if let item = try visiblePlanCommandItem(word) {
+            if let location = commandPlanLocation {
+                input.filterSelection = try captureTaskListSelection(item.reference, from: location)
+            }
             input.target = item.reference
             switch item {
             case .recorded(let snapshot): input.snapshot = snapshot
@@ -194,6 +227,9 @@ extension CoreTaskSession {
         guard case .lookup(.occurrence(let reference)) = try CommandTargetResolver.classify(word, in: .init(library: library)),
               let selection = recurrenceSelection(reference) else { return false }
         input.target = reference; input.recurrenceTarget = selection
+        if commandPlanLocation == .tab(.allItems), listIsFiltered {
+            input.filterSelection = try captureTaskListSelection(reference, from: .tab(.allItems))
+        }
         return true
     }
 
@@ -201,7 +237,12 @@ extension CoreTaskSession {
         if let attention = planCommandAttention {
             return try attention.explicitItem(word, library: library)
         }
-        return try activePlanBrowse?.taskCommandItem(word, library: library)
+        if let lane = activePlanBrowse { return try lane.taskCommandItem(word, library: library) }
+        if listIsFiltered, calendar.navigation?.selectedTab == .allItems,
+           case .lookup(.occurrence(let ref)) = try CommandTargetResolver.classify(word, in: .init(library: library)) {
+            return recurrence.item(ref) ?? visibleItems.first { $0.occurrence.reference == ref }.map(TaskRecurrencePlanItem.recorded)
+        }
+        return nil
     }
 
     private func lifecycleTarget(_ word: CommandWord, operation: CoreTaskOperation) throws -> ObjectRevisionRef {

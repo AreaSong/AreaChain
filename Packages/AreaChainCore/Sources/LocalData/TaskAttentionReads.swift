@@ -11,26 +11,28 @@ extension TemporaryTaskStore: TaskAttentionPersistencePort {
 }
 
 extension TaskRecurrenceStore {
-    func attentionPage(_ query: TaskAttentionQuery, limit: Int, after: TaskAttentionCursor?,
+    func attentionPage(_ query: TaskAttentionQuery, filter: TaskListFilter = .init(), limit: Int, after: TaskAttentionCursor?,
                        cancellation: ContentSearchCancellation) throws -> TaskAttentionPage {
         guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
         try cancellation.check()
         return try queue.read { db in
             let stamp = try store.listReadStamp(in: db)
             if let after {
-                guard after.query == query, after.limit == limit else { throw TaskPlanDayQueryError.cursorMismatch }
+                guard after.query == query, after.filter == filter, after.limit == limit else { throw TaskPlanDayQueryError.cursorMismatch }
                 guard after.stamp == stamp else { throw TaskPlanDayQueryError.staleCursor }
             }
             try query.verifyZoneData()
             try store.validateAggregateRead(db, cancellation: cancellation)
             let band = try query.lane == .upcoming ? query.futureBand : query.currentPastBand
-            let cursor = after ?? .init(query: query, stamp: stamp, limit: limit, band: band)
-            var read = try TaskAttentionRead(cursor: cursor, store: store)
+            let cursor = after ?? .init(query: query, stamp: stamp, limit: limit, band: band, filter: filter)
+            let predicate = try TaskListReadPredicate(filter, in: db, scope: store.scope)
+            var read = try TaskAttentionRead(cursor: cursor, store: store, predicate: predicate)
             let result = try read.page(in: db, cancellation: cancellation)
             try cancellation.check()
             try query.verifyZoneData()
             guard try store.listReadStamp(in: db) == stamp else { throw TaskPlanDayQueryError.staleCursor }
-            return result
+            let evidence = filter.isActive ? TaskListFilterEvidence(library: store.scope.library, filter: filter, stamp: stamp) : nil
+            return .init(rows: result.rows, next: result.next, nextChange: result.nextChange, filterEvidence: evidence)
         }
     }
 }
@@ -38,6 +40,7 @@ extension TaskRecurrenceStore {
 private struct TaskAttentionRead {
     private(set) var cursor: TaskAttentionCursor
     let store: TemporaryTaskStore
+    let predicate: TaskListReadPredicate
     private let candidateWindow: OccurrencePlanRange?
     private let earlierWindow: OccurrencePlanRange?
     private let earlierDay: CivilDate?
@@ -46,8 +49,8 @@ private struct TaskAttentionRead {
     private var change: Instant?
     private var query: TaskAttentionQuery { cursor.query }
 
-    init(cursor: TaskAttentionCursor, store: TemporaryTaskStore) throws {
-        self.cursor = cursor; self.store = store
+    init(cursor: TaskAttentionCursor, store: TemporaryTaskStore, predicate: TaskListReadPredicate) throws {
+        self.cursor = cursor; self.store = store; self.predicate = predicate
         let first = try TaskAttentionQuery.firstSupportedDay()
         let start = cursor.band.start, query = cursor.query
         let preceding = start > first ? try start.previousDay() : nil
@@ -99,7 +102,7 @@ private struct TaskAttentionRead {
         }
         guard query.lane != .upcoming, let earlier = cursor.earlier else { return nil }
         let band = try TaskAttentionQuery.pastBand(through: earlier)
-        return .init(query: query, stamp: cursor.stamp, limit: cursor.limit, band: band)
+        return .init(query: query, stamp: cursor.stamp, limit: cursor.limit, band: band, filter: cursor.filter)
     }
 
     private mutating func readRecorded(after: OccurrenceRef?, in db: Database) throws {
@@ -107,13 +110,18 @@ private struct TaskAttentionRead {
             cursor.position = query.lane == .deadlineOverdue ? nil : .derived(task: nil, application: nil, after: nil)
             return
         }
+        let next = TaskPlanRangeCursor.Position.recorded(after: occurrence.reference)
+        guard let definition = try store.planDefinition(for: occurrence, in: db),
+              try predicate.matches(definition, reminders: !occurrence.timing.reminders.isEmpty, in: db) else {
+            cursor.position = next
+            return
+        }
         var work = 0
         if query.lane != .planPassed, case .date = occurrence.timing.deadline { work += TaskAttentionQuery.dateBoundaryWork }
         if query.lane != .deadlineOverdue, case .allDay = occurrence.timing.plan { work += TaskAttentionQuery.civilBoundaryWork }
         guard zoneWork >= work else { remaining = 0; return }
         zoneWork -= work
-        cursor.position = .recorded(after: occurrence.reference)
-        guard try store.planDefinition(for: occurrence, in: db) != nil else { return }
+        cursor.position = next
         let schedule = occurrence.timing.schedule
         try noteChange(schedule, state: occurrence.state)
         guard let match = try query.match(schedule, state: occurrence.state) else { return }
@@ -126,6 +134,7 @@ private struct TaskAttentionRead {
         let rule = application.rule
         let next = TaskPlanRangeCursor.Position.derived(task: object, application: application.ordinal, after: nil)
         guard let definition = try store.planDefinition(for: object, in: db),
+              try predicate.matches(definition, reminders: false, in: db),
               query.lane != .planPassed || rule.hasPlanEnd else {
             cursor.position = next
             return

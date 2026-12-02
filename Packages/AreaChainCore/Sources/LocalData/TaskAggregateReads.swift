@@ -5,6 +5,30 @@ import Foundation
 import GRDB
 
 extension TemporaryTaskStore {
+    public func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
+        try validateTargetScope(lookup)
+        do {
+            return try taskDefinitionStore.queue.read { db in
+                try validateAggregateRead(db)
+                return try targetAggregate(lookup, in: db)
+            }
+        } catch { throw Self.mapped(error) }
+    }
+
+    public func listTasks(limit: Int, after: OccurrenceRef? = nil) throws -> TaskAggregatePage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        if let after { try validate(after.task) }
+        do { return try taskDefinitionStore.queue.read { db in
+            try validateAggregateRead(db)
+            return try taskPage(limit: limit, after: after, in: db)
+        } } catch { throw Self.mapped(error) }
+    }
+
+    public func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor? = nil) throws -> TaskPlanDayPage {
+        do { return try taskDefinitionStore.queue.read { try taskPlanDayPage(query, limit: limit, after: after, in: $0) } }
+        catch { throw Self.mapped(error) }
+    }
+
     public func readTask(_ reference: OccurrenceRef) throws -> TaskAggregateSnapshot? {
         try validate(reference.task)
         do {
@@ -68,6 +92,40 @@ extension TemporaryTaskStore {
             TaskPlanDayListCursor(query: query, position: $0.occurrence.reference, stamp: stamp)
         } : nil
         return .init(items: items, next: next)
+    }
+
+    func filteredTaskPage(_ query: FilteredTaskListQuery, limit: Int, after: FilteredTaskListCursor?,
+                          cancellation: ContentSearchCancellation, in db: Database) throws -> FilteredTaskListPage {
+        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
+        let stamp = try listReadStamp(in: db)
+        if let after {
+            try validate(after.position.task)
+            guard after.query == query, after.limit == limit else { throw TaskPlanDayQueryError.cursorMismatch }
+            guard after.stamp == stamp else { throw TaskPlanDayQueryError.staleCursor }
+        }
+        try validateAggregateRead(db, cancellation: cancellation)
+        let predicate = try TaskListReadPredicate(query.filter, in: db, scope: scope)
+        let (order, arguments) = taskOrdering(after: after?.position, excludeRecurring: true)
+        let candidates = try Row.fetchCursor(db, sql: "SELECT task, occurrence, revision, payload " + order, arguments: arguments)
+        var items: [TaskAggregateSnapshot] = []
+        var position: OccurrenceRef?
+        for _ in 0..<512 {
+            try cancellation.check()
+            guard items.count < limit else { break }
+            guard let row = try candidates.next() else { position = nil; break }
+            let reference = try occurrenceReference(row)
+            position = reference
+            let occurrence = try TaskStoreRowValidation.occurrence(row, reference: reference)
+            guard query.day?.contains(occurrence.timing.plan) != false else { continue }
+            guard let definition = try definition(reference.task, in: db) else { throw TaskPersistenceError.corruptRecord }
+            guard try predicate.matches(definition, reminders: !occurrence.timing.reminders.isEmpty, in: db) else { continue }
+            guard let item = try aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
+            items.append(item)
+        }
+        try cancellation.check()
+        guard try listReadStamp(in: db) == stamp else { throw TaskPlanDayQueryError.staleCursor }
+        let next = position.map { FilteredTaskListCursor(query: query, position: $0, limit: limit, stamp: stamp) }
+        return .init(items: items, next: next, evidence: .init(library: scope.library, filter: query.filter, stamp: stamp))
     }
 
     private func plannedOccurrences(_ query: OccurrencePlanDay, limit: Int, after: OccurrenceRef?, in db: Database)

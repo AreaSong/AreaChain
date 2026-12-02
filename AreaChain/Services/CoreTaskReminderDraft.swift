@@ -79,18 +79,35 @@ enum CoreTaskReminderChange {
     private let port: UUID
     private let navigation: WorkspaceNavigation?
     private let page: UUID?
+    private let inRange: Bool
+    private let filterGeneration: UUID
+    private let filter: TaskListFilter
+    private let evidence: TaskListFilterEvidence?
 
-    init(_ item: TaskRecurrencePlanItem, in session: CoreTaskSession, navigation: WorkspaceNavigation?) {
+    init(_ item: TaskRecurrencePlanItem, in session: CoreTaskSession, navigation: WorkspaceNavigation?, inRange: Bool = true) {
         self.item = item
         range = session.recurrence.rangeGeneration
         port = session.documentPortGeneration
         self.navigation = navigation
         page = navigation?.tabGeneration
+        self.inRange = inRange
+        filterGeneration = session.taskFilters.generation
+        filter = session.taskFilters.value(for: .allItems)
+        evidence = session.taskFilterEvidence(from: .tab(.allItems))
     }
 
     func matches(in session: CoreTaskSession) -> Bool {
-        session.documentEditingAvailable && session.recurrence.rangeGeneration == range && session.documentPortGeneration == port &&
-            navigation?.tabGeneration == page && session.recurrence.item(item.reference) == item
+        guard session.documentEditingAvailable, session.documentPortGeneration == port, navigation?.tabGeneration == page,
+              filterGeneration == session.taskFilters.generation, evidence == session.taskFilterEvidence(from: .tab(.allItems)) else { return false }
+        if inRange { return session.recurrence.rangeGeneration == range && session.recurrence.item(item.reference) == item }
+        guard session.recurrence.range == nil, case .recorded(let snapshot) = item else { return false }
+        return session.visibleItems.contains(snapshot)
+    }
+
+    func qualify(_ input: inout CoreTaskActionInput, in session: CoreTaskSession) -> Bool {
+        guard matches(in: session) else { return false }
+        do { input.filterSelection = try session.captureTaskListSelection(item.reference, evidence: evidence, filter: filter); return true }
+        catch { session.reportFeedback("core.task.list.refreshNeeded"); return false }
     }
 }
 
@@ -204,6 +221,7 @@ extension CoreTaskSession {
     @discardableResult
     func changeReminders(_ change: CoreTaskReminderChange, from ticket: CoreTaskReminderTicket) -> Bool {
         guard var input = ticket.input(in: self) else { return false }
+        if case .range(let source) = ticket, !source.qualify(&input, in: self) { return false }
         var reminders = ticket.reminders
         switch change {
         case .add(let generation):

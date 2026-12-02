@@ -101,7 +101,8 @@ struct CoreTaskPlanRangeRows: View {
 
     var body: some View {
         if range.items.isEmpty, range.unresolved.isEmpty, range.next == nil {
-            DaybookEmptyState(title: "core.task.list.empty", compact: true, alignment: .leading)
+            DaybookEmptyState(title: range.filter.isActive ? "core.task.filter.empty" : "core.task.list.empty",
+                compact: true, alignment: .leading)
         }
         ForEach(range.items, id: \.reference) { row($0) }
         if !range.unresolved.isEmpty {
@@ -128,10 +129,13 @@ struct CoreTaskPlanRangeRows: View {
         case .recorded(let actual):
             CoreTaskItemRow(session: session, item: actual, inRange: true, navigation: navigation)
         case .derived(let definition, let selection):
+            let ticket = CoreTaskRangeTicket(item, in: session, navigation: navigation)
             HStack(spacing: DaybookSpacing.sm) {
                 CoreTaskStateControls(session: session, item: item, inRange: true, navigation: navigation)
                 Button("core.task.fix-repeat") {
-                    session.invoke(.fixRepeat, input: .init(target: selection.reference, recurrenceTarget: selection))
+                    var input = CoreTaskActionInput(target: selection.reference, recurrenceTarget: selection)
+                    guard ticket.qualify(&input, in: session) else { return }
+                    session.invoke(.fixRepeat, input: input)
                 }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                 .accessibilityIdentifier("core.task.recurrence.fixed")

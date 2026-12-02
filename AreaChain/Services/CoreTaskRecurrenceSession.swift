@@ -28,9 +28,9 @@ import Observation
         clearRange()
     }
 
-    func list(_ query: OccurrencePlanRange) throws {
+    func list(_ query: OccurrencePlanRange, filter: TaskListFilter = .init()) throws {
         guard let port else { throw CoreTaskFailure.invalidRecurrence }
-        let page = try CoreTaskPlanRangeRead.read(query, library: library, port: port)
+        let page = try CoreTaskPlanRangeRead.read(query, library: library, port: port, filter: filter)
         rangeGeneration = UUID()
         range = page
     }
@@ -38,7 +38,7 @@ import Observation
     func more() throws {
         guard let current = range, current.next != nil else { return }
         guard let port else { throw CoreTaskFailure.invalidRecurrence }
-        range = try CoreTaskPlanRangeRead.read(current.query, library: library, port: port, continuing: current)
+        range = try CoreTaskPlanRangeRead.read(current.query, library: library, port: port, continuing: current, filter: current.filter)
     }
 
     func clearRange() { range = nil; rangeGeneration = UUID() }

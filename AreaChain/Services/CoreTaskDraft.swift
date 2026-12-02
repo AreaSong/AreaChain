@@ -151,6 +151,7 @@ enum CoreTaskDraftOrigin {
 }
 
 struct CoreTaskActionInput {
+    var filterSelection: TaskListFilterSelection?
     var beforeLifecycleAction: (() throws -> Void)?
     var fields: [String: String] = [:]
     var reminders: [Instant]?

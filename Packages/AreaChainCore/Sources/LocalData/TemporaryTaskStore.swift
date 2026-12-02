@@ -230,28 +230,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
         audit.didFullAudit()
     }
 }
-extension TemporaryTaskStore: TaskAggregatePersistencePort {
-    public func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot {
-        try validateTargetScope(lookup)
-        do {
-            return try ownedQueue.read { db in
-                try validateAggregateRead(db)
-                return try targetAggregate(lookup, in: db)
-            }
-        } catch { throw Self.mapped(error) }
-    }
-    public func listTasks(limit: Int, after: OccurrenceRef? = nil) throws -> TaskAggregatePage {
-        guard (1...200).contains(limit) else { throw TaskAggregateError.invalidPageSize }
-        if let after { try validate(after.task) }
-        do { return try ownedQueue.read { db in
-            try validateAggregateRead(db)
-            return try taskPage(limit: limit, after: after, in: db)
-        } } catch { throw Self.mapped(error) }
-    }
-    public func listTasks(plannedOn query: OccurrencePlanDay, limit: Int, after: TaskPlanDayListCursor? = nil) throws -> TaskPlanDayPage {
-        do { return try ownedQueue.read { try taskPlanDayPage(query, limit: limit, after: after, in: $0) } }
-        catch { throw Self.mapped(error) }
-    }
+extension TemporaryTaskStore: TaskAggregatePersistencePort, TaskListFilteredCommitPort {
     public func resolve(_ request: CommitRequestRef) throws -> CommitOutcome<TaskAggregateSnapshot>? {
         guard request.library == scope.library else { throw TaskPersistenceError.wrongLibrary }
         do {
@@ -263,9 +242,21 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
         } catch { throw Self.mapped(error) }
     }
     public func commit(_ request: LocalTaskRequest) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        try commitTask(request, requiring: nil)
+    }
+
+    public func commit(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection) throws -> CommitOutcome<TaskAggregateSnapshot> {
+        if case .create = request.mutation { return .rejected(.invalidInput) }
+        guard selection.reference == request.mutation.target, selection.evidence.library == scope.library,
+              selection.evidence.filter.isActive else { return .rejected(.invalidInput) }
+        return try commitTask(request, requiring: selection)
+    }
+
+    private func commitTask(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection?)
+        throws -> CommitOutcome<TaskAggregateSnapshot> {
         if let rejection = ordinaryTaskRejection(request) { return .rejected(rejection) }
         let input = try TaskAggregateCoding.encode(request)
-        let creation = TaskCreationWriteAudit.supports(request)
+        let creation = selection == nil && TaskCreationWriteAudit.supports(request)
         return try ownedQueue.writeWithoutTransaction { db in
             if !creation { audit.invalidate() }
             var result: CommitOutcome<TaskAggregateSnapshot>?
@@ -279,7 +270,7 @@ extension TemporaryTaskStore: TaskAggregatePersistencePort {
                         result = verified.outcome; stamp = verified.stamp; qualification = verified.qualification
                     } else {
                         try validateAggregateRead(db)
-                        result = try applyTaskRequest(request, input: input, in: db)
+                        result = try applyTaskRequest(request, input: input, in: db, requiring: selection)
                         try validateAggregateRead(db)
                     }
                     commitAttempted = true
