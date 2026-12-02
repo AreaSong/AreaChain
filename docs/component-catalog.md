@@ -105,7 +105,7 @@
 | 附件拥有者 | `AttachmentAccess`、`AttachmentOwnerIndex` | [DiaryPrivacy.swift](../AreaChain/Domain/DiaryPrivacy.swift) | 回收站/浏览按 owner key 走 context predicate；工作台搜索拥有者仍用整表清单建索引，附件只 `@Query` 活行。选图/保存走同一套 id descriptor。重复 UUID 不可用。不能用「未删除 ID 集合」替代 `isSingleLive`。 |
 | 事务和通知 | `ModelChanges` | [ModelChanges.swift](../AreaChain/Services/ModelChanges.swift) | 保存成功后才发布变更；失败保留草稿和用户上下文。 |
 | 窗口路由 | `AppWindows`、`DiaryWindows` | [AppWindows.swift](../AreaChain/Services/AppWindows.swift)、[DiaryWindows.swift](../AreaChain/Features/Diary/DiaryWindows.swift) | 工作台、菜单栏和手记小窗沿既有激活/复用策略，不新增平行窗口装配。设置从应用菜单、⌘, 和浮层进入工作台设置页。 |
-| 项目支持 | `ProjectSupport`、`ProjectDiagnostics` | [ProjectSupport.swift](../AreaChain/Domain/ProjectSupport.swift)、[ProjectDiagnostics.swift](../AreaChain/Services/ProjectDiagnostics.swift)、[ProjectSupportSections.swift](../AreaChain/Features/Settings/ProjectSupportSections.swift) | 原版本显示、问题报告与本地诊断共用环境元数据入口。诊断使用固定字段和现有状态的类别，由原设置支持区与统一动作共享。 |
+| 项目支持 | `ProjectSupport`、`ProjectDiagnostics` | [ProjectSupport.swift](../AreaChain/Domain/ProjectSupport.swift)、[ProjectDiagnostics.swift](../AreaChain/Services/ProjectDiagnostics.swift)、[ProjectSupportSections.swift](../AreaChain/Features/Settings/ProjectSupportSections.swift) | 原版本显示、问题报告与本地诊断共用环境元数据入口。诊断使用固定字段和现有状态的类别，由普通 Core 设置、原支持区与统一动作共享。 |
 | 快捷键 | `ShortcutCatalog`、`ShortcutStore` | [ShortcutCatalog.swift](../AreaChain/Domain/ShortcutCatalog.swift)、[ShortcutStore.swift](../AreaChain/Services/ShortcutStore.swift) | 可重设组合、默认值和冲突只在目录里决定。全局热键默认不绑定，只在打开浮层、剪贴板加今天、全局打开工作台和剪贴板历史之间互相占用；应用内命令单独占用。浮层与剪贴板加今天仍用原来的 UserDefaults 键，缺键表示未设置。方向键、空格、回车、Delete、Esc 和备注 ⌘Return 不进目录。 |
 
 ## 5. 新组件决策清单

@@ -6,6 +6,14 @@ import UserNotifications
 /// 预览和导出使用同一份冻结的白名单文本；查看上次报告之前重新核对文件。
 @MainActor @Observable
 final class ProjectDiagnostics {
+    struct Output {
+        let files: @MainActor () throws -> ProjectDiagnosticFiles
+        let display: @MainActor (URL) -> Void
+
+        static let application = Self(files: { try .applicationFiles() },
+            display: { NSWorkspace.shared.activateFileViewerSelecting([$0]) })
+    }
+
     static let shared = ProjectDiagnostics(
         available: AppStartup.policy == .application,
         collect: { locale in
@@ -17,9 +25,21 @@ final class ProjectDiagnostics {
             return .init(environment: .current(locale: locale), role: role, storage: StoreHealth.shared.diagnosticStorage,
                 calendar: CalendarSyncStatus.shared.diagnosticPhase, notification: observedNotification)
         },
-        files: { try .applicationFiles() },
-        display: { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+        files: Output.application.files, display: Output.application.display
     )
+
+    static func ordinary(shell: OrdinaryLibraryWorkspaceSession, output: Output) -> ProjectDiagnostics? {
+        let role: ProjectSupport.DiagnosticRole
+        switch AppStartup.policy {
+        case .application: role = .application
+        case .testing: role = .testing
+        default: return nil
+        }
+        return .init(available: true, collect: { [weak shell] locale in
+            .init(environment: .current(locale: locale), role: role, storage: shell?.workspace == nil ? .unknown : .opened,
+                calendar: nil, notification: .unknown)
+        }, files: output.files, display: output.display)
+    }
 
     private static var observedNotification: ProjectSupport.DiagnosticPermission = .unknown
 
@@ -34,10 +54,18 @@ final class ProjectDiagnostics {
     }
 
     let available: Bool
-    private(set) var previewText: String?
+    private struct Preview {
+        let owner: UUID?
+        let id = UUID()
+        let locale: String
+        let isCurrent: () -> Bool
+        var text: String?
+    }
+
+    var previewText: String? { preview?.isCurrent() == true ? preview?.text : nil }
     private(set) var messageKey: String?
     private var lastReport: ProjectDiagnosticFiles.Receipt?
-    private var previewLocale: String?
+    private var preview: Preview?
     private let collect: @MainActor (Locale) throws -> ProjectSupport.DiagnosticSnapshot
     private let files: @MainActor () throws -> ProjectDiagnosticFiles
     private let display: @MainActor (URL) -> Void
@@ -52,46 +80,73 @@ final class ProjectDiagnostics {
         self.display = display
     }
 
-    func preparePreview(locale: Locale) {
-        guard available else { return }
-        if previewLocale != locale.identifier {
-            previewText = nil
-            previewLocale = locale.identifier
+    func preparePreview(locale: Locale, owner: UUID? = nil, isCurrent: @escaping () -> Bool = { true }) {
+        guard available, isCurrent() else { return }
+        if preview == nil || preview?.owner != owner || preview?.locale != locale.identifier || preview?.isCurrent() != true {
+            preview = .init(owner: owner, locale: locale.identifier, isCurrent: isCurrent)
         }
         guard previewText == nil else { return }
-        do { _ = try frozenText(locale: locale) }
-        catch { reportReadFailure(error) }
+        let id = preview?.id
+        do { _ = try frozenText(locale: locale, isCurrent: isCurrent) }
+        catch {
+            if preview?.id == id, isCurrent() { reportReadFailure(error) }
+        }
     }
 
-    func endPreview() {
-        previewLocale = nil
-        previewText = nil
+    func endPreview(owner: UUID? = nil) {
+        if preview?.owner == owner { preview = nil }
     }
 
-    func export(locale: Locale) throws {
-        guard available else { throw ProjectDiagnosticFailure.unavailable }
+    func ownsPreview(_ owner: UUID) -> Bool {
+        preview?.owner == owner && preview?.isCurrent() == true
+    }
+
+    func export(locale: Locale, matchingPreviewLocale: Bool = false, isCurrent: () -> Bool = { true }) throws {
+        try requireCurrent(isCurrent)
         let text: String
-        do { text = try frozenText(locale: locale) }
-        catch { reportReadFailure(error); throw error }
+        do { text = try frozenText(locale: locale, matchingPreviewLocale: matchingPreviewLocale, isCurrent: isCurrent) }
+        catch {
+            if isCurrent() { reportReadFailure(error) }
+            throw error
+        }
         do {
-            lastReport = try files().write(Data(text.utf8))
+            let destination = try files()
+            try requireCurrent(isCurrent)
+            lastReport = try destination.write(Data(text.utf8))
             messageKey = "project.diagnostics.saved"
-        } catch { report(error); throw error }
+        } catch {
+            if isCurrent() { report(error) }
+            throw error
+        }
     }
 
-    func reveal() throws {
-        guard available else { throw ProjectDiagnosticFailure.unavailable }
+    func reveal(isCurrent: () -> Bool = { true }) throws {
+        try requireCurrent(isCurrent)
         do {
             guard let lastReport else { throw ProjectDiagnosticFailure.noReport }
-            try files().reveal(lastReport, using: display)
-            messageKey = "project.diagnostics.revealed"
-        } catch { report(error); throw error }
+            let destination = try files()
+            try requireCurrent(isCurrent)
+            try destination.reveal(lastReport, using: display)
+            if isCurrent() { messageKey = "project.diagnostics.revealed" }
+        } catch {
+            if isCurrent() { report(error) }
+            throw error
+        }
     }
 
-    private func frozenText(locale: Locale) throws -> String {
-        if let previewText { return previewText }
+    private func requireCurrent(_ isCurrent: () -> Bool) throws {
+        guard available, isCurrent() else { throw ProjectDiagnosticFailure.unavailable }
+    }
+
+    private func frozenText(locale: Locale, matchingPreviewLocale: Bool = false, isCurrent: () -> Bool) throws -> String {
+        if preview?.isCurrent() == false { preview = nil }
+        let matchesLocale = !matchingPreviewLocale || preview?.locale == locale.identifier
+        if matchesLocale, let previewText { return previewText }
+        let id = preview?.id
         let report = try collect(locale).text(locale: locale)
-        if previewLocale != nil { previewText = report }
+        try requireCurrent(isCurrent)
+        guard preview?.id == id, preview?.isCurrent() != false else { throw ProjectDiagnosticFailure.unavailable }
+        if matchesLocale { preview?.text = report }
         return report
     }
 

@@ -18,7 +18,16 @@ struct SettingsView: View {
                         AppearanceLanguageSettingsControls(prefs: prefs, apply: appearanceChoice)
                     }
                     if let searchShortcutAction { OrdinarySearchShortcutSetting(action: searchShortcutAction) }
-                    if let ordinaryLibrary { OrdinarySettingsPreferenceFeedback(library: ordinaryLibrary) }
+                    if let ordinaryLibrary {
+                        OrdinarySettingsPreferenceFeedback(library: ordinaryLibrary)
+                        ProjectVersionSection()
+                        if let action = ordinaryLibrary.registry.action(for: ProjectDiagnosticAction.actionID) as? ProjectDiagnosticAction {
+                            let tab = ordinaryLibrary.navigation.tabGeneration
+                            ProjectDiagnosticSection(diagnostics: action.diagnostics, isCurrent: { [weak action] in
+                                action?.captureSetting(requiresKey: false) == tab
+                            }, invoke: { [weak action] operation, owner in action?.invokeSetting(operation, tab: tab, owner: owner) })
+                        }
+                    }
                 }
                 .formStyle(.grouped)
                 .daybookScroll()

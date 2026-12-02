@@ -14,12 +14,12 @@ enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source
     static func application() throws -> OrdinaryLibraryWorkspaceHost {
         try AppStartup.requireOrdinaryApplicationSource()
         return try assemble(slot: { try OrdinaryLocalLibrary.managedCandidate(library: .fresh()).singleSlot },
-            preferences: AppPreferences.ordinaryApplicationWindow, registry: WindowRegistry())
+            preferences: AppPreferences.ordinaryApplicationWindow, registry: WindowRegistry(), diagnosticOutput: .application)
     }
 
     static func assemble(slot: () throws -> OrdinaryLocalLibrary.Slot, preferences: () throws -> AppPreferences,
-                         registry: WindowRegistry) throws -> OrdinaryLibraryWorkspaceHost {
-        try OrdinaryLibraryWorkspaceHost(slot: slot(), preferences: preferences(), registry: registry)
+                         registry: WindowRegistry, diagnosticOutput: ProjectDiagnostics.Output? = nil) throws -> OrdinaryLibraryWorkspaceHost {
+        try OrdinaryLibraryWorkspaceHost(slot: slot(), preferences: preferences(), registry: registry, diagnosticOutput: diagnosticOutput)
     }
 
     init(
@@ -27,7 +27,7 @@ enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source
         clipboardSource: OrdinaryClipboardSource? = nil, clipboardFilesSource: OrdinaryClipboardFilesSource? = nil,
         ocrOutput: CoreResourceDeliveryPasteboard? = nil,
         deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
-        captureSource: OrdinarySyntheticCaptureSource? = nil
+        captureSource: OrdinarySyntheticCaptureSource? = nil, diagnosticOutput: ProjectDiagnostics.Output? = nil
     ) throws {
         guard preferences.ordinaryWindowSuite != nil else { throw AppLaunchPolicy.Rejection.testRuntime }
         if let ocrOutput, ocrOutput.name == clipboardSource?.reader.name { throw CoreResourceDeliveryFailure.invalidInput }
@@ -40,7 +40,8 @@ enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source
         }
         let session = OrdinaryLibraryWorkspaceSession(slot: slot, clipboardSource: clipboardSource,
             clipboardFilesSource: clipboardFilesSource, ocrOutput: ocrOutput,
-            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource, preferences: preferences, captureSource: captureSource)
+            deliveryTargets: deliveryTargets, bookmarkSource: bookmarkSource, preferences: preferences, captureSource: captureSource,
+            diagnosticOutput: diagnosticOutput)
         let container = try AppStartup.memoryContainer()
         let window = PanelWindowController(titleKey: "window.workspace", size: DaybookMetrics.Window.workspaceSize,
             minSize: DaybookMetrics.Window.workspaceMinSize, preferences: preferences, registry: registry, windowClosed: { _ in }) {

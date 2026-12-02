@@ -87,6 +87,7 @@ import Observation
     private let clipboardSource: OrdinaryClipboardSource?
     private let clipboardFilesSource: OrdinaryClipboardFilesSource?
     private let resourceSourceReader: CoreResourceSourceReader?
+    private let diagnosticOutput: ProjectDiagnostics.Output?
     private let closeStore: (TemporaryTaskStore) throws -> Void
     private var closedRegistry: ActionRegistry
     private let closedNavigation = WorkspaceNavigation(boardSelection: BoardSelection())
@@ -103,12 +104,15 @@ import Observation
     var commandBuffer: CoreCommandBuffer { workspace?.tasks.commandBuffer ?? closedBuffer }
     var navigation: WorkspaceNavigation { workspace?.navigation ?? closedNavigation }
     var registry: ActionRegistry { workspace?.registry ?? closedRegistry }
+    @ObservationIgnored private(set) lazy var diagnostics: ProjectDiagnostics? =
+        diagnosticOutput.flatMap { ProjectDiagnostics.ordinary(shell: self, output: $0) }
 
     init(slot: OrdinaryLocalLibrary.Slot, resourceSourceReader: CoreResourceSourceReader? = nil,
          clipboardSource: OrdinaryClipboardSource? = nil, clipboardFilesSource: OrdinaryClipboardFilesSource? = nil,
          ocrOutput: CoreResourceDeliveryPasteboard? = nil,
          deliveryTargets: OrdinaryDeliveryTargets? = nil, bookmarkSource: OrdinaryBookmarkSource? = nil,
          preferences: AppPreferences? = nil, captureSource: OrdinarySyntheticCaptureSource? = nil,
+         diagnosticOutput: ProjectDiagnostics.Output? = nil,
          closeStore: @escaping (TemporaryTaskStore) throws -> Void = { try $0.close() }) {
         self.slot = slot; self.resourceSourceReader = resourceSourceReader; self.clipboardSource = clipboardSource
         self.preferences = preferences
@@ -121,6 +125,7 @@ import Observation
         self.deliveryTargets = deliveryTargets
         self.bookmarkSource = bookmarkSource
         self.captureSource = captureSource
+        self.diagnosticOutput = diagnosticOutput
         closedNavigation.selectedTab = .allItems
         registerClosedActions()
     }

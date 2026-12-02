@@ -97,6 +97,32 @@ struct ProjectDiagnosticsTests {
         #expect(safe.appVersion == "Unknown" && safe.buildNumber == "Unknown")
         #expect(safe.macOSVersion == "26.1.0" && safe.interfaceLanguage == "en")
     }
+
+    @Test func aRetiredPreviewCannotPublishOrDismissTheNewOwner() throws {
+        let f = try ProjectDiagnosticFixture(); defer { f.close() }
+        let retired = UUID(), current = UUID()
+        f.afterCollect = {
+            f.sourceState = .denied
+            f.diagnostics.preparePreview(locale: Locale(identifier: "zh-Hans"), owner: current)
+        }
+        f.diagnostics.preparePreview(locale: f.locale, owner: retired)
+        f.diagnostics.endPreview(owner: retired)
+        #expect(f.diagnostics.ownsPreview(current) && !f.diagnostics.ownsPreview(retired))
+        #expect(f.diagnostics.previewText?.contains("通知权限：已拒绝") == true && f.collectCount == 2)
+        #expect(f.diagnostics.messageKey == nil && !f.filesExist)
+    }
+
+    @Test func ordinaryExportDoesNotReuseAPreviewFromThePreviousLanguage() throws {
+        let f = try ProjectDiagnosticFixture(); defer { f.close() }
+        f.diagnostics.preparePreview(locale: f.locale, owner: UUID())
+        let english = try #require(f.diagnostics.previewText)
+        f.sourceState = .denied
+        try f.diagnostics.export(locale: .init(identifier: "zh-Hans"), matchingPreviewLocale: true)
+        let report = try #require(f.reports().first)
+        let bytes = try String(contentsOf: report, encoding: .utf8)
+        #expect(bytes.contains("通知权限：已拒绝") && bytes.contains("Interface language: zh-Hans"))
+        #expect(f.diagnostics.previewText == english && f.collectCount == 2)
+    }
 }
 
 @Suite(.serialized) @MainActor
@@ -164,16 +190,30 @@ enum DiagnosticSentinel: LocalizedError {
     var filesCount = 0
     var sourceState = ProjectSupport.DiagnosticPermission.unknown
     var displayed: [URL] = []
-    lazy var diagnostics = ProjectDiagnostics(available: true, collect: { [unowned self] locale in
-        self.collectCount += 1
-        if let readIssue = self.readIssue { throw readIssue }
-        return .init(environment: .init(appVersion: "1.2.3", buildNumber: "11", macOSVersion: "26.6.2", interfaceLanguage: locale.identifier),
-            role: .testing, storage: .unknown, calendar: nil, notification: self.sourceState)
-    }, files: { [unowned self] in
-        self.filesCount += 1
-        if let outputIssue = self.outputIssue { throw outputIssue }
-        return self.files
-    }, display: { [unowned self] in self.displayed.append($0) })
+    var afterCollect: (() -> Void)?
+    var beforeFiles: (() -> Void)?
+
+    var destination: ProjectDiagnostics.Output {
+        .init(files: { [unowned self] in
+            filesCount += 1
+            let callback = beforeFiles; beforeFiles = nil; callback?()
+            if let outputIssue { throw outputIssue }
+            return files
+        }, display: { [unowned self] in displayed.append($0) })
+    }
+
+    lazy var diagnostics: ProjectDiagnostics = {
+        let output = destination
+        return .init(available: true, collect: { [unowned self] locale in
+            collectCount += 1
+            if let readIssue { throw readIssue }
+            let snapshot = ProjectSupport.DiagnosticSnapshot(environment: .init(appVersion: "1.2.3", buildNumber: "11",
+                macOSVersion: "26.6.2", interfaceLanguage: locale.identifier), role: .testing, storage: .unknown,
+                calendar: nil, notification: sourceState)
+            let callback = afterCollect; afterCollect = nil; callback?()
+            return snapshot
+        }, files: output.files, display: output.display)
+    }()
 
     init(language: String = "en") throws {
         locale = .init(identifier: language)

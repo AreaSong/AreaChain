@@ -29,15 +29,7 @@ struct ProjectSupportSections: View {
     }
 
     var body: some View {
-        Section("project.version.section") {
-            LabeledContent("project.version") {
-                Text(verbatim: versionText)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityIdentifier("project.version")
-            .systemPageMarker("project.version")
-        }
+        ProjectVersionSection()
 
         Section("project.support.section") {
             Button {
@@ -81,7 +73,7 @@ struct ProjectSupportSections: View {
             }
         }
 
-        if diagnostics.available { diagnosticSection }
+        if diagnostics.available { ProjectDiagnosticSection(diagnostics: diagnostics, invoke: { operation, _ in executeDiagnostic(operation) }) }
 
         Section("project.about.section") {
             Text("project.about.summary")
@@ -111,42 +103,9 @@ struct ProjectSupportSections: View {
         }
     }
 
-    private var versionText: String { currentEnvironment.versionText }
-
     private var currentEnvironment: ProjectSupport.Environment {
         ProjectSupport.Environment.current(locale: locale)
             .diagnosticValues(unknown: L10n.string("project.diagnostics.unknown", locale: locale))
-    }
-
-    private var diagnosticSection: some View {
-        Section("project.diagnostics.title") {
-            if let preview = diagnostics.previewText {
-                Text(verbatim: preview)
-                    .font(DaybookType.caption)
-                    .foregroundStyle(DaybookPalette.text.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("project.diagnostics.preview")
-            }
-            Button("project.diagnostics.export") { executeDiagnostic(.export) }
-                .buttonStyle(DaybookButtonStyle(.quiet))
-                .accessibilityIdentifier("project.diagnostics.export")
-                .systemPageMarker("project.diagnostics.export")
-            Button("project.diagnostics.reveal") { executeDiagnostic(.reveal) }
-                .buttonStyle(DaybookButtonStyle(.quiet))
-                .disabled(!diagnostics.hasReport)
-                .accessibilityIdentifier("project.diagnostics.reveal")
-            if let message = diagnostics.messageKey {
-                Text(LocalizedStringKey(message))
-                    .font(DaybookType.caption)
-                    .foregroundStyle(DaybookPalette.text.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("project.diagnostics.feedback")
-            }
-        }
-        .onAppear { diagnostics.preparePreview(locale: locale) }
-        .onChange(of: locale.identifier) { diagnostics.preparePreview(locale: locale) }
-        .onDisappear { diagnostics.endPreview() }
     }
 
     private func executeDiagnostic(_ operation: ProjectDiagnosticAction.Operation) {
@@ -174,4 +133,63 @@ struct ProjectSupportSections: View {
         case .copyFailed: notice = .copyFailed
         }
     }
+}
+
+struct ProjectVersionSection: View {
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        Section("project.version.section") {
+            LabeledContent("project.version") {
+                let environment = ProjectSupport.Environment.current(locale: locale)
+                    .diagnosticValues(unknown: L10n.string("project.diagnostics.unknown", locale: locale))
+                Text(verbatim: environment.versionText)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("project.version")
+            .systemPageMarker("project.version")
+        }
+    }
+}
+
+struct ProjectDiagnosticSection: View {
+    @Environment(\.locale) private var locale
+    @State private var owner = UUID()
+    @Bindable var diagnostics: ProjectDiagnostics
+    var isCurrent: () -> Bool = { true }
+    var invoke: (ProjectDiagnosticAction.Operation, UUID) -> Void
+
+    var body: some View {
+        Section("project.diagnostics.title") {
+            if let preview = diagnostics.previewText {
+                Text(verbatim: preview)
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("project.diagnostics.preview")
+            }
+            Button("project.diagnostics.export") { invoke(.export, owner) }
+                .buttonStyle(DaybookButtonStyle(.quiet))
+                .accessibilityIdentifier("project.diagnostics.export")
+                .systemPageMarker("project.diagnostics.export")
+            Button("project.diagnostics.reveal") { invoke(.reveal, owner) }
+                .buttonStyle(DaybookButtonStyle(.quiet))
+                .disabled(!diagnostics.hasReport)
+                .accessibilityIdentifier("project.diagnostics.reveal")
+            if let message = diagnostics.messageKey {
+                Text(LocalizedStringKey(message))
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("project.diagnostics.feedback")
+            }
+        }
+        .onAppear(perform: prepare)
+        .onChange(of: locale.identifier) { prepare() }
+        .onDisappear { diagnostics.endPreview(owner: owner) }
+    }
+
+    private func prepare() { diagnostics.preparePreview(locale: locale, owner: owner, isCurrent: isCurrent) }
 }

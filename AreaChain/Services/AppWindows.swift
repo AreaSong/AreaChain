@@ -244,6 +244,7 @@ final class PanelWindowController: BaseWindow {
             }
             if let target = try? scope.resolve(nil) {
                 ordinaryCloseSession.installPreferences(for: target)
+                StandardActionCatalog.installOrdinaryDiagnostics(ordinaryCloseSession, window: target)
                 StandardActionCatalog.installCoreTabAction(library: ordinaryCloseSession, window: target)
                 installSearchFocus(target, registry: actions, buffer: buffer, workspace: ordinaryCloseSession.workspace)
                 (hostedWindow as? WorkspacePanelWindow)?.ordinarySearchShortcut =
