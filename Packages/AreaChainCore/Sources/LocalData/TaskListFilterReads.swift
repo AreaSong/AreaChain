@@ -74,17 +74,39 @@ extension TemporaryTaskStore {
         guard let recurring = request.mutation.recurrenceSelection else {
             return try qualifyOneTimeTaskFilter(selection, in: db)
         }
-        let predicate = try taskSelectionPredicate(selection, in: db)
-        let definition = try validateRecurrenceSelection(recurring, in: db).definition
-        guard try predicate.matches(definition, reminders: false, in: db) else { throw TaskPersistenceError.staleRevision }
+        try qualifyDerivedTaskFilter(selection, derived: recurring, in: db)
     }
 
     func qualifyOneTimeTaskFilter(_ selection: TaskListFilterSelection, in db: Database) throws {
+        _ = try qualifiedRecordedTaskFilter(selection, in: db)
+    }
+
+    func qualifyFilteredDefinitionPriority(_ selection: TaskListFilterSelection, derived: TaskRecurrenceSelection?, in db: Database) throws {
+        if let derived {
+            try qualifyDerivedTaskFilter(selection, derived: derived, in: db)
+        } else {
+            let item = try qualifiedRecordedTaskFilter(selection, in: db)
+            guard item.definition.kind == .repeating, item.occurrence.isProtectedFromRecurrenceChanges,
+                  [.pending, .inProgress].contains(item.occurrence.state) else {
+                throw TaskPersistenceError.staleRevision
+            }
+        }
+    }
+
+    private func qualifyDerivedTaskFilter(_ selection: TaskListFilterSelection, derived: TaskRecurrenceSelection,
+                                           in db: Database) throws {
+        let predicate = try taskSelectionPredicate(selection, in: db)
+        let definition = try validateRecurrenceSelection(derived, in: db).definition
+        guard try predicate.matches(definition, reminders: false, in: db) else { throw TaskPersistenceError.staleRevision }
+    }
+
+    private func qualifiedRecordedTaskFilter(_ selection: TaskListFilterSelection, in db: Database) throws -> TaskAggregateSnapshot {
         let predicate = try taskSelectionPredicate(selection, in: db)
         guard let actual = try aggregate(selection.reference, in: db), !actual.definition.isRecycled,
               try predicate.matches(actual.definition, reminders: !actual.occurrence.timing.reminders.isEmpty, in: db) else {
             throw TaskPersistenceError.staleRevision
         }
+        return actual
     }
 
     private func taskSelectionPredicate(_ selection: TaskListFilterSelection, in db: Database) throws -> TaskListReadPredicate {

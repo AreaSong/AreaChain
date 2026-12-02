@@ -30,6 +30,13 @@ extension TemporaryTaskStore: OCRTaskDescriptionOutputPort {
     }
 }
 
+extension TemporaryTaskStore: TaskDefinitionFilteredPriorityPort {
+    public func commitTaskDefinitionPriority(_ request: TaskDefinitionRequest, requiring selection: TaskListFilterSelection,
+                                             derived: TaskRecurrenceSelection?) throws -> CommitOutcome<TaskDefinitionContent> {
+        try taskDefinitionStore.commit(request, requiring: (selection, derived))
+    }
+}
+
 struct TaskDefinitionStore {
     let store: TemporaryTaskStore
     let queue: DatabaseQueue
@@ -55,11 +62,19 @@ struct TaskDefinitionStore {
         } catch { throw TemporaryTaskStore.mapped(error) }
     }
 
-    func commit(_ request: TaskDefinitionRequest) throws -> CommitOutcome<TaskDefinitionContent> {
+    func commit(_ request: TaskDefinitionRequest,
+                requiring filter: (selection: TaskListFilterSelection, derived: TaskRecurrenceSelection?)? = nil)
+        throws -> CommitOutcome<TaskDefinitionContent> {
         let ref = request.reference, edit = request.edit
         guard ref.library == store.scope.library, edit.expected.object.library == ref.library else { return .rejected(.scopeMismatch) }
         guard edit.restoring == nil, edit.documentContext.owner == .init(object: edit.expected.object, kind: .taskDescription) else {
             return .rejected(.invalidInput)
+        }
+        if let filter {
+            guard edit.priority != nil, edit.title == nil, edit.documentEdits.isEmpty,
+                  filter.selection.reference.task == edit.expected.object, filter.selection.evidence.library == ref.library,
+                  filter.selection.evidence.filter.isActive,
+                  filter.derived.map({ $0.reference == filter.selection.reference }) != false else { return .rejected(.invalidInput) }
         }
         return try transact(ref) { db in
             if try LocalRequestLedger.kind(ref, in: db) == .ocrTaskDescription { return .rejected(.requestIdentityMismatch) }
@@ -71,6 +86,7 @@ struct TaskDefinitionStore {
                   try OCRStoreValidation.allowsCapture([ref], creating: [], in: db, scope: store.scope) else {
                 return .rejected(.requestIdentityMismatch)
             }
+            if let filter { try store.qualifyFilteredDefinitionPriority(filter.selection, derived: filter.derived, in: db) }
             return try store.commitTaskDefinitionNew(request, in: db)
         }
     }

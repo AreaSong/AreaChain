@@ -100,6 +100,8 @@ extension CoreTaskSession {
         case .todayPreview(.yesterday): todayPreviews.yesterday.range?.filterEvidence
         case .todayPreview(.upcoming): todayPreviews.upcoming.filterEvidence
         case .tab(.pending): attention.filterEvidence
+        case .tab(.calendar): calendar.range?.filterEvidence
+        case .tab(.quadrant): quadrant.range?.filterEvidence
         case .tab(.gantt): gantt.range?.filterEvidence
         case .tab(.allItems): usesTaskCatalog ? taskCatalog.evidence : recurrence.range?.filterEvidence ?? taskFilters.list?.evidence
         default: nil
@@ -123,9 +125,17 @@ extension CoreTaskSession {
         return nil
     }
 
-    func qualifyFilterInput(_ input: inout CoreTaskActionInput, reference: OccurrenceRef, location: CorePlanReadLocation) -> Bool {
-        do { input.filterSelection = try captureTaskListSelection(reference, from: location); return true }
+    func qualifyFilterInput(_ input: inout CoreTaskActionInput, item: TaskRecurrencePlanItem, source: CorePlanBrowseSource) -> Bool {
+        do { input.filterSelection = try captureTaskListSelection(item, source: source); return true }
+        catch CoreCalendarPresentationError.staleSource { return false }
         catch { reportFeedback("core.task.list.refreshNeeded"); return false }
+    }
+
+    func captureTaskListSelection(_ item: TaskRecurrencePlanItem, source: CorePlanBrowseSource) throws -> TaskListFilterSelection? {
+        guard acceptsPlanItem(item, source: source) else { throw CoreCalendarPresentationError.staleSource }
+        let qualification = Result { try captureTaskListSelection(item.reference, from: source.location) }
+        guard acceptsPlanItem(item, source: source) else { throw CoreCalendarPresentationError.staleSource }
+        return try qualification.get()
     }
 
 }

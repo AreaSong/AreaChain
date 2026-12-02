@@ -8,6 +8,49 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct CoreCalendarWorkspaceTests {
+    @Test func confirmedCalendarFilterPublishesMatchingOverlapsWithoutClearingLaterInput() async throws {
+        let fixture = try CoreCalendarFixture(); defer { fixture.close() }
+        let interval = " --plan-start 2026-03-08T22:00:00Z --plan-end 2026-03-09T02:00:00Z --plan-zone UTC"
+        try #require(fixture.command("/task create Crosses --priority p1" + interval))
+        try #require(fixture.command("/task create Excluded --priority p2" + interval))
+        let port = BlockingCalendarPort(fixture.task.store)
+        let tasks = CoreTaskSession(port: port, library: fixture.task.library)
+        let workspace = try CoreWorkspaceAssembly(tasks: tasks, recordPort: fixture.task.store,
+            objects: fixture.task.store, search: fixture.task.store, navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
+        try #require(submit("/calendar day 2026-03-08 --zone UTC", to: tasks))
+        let lane = tasks.calendar
+        await lane.work?.value
+        let context = try #require(lane.context)
+        #expect(lane.openCounts()["2026-03-08"] == 2 && lane.openCounts()["2026-03-09"] == 2)
+        let oldSource = workspace.calendarSource
+        let old = try #require(lane.rows.first { $0.definition.title == "Excluded" })
+        let hold = CoreSearchBarrier(); defer { hold.release() }
+        port.hold(hold)
+        try #require(submit("/task filter --priority p1", to: tasks))
+        try await hold.wait()
+        #expect(tasks.commandDraft.isEmpty && lane.openCounts().isEmpty)
+        tasks.commandDraft = "/record create Later"
+        hold.release(); await lane.work?.value
+        #expect(lane.context == context && lane.isComplete)
+        #expect(lane.rows.map(\.definition.title) == ["Crosses"])
+        #expect(lane.openCounts()["2026-03-08"] == 1 && lane.openCounts()["2026-03-09"] == 1)
+        var oldAction = old.executionInput
+        #expect(!tasks.qualifyFilterInput(&oldAction, item: old, source: oldSource))
+        #expect(tasks.commandDraft == "/record create Later")
+
+        try #require(submit("/quadrant day 2026-03-09 --zone UTC", to: tasks))
+        try #require(submit("/task filter --priority p2", to: tasks))
+        await tasks.quadrant.work?.value
+        #expect(tasks.quadrant.rows.map(\.definition.title) == ["Excluded"])
+        #expect(tasks.taskFilters.value(for: .calendar).priority == .p1)
+        #expect(tasks.taskFilters.value(for: .quadrant).priority == .p2 && lane.context == context)
+    }
+
+    private func submit(_ source: String, to tasks: CoreTaskSession) -> Bool {
+        tasks.commandDraft = source
+        return tasks.submitCommand()
+    }
+
     @Test func calendarKeepsRealCivilIntersectionsAndReturnsToTheOriginalDerivedExecution() async throws {
         let f = try CoreCalendarFixture(); defer { f.close() }
         let overnight = "/task create Overnight --plan-start 2026-03-08T23:30:00Z --plan-end 2026-03-09T00:15:00Z --plan-zone UTC"
@@ -209,7 +252,13 @@ struct CoreCalendarWorkspaceTests {
 }
 
 final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePersistencePort,
-    TaskDefinitionContentPort, TaskAttentionPersistencePort, TaskMixedListPersistencePort, TaskListFilteredCommitPort, @unchecked Sendable {
+    TaskDefinitionContentPort, TaskAttentionPersistencePort, TaskMixedListPersistencePort, TaskListFilteredCommitPort,
+    TaskDefinitionFilteredPriorityPort, @unchecked Sendable {
+    struct PriorityWrite: Equatable {
+        let request: TaskDefinitionRequest
+        let selection: TaskListFilterSelection
+        let derived: TaskRecurrenceSelection?
+    }
     private let store: TemporaryTaskStore
     private let lock = NSLock()
     private var barrier: CoreSearchBarrier?
@@ -217,6 +266,9 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     private var attentionQueries: [TaskAttentionQuery] = []
     private var definitionHook: (remaining: Int, run: @Sendable () throws -> Void)?
     private var filterHook: (remaining: Int, run: @Sendable () throws -> Void)?
+    private var priorityReplyLoss: Bool?
+    private var priorityWrites: [PriorityWrite] = []
+    var filteredPriorityWrites: [PriorityWrite] { lock.withLock { priorityWrites } }
     var requested: [OccurrencePlanRange] { lock.withLock { queries } }
     var requestedAttention: [TaskAttentionQuery] { lock.withLock { attentionQueries } }
     init(_ store: TemporaryTaskStore) { self.store = store }
@@ -227,6 +279,7 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     func afterFilterVerification(_ count: Int, run: @escaping @Sendable () throws -> Void) {
         lock.withLock { filterHook = (count, run) }
     }
+    func loseNextPriorityReply(saves: Bool) { lock.withLock { priorityReplyLoss = saves } }
     func listTaskPlans(in query: OccurrencePlanRange, limit: Int, after: TaskPlanRangeCursor?) throws -> TaskPlanRangePage {
         let gate = lock.withLock {
             queries.append(query); defer { barrier = nil }; return barrier
@@ -285,6 +338,18 @@ final class BlockingCalendarPort: TaskAggregatePersistencePort, TaskRecurrencePe
     }
     func commit(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection) throws -> CommitOutcome<TaskAggregateSnapshot> {
         try store.commit(request, requiring: selection)
+    }
+    func commitTaskDefinitionPriority(_ request: TaskDefinitionRequest, requiring selection: TaskListFilterSelection,
+                                      derived: TaskRecurrenceSelection?) throws -> CommitOutcome<TaskDefinitionContent> {
+        let loss = lock.withLock {
+            priorityWrites.append(.init(request: request, selection: selection, derived: derived))
+            defer { priorityReplyLoss = nil }
+            return priorityReplyLoss
+        }
+        if loss == false { return .indeterminate(request.reference) }
+        let outcome = try store.commitTaskDefinitionPriority(request, requiring: selection, derived: derived)
+        if loss == true, case .committed = outcome { return .indeterminate(request.reference) }
+        return outcome
     }
     func readTask(_ ref: OccurrenceRef) throws -> TaskAggregateSnapshot? { try store.readTask(ref) }
     func readTarget(_ lookup: TaskTargetLookup) throws -> TaskAggregateSnapshot { try store.readTarget(lookup) }

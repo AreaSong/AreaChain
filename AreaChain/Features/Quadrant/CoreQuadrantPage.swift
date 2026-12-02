@@ -20,9 +20,13 @@ struct CoreQuadrantPage: View {
         DaybookPage(minWidth: 0, minHeight: 0, fullWidth: true) {
             if let context = lane.context {
                 period(context, source: source)
+                CoreTaskFilterBar(workspace: workspace)
                 Text("core.quadrant.definitionPriority").font(DaybookType.caption)
                     .foregroundStyle(DaybookPalette.text.secondary)
                 feedback(source: source)
+                if lane.isComplete, references.isEmpty, lane.range?.filter.isActive == true {
+                    DaybookEmptyState(title: "core.task.filter.empty", compact: true, alignment: .leading)
+                }
                 GeometryReader { size in
                     grid(grouped, height: max(0, (size.size.height - DaybookSpacing.sm) / 2), source: source)
                 }

@@ -149,10 +149,13 @@ extension CoreWorkspaceSession {
             guard lane.isCurrentPage, let item = input.item ?? lane.occurrence.flatMap(lane.item),
                   lane.item(item.reference) == item else { throw CoreTaskFailure.invalidInput }
             switch operation {
-            case .select: lane.selectOccurrence(item.reference)
+            case .select:
+                _ = try tasks.captureTaskListSelection(item, source: quadrantSource)
+                lane.selectOccurrence(item.reference)
             case .open: try openPlanItem(item, from: lane, command: command)
             case .complete:
                 var target = item.executionInput
+                target.filterSelection = try tasks.captureTaskListSelection(item, source: quadrantSource)
                 target.origin = origin
                 guard tasks.invoke(.complete, input: target) else { throw CoreTaskFailure.reportedFailure }
                 return feedbackForTask()
@@ -192,6 +195,20 @@ extension CoreWorkspaceSession {
         let lane = tasks.quadrant
         guard let priority, lane.item(item.reference) == item else { throw CoreCalendarPresentationError.staleSource }
         let source = quadrantSource
+        let prepared = Result {
+            var input = try quadrantPriorityInput(item, priority: priority, origin: origin)
+            input.filterSelection = try tasks.captureTaskListSelection(item, source: source)
+            return input
+        }
+        guard tasks.acceptsPlanItem(item, source: source),
+              origin?.commandSubmission.map(tasks.commandBuffer.matches) != false else {
+            throw CoreCalendarPresentationError.staleSource
+        }
+        guard tasks.invoke(.priority, input: try prepared.get()) else { throw CoreTaskFailure.reportedFailure }
+    }
+
+    private func quadrantPriorityInput(_ item: TaskRecurrencePlanItem, priority: TaskPriority, origin: CoreTaskDraftOrigin?) throws
+        -> CoreTaskActionInput {
         var input = CoreTaskActionInput(fields: ["priority": priority.rawValue], origin: origin)
         switch item {
         case .recorded(let original) where original.definition.kind == .oneTime:
@@ -209,12 +226,9 @@ extension CoreWorkspaceSession {
             guard actual.definition == definition else { throw TaskPlanDayQueryError.staleCursor }
             try tasks.recurrence.check(selection)
             input.definitionContent = actual
+            input.recurrenceTarget = selection
         }
-        guard quadrantSource == source, lane.item(item.reference) == item,
-              origin?.commandSubmission.map(tasks.commandBuffer.matches) != false else {
-            throw CoreCalendarPresentationError.staleSource
-        }
-        guard tasks.invoke(.priority, input: input) else { throw CoreTaskFailure.reportedFailure }
+        return input
     }
 
     private func feedbackForTask() -> CoreCommandResult {

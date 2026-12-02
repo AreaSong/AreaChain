@@ -19,10 +19,17 @@ struct CoreQuadrantNativeTests {
         try await SystemPageHost.settle(host.window)
         let lane = workspace.tasks.quadrant
         let first = try #require(rows.first)
+        try await filterQuadrant(host, language: language, lane: lane)
         let menuButton = try rowMenu(in: .rest, host: host)
         let menu = try await MenuButtonTestSupport.openAndEscape(menuButton, in: host.window)
         try MenuButtonTestSupport.dispatch(L10n.string("quadrant.u", locale: host.locale), in: menu)
-        try await waitForPriority(.urgent, object: first.reference.task, in: f)
+        try await waitForPriority(.urgent, object: first.reference.task, in: f, showsExecution: false)
+        #expect(lane.isComplete && lane.rows.isEmpty && lane.range?.filter.priority == .p4)
+        let clear = try SettingsButtonTestSupport.button("core.task.filter.clear", locale: language, in: host.window, unique: true)
+        try await SettingsButtonTestSupport.reveal(clear, in: host.window)
+        try await SettingsButtonTestSupport.click(clear, in: host.window)
+        await lane.work?.value
+        #expect(lane.rows.contains { $0.reference == first.reference && $0.quadrantSlot == .urgent })
         try #require(f.command("/undo")); await workspace.businessHistory?.work?.value
         try await waitForPriority(.unmarked, object: first.reference.task, in: f)
         try #require(f.command("/redo")); await workspace.businessHistory?.work?.value
@@ -62,6 +69,20 @@ struct CoreQuadrantNativeTests {
         #expect(workspace.navigation.selectedTab == .quadrant && lane.occurrence == other.reference)
         let afterBack = try f.task.store.readTask(other.reference)
         #expect(afterBack == nil)
+    }
+
+    private func filterQuadrant(_ host: CoreTaskNativeHost, language: String, lane: CorePlanBrowseSession) async throws {
+        let placeholder = L10n.string("content.search.currentList", locale: host.locale)
+        let field = try #require(host.fields.first { $0.placeholderString == placeholder })
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        let source = language == "en" ? "/task filter --priority p4" : "/事项 筛选 --priority p4"
+        editor.insertText(source, replacementRange: .init(location: 0, length: editor.string.utf16.count))
+        try await postKey(36, chars: "\r", in: host.window)
+        await lane.work?.value
+        try await SystemPageHost.settle(host.window)
+        #expect(lane.rows.map(\.definition.title) == ["Repeat", "Repeat"])
+        #expect(lane.range?.filter.priority == .p4)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["AREACHAIN_CORE_QUADRANT_DRAG_QA"] == "1"))
@@ -118,13 +139,15 @@ struct CoreQuadrantNativeTests {
         return (file, source)
     }
 
-    private func waitForPriority(_ expected: TaskPriority, object: ObjectRef, in fixture: CoreCalendarFixture) async throws {
+    private func waitForPriority(_ expected: TaskPriority, object: ObjectRef, in fixture: CoreCalendarFixture,
+                                 showsExecution: Bool = true) async throws {
         for _ in 0..<250 {
             let value = try fixture.task.store.readTaskDefinitionContent(.definition(object))
             let lane = fixture.workspace.tasks.quadrant
             let visible = lane.dayRows().scheduled.filter { $0.reference.task == object }
-            if value.definition.priority == expected, lane.isComplete, !visible.isEmpty,
-               visible.allSatisfy({ $0.definition.priority == expected }) { return }
+            let presentationMatches = showsExecution ? !visible.isEmpty && visible.allSatisfy { $0.definition.priority == expected }
+                : visible.isEmpty
+            if value.definition.priority == expected, lane.isComplete, presentationMatches { return }
             try await Task.sleep(for: .milliseconds(10))
         }
         Issue.record("Target priority not reached: \(expected.rawValue)")

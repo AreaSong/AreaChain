@@ -183,7 +183,10 @@ extension CoreWorkspaceSession {
                     throw CoreTaskFailure.invalidInput
                 }
                 if operation == .open { try openPlanItem(item, from: calendar, command: command) }
-                else { calendar.selectOccurrence(item.reference) }
+                else {
+                    _ = try tasks.captureTaskListSelection(item, source: calendarSource)
+                    calendar.selectOccurrence(item.reference)
+                }
             }
             if let command { tasks.commandBuffer.acknowledge(command) }
         default:

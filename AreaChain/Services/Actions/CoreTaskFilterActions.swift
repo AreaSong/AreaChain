@@ -113,6 +113,10 @@ extension CoreWorkspaceSession {
     var taskFilterSource: CorePlanBrowseSource? {
         let tab = navigation.selectedTab
         guard tasks.taskFiltersAvailable, tasks.documentEditingAvailable, showsPlanLocation(.tab(tab)) else { return nil }
+        if tab == .calendar { return tasks.recurrence.isAvailable ? calendarSource : nil }
+        if tab == .quadrant {
+            return quadrantAvailable && tasks.port is any TaskDefinitionFilteredPriorityPort ? quadrantSource : nil
+        }
         if tab == .gantt { return ganttAvailable ? ganttSource : nil }
         guard tab == .today && todayAvailable || tab == .pending && attentionAvailable ||
               tab == .allItems && !tasks.recycling.showingRecycled else { return nil }
@@ -146,6 +150,11 @@ extension CoreWorkspaceSession {
             observeAttention(force: true)
         case .gantt:
             _ = try performGantt(.refresh, input: .init(), command: nil)
+        case .calendar, .quadrant:
+            let lane = tab == .calendar ? tasks.calendar : tasks.quadrant
+            let context = try lane.initial(locale: Locale(identifier: searchLocaleIdentifier))
+            if tab == .quadrant { tasks.quadrantDrag = nil }
+            try lane.read(context, in: self, reload: true, confirmedRefresh: true)
         case .allItems:
             try tasks.refresh()
         default: throw CoreTaskFailure.invalidInput

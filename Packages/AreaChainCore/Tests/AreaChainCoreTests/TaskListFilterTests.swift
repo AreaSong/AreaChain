@@ -109,6 +109,98 @@ final class TaskListFilterTests: XCTestCase {
         XCTAssertNil(try store.listFilteredTasks(query, limit: 10, after: next, cancellation: .init()).next)
     }
 
+    func testFilteredPriorityRechecksTagABAAndReplaysOnlyTheOriginalDefinitionRequest() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open(), external = try fixture.open()
+        defer { try? store.close(); try? external.close() }
+        let object = try repeatTask(in: store), tag = try createTag(in: store)
+        let member = TagMemberRef(object: object, kind: .task)
+        let edge = try link(tag, member: member, in: store)
+        let filter = TaskListFilter(tags: .direct(tag.reference.object), priority: .p1, reminders: .unset)
+        let before = try store.readTaskDefinitionContent(.definition(object))
+        let (selected, ticket) = try derivedPriorityTicket(filter, in: store)
+        let change = priorityChange(before)
+        let wrongTitle = TaskDefinitionRequest(reference: change.reference, edit: .init(expected: change.edit.expected,
+            newRevision: change.edit.newRevision, title: "Wrong title", priority: change.edit.priority,
+            documentContext: change.edit.documentContext))
+        let block = try ContentBlock(id: .fresh(), content: .paragraph("Wrong body"))
+        let wrongBody = TaskDefinitionRequest(reference: change.reference, edit: .init(expected: change.edit.expected,
+            newRevision: change.edit.newRevision, priority: change.edit.priority, documentContext: change.edit.documentContext,
+            documentEdits: [.insert(block, before: nil)]))
+        for wrong in [wrongTitle, wrongBody] {
+            XCTAssertEqual(try store.commitTaskDefinitionPriority(wrong, requiring: ticket, derived: selected), .rejected(.invalidInput))
+        }
+        try store.verifyTaskListFilter(ticket.evidence)
+        let disconnected = try link(tag, member: member, prior: edge, linked: false, in: external)
+        _ = try link(tag, member: member, prior: disconnected, in: external)
+        let history = try store.readBusinessHistory()
+        XCTAssertEqual(try store.commitTaskDefinitionPriority(change, requiring: ticket, derived: selected),
+                       .rejected(.expectedStateMismatch))
+        XCTAssertNil(try store.resolveTaskDefinition(change.reference))
+        XCTAssertEqual(try store.readBusinessHistory(), history)
+
+        let (current, qualified) = try derivedPriorityTicket(filter, in: store)
+        guard case .committed(let receipt) = try store.commitTaskDefinitionPriority(change, requiring: qualified, derived: current)
+        else { return XCTFail("Expected one definition priority effect") }
+        XCTAssertEqual(receipt.output, try before.applying(change.edit))
+        XCTAssertEqual(receipt.output.document, before.document)
+        XCTAssertNil(try store.readTask(selected.reference))
+        XCTAssertEqual(try store.readBusinessHistory().total, history.total + 1)
+        XCTAssertEqual(try store.resolveTaskDefinition(change.reference), .alreadyCommitted(receipt))
+        XCTAssertEqual(try store.commitTaskDefinitionPriority(change, requiring: ticket, derived: selected), .alreadyCommitted(receipt))
+        let otherPayload = TaskDefinitionRequest(reference: change.reference, edit: .init(expected: change.edit.expected,
+            newRevision: change.edit.newRevision, priority: .urgent, documentContext: change.edit.documentContext))
+        XCTAssertEqual(try store.commitTaskDefinitionPriority(otherPayload, requiring: qualified, derived: current),
+                       .rejected(.requestIdentityMismatch))
+    }
+
+    func testFilteredPriorityRequiresEitherTheOriginalDerivedSlotOrAProtectedMatchingExecution() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open()
+        defer { try? store.close() }
+        let object = try repeatTask(in: store)
+        let filter = TaskListFilter(priority: .p1, reminders: .unset)
+        let (derived, _) = try derivedPriorityTicket(filter, in: store)
+        let revision = ObjectRevision.fresh()
+        let physical = try store.queue.write { db in try store.materializeRecurrence(derived, revision: revision, in: db) }
+        XCTAssertFalse(physical.occurrence.isProtectedFromRecurrenceChanges)
+        let (current, unprotected) = try derivedPriorityTicket(filter, in: store)
+        XCTAssertEqual(current.basis, .unprotected(revision))
+        let change = try priorityChange(store.readTaskDefinitionContent(.definition(object)))
+        XCTAssertEqual(try store.commitTaskDefinitionPriority(change, requiring: unprotected, derived: nil),
+                       .rejected(.expectedStateMismatch))
+        XCTAssertNil(try store.resolveTaskDefinition(change.reference))
+        let reminder = try instant("2026-01-02T08:00:00Z")
+        let edit = LocalTaskRequest(reference: identity(), mutation: .reminders(.init(reference: current.reference,
+            context: .init(expectedRevision: .fresh(), newRevision: .fresh()), reminders: [reminder], recurrenceTarget: current)))
+        let pinned = try TaskAggregateExamples.output(store.commit(edit))
+        let range = try OccurrencePlanRange(dates: .init(start: day(2), endExclusive: day(4)), zone: .init("UTC"))
+        let page = try store.listTaskPlans(in: range, filter: .init(priority: .p1, reminders: .set), limit: 10,
+            after: nil, cancellation: .init())
+        XCTAssertEqual(page.items.map(\.reference), [pinned.occurrence.reference])
+        let correct = TaskListFilterSelection(reference: pinned.occurrence.reference, evidence: try XCTUnwrap(page.filterEvidence))
+        let (other, _) = try derivedPriorityTicket(filter, in: store)
+        let wrong = TaskListFilterSelection(reference: other.reference, evidence: correct.evidence)
+        XCTAssertEqual(try store.commitTaskDefinitionPriority(change, requiring: wrong, derived: other), .rejected(.expectedStateMismatch))
+        XCTAssertEqual(try store.commitTaskDefinitionPriority(change, requiring: correct, derived: other), .rejected(.invalidInput))
+        guard case .committed = try store.commitTaskDefinitionPriority(change, requiring: correct, derived: nil)
+        else { return XCTFail("Expected priority change for the saved reminder") }
+        XCTAssertEqual(try store.readTask(correct.reference)?.occurrence, pinned.occurrence)
+        XCTAssertNil(try store.readTask(other.reference))
+    }
+
+    private func derivedPriorityTicket(_ filter: TaskListFilter, in store: TemporaryTaskStore) throws
+        -> (TaskRecurrenceSelection, TaskListFilterSelection) {
+        let range = try OccurrencePlanRange(dates: .init(start: day(2), endExclusive: day(4)), zone: .init("UTC"))
+        let page = try store.listTaskPlans(in: range, filter: filter, limit: 10, after: nil, cancellation: .init())
+        guard case .derived(_, let selected)? = page.items.first else { throw TaskPersistenceError.unavailable }
+        return (selected, .init(reference: selected.reference, evidence: try XCTUnwrap(page.filterEvidence)))
+    }
+
+    private func priorityChange(_ baseline: TaskDefinitionContent) -> TaskDefinitionRequest {
+        .init(reference: identity(), edit: .init(expected: baseline.definition.reference, newRevision: .fresh(),
+            priority: .important, documentContext: .init(owner: baseline.document.owner,
+                expectedRevision: baseline.document.revision, newRevision: .fresh())))
+    }
+
     private func seed(_ index: Int, in store: TemporaryTaskStore) throws -> TaskAggregateSnapshot {
         let value = try TaskAggregateExamples.snapshot(index)
         return try TaskAggregateExamples.output(store.commit(.init(reference: identity(), mutation: .create(value))))

@@ -250,7 +250,7 @@ final class CoreTaskSession {
     func executeWrite(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
         if input.definitionContent != nil {
-            guard input.filterSelection == nil, operation == .edit || operation == .priority else { throw CoreTaskFailure.invalidInput }
+            guard operation == .priority || (operation == .edit && input.filterSelection == nil) else { throw CoreTaskFailure.invalidInput }
             try definitions.write(input, session: self); return
         }
         if operation == .create, input.fields["repeat"] != nil { try recurrence.create(input, session: self); return }

@@ -64,3 +64,9 @@ public protocol TaskListFilterPersistencePort: Sendable {
 public protocol TaskListFilteredCommitPort: Sendable {
     func commit(_ request: LocalTaskRequest, requiring selection: TaskListFilterSelection) throws -> CommitOutcome<TaskAggregateSnapshot>
 }
+
+/// 重复事项从已过滤的执行修改共有优先级，派生执行不因此生成。
+public protocol TaskDefinitionFilteredPriorityPort: Sendable {
+    func commitTaskDefinitionPriority(_ request: TaskDefinitionRequest, requiring selection: TaskListFilterSelection,
+                                      derived: TaskRecurrenceSelection?) throws -> CommitOutcome<TaskDefinitionContent>
+}

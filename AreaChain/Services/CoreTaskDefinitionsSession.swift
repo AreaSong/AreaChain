@@ -12,6 +12,8 @@ final class CoreTaskDefinitionsSession {
         let draft: CoreTaskSharedDraft?
         let command: CoreCommandSubmission?
         let generation: CoreTaskDraftGeneration?
+        let filterSelection: TaskListFilterSelection?
+        let derived: TaskRecurrenceSelection?
     }
 
     private var port: (any TaskDefinitionContentPort)?
@@ -91,16 +93,30 @@ final class CoreTaskDefinitionsSession {
         let request = TaskDefinitionRequest(reference: reference, edit: .init(expected: baseline.definition.reference,
             newRevision: .fresh(), title: title, priority: priority, documentContext: context, documentEdits: edits))
         let command = input.commandSubmission ?? input.origin?.commandSubmission
-        pending = .init(request: request, baseline: baseline, submission: submission, draft: draft, command: command, generation: draft?.generation)
-        try accept(port.commitTaskDefinition(request), session: session)
+        guard input.filterSelection == nil || port is any TaskDefinitionFilteredPriorityPort else { throw CoreTaskFailure.invalidInput }
+        let intent = Pending(request: request, baseline: baseline, submission: submission, draft: draft, command: command,
+            generation: draft?.generation, filterSelection: input.filterSelection, derived: input.recurrenceTarget)
+        pending = intent
+        try accept(commit(intent, via: port), session: session)
     }
 
     func recover(retry: Bool, session: CoreTaskSession) throws {
         guard let pending, let port else { throw CoreTaskFailure.invalidInput }
         if let outcome = try port.resolveTaskDefinition(pending.request.reference) {
             try accept(outcome, session: session)
-        } else if retry { try accept(port.commitTaskDefinition(pending.request), session: session) }
+        } else if retry {
+            if pending.filterSelection != nil, hasDirtyDraft(pending.request.edit.expected.object) {
+                throw CoreContentFailure.dirtyDraft
+            }
+            try accept(commit(pending, via: port), session: session)
+        }
         else { throw CoreTaskFailure.unresolvedRequest }
+    }
+
+    private func commit(_ intent: Pending, via port: any TaskDefinitionContentPort) throws -> CommitOutcome<TaskDefinitionContent> {
+        guard let selection = intent.filterSelection else { return try port.commitTaskDefinition(intent.request) }
+        guard let filtered = port as? any TaskDefinitionFilteredPriorityPort else { throw CoreTaskFailure.unresolvedRequest }
+        return try filtered.commitTaskDefinitionPriority(intent.request, requiring: selection, derived: intent.derived)
     }
 
     private func accept(_ outcome: CommitOutcome<TaskDefinitionContent>, session: CoreTaskSession) throws {

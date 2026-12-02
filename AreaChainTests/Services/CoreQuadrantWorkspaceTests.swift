@@ -266,6 +266,87 @@ struct CoreQuadrantWorkspaceTests {
         #expect(!workspace.invokeQuadrant(.move, input: .init(item: row, priority: .urgent, source: old)))
     }
 
+    @Test func filteredDefinitionMoveRetiresOldDropAndClearsOnlyTheEvictedSelection() async throws {
+        let f = try CoreCalendarFixture(); defer { f.close() }
+        let original = try await seedQuadrants(f), workspace = f.workspace, lane = workspace.tasks.quadrant
+        try #require(f.command("/task filter --priority p4"))
+        await lane.work?.value
+        let first = try #require(lane.rows.first)
+        try #require(workspace.invokeQuadrant(.open, input: .init(item: first, source: workspace.quadrantSource)))
+        let draft = try #require(workspace.tasks.activeSharedDraft)
+        let returned = try #require(workspace.currentQuadrantReturn)
+        #expect(returned.filter.priority == .p4)
+        try #require(f.command("/quadrant back"))
+        await lane.work?.value
+        #expect(lane.context == returned.context && lane.occurrence == first.reference)
+        let row = try #require(lane.item(first.reference))
+        let source = workspace.quadrantSource, mount = UUID()
+        let drag = try #require(workspace.beginQuadrantDrag(row, source: source, mount: mount))
+        let held = CoreSearchBarrier(); defer { held.release() }
+        try #require(workspace.receiveQuadrantDrop([providerFor(drag.bytes, blockedBy: held)], priority: .urgent,
+            source: source, mount: mount))
+        try await held.wait()
+        try #require(f.command("/task filter --priority p4 --reminders unset"))
+        await lane.work?.value
+        held.release()
+        #expect(workspace.tasks.quadrantDrag == nil)
+        #expect(!workspace.receiveQuadrantDrop([providerFor(drag.bytes)], priority: .urgent, source: source, mount: mount))
+
+        let visible = try #require(lane.item(first.reference))
+        try #require(workspace.invokeQuadrant(.move, input: .init(item: visible, priority: .important, source: workspace.quadrantSource)))
+        await Task.yield(); await lane.work?.value
+        #expect(lane.isComplete && lane.rows.isEmpty && lane.occurrence == nil)
+        #expect(lane.range?.filter == .init(priority: .p4, reminders: .unset))
+        let history = try f.task.store.readBusinessHistory()
+        let effects = history.events.filter { $0.kind == .taskDefinitionEdit && $0.object == first.reference.task }
+        #expect(effects.map(\.priority) == [.important] && effects.allSatisfy { $0.occurrence == nil })
+        let after = try f.task.store.readTaskDefinitionContent(.definition(row.reference.task))
+        #expect(after.document == draft.baseline.document)
+        try #require(f.command("/task filter --priority p2"))
+        await lane.work?.value
+        let regrouped = lane.rows.filter { $0.reference.task == row.reference.task }
+        #expect(Set(regrouped.map(\.reference)) == Set(original.map(\.reference)))
+        #expect(regrouped.allSatisfy { $0.quadrantSlot == .important })
+        for item in regrouped { #expect(try f.task.store.readTask(item.reference) == nil) }
+    }
+
+    @Test(arguments: [false, true])
+    func unknownFilteredPriorityUsesTheOriginalRequestAndEvidence(savedBeforeReply: Bool) async throws {
+        let f = try CoreCalendarFixture(); defer { f.close() }
+        _ = try await seedQuadrants(f)
+        let port = BlockingCalendarPort(f.task.store), tasks = CoreTaskSession(port: port, library: f.task.library)
+        let workspace = try CoreWorkspaceAssembly(tasks: tasks, recordPort: f.task.store, objects: f.task.store, search: f.task.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
+        tasks.commandDraft = "/quadrant day 2026-03-08 --zone UTC"
+        try #require(tasks.submitCommand())
+        tasks.commandDraft = "/task filter --priority p4"
+        try #require(tasks.submitCommand())
+        await tasks.quadrant.work?.value
+        let row = try #require(tasks.quadrant.rows.first)
+        let baseline = try tasks.definitions.read(.definition(row.reference.task), library: tasks.library)
+        port.loseNextPriorityReply(saves: savedBeforeReply)
+        #expect(!workspace.invokeQuadrant(.move, input: .init(item: row, priority: .important, source: workspace.quadrantSource)))
+        let pending = try #require(port.filteredPriorityWrites.first)
+        #expect(tasks.definitions.hasPending && pending.selection.reference == row.reference && pending.derived != nil)
+
+        let draft = tasks.definitions.draft(baseline)
+        draft.title = "Unsubmitted after an unknown result"
+        tasks.commandDraft = "/record create Later"
+        if !savedBeforeReply {
+            #expect(!tasks.invoke(.retry))
+            #expect(tasks.definitions.hasPending && port.filteredPriorityWrites == [pending])
+            tasks.definitions.removeDraft(row.reference.task)
+        }
+        try #require(tasks.invoke(savedBeforeReply ? .resolve : .retry))
+        await Task.yield(); await tasks.quadrant.work?.value
+        #expect(port.filteredPriorityWrites == (savedBeforeReply ? [pending] : [pending, pending]))
+        #expect(!tasks.definitions.hasPending && tasks.commandDraft == "/record create Later")
+        let actual = try f.task.store.readTaskDefinitionContent(.definition(row.reference.task))
+        #expect(actual.definition.priority == .important && actual.document == baseline.document)
+        #expect(try f.task.store.readTask(row.reference) == nil)
+        if savedBeforeReply { #expect(draft.title == "Unsubmitted after an unknown result") }
+    }
+
     private func changed(_ change: Change, item: TaskRecurrencePlanItem, original: TaskDefinitionContent,
                          through f: CoreCalendarFixture, other: TemporaryTaskStore) async throws {
         let workspace = f.workspace

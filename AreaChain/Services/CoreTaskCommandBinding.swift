@@ -237,21 +237,22 @@ extension CoreTaskSession {
             else { return false }
         if operation == .open || (operation == .priority && activePlanBrowse === quadrant) {
             guard let item = try visiblePlanCommandItem(word) else { return false }
+            if operation == .priority { input.quadrantPriorityItem = item; return true }
             if let location = commandPlanLocation {
-                input.filterSelection = try captureTaskListSelection(item.reference, from: location)
+                input.filterSelection = try captureCommandPlanSelection(item, at: location)
                 if location == .tab(.allItems), operation == .open {
                     guard case .recorded(let snapshot) = item else { return false }
                     input.target = item.reference; input.snapshot = snapshot
                     return true
                 }
             }
-            if operation == .open { input.planBrowseOpening = item } else { input.quadrantPriorityItem = item }
+            input.planBrowseOpening = item
             return true
         }
         guard operation.occurrenceCommand != nil || [.schedule, .fixRepeat, .reminders].contains(operation) else { return false }
         if let item = try visiblePlanCommandItem(word) {
             if let location = commandPlanLocation {
-                input.filterSelection = try captureTaskListSelection(item.reference, from: location)
+                input.filterSelection = try captureCommandPlanSelection(item, at: location)
             }
             input.target = item.reference
             switch item {
@@ -267,6 +268,14 @@ extension CoreTaskSession {
             input.filterSelection = try captureTaskListSelection(reference, from: .tab(.allItems))
         }
         return true
+    }
+
+    private func captureCommandPlanSelection(_ item: TaskRecurrencePlanItem, at location: CorePlanReadLocation) throws
+        -> TaskListFilterSelection? {
+        if let lane = activePlanBrowse, lane.location == location, let workspace = lane.workspace {
+            return try captureTaskListSelection(item, source: workspace.planBrowseSource(lane))
+        }
+        return try captureTaskListSelection(item.reference, from: location)
     }
 
     private func visiblePlanCommandItem(_ word: CommandWord) throws -> TaskRecurrencePlanItem? {

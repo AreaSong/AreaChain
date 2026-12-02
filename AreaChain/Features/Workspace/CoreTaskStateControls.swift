@@ -22,7 +22,7 @@ struct CoreTaskStateControls: View {
                     if let rangeTicket {
                         guard rangeTicket.qualify(&action, in: session) else { return }
                     } else if let browseSource {
-                        guard session.qualifyFilterInput(&action, reference: item.reference, location: browseSource.location) else { return }
+                        guard session.qualifyFilterInput(&action, item: item, source: browseSource) else { return }
                     }
                     session.invoke(operation, input: action)
                 } label: {

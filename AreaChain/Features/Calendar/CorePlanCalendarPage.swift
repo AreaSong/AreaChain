@@ -32,6 +32,7 @@ struct CorePlanCalendarPage: View {
         let displayedToday = calendar.today.map(CoreRecordDates.key) ?? ""
         VStack(alignment: .leading, spacing: DaybookSpacing.md) {
             controls(context, source: source)
+            CoreTaskFilterBar(workspace: workspace)
             if context.span == .month, size.width >= 540 {
                 HStack(alignment: .top, spacing: DaybookSpacing.md) {
                     dates(context, today: displayedToday, size: size, source: source).frame(width: 320)
@@ -98,7 +99,8 @@ struct CorePlanCalendarPage: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: DaybookSpacing.sm) {
                         if calendar.isComplete, rows.scheduled.isEmpty, rows.unresolved.isEmpty {
-                            DaybookEmptyState(title: "core.task.list.empty", compact: true, alignment: .leading)
+                            DaybookEmptyState(title: calendar.range?.filter.isActive == true ? "core.task.filter.empty" : "core.task.list.empty",
+                                compact: true, alignment: .leading)
                         }
                         ForEach(rows.scheduled, id: \.reference) { row($0, source: source).id($0.reference) }
                         if !rows.unresolved.isEmpty {

@@ -236,7 +236,7 @@ struct CoreTaskFilterWorkspaceTests {
         let item = try fixture.seed("Task")
         try #require(submit("/task filter --priority p4", in: session))
         var action = CoreTaskActionInput(target: item.occurrence.reference, snapshot: item)
-        try #require(session.qualifyFilterInput(&action, reference: item.occurrence.reference, location: .tab(.allItems)))
+        action.filterSelection = try session.captureTaskListSelection(item.occurrence.reference, from: .tab(.allItems))
         #expect(!session.invoke(.complete, input: action))
         let original = try #require(session.pendingRequest)
         let witness = try #require(session.taskFilters.pendingSelection)
