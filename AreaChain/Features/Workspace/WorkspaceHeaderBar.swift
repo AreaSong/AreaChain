@@ -46,8 +46,10 @@ struct WorkspaceHeaderBar: View {
         Group {
             if let coreTasks {
                 CoreTaskCommandInput(session: coreTasks, minimumWidth: WorkspaceLayout.searchMinWidth, workspace: coreWorkspace)
+                    .id(ObjectIdentifier(coreTasks.commandBuffer))
             } else if let library {
                 CoreTaskCommandInput(library: library, minimumWidth: WorkspaceLayout.searchMinWidth)
+                    .id(ObjectIdentifier(library.commandBuffer))
             } else if let searchController {
                 UnifiedSearchWorkspaceInput(controller: searchController, minimumWidth: WorkspaceLayout.searchMinWidth)
                     .environment(\.daybookChromelessWhenIdle, searchController.buffer.text.isEmpty)

@@ -8,6 +8,21 @@ import Testing
 
 @Suite(.serialized, .tags(.backgroundWindow)) @MainActor
 struct OrdinaryLibraryStartupTests {
+    @Test func anUnmountedHostCannotAcknowledgeSearchFocusOrOpenItsSlot() throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let host = try candidate(fixture, delegate: delegate)
+        defer {
+            if let suite = host.session.preferences?.ordinaryWindowSuite {
+                UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            }
+        }
+        let session = host.session
+        #expect(host.window.hostedWindow == nil && session.registry.action(for: CoreSearchFocusAction.actionID) == nil)
+        #expect(!OrdinaryLibraryWorkspaceFixture.submit("/focus-search", in: session))
+        #expect(session.commandBuffer.text == "/focus-search" && session.workspace == nil && session.work == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.libraryRoot.path).isEmpty)
+    }
+
     @Test func candidateRequiresPreferencesFromTheSeparateNamedDomainFactory() throws {
         let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
         let registry = WindowRegistry(activationPolicyHandler: { _ in })

@@ -6,9 +6,12 @@ final class DaybookAppKitTextField: NSTextField {
     var onCommandReturn: (() -> Void)?
     var commandChord: ShortcutChord?
     var onWindowAttached: (() -> Void)?
+    var commandFocusMount: UUID?
+    var focusForCommand: (() -> Bool)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if commandFocusMount != nil { commandFocusMount = UUID() }
         if window != nil { onWindowAttached?() }
     }
 
@@ -47,6 +50,8 @@ struct DaybookTextField: NSViewRepresentable {
     var unifiedSearch: UnifiedSearchInputState? = nil
     var searchBuffer: UnifiedSearchBuffer? = nil
     var searchConfiguration: UnifiedSearchInputConfiguration? = nil
+    var commandSelectionStamp: (() -> UUID)? = nil
+    var onNativeMount: ((DaybookAppKitTextField) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -93,8 +98,16 @@ struct DaybookTextField: NSViewRepresentable {
         field.setContentHuggingPriority(.defaultHigh, for: .vertical)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.delegate = context.coordinator
+        if onNativeMount != nil {
+            field.commandFocusMount = UUID()
+            field.focusForCommand = { [weak field, weak coordinator = context.coordinator] in
+                guard let field else { return false }
+                return coordinator?.focusForCommand(in: field) == true
+            }
+        }
         field.onWindowAttached = { [weak field, weak coordinator = context.coordinator] in
             guard let field else { return }
+            coordinator?.parent.onNativeMount?(field)
             coordinator?.requestFocus(in: field)
         }
         if highlightsSyntax && !text.isEmpty {
@@ -109,6 +122,7 @@ struct DaybookTextField: NSViewRepresentable {
         context.coordinator.configureRestoration(in: field)
         if let field = field as? DaybookAppKitTextField {
             field.commandChord = commandChord
+            if field.window != nil { onNativeMount?(field) }
         }
         (field as? DaybookAppKitTextField)?.onCommandReturn = { [weak field] in
             guard let field else { return }
@@ -181,6 +195,7 @@ struct DaybookTextField: NSViewRepresentable {
         var parent: DaybookTextField
         private weak var observedEditor: NSTextView?
         private var lastSelection = NSRange(location: 0, length: 0)
+        private var commandSelection: (text: String, range: NSRange, stamp: UUID)?
 
         init(_ parent: DaybookTextField) {
             self.parent = parent
@@ -209,6 +224,18 @@ struct DaybookTextField: NSViewRepresentable {
                     editor.setSelectedRange(NSRange(location: start, length: min(selection.length, length - start)))
                 }
             }
+        }
+
+        func focusForCommand(in field: NSTextField) -> Bool {
+            guard let window = field.window else { return false }
+            if let editor = field.currentEditor(), window.firstResponder === editor { return true }
+            guard window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView,
+                  window.firstResponder === editor else { return false }
+            if let saved = commandSelection, saved.stamp == parent.commandSelectionStamp?(),
+               editor.string.utf8.elementsEqual(saved.text.utf8) {
+                editor.setSelectedRange(saved.range)
+            }
+            return true
         }
 
         deinit {
@@ -330,6 +357,7 @@ struct DaybookTextField: NSViewRepresentable {
                 (obj.object as? NSTextField)?.attributedStringValue = SyntaxHighlighter.attributedString(for: parent.text, font: parent.nativeFont)
             }
             if let editor = observedEditor {
+                if let stamp = parent.commandSelectionStamp?() { commandSelection = (editor.string, editor.selectedRange(), stamp) }
                 NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: editor)
                 NotificationCenter.default.removeObserver(self, name: NSText.didChangeNotification, object: editor)
                 observedEditor = nil

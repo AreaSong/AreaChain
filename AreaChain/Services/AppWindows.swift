@@ -242,10 +242,25 @@ final class PanelWindowController: BaseWindow {
             WindowGeometryAction.install(in: actions, scope: scope, buffer: buffer) { [weak self] in
                 self?.hostedWindow?.screen?.visibleFrame
             }
-            if let target = try? scope.resolve(nil) { ordinaryCloseSession.installPreferences(for: target) }
+            if let target = try? scope.resolve(nil) {
+                ordinaryCloseSession.installPreferences(for: target)
+                installSearchFocus(target, registry: actions, buffer: buffer, workspace: ordinaryCloseSession.workspace)
+            }
         } else if let managedCloseWorkspace {
             managedCloseWorkspace.installWindowClosing(registry: registry, windows: [self], current: self)
+            if let target = ManagedWindowTarget(self) {
+                installSearchFocus(target, registry: managedCloseWorkspace.registry,
+                    buffer: managedCloseWorkspace.tasks.commandBuffer, workspace: managedCloseWorkspace)
+            }
         }
+    }
+
+    private func installSearchFocus(_ target: ManagedWindowTarget, registry: ActionRegistry,
+                                    buffer: CoreCommandBuffer, workspace: CoreWorkspaceSession?) {
+        guard let panel = hostedWindow as? WorkspacePanelWindow else { return }
+        let action = StandardActionCatalog.coreSearchFocus(target: target, registry: registry, buffer: buffer, workspace: workspace)
+        registry.register(action)
+        panel.coreSearchFocusAction = action
     }
 
     func show() {
@@ -311,6 +326,10 @@ final class PanelWindowController: BaseWindow {
     }
 
     override func windowWillClose(_ notification: Notification) {
+        if let panel = notification.object as? WorkspacePanelWindow, panel === hostedWindow {
+            panel.coreSearchFocusField = nil
+            panel.coreSearchFocusOpening = nil
+        }
         super.windowWillClose(notification)
         windowClosed(notification.object as? NSWindow)
     }
@@ -343,6 +362,18 @@ final class PanelWindowController: BaseWindow {
 final class WorkspacePanelWindow: NSWindow {
     var lockedMinSize: NSSize = DaybookMetrics.Window.workspaceMinSize
     var businessHistoryKeys: (owner: ObjectIdentifier, perform: (NSEvent) -> Bool)?
+    var coreSearchFocusAction: CoreSearchFocusAction? {
+        didSet { if coreSearchFocusAction !== oldValue { coreSearchFocusOpening = nil } }
+    }
+    var coreSearchFocusField: CoreSearchFocusField? {
+        didSet { resumeSearchFocusAfterOpening() }
+    }
+    var coreSearchFocusOpening: CoreSearchFocusOpening?
+
+    override func becomeKey() {
+        super.becomeKey()
+        resumeSearchFocusAfterOpening()
+    }
 
     override var minSize: NSSize {
         get {
@@ -382,7 +413,7 @@ final class WorkspacePanelWindow: NSWindow {
     ]
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, businessHistoryKeys?.perform(event) == true { return }
+        if event.type == .keyDown, focusCoreSearch(event) || businessHistoryKeys?.perform(event) == true { return }
         if event.type == .leftMouseDown, event.clickCount == 2,
            shouldZoomOnTitlebarDoubleClick(at: event.locationInWindow) {
             performTitlebarDoubleClickAction()
@@ -392,7 +423,13 @@ final class WorkspacePanelWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        businessHistoryKeys?.perform(event) == true || super.performKeyEquivalent(with: event)
+        focusCoreSearch(event) || businessHistoryKeys?.perform(event) == true || super.performKeyEquivalent(with: event)
+    }
+
+    private func focusCoreSearch(_ event: NSEvent) -> Bool {
+        guard let coreSearchFocusAction, event.type == .keyDown, event.window === self,
+              ShortcutAction.search.defaultChord.matches(event) else { return false }
+        return coreSearchFocusAction.invoke().success
     }
 
     private func shouldZoomOnTitlebarDoubleClick(at point: NSPoint) -> Bool {

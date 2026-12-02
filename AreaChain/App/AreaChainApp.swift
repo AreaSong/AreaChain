@@ -108,6 +108,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc func focusOrdinaryWorkspaceSearch(_ sender: Any?) {
+        _ = ordinaryWorkspace?.focusSearch()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         guard AppStartup.requireAllowed() == .application else { return }
         receiveOrdinaryWorkspaceURLs(urls)
@@ -228,6 +232,7 @@ private struct AreaChainCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("window.workspace") { delegate.showOrdinaryWorkspace() }
+            Button("shortcut.search") { delegate.focusOrdinaryWorkspaceSearch(nil) }
         }
         CommandGroup(replacing: .appSettings) {
             Button("window.settings") { delegate.showOrdinaryWorkspace(settings: true) }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreContracts
 import SwiftUI
 
@@ -33,11 +34,15 @@ struct CoreTaskCommandInput: View {
     }
 
     var body: some View {
+        let port = workspace?.tasks.documentPortGeneration
+        let mountsSearch = workspace != nil || isLibraryControl
         DaybookInputShell(kind: .search, focused: focused, leading: {
             Image(systemName: "magnifyingglass").foregroundStyle(DaybookPalette.text.secondary)
         }, field: {
             DaybookTextField(text: $buffer.text, placeholder: L10n.string(placeholder, locale: locale), focus: $focused,
-                onSubmit: submit, allowsShiftNewline: false)
+                onSubmit: submit, allowsShiftNewline: false,
+                commandSelectionStamp: mountsSearch ? { buffer.capture(buffer.text).generation } : nil,
+                onNativeMount: mountsSearch ? { mount($0, port: port) } : nil)
         }, trailing: {
             if let workspace, let run = workspace.pipeline.runID {
                 switch workspace.pipeline.phase {
@@ -88,6 +93,19 @@ struct CoreTaskCommandInput: View {
                     }
                 }.padding(DaybookSpacing.md)
             }.frame(width: minimumWidth * 2, height: DaybookMetrics.inputHeight * 8)
+        }
+    }
+
+    private func mount(_ field: DaybookAppKitTextField, port: UUID?) {
+        guard let window = field.window as? WorkspacePanelWindow else { return }
+        let context = CoreSearchFocusContext(registry: registry, buffer: buffer, port: port)
+        let filters = $showsSearchFilters, localHelp = $showsLocalHelp
+        window.coreSearchFocusField = CoreSearchFocusField(field, context: context) { [weak workspace] in
+            filters.wrappedValue = false
+            if let workspace {
+                workspace.showsCommandHelp = false
+                workspace.navigation.pageHelp.clear()
+            } else { localHelp.wrappedValue = false }
         }
     }
 

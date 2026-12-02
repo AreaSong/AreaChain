@@ -1,3 +1,4 @@
+import AppKit
 import CoreContracts
 import LocalData
 import SwiftData
@@ -56,6 +57,17 @@ enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source
     func show() { AppWindows.revealWorkspace(opening: windowOpening) }
 
     func showSettings() { AppWindows.openSettings(opening: windowOpening) }
+
+    @discardableResult func focusSearch() -> Bool {
+        if let active = NSApp.keyWindow, active !== window.hostedWindow { return false }
+        let opening = !window.isOpen
+        if opening { show() }
+        guard let panel = window.hostedWindow as? WorkspacePanelWindow, let action = panel.coreSearchFocusAction else { return false }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        if action.invoke().success { return true }
+        if opening { action.deferAfterOpening(panel, navigation: session.navigation) }
+        return false
+    }
 
     private var windowOpening: AppWindows.WorkspaceOpening {
         .init(navigation: session.navigation, dismissOverlay: {}, activate: AppWindows.becomeActive, show: window.show)

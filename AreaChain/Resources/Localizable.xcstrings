@@ -44389,6 +44389,40 @@
         }
       }
     },
+    "search.focus.succeeded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search field focused."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已聚焦搜索框。"
+          }
+        }
+      }
+    },
+    "search.focus.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The search field is unavailable in this window."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此窗口的搜索框暂不可用。"
+          }
+        }
+      }
+    },
     "shortcut.search": {
       "extractionState": "manual",
       "localizations": {
