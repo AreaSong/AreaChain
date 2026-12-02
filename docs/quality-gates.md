@@ -232,9 +232,23 @@ Release 的 1,000 对象档在 180.010 秒实验硬限额后停止。最后一�
 
 另起的诊断轮复用同源包先验及相同探针，在原锁与原限额内运行。只对该轮进程 PID 59210 采一次 1 秒栈。采前和采后最后完整事件均为 897 对象、1,030 次 API。按探针的进度输出顺序，已确认 Tag896 创建，下一项是将其直接关联到记录。样本在标签写事务的写前和写后全审中都观察到 `TaskStoreSchema.validateRelations → LocalRequestLedger.validateAll → validateEffectRequest`，以及 `TaskRequestRecord`、`RecordRequestRecord` 重新解码已有请求及正文内容。该成本由本次标签关联附带触发，样本范围只覆盖这一写入窗口。本轮未调整审计或受控写入范围。[标签事务](../Packages/AreaChainCore/Sources/LocalData/TagStore.swift#L149) · [全审请求验证](../Packages/AreaChainCore/Sources/LocalData/TaskStoreSchema.swift#L287)
 
-下一步可先用合成库 SQL 跟踪核对写前和写后读到的请求行。两种请求记录构造器先解码 `input`、`baseline` 和 `output`，随后分别检查行身份、重放结果和关系。待验证的候选方案仅在同一事务内按解码类型和完整相同字节复用纯解码结果。每个快照仍重新取行并完整执行关系、历史和完整性核验，需另测缓存开销与峰值内存。[事项请求](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift#L25) · [记录请求](../Packages/AreaChainCore/Sources/LocalData/RecordRequestRecord.swift#L25)
+两种请求记录构造器先解码 `input`、`baseline` 和 `output`，随后分别检查行身份、重放结果和关系。根据该观察，后续以事务内纯解码复用为候选实验，继续逐快照核对关系、历史与完整性，并测量缓存开销与峰值内存。[事项请求](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift#L25) · [记录请求](../Packages/AreaChainCore/Sources/LocalData/RecordRequestRecord.swift#L25)
 
 诊断轮的种库阶段用时 179.222975 秒，确认 1,000 对象、1,150 次 API，二次生成与已种入指纹一致。首次自身文字搜索已开始，整档在 180.009982 秒达到硬限时尚无搜索结果，其余 11 个使用阶段未到达。种库完成事件的用户态及内核态 CPU 为 172.424130、6.087085 秒，峰值 RSS 53,526,528 字节。探针已回收并清理临时根。诊断轮有采样，不用于无采样耗时对照，仍未验证千档完整使用。原始实验目录为 `build/storage-experiments/b2f8a98c-a9f5-483b-a5f7-ef26ec9df7b6/`。`build/CoreMixedScale1000/diagnostic/` 保存 `release-1000-diagnostic.json`、`sample.json` 和原始调用栈。
+
+#### 标签事务内纯解码复用试验
+
+候选仅在单笔标签写事务内为事项和记录请求及快照保存四种原始 JSON 解码值。键使用各解码类型及完整相同字节。写前与写后重新读取数据库，两次执行原领域转换、规范重编码、请求身份及关系与历史校验。缓存每笔上限为 4,096 项、8 MiB 原始键字节，超过 256 KiB 的单项或达到总量上限后到来的新项沿原解码路径。字节上限只统计原始数据，进程峰值内存另行测量。
+
+开关对照的单笔关联 SQL 都执行两轮完整请求、业务效果及外键检查。四笔原事项和记录请求共调用载荷解码入口 20 次，候选实际执行 JSON 解码 8 次、命中 12 次。六个候选回归还核对了可解码但无效或非规范载荷、容量限制、原始字节相同但行身份或库不同、触发器修改请求或关系历史后的回滚、真实忙提交后的原请求重试。候选严格 Release 包 773 例全部通过，类型正例及三个反例通过。
+
+同一台 M4 Pro、同一工具链及固定依赖，以新临时库无采样执行一次相同 `workspaceMixed` Release GRDB/WAL 千档。规范输入和已种入指纹同为 `6787b048f2426a352b59838a52c79e6912879069136ed9b02b190932f06c8b01`，3,721,051 字节。输入生成、首次开库及完整种库分别用时 0.164155、0.008757、178.793126 秒，完成 1,000 对象及 1,150 次种库 API。首次自身文字搜索在 180.008179 秒硬限时尚未完成，其余 11 个使用阶段未到达。探针已回收，临时根已清理。种库完成事件用户态及内核态 CPU 为 172.214405、6.198096 秒，峰值 RSS 75,202,560 字节。
+
+无采样的共同进度点为 999 对象及 1,148 次 API。提交及回执核对由 157.808243 秒降至 154.897299 秒，减少 2.911 秒（1.84%）。峰值 RSS 由 53,313,536 增至 75,202,560 字节，增加 21,889,024 字节（41.06%）。事项及记录受控写入和全审计数一致。候选在单次硬限内多完成了最后一个对象，搜索仍未完成，且峰值内存上升约 20.88 MiB。千档完整使用仍未验证，1 万与 10 万对象未运行，产品性能基线沿原未建立状态。
+
+单轮的耗时变化很小，峰值内存代价较大，完整使用流程仍未在硬限内跑完。此次撤回候选实现，包源码逐文件恢复到复测前的 SHA-256 `d19d6adbebd752fceec3ce418643ed808f87e68ad0d47994cc1ff6d941b6e4c0`，该包已有同源 Release 767 例及类型正反例通过的证据。
+
+因工作树含全部事项草稿 App 改动，与先前复测同样调用 `swift_package_gate.run_checks` 的原包分支，持原锁、核对源码和探针摘要、使用固定依赖及原硬限。候选包 SHA-256 为 `a19de55c122546485910413c7026381b2506bc51820e57091196879e6d9583ab`，探针为 `5fd7c7f6ba4da31fb799a0873f9f7af9b381efd92ee5db9644e365b302796195`。`build/TagRequestDecodeMemo/` 保存门禁报告 `release-1000.json`、候选源码差异 `candidate.patch` 和摘要清单 `candidate.manifest.json`。原始实验目录为 `build/storage-experiments/d35c52bc-0cd3-4f8d-8f57-b6d4b0c11bf1/`。
 
 ## 覆盖缺口
 
