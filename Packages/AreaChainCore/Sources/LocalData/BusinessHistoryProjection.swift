@@ -94,14 +94,30 @@ struct BusinessHistoryProjection {
         return .collection(current, .init(reference: command.reference, mutation: .replace(changed, expectedRevision: current.reference.revision)))
     }
 
+    func appendable(_ command: TaskGroupHistoryCommand) throws -> (before: [TaskAggregateSnapshot], after: [TaskAggregateSnapshot]) {
+        guard case .readyTaskGroup(let candidate) = available(command.direction), candidate == command.candidate else {
+            throw TaskPersistenceError.staleRevision
+        }
+        return try tasks.prepareGroup(command, lineage: editorial.lineage)
+    }
+
+    func requireGroupOccurrences(_ record: TaskGroupRequestRecord) throws {
+        try tasks.requireGroupOccurrences(record)
+    }
+
     mutating func append(_ fact: BusinessEffectRecord, evidence: BusinessEffectEvidence?) throws {
         let event = fact.event(evidence)
         guard event.id == (events.last?.id ?? 0) + 1 else { throw TaskPersistenceError.corruptRecord }
-        if let command = fact.command {
+        if case .taskGroupHistory(let record)? = evidence {
+            let expected = try appendable(record.command)
+            guard try TaskGroupCoding.encodeBaselines(expected.before) == TaskGroupCoding.encodeBaselines(record.baseline),
+                  try TaskGroupCoding.encodeBaselines(expected.after) == TaskGroupCoding.encodeBaselines(record.output) else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            try moveHistory(record.command.direction)
+        } else if let command = fact.command {
             try validateControl(command, evidence: evidence)
-            if command.direction == .undo, let original = undo.popLast() { redo.append(original) }
-            else if command.direction == .redo, let original = redo.popLast() { undo.append(original) }
-            else { throw TaskPersistenceError.corruptRecord }
+            try moveHistory(command.direction)
         } else {
             if case .collection(let collection)? = evidence {
                 guard collection.baseline == heads[collection.output.reference.object],
@@ -117,20 +133,30 @@ struct BusinessHistoryProjection {
         case .task(let value):
             try editorial.observe(fact, task: value)
             try tasks.observe(fact, task: value)
+        case .taskGroup(let record): try tasks.observeGroup(fact, record: record)
+        case .taskGroupHistory(let record): try tasks.observeGroupHistory(record)
         case .taskDefinition(let value):
             try editorial.observe(fact, definition: value)
             try tasks.updateSharedContent(from: value.baseline, to: value.output)
         case .taskLifecycle(let record):
             try editorial.observeLifecycle(record)
             try tasks.updateSharedContent(from: record.baseline, to: record.output)
-        case .recurringDefinition(let value): try editorial.observeCreation(value)
+        case .recurringDefinition(let value):
+            try editorial.observeCreation(value)
+            tasks.observeGroupEndpoint(value)
         case .record(let value): try editorial.observe(fact, record: value)
         case .tag: break
         case nil:
-            tasks.observePrimitive(fact)
+            try tasks.observePrimitive(fact)
             editorial.observePrimitive(fact)
         }
         events.append(event)
+    }
+
+    private mutating func moveHistory(_ direction: BusinessHistoryDirection) throws {
+        if direction == .undo, let original = undo.popLast() { redo.append(original) }
+        else if direction == .redo, let original = redo.popLast() { undo.append(original) }
+        else { throw TaskPersistenceError.corruptRecord }
     }
 
     private func validateControl(_ command: BusinessHistoryCommand, evidence: BusinessEffectEvidence?) throws {
@@ -172,6 +198,10 @@ struct BusinessHistoryProjection {
 
     private func available(_ direction: BusinessHistoryDirection) -> BusinessHistoryAvailability {
         guard let top = direction == .undo ? undo.last : redo.last else { return .empty }
+        if top.kind == .taskGroup {
+            guard let target = tasks.groupCandidate(head: events.last?.id ?? 0, source: top.id) else { return .blocked(top) }
+            return .readyTaskGroup(target)
+        }
         let target: BusinessHistoryTarget
         if Self.isReversibleCollectionEdit(top.kind), let object = top.object, let current = heads[object] { target = .collection(current.reference) }
         else if top.kind == .taskState, let occurrence = top.occurrence, let current = tasks.current(occurrence) { target = .occurrence(current) }

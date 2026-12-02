@@ -21,6 +21,7 @@ struct CoreTaskParentDetails: View {
                             .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                     }
                 }
+                groupButton
             } else {
                 Text("core.task.parent.readFailed")
             }
@@ -30,6 +31,24 @@ struct CoreTaskParentDetails: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("core.task.parent.details")
+    }
+
+    @ViewBuilder private var groupButton: some View {
+        if let draft = session.activeEditDraft, draft.baseline.definition.kind == .oneTime,
+           let action = session.registry.action(for: CoreTaskGroupAction.actionID) as? CoreTaskGroupAction {
+            let snapshot = draft.baseline
+            let editor = session.editorSelectionGeneration
+            let port = session.documentPortGeneration
+            Button("core.task.complete-group") {
+                _ = action.invoke(.init(beforeLifecycleAction: {
+                    guard session.editorSelectionGeneration == editor, session.documentPortGeneration == port,
+                          session.activeEditDraft?.baseline == snapshot else { throw CoreTaskFailure.invalidInput }
+                }, target: snapshot.occurrence.reference, snapshot: snapshot))
+            }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .disabled(session.hasPendingWrite || session.taskGroup.isBusy)
+            .accessibilityIdentifier("core.task.complete-group")
+        }
     }
 
     private func related(_ definition: TaskDefinition) -> some View {

@@ -3,6 +3,7 @@ import CoreContracts
 import Domain
 import Foundation
 import GRDB
+import TaskStoreCoding
 
 struct BusinessEffectRecord {
     let id: Int64
@@ -13,7 +14,17 @@ struct BusinessEffectRecord {
     let occurrence: OccurrenceRef?
     let revision: UUID?
     let command: BusinessHistoryCommand?
+    let groupControl: GroupControl?
+    let requestCutoff: Int64?
+    let primitiveOccurrence: TaskOccurrence?
+    let primitiveDefinition: TaskDefinition?
     let lifecycleTime: Instant?
+
+    struct GroupControl {
+        let head: Int64
+        let source: Int64
+        let time: Instant
+    }
 
     init(_ row: Row, scope: LibraryScope) throws {
         let library = scope.library
@@ -32,6 +43,28 @@ struct BusinessEffectRecord {
             occurrence = try .init(task: object, occurrence: .init(rawValue: ParentTopologyHistory.canonicalUUID(value)))
         } else { occurrence = nil }
         revision = try (row["revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
+        requestCutoff = row["request_cutoff"]
+        primitiveOccurrence = try (row["primitive_occurrence"] as Data?).map(TaskGroupCoding.primitive(from:))
+        primitiveDefinition = try (row["primitive_definition"] as Data?).map(TaskGroupCoding.primitiveDefinition(from:))
+        guard (request == nil || kind == .bookmarkOffline) == (requestCutoff != nil),
+              requestCutoff.map({ $0 >= 0 }) ?? true,
+              (primitiveOccurrence != nil) == (kind == .primitiveTask || kind == .primitiveOccurrence),
+              (primitiveDefinition != nil) == (kind == .primitiveTask || kind == .primitiveDefinition) else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        if let primitiveDefinition {
+            guard primitiveDefinition.reference.object == object, primitiveDefinition.reference.revision.rawValue == revision else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            if let primitiveOccurrence { try TemporaryTaskStore.requirePrimitiveStart(primitiveDefinition, occurrence: primitiveOccurrence) }
+        }
+        if let primitiveOccurrence {
+            guard primitiveOccurrence.reference.task == object,
+                  kind == .primitiveTask || (primitiveOccurrence.reference == occurrence && primitiveOccurrence.revision.rawValue == revision),
+                  kind != .primitiveTask || !primitiveOccurrence.facts.contains(where: { $0.restoration != nil }) else {
+                throw TaskPersistenceError.corruptRecord
+            }
+        }
         let priorOccurrence = try (row["expected_occurrence_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let priorContent = try (row["expected_content"] as String?).map(ParentTopologyHistory.canonicalUUID)
         let proposedContent = try (row["content_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
@@ -40,7 +73,15 @@ struct BusinessEffectRecord {
             guard let value: Double = row["occurred"] else { throw TaskPersistenceError.corruptRecord }
             lifecycleTime = try Instant(Date(timeIntervalSinceReferenceDate: value))
         } else { lifecycleTime = nil }
-        if kind == .undo || kind == .redo {
+        if targetKind == "taskGroup" {
+            guard kind == .undo || kind == .redo, request != nil, commit != nil, object != nil, occurrence == nil, revision == nil,
+                  priorOccurrence == nil, priorContent == nil, proposedContent == nil, (row["expected_revision"] as String?) == nil,
+                  let head = row["expected_head"] as Int64?, let source = row["source"] as Int64?,
+                  source > 0, source <= head, head < id, let date = row["occurred"] as Double? else { throw TaskPersistenceError.corruptRecord }
+            groupControl = try .init(head: head, source: source, time: Instant(Date(timeIntervalSinceReferenceDate: date)))
+            command = nil
+        } else if kind == .undo || kind == .redo {
+            groupControl = nil
             guard let request, let object, let revision, let head = row["expected_head"] as Int64?,
                   let source = row["source"] as Int64?, let expected = row["expected_revision"] as String?,
                   let date = row["occurred"] as Double? else { throw TaskPersistenceError.corruptRecord }
@@ -53,6 +94,7 @@ struct BusinessEffectRecord {
                 newRevision: .init(rawValue: revision), newContentRevision: proposedContent.map(ContentRevision.init(rawValue:)),
                 time: Instant(Date(timeIntervalSinceReferenceDate: date)))
         } else {
+            groupControl = nil
             guard (row["expected_head"] as Int64?) == nil, (row["source"] as Int64?) == nil,
                   (row["expected_revision"] as String?) == nil, lifecycleTime != nil || (row["occurred"] as Double?) == nil,
                   priorOccurrence == nil, priorContent == nil, proposedContent == nil, targetKind == nil else {
@@ -88,6 +130,13 @@ struct BusinessEffectRecord {
     }
 
     func event(_ evidence: BusinessEffectEvidence? = nil) -> BusinessHistoryEvent {
+        if case .taskGroup(let record)? = evidence {
+            return .init(id: id, kind: kind, request: request, commit: commit, object: record.output.root.task)
+        }
+        if case .taskGroupHistory(let record)? = evidence {
+            return .init(id: id, kind: kind, request: request, commit: commit, object: record.command.candidate.root,
+                         source: record.command.candidate.source)
+        }
         if case .taskLifecycle(let record)? = evidence {
             return .init(id: id, kind: kind, request: request, commit: commit, object: object, title: record.output.definition.title)
         }
@@ -143,5 +192,12 @@ struct BusinessEffectRecord {
         return .init(id: id, kind: kind, request: request, commit: commit, object: collection?.output.reference.object ?? object,
             occurrence: occurrence, source: command?.candidate.source, previousTitle: showTitles ? collection?.baseline?.title : nil,
             title: showTitles ? collection?.output.title : nil)
+    }
+
+    func requireTaskGroupControl(_ record: TaskGroupHistoryRequestRecord) throws {
+        let value = record.command, target = value.candidate
+        guard let groupControl, request == value.reference, commit == record.commit, object == target.root,
+              kind.rawValue == value.direction.rawValue, groupControl.source == target.source,
+              groupControl.head == target.head, groupControl.time == value.time else { throw TaskPersistenceError.corruptRecord }
     }
 }

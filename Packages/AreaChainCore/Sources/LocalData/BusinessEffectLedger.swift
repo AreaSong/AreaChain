@@ -11,7 +11,8 @@ enum BusinessEffectLedger {
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
             object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
             expected_occurrence_revision TEXT, expected_content TEXT, content_revision TEXT,
-            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN ('taskPriority','taskReminders','taskSchedule','taskDefinition')),
+            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN ('taskPriority','taskReminders','taskSchedule','taskDefinition','taskGroup')),
+            request_cutoff INTEGER, primitive_occurrence BLOB, primitive_definition BLOB,
             UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
             FOREIGN KEY(library) REFERENCES store_scope(library))
         """
@@ -30,6 +31,21 @@ enum BusinessEffectLedger {
         }
         if kind == .resource, try BookmarkOfflineRows.assetReserved(ref, in: db) { return }
         try insert(kind: kind, library: ref.library, request: ref, commit: commit, in: db)
+    }
+
+    static func recordTaskGroup(root: ObjectRef, request: CommitRequestRef, commit: CommitID, in db: Database) throws {
+        try insert(kind: .taskGroup, library: request.library, request: request, commit: commit, object: root, in: db)
+    }
+
+    static func recordTaskGroupHistory(_ command: TaskGroupHistoryCommand, commit: CommitID, in db: Database) throws {
+        let ref = command.reference, target = command.candidate
+        try db.execute(sql: """
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,expected_head,source,occurred,target_kind)
+            VALUES (?,?,?,?,?,?,?,?,?,'taskGroup')
+            """, arguments: [ref.library.rawValue.uuidString, command.direction.rawValue, ref.invocation.rawValue.uuidString,
+                ref.request.rawValue.uuidString, commit.rawValue.uuidString, target.root.object.rawValue.uuidString,
+                target.head, target.source, command.time.value.timeIntervalSinceReferenceDate])
+        try advance(db)
     }
 
     static func recordCollection(_ record: CollectionRequestRecord, command: BusinessHistoryCommand?, in db: Database) throws {
@@ -150,8 +166,25 @@ enum BusinessEffectLedger {
     }
 
     static func recordPrimitive(_ kind: BusinessEffectKind, object: ObjectRef, revision: String,
-                                occurrence: OccurrenceID? = nil, in db: Database) throws {
-        try insert(kind: kind, library: object.library, object: object, occurrence: occurrence, revision: revision, in: db)
+                                occurrence: TaskOccurrence? = nil, definition: TaskDefinition? = nil, in db: Database) throws {
+        let cutoff = try Int64.fetchOne(db, sql: "SELECT COALESCE(MAX(rowid),0) FROM requests") ?? 0
+        let identity = kind == .primitiveOccurrence ? occurrence?.reference.occurrence.rawValue.uuidString : nil
+        try db.execute(sql: """
+            INSERT INTO business_effects(library,kind,object,occurrence,revision,request_cutoff,primitive_occurrence,primitive_definition)
+            VALUES (?,?,?,?,?,?,?,?)
+            """, arguments: [object.library.rawValue.uuidString, kind.rawValue, object.object.rawValue.uuidString, identity,
+                revision, cutoff, try occurrence.map(TaskGroupCoding.encodePrimitive),
+                try definition.map(TaskGroupCoding.encodePrimitiveDefinition)])
+        let ordinal = db.lastInsertedRowID
+        try advance(db)
+        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM business_effects WHERE ordinal=?", arguments: [ordinal]) else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        let saved = try BusinessEffectRecord(row, scope: .init(library: object.library))
+        guard saved.kind == kind, saved.requestCutoff == cutoff, saved.object == object, saved.revision?.uuidString == revision,
+              saved.primitiveOccurrence == occurrence, saved.primitiveDefinition == definition else {
+            throw TaskPersistenceError.corruptRecord
+        }
     }
 
     static func recordOffline(_ version: ContentVersionRef, request: CommitRequestRef, commit: CommitID, in db: Database) throws {
@@ -162,9 +195,13 @@ enum BusinessEffectLedger {
     private static func insert(kind: BusinessEffectKind, library: LibraryID, request: CommitRequestRef? = nil,
                                commit: CommitID? = nil, object: ObjectRef? = nil, occurrence: OccurrenceID? = nil,
                                revision: String? = nil, in db: Database) throws {
-        try db.execute(sql: "INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision) VALUES (?,?,?,?,?,?,?,?)",
+        let cutoff = kind == .bookmarkOffline ? try Int64.fetchOne(db, sql: "SELECT COALESCE(MAX(rowid),0) FROM requests") : nil
+        try db.execute(sql: """
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,occurrence,revision,request_cutoff)
+            VALUES (?,?,?,?,?,?,?,?,?)
+            """,
             arguments: [library.rawValue.uuidString, kind.rawValue, request?.invocation.rawValue.uuidString, request?.request.rawValue.uuidString,
-                commit?.rawValue.uuidString, object?.object.rawValue.uuidString, occurrence?.rawValue.uuidString, revision])
+                commit?.rawValue.uuidString, object?.object.rawValue.uuidString, occurrence?.rawValue.uuidString, revision, cutoff])
         try advance(db)
     }
 
@@ -204,14 +241,19 @@ enum BusinessEffectLedger {
         var expected = try BusinessEffectProofs.read(db, scope: scope, cancellation: cancellation)
         var projection = BusinessHistoryProjection(), lastRequest: Int64 = 0
         var lifecycle = LifecycleEffectAudit()
+        var taskGroupNoChanges = try TaskGroupNoChangeProofs(in: db)
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM business_effects ORDER BY ordinal")
         while let row = try cursor.next() {
             try cancellation?.check()
             let fact = try BusinessEffectRecord(row, scope: scope)
+            let previous = lastRequest
             let evidence = try expected.consume(fact, after: &lastRequest, in: db, scope: scope, validatedRequests: validatedRequests)
+            try taskGroupNoChanges.beforeEffect(primitiveCutoff: fact.requestCutoff, previousRequest: previous, request: lastRequest,
+                projection: projection, scope: scope, cancellation: cancellation)
             try lifecycle.observe(fact)
             try projection.append(fact, evidence: evidence)
         }
+        try taskGroupNoChanges.finish(projection: projection, scope: scope, cancellation: cancellation)
         guard expected.isEmpty, try Int.fetchOne(db, sql: "SELECT business_head FROM store_scope") == projection.count else {
             throw TaskPersistenceError.corruptRecord
         }

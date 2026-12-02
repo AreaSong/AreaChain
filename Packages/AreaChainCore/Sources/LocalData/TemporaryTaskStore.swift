@@ -21,6 +21,7 @@ public final class TemporaryTaskStore: TaskPersistencePort, DocumentPersistenceP
     var bookmarkOfflineStore: BookmarkOfflineLocalStore { .init(store: self, queue: ownedQueue, audit: audit, bytes: resourceBytes) }
     var bookmarkStore: BookmarkLocalStore { .init(queue: ownedQueue, scope: scope, audit: audit) }
     var parentStore: TaskParentStore { .init(queue: ownedQueue, scope: scope, audit: audit, connection: listReadConnection) }
+    var taskGroupTransactions: TaskGroupTransactions { .init(queue: ownedQueue, scope: scope, audit: audit) }
     // 测试借用可触达 native 句柄；一次借出后不能再证明连接只有固定 SQL。
     var queue: DatabaseQueue {
         audit.exposeConnection()

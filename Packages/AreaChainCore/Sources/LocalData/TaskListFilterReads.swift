@@ -71,20 +71,25 @@ extension TemporaryTaskStore: TaskListFilterPersistencePort {
 
 extension TemporaryTaskStore {
     func qualifyTaskFilterCommit(_ selection: TaskListFilterSelection, request: LocalTaskRequest, in db: Database) throws {
+        guard let recurring = request.mutation.recurrenceSelection else {
+            return try qualifyOneTimeTaskFilter(selection, in: db)
+        }
+        let predicate = try taskSelectionPredicate(selection, in: db)
+        let definition = try validateRecurrenceSelection(recurring, in: db).definition
+        guard try predicate.matches(definition, reminders: false, in: db) else { throw TaskPersistenceError.staleRevision }
+    }
+
+    func qualifyOneTimeTaskFilter(_ selection: TaskListFilterSelection, in db: Database) throws {
+        let predicate = try taskSelectionPredicate(selection, in: db)
+        guard let actual = try aggregate(selection.reference, in: db), !actual.definition.isRecycled,
+              try predicate.matches(actual.definition, reminders: !actual.occurrence.timing.reminders.isEmpty, in: db) else {
+            throw TaskPersistenceError.staleRevision
+        }
+    }
+
+    private func taskSelectionPredicate(_ selection: TaskListFilterSelection, in db: Database) throws -> TaskListReadPredicate {
         let evidence = selection.evidence
         guard evidence.stamp == (try listReadStamp(in: db)) else { throw TaskPersistenceError.staleRevision }
-        let predicate = try TaskListReadPredicate(evidence.filter, in: db, scope: scope)
-        let definition: TaskDefinition, reminders: Bool
-        if let recurring = request.mutation.recurrenceSelection {
-            definition = try validateRecurrenceSelection(recurring, in: db).definition
-            reminders = false
-        } else {
-            guard let actual = try aggregate(selection.reference, in: db), !actual.definition.isRecycled else {
-                throw TaskPersistenceError.staleRevision
-            }
-            definition = actual.definition
-            reminders = !actual.occurrence.timing.reminders.isEmpty
-        }
-        guard try predicate.matches(definition, reminders: reminders, in: db) else { throw TaskPersistenceError.staleRevision }
+        return try TaskListReadPredicate(evidence.filter, in: db, scope: scope)
     }
 }

@@ -21,7 +21,7 @@ README.md                  项目快速入门
 
 ## 共享核心的当前边界
 
-[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前包含 `CoreContracts`、仅依赖它的 `Domain`、依赖这两者的 `ApplicationCore`、依赖三层及固定 GRDB 的 `LocalData`、旧 Task/Document 有限对照的 `CoreDataCandidate` library target、非产品 `TaskStoreCoding` 及 `AreaChainCoreTests`。CoreContracts 提供强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值；Domain 提供事项定义、稳定执行身份、当前执行状态转换、独立计划/截止/绝对提醒及显式适用性/冻结去重规则；本轮新增独立的事项/执行单父无环层级与整组完成候选值计算。前三层不实现具体仓储、访问资格、数据库事务、加密或同步；LocalData 的 SQLite/GRDB 支持临时目录和下文的普通本地库候选，现有日用 SwiftData 装配仍在使用。CoreContracts 源码仅导入 Foundation，Domain 仅导入 Foundation/CoreContracts，ApplicationCore 仅导入 Foundation/CoreContracts/Domain，类型和 UUID 不构成安全授权。整组规则只消费调用方声明的同库活执行闭合快照：冻结根及后代，不完整或未知覆盖直接拒绝，已完成/跳过/取消逐项保留，变更项复用单项完成规则。它不证明来源完整、访问资格或持久原子性。ApplicationCore 既有完成动作层包含单项/整组完成的声明、类型化草稿和纯准备：使用真实 Domain 规则计算预览，保留显式目标、覆盖及完整基线，定义候选以完整绑定快照判断唯一并核对候选一致性；本轮公共命令词法/解析、声明驱动参数与管道端口预检及 TextCommandPreparer 接入这两个动作的纯准备；命令只返回搜索、帮助、准备预览或结构化错误，当前完成预览输出不能绑定为下一步执行目标，且尚无管道运行器。既有完成准备的按钮等价由测试夹具验证；本轮另增加下文的窄聚合端口及临时 GRDB 提交，不等于完整动作接纳、授权、认证或系统副作用。显式交互 QA 已接下文的窄事项原生链路并取得本机证据，生产运行路径仍未替换。其余动作文本绑定、完整命令交互及动作提交运行时、重复规则生成、统计、整组持久提交与撤销等仍是[重构设计](redesign.md#共享核心接口草案)中的目标；本轮不改生产动作目录或现有 App 的父子完成行为；旧 `SwiftDataTaskRepository.completeTodo` 仍会级联完成子项，尚未接入新 Domain。
+[AreaChainCore](../Packages/AreaChainCore/Package.swift) 当前包含 `CoreContracts`、仅依赖它的 `Domain`、依赖这两者的 `ApplicationCore`、依赖三层及固定 GRDB 的 `LocalData`、旧 Task/Document 有限对照的 `CoreDataCandidate` library target、非产品 `TaskStoreCoding` 及 `AreaChainCoreTests`。CoreContracts 提供强类型身份、资料库绑定引用、修订/版本选择、ExpectedState 与基本结果值；Domain 提供事项定义、稳定执行身份、当前执行状态转换、独立计划/截止/绝对提醒及显式适用性/冻结去重规则；本轮新增独立的事项/执行单父无环层级与整组完成候选值计算。前三层不实现具体仓储、访问资格、数据库事务、加密或同步；LocalData 的 SQLite/GRDB 支持临时目录和下文的普通本地库候选，现有日用 SwiftData 装配仍在使用。CoreContracts 源码仅导入 Foundation，Domain 仅导入 Foundation/CoreContracts，ApplicationCore 仅导入 Foundation/CoreContracts/Domain，类型和 UUID 不构成安全授权。整组规则只消费调用方声明的同库活执行闭合快照：冻结根及后代，不完整或未知覆盖直接拒绝，已完成/跳过/取消逐项保留，变更项复用单项完成规则。它不证明来源完整、访问资格或持久原子性。ApplicationCore 既有完成动作层包含单项/整组完成的声明、类型化草稿和纯准备：使用真实 Domain 规则计算预览，保留显式目标、覆盖及完整基线，定义候选以完整绑定快照判断唯一并核对候选一致性；本轮公共命令词法/解析、声明驱动参数与管道端口预检及 TextCommandPreparer 接入这两个动作的纯准备；命令只返回搜索、帮助、准备预览或结构化错误，当前完成预览输出不能绑定为下一步执行目标，且尚无管道运行器。既有完成准备的按钮等价由测试夹具验证；本轮另增加下文的窄聚合端口及临时 GRDB 提交，不等于完整动作接纳、授权、认证或系统副作用。显式交互 QA 已接下文的窄事项原生链路并取得本机证据，生产运行路径仍未替换。后续一次性整组的持久提交与撤销见[一次性事项整组完成](#一次性事项整组完成)。其余动作文本绑定、完整命令交互及动作提交运行时、重复规则生成和统计见[重构设计](redesign.md#共享核心接口草案)；本轮不改生产动作目录或现有 App 的父子完成行为；旧 `SwiftDataTaskRepository.completeTodo` 仍会级联完成子项，尚未接入新 Domain。
 
 LocalData 的 `TemporaryTaskStore` 实现 ApplicationCore 的 `TaskPersistencePort`，公开临时构造仅接受已存在的系统临时子目录；另仅实际interactive QA自身固定Support会话通过共享位置准入（见隔离验收），不接受任意base，数据库句柄不在端口暴露。Domain 快照重建复用单项纯转换判据校验完整事实序列与终态，不重放历史命令读取状态；LocalData 编码当前状态、时间及事实，通过 Domain 修改后在本地事务中保存。已有库先只读检查 FK；执行读取同事务验证 scope 与可解码父定义，受控写审计或完整回退核对关系，损坏关系拒绝且不自动修补；实验规模证据见重构接续记录，生产规模门槛仍未完成。旧 TaskPersistencePort 不提供聚合请求去重；新增本地请求结果见下文，仍不是生产装配、授权/加密、Outbox、同步或资源文件原子协议，临时库结果不能当作 U02 全部选型门槛通过。
 
@@ -125,6 +125,12 @@ schema40 的六类有效回收时间沿原业务账本和原生命周期请求�
 [`TaskParentPersistencePort`](../Packages/AreaChainCore/Sources/ApplicationCore/TaskParentPersistencePort.swift) 从 schema16 起保存同库一次性事项定义的父边和库级图修订。变更复用 [TaskHierarchy](../Packages/AreaChainCore/Sources/Domain/TaskHierarchy.swift)，要求父子端点可打开、每项单父且无环。原请求、被修改的归属基线、结果和提交身份与父边同一 IMMEDIATE 事务保存，发布前核对原回执。相同归属只保存无变化回执，历史图修订不得重新发布。图审计从初始化修订重放已提交链，复用森林的父边验证，并将结果逐边核对当前表；每步沿父祖先检查，避免每次重建全图。已链接定义拒绝转换到非一次性，解除后保留原独立定义写能力。
 
 直接父与分页子项从同一存储读取得到，游标绑定所属项、图修订和上一页位置。原事项详情打开真实父子编辑器，保留正文草稿和一次执行的全部事实。设父、移父和解除写当前定义关系。普通完成继续仅写指定执行。结果未知时与原事项共用关闭检查和核对／重试，确认历史回执后重新读当前归属。原事项聚合 format 1/2 和 OCR 请求保持原契约。旧 schema15 只读拒绝，当前依旧限普通合成库。
+
+### 一次性事项整组完成
+
+[整组读取与提交端口](../Packages/AreaChainCore/Sources/ApplicationCore/TaskGroupPersistencePort.swift) 在同库完整读取真实定义边和全部结构节点的生命周期。回收中间节点的原边留在冻结快照。复用 Domain 规则时投影最近的活动祖先，该投影仅用于筛出活动执行。写事务复核根的原过滤资格、图修订、原始范围与各执行版本。单条整组请求关联单条整组历史效果。成员写入沿原聚合和执行修订保留，整组无变化只登记请求结果。
+
+schema43 审计重放每条请求当时的原结构和生命周期。原始执行写入保存规范执行证据，维持回收与状态历史的独立事实。无变化请求对照事务见到的业务头，以及历史里原始写入的请求前缀。整组撤销和重做以原实际改动成员的版本向量作为历史候选，逐条核对原完成时刻及恢复关系，再一次写入全部事实。成员证明索引指向同一个原历史请求，逐条读取可核对原效果与整个成员集合。旧构建在普通库只读预审拒绝新格式。
 
 ### 记录聚合与共用结构化正文
 

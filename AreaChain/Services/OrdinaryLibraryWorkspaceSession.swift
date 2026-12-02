@@ -150,6 +150,7 @@ import Observation
             guard active.workspace.checkCanClose(libraryCloseCommand: command) else {
                 return feedback(false, active.workspace.messageKey)
             }
+            active.workspace.tasks.taskGroup.cancelPreparation()
             do { try closeStore(active.store) }
             catch { return feedback(false, "library.closeFailed") }
             active.workspace.retireDocumentAccess()

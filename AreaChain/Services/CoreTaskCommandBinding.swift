@@ -3,6 +3,22 @@ import CoreContracts
 import Domain
 
 extension CoreTaskSession {
+    func submitStandaloneTaskCommand(_ pipeline: CommandPipeline, source: String, submission: CoreCommandSubmission) throws -> Bool {
+        let group = registry.action(for: CoreTaskGroupAction.actionID) as? CoreTaskGroupAction
+        let registrations = CoreTaskOperation.allCases.map(\.registration) + (group.map { [$0.registration] } ?? [])
+        let bound = try CommandBinder.bind(pipeline, registrations: registrations)
+        guard bound.steps.count == 1, let step = bound.steps.first else { throw CoreTaskFailure.invalidInput }
+        if let group, step.registration == group.registration {
+            let result = try group.performCommand(step, source: source)
+            reportFeedback(result)
+            return result.success
+        }
+        guard let operation = CoreTaskOperation(rawValue: step.registration.contract.id) else { throw CoreTaskFailure.invalidInput }
+        var prepared = try input(for: step)
+        prepared.origin = .command(source: source, submission: submission)
+        return invoke(operation, input: prepared)
+    }
+
     func execute(_ operation: CoreTaskOperation, input: CoreTaskActionInput) throws {
         switch operation {
         case .open:
@@ -31,7 +47,7 @@ extension CoreTaskSession {
             if try executeTaskList(operation, input: input) { return }
         case .reconnect:
             guard pipelineRequest == nil, !recurrence.hasPending, !definitions.hasPending, !recycling.hasPending,
-                  !hasPendingReminder, blocksReconnect?() != true else {
+                  !hasPendingReminder, !taskGroup.isBusy, blocksReconnect?() != true else {
                 throw CorePipelineFailure.sessionChanged
             }
             guard let reconnect else { throw CoreTaskFailure.invalidInput }
@@ -45,6 +61,10 @@ extension CoreTaskSession {
             registry.register(StandardActionCatalog.coreTaskActions(session: self))
             try refresh()
         case .resolve, .retry:
+            if taskGroup.pending != nil {
+                try taskGroup.recover(retry: operation == .retry, submission: input.origin?.commandSubmission, in: self)
+                return
+            }
             try settleTaskOperation(retry: operation == .retry)
         case .parent, .unparent:
             guard !hasPendingWrite else { throw CoreTaskFailure.unresolvedRequest }
@@ -151,6 +171,8 @@ extension CoreTaskSession {
                 input.fields[key] = value ? "true" : "false"
             case .boolean(let value) where CoreTaskTimingInput.clearKeys.contains(key):
                 if value { input.fields[key] = "true" }
+            case .unsignedInteger(let version) where key == "version" && step.registration.contract.id == CoreTaskGroupAction.actionID.rawValue:
+                guard version == step.registration.contract.version else { throw CoreTaskFailure.invalidInput }
             case .target(let word):
                 if key == "series", case .lookup(let lookup) = try CommandTargetResolver.classify(word, in: .init(library: library)) {
                     input.recurrenceLookup = lookup
@@ -211,7 +233,8 @@ extension CoreTaskSession {
     }
 
     private func bindVisiblePlanTarget(_ word: CommandWord, operationID: String, input: inout CoreTaskActionInput) throws -> Bool {
-        guard let operation = CoreTaskOperation(rawValue: operationID) else { return false }
+        guard let operation = operationID == CoreTaskGroupAction.actionID.rawValue ? .complete : CoreTaskOperation(rawValue: operationID)
+            else { return false }
         if operation == .open || (operation == .priority && activePlanBrowse === quadrant) {
             guard let item = try visiblePlanCommandItem(word) else { return false }
             if let location = commandPlanLocation {

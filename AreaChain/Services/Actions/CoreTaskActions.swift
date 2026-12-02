@@ -187,10 +187,11 @@ enum CoreTaskOperation: String, CaseIterable {
 
 extension StandardActionCatalog {
     static func coreTaskActions(session: CoreTaskSession) -> [BaseAction] {
-        CoreTaskOperation.allCases.filter {
+        let ordinary: [BaseAction] = CoreTaskOperation.allCases.filter {
             (!$0.requiresParents || session.taskParents.isEnabled) && (!$0.requiresRecurrence || session.recurrence.isAvailable) &&
                 (!$0.requiresRecycling || session.recycling.isAvailable)
         }
             .map { CoreTaskAction($0, session: session) }
+        return session.port is any TaskGroupPersistencePort ? ordinary + [CoreTaskGroupAction(session: session)] : ordinary
     }
 }

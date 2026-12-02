@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 42
+    static let format = 43
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -86,8 +86,10 @@ enum TaskStoreSchema {
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
             kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag'
-                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription','taskLifecycle')),
+                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription','taskLifecycle','taskGroup','taskGroupHistory')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
+            group_observed_head INTEGER CHECK((kind='taskGroup' AND typeof(group_observed_head)='integer' AND group_observed_head>=0)
+                OR (kind!='taskGroup' AND group_observed_head IS NULL)),
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """
@@ -173,9 +175,11 @@ enum TaskStoreSchema {
         """
     ] + BookmarkOfflineRows.schema + CollectionParentRows.schema +
         [BusinessEffectLedger.schema, ContentRevisionHistory.schema] +
-        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema + [OCRTaskDescriptionClaim.schema]
+        PipelineRunRecord.schema + TagRows.schema + TaskCaptureRows.schema + TaskRecurrenceRows.schema +
+        [OCRTaskDescriptionClaim.schema, TaskGroupHistoryMembers.schema]
 
-    static let indexes = ["task_lifecycle_boundaries": BusinessEffectLedger.taskLifecycleIndex, LifecycleEffect.indexName: LifecycleEffect.indexSQL]
+    static let indexes = ["task_lifecycle_boundaries": BusinessEffectLedger.taskLifecycleIndex,
+        LifecycleEffect.indexName: LifecycleEffect.indexSQL, TaskGroupHistoryMembers.indexName: TaskGroupHistoryMembers.indexSQL]
 
     static func prepare(_ db: Database, scope: LibraryScope) throws {
         let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -221,7 +225,7 @@ enum TaskStoreSchema {
         .union(CollectionParentRows.tables)
         .union(TaskCaptureRows.tables)
         .union(TaskRecurrenceRows.tables)
-        .union([OCRTaskDescriptionClaim.table])
+        .union([OCRTaskDescriptionClaim.table, TaskGroupHistoryMembers.table])
         .union(["business_effects", "issued_content_revisions", "pipeline_runs", "pipeline_run_steps", "tags", "tag_memberships"])
 
     static func validateIdentity(_ db: Database, scope: LibraryScope) throws {

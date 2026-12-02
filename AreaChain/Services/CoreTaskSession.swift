@@ -21,6 +21,7 @@ final class CoreTaskSession {
     var planDayQuery: OccurrencePlanDay? { planDayList?.query }
     private(set) var pendingRequest: LocalTaskRequest?
     let taskParents: CoreTaskParentSession
+    let taskGroup = CoreTaskGroupSession()
     let recurrence: CoreTaskRecurrenceSession
     let calendar = CorePlanBrowseSession()
     let quadrant = CorePlanBrowseSession(tab: .quadrant)
@@ -34,7 +35,10 @@ final class CoreTaskSession {
     var quadrantDrag: CoreQuadrantDrag?
     let definitions: CoreTaskDefinitionsSession
     let recycling: CoreTaskRecyclingSession
-    var hasPendingWrite: Bool { pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending || definitions.hasPending || recycling.hasPending }
+    var hasPendingWrite: Bool {
+        pendingRequest != nil || taskParents.pending != nil || recurrence.hasPending || definitions.hasPending ||
+            recycling.hasPending || taskGroup.pending != nil
+    }
     var hasStandalonePendingWrite: Bool { hasPendingWrite && pipelineRequest == nil }
     private var pendingOrigin: CoreTaskDraftOrigin?
     private var pendingCommand: CoreCommandSubmission?
@@ -82,12 +86,14 @@ final class CoreTaskSession {
     var activeSharedDraft: CoreTaskSharedDraft? { definitionEditing.flatMap { recycling.holds($0) ? nil : definitions.drafts[$0] } ?? activeEditDraft?.shared }
 
     func retireDocumentEditing() {
+        taskGroup.cancelPreparation()
         documentEditingAvailable = false
         documentPortGeneration = UUID()
         invalidatePlanBrowsers()
     }
 
     func installReplacementPort(_ replacement: any TaskAggregatePersistencePort) {
+        taskGroup.cancelPreparation()
         port = replacement
         taskFilters.invalidateList()
         invalidatePlanBrowsers()
@@ -224,14 +230,7 @@ final class CoreTaskSession {
             case .search(let query): self.query = query; return true
             case .help: messageKey = "core.tasks.help"; return true
             case .command(let pipeline):
-                let bound = try CommandBinder.bind(pipeline, registrations: CoreTaskOperation.allCases.map(\.registration))
-                guard bound.steps.count == 1, let step = bound.steps.first,
-                      let operation = CoreTaskOperation(rawValue: step.registration.contract.id) else {
-                    throw CoreTaskFailure.invalidInput
-                }
-                var prepared = try input(for: step)
-                prepared.origin = .command(source: source, submission: submitted)
-                return invoke(operation, input: prepared)
+                return try submitStandaloneTaskCommand(pipeline, source: source, submission: submitted)
             }
         } catch CoreTaskFailure.invalidReminders { messageKey = "core.task.reminders.invalid"; return false }
         catch { messageKey = "core.tasks.invalid"; return false }
@@ -486,10 +485,6 @@ final class CoreTaskSession {
         if let draft = editDrafts[reference], !draft.isDirty, draft.document.pending == nil, draft.baseline != output {
             editDrafts[reference] = CoreTaskEditDraft(output, reminderDraft: draft.reminderDraft, shared: draft.shared)
         }
-    }
-
-    func finishCommand(_ origin: CoreTaskDraftOrigin?) {
-        if case .command(_, let submission) = origin, let submission { commandBuffer.acknowledge(submission) }
     }
 }
 

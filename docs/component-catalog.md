@@ -421,6 +421,7 @@
 | 事项共有内容 | [TaskDefinitionContentPort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/TaskDefinitionContentPort.swift)、[CoreTaskDefinitionsSession.swift](../AreaChain/Services/CoreTaskDefinitionsSession.swift) | 现事项编辑器、搜索和引用、标签、分页候选共用定义及正文。双修订提交和原历史支持没有执行的定义 |
 | 识别结果追加到事项共有说明 | [OCRTaskDescriptionAppend.swift](../Packages/AreaChainCore/Sources/ApplicationCore/OCRTaskDescriptionAppend.swift)、[OCRRecordPreparation.swift](../Packages/AreaChainCore/Sources/ApplicationCore/OCRRecordPreparation.swift) | 复用原 OCR 作业的页、固定来源及目标请求绑定。核对绑定后进入事项共有内容事务，重试不改原来源或原目标 |
 | 一次性事项父子归属 | [TaskParentPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/TaskParentPersistencePort.swift)、[TaskParentStore.swift](../Packages/AreaChainCore/Sources/LocalData/TaskParentStore.swift)、[CoreTaskParentSession.swift](../AreaChain/Services/CoreTaskParentSession.swift)、[CoreTaskParentDetails.swift](../AreaChain/Features/Workspace/CoreTaskParentDetails.swift) | 同库单父无环，图修订与原回执耐久，原详情分展示直接父子并打开原对象，完成只写对应执行 |
+| 一次性事项整组完成 | [TaskGroupPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/TaskGroupPersistencePort.swift)、[TaskGroupHistoryPersistencePort.swift](../Packages/AreaChainCore/Sources/ApplicationCore/TaskGroupHistoryPersistencePort.swift)、[CoreTaskGroupAction.swift](../AreaChain/Services/Actions/CoreTaskGroupAction.swift) | 原父子详情按钮和双语命令复用整组规则、一个事务和同一业务历史。活动执行的派生范围沿原边穿过墓碑，成员历史只恢复原实际变更 |
 
 ### 普通本地新库候选
 

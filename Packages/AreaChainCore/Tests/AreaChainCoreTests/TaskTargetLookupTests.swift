@@ -69,10 +69,27 @@ final class TaskTargetLookupTests: XCTestCase {
         let fixture = try TaskStoreExamples()
         let store = try fixture.open()
         defer { try? store.close() }
-        let original = try XCTUnwrap(TaskTargetLookupExamples.seed(store, count: 1).first)
-        try fixture.sql("DELETE FROM occurrence_revisions; DELETE FROM occurrences")
+        let original = try TaskAggregateExamples.snapshot()
+        try store.queue.write { db in
+            // 仅使用底层合法的定义和正文入口，没有发行过执行。
+            try store.insertTaskDefinition(original.definition, in: db)
+            try store.insertTaskDocument(original.document, in: db)
+            try store.validateAggregateRead(db)
+        }
+        XCTAssertEqual(try store.readTaskDefinitionContent(.definition(original.definition.reference.object)), TaskDefinitionContent(original))
         for query in [TaskTargetLookup.definition(original.definition.reference.object), .name(original.definition.title)] {
             XCTAssertThrowsError(try store.readTarget(query)) { XCTAssertEqual($0 as? TaskTargetLookupError, .missingTarget) }
+        }
+        XCTAssertEqual(try store.queue.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM occurrences") }, 0)
+    }
+
+    func testDeletingAnIssuedPrimitiveExecutionCannotMasqueradeAsANeverIssuedExecution() throws {
+        let fixture = try TaskStoreExamples(), store = try fixture.open()
+        defer { try? store.close() }
+        let item = try XCTUnwrap(TaskTargetLookupExamples.seed(store, count: 1).first)
+        try fixture.sql("DELETE FROM occurrence_revisions; DELETE FROM occurrences")
+        XCTAssertThrowsError(try store.readTarget(.definition(item.definition.reference.object))) {
+            XCTAssertEqual($0 as? TaskPersistenceError, .corruptRecord)
         }
     }
 

@@ -8,7 +8,7 @@ import Foundation
 enum LocalRequestKind: String {
     case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag
     case taskCapture, captureChild, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
-    case ocrTaskDescription, taskLifecycle
+    case ocrTaskDescription, taskLifecycle, taskGroup, taskGroupHistory
 }
 
 /// 仅同一次关系审计的事实投影使用。只保留已完成关系验证的值，不保留游标行。
@@ -214,6 +214,7 @@ enum LocalRequestLedger {
         var activeCollectionHeads: [ObjectRef: ObjectRevisionRef] = [:]
         var bookmarkHistory: [ObjectRef: [BookmarkStoredResult]] = [:]
         var taskLifecycles = TaskLifecycleReplay()
+        var groupTopology = try TaskGroupTopologyReplay(revision: TaskParentStore.state(db, scope: scope).initial)
         while let row = try cursor.next() {
             try cancellation?.check()
             switch row["kind"] as String {
@@ -223,6 +224,7 @@ enum LocalRequestLedger {
                 if let parent = record.request.parent { try taskLifecycles.require(parent, witness: record.request.parentLifecycle) }
                 else if record.request.parentLifecycle != nil { throw TaskPersistenceError.corruptRecord }
                 parentRequests.append(record)
+                try groupTopology.advance(record)
             case "collectionParent":
                 let record = try CollectionParentRequestRecord(row, scope: scope), child = record.request.child
                 guard activeCollectionHeads[child.object] == child,
@@ -265,6 +267,8 @@ enum LocalRequestLedger {
                 let record = try TaskLifecycleRequestRecord(row: row, scope: scope)
                 try record.validateRoots(in: db)
                 try taskLifecycles.advance(record)
+            case "taskGroup", "taskGroupHistory":
+                try groupTopology.requireRequest(row, lifecycle: taskLifecycles, in: db, scope: scope, cancellation: cancellation)
             case "taskDefinitionEdit", "ocrTaskDescription":
                 let record = try TaskDefinitionRequestRecord(row, scope: scope)
                 try record.validateRoots(in: db)
@@ -274,6 +278,7 @@ enum LocalRequestLedger {
             }
         }
         try taskLifecycles.validateCurrent(db, scope: scope, cancellation: cancellation)
+        try TaskGroupHistoryMembers.validateOwners(db)
         try TaskParentHistory.validate(parentRequests, in: db, scope: scope, cancellation: cancellation)
         try CollectionParentRows.validate(collectionParentRequests, in: db, scope: scope, cancellation: cancellation)
         try BookmarkStoreRows.validateHeads(bookmarkHistory, in: db, scope: scope, cancellation: cancellation)

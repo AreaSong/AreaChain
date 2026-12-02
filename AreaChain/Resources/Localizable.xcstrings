@@ -27147,6 +27147,125 @@
         }
       }
     },
+    "core.task.complete-group": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete Group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整组完成"
+          }
+        }
+      }
+    },
+    "core.task.complete-group.preparing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the task group…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取整组事项…"
+          }
+        }
+      }
+    },
+    "core.task.complete-group.committing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirming the group’s completion…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在确认整组完成结果…"
+          }
+        }
+      }
+    },
+    "core.task.complete-group.unsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group completion applies to active one-time task hierarchies."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整组完成适用于活动的一次性事项层级。"
+          }
+        }
+      }
+    },
+    "core.task.complete-group.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not complete the task group."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法完成整组事项。"
+          }
+        }
+      }
+    },
+    "core.task.complete-group.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed the group."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成整组事项。"
+          }
+        }
+      }
+    },
+    "core.task.complete-group.unchanged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No executions needed to be completed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这组事项没有需要完成的执行。"
+          }
+        }
+      }
+    },
     "core.task.complete": {
       "extractionState": "manual",
       "localizations": {
@@ -77954,6 +78073,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "事项计划或截止"
+          }
+        }
+      }
+    },
+    "core.history.effect.taskGroup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete Task Group"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成整组事项"
           }
         }
       }

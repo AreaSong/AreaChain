@@ -119,6 +119,10 @@ struct TaskLifecycleReplay {
         }
     }
 
+    func requireStructuralNode(_ object: ObjectRef, lifecycle: TaskDefinition.Lifecycle?) throws {
+        guard heads[object] == lifecycle else { throw TaskPersistenceError.corruptRecord }
+    }
+
     func validateCurrent(_ db: Database, scope: LibraryScope, cancellation: ContentSearchCancellation?) throws {
         var remaining = heads
         let rows = try Row.fetchCursor(db, sql: "SELECT * FROM tasks")

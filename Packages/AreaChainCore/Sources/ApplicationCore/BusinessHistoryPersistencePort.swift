@@ -2,7 +2,7 @@ import CoreContracts
 import Domain
 
 public enum BusinessEffectKind: String, Equatable, Sendable {
-    case task, taskState, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
+    case task, taskState, taskGroup, taskEdit, record, recordEdit, resource, bookmark, collection, taskParent, collectionParent, collectionRename, ocrRevision
     case collectionQueryEdit
     case primitiveTask, primitiveDefinition, primitiveOccurrence, primitiveDocumentCreate, primitiveDocumentEdit
     case bookmarkOffline, undo, redo
@@ -107,7 +107,7 @@ public struct BusinessHistoryCandidate: Equatable, Sendable {
 }
 
 public enum BusinessHistoryAvailability: Equatable, Sendable {
-    case empty, blocked(BusinessHistoryEvent), ready(BusinessHistoryCandidate)
+    case empty, blocked(BusinessHistoryEvent), ready(BusinessHistoryCandidate), readyTaskGroup(TaskGroupHistoryCandidate)
 }
 
 public struct BusinessHistorySnapshot: Equatable, Sendable {

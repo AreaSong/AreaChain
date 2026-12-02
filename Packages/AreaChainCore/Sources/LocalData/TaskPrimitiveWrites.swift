@@ -8,6 +8,10 @@ extension TemporaryTaskStore {
     func validatePrimitiveTask(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         try validate(definition.reference.object)
         try validate(occurrence.reference.task)
+        try Self.requirePrimitiveStart(definition, occurrence: occurrence)
+    }
+
+    static func requirePrimitiveStart(_ definition: TaskDefinition, occurrence: TaskOccurrence) throws {
         guard occurrence.reference.task == definition.reference.object, occurrence.definitionRevision == definition.reference,
               occurrence.allowsSkipping == definition.allowsSkipping, occurrence.state == .pending, occurrence.facts.isEmpty,
               occurrence.recurrence == nil, definition.availability == .active, definition.lifecycle == nil else {
@@ -33,7 +37,7 @@ extension TemporaryTaskStore {
                 try OccurrenceRevisionHistory.reserve(occurrence, in: db)
         try reserveDefinition(definition, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveTask, object: definition.reference.object,
-            revision: definition.reference.revision.rawValue.uuidString, in: db)
+            revision: definition.reference.revision.rawValue.uuidString, occurrence: occurrence, definition: definition, in: db)
     }
     func insertPrimitiveDocument(_ document: ContentDocument, in db: Database) throws {
         try validateNewDocumentReferences(from: nil, to: document, in: db)
@@ -56,7 +60,7 @@ extension TemporaryTaskStore {
                 guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
         try reserveDefinition(replacement, in: db)
         try BusinessEffectLedger.recordPrimitive(.primitiveDefinition, object: reference,
-            revision: replacement.reference.revision.rawValue.uuidString, in: db)
+            revision: replacement.reference.revision.rawValue.uuidString, definition: replacement, in: db)
     }
     func writePrimitiveOccurrence(_ changed: TaskOccurrence, expected: ObjectRevision, standalone: Bool = false, in db: Database) throws {
         let reference = changed.reference
@@ -70,7 +74,7 @@ extension TemporaryTaskStore {
         guard db.changesCount == 1 else { throw TaskPersistenceError.staleRevision }
         if standalone {
             try BusinessEffectLedger.recordPrimitive(.primitiveOccurrence, object: reference.task, revision: changed.revision.rawValue.uuidString,
-                occurrence: reference.occurrence, in: db)
+                occurrence: changed, in: db)
         }
     }
     func writePrimitiveDocument(_ document: ContentDocument, replacing old: ContentDocument, in db: Database) throws {

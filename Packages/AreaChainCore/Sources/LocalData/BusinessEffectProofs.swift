@@ -7,6 +7,8 @@ import TaskStoreCoding
 enum BusinessEffectEvidence {
     case collection(CollectionRequestRecord)
     case task(TaskRequestRecord)
+    case taskGroup(TaskGroupRequestRecord)
+    case taskGroupHistory(TaskGroupHistoryRequestRecord)
     case taskDefinition(TaskDefinitionRequestRecord)
     case taskLifecycle(TaskLifecycleRequestRecord)
     case recurringDefinition(TaskDefinitionContent)
@@ -20,6 +22,7 @@ struct BusinessEffectProofs {
         let commit: CommitID
         var requestOrdinal: Int64?
         var version: ContentVersionRef?
+        var groupHistory = false
     }
 
     private var entries: [CommitRequestRef: Source] = [:]
@@ -38,13 +41,15 @@ struct BusinessEffectProofs {
                 category = .ocrRevision
             } else if kind == LocalRequestKind.ocrTaskDescription.rawValue {
                 category = .taskDefinitionEdit
+            } else if kind == LocalRequestKind.taskGroupHistory.rawValue {
+                category = .taskGroup
             } else {
                 guard let known = BusinessEffectKind(rawValue: kind) else { throw TaskPersistenceError.corruptRecord }
                 category = known
             }
             if category == .resource, try BookmarkOfflineRows.assetReserved(request, in: db) { continue }
             result.entries[request] = try .init(kind: category, commit: .init(rawValue: ParentTopologyHistory.canonicalUUID(row["commit_id"])),
-                requestOrdinal: row["sequence"])
+                requestOrdinal: row["sequence"], groupHistory: kind == LocalRequestKind.taskGroupHistory.rawValue)
         }
         let archived = try Row.fetchCursor(db, sql: "SELECT * FROM bookmark_offline_jobs WHERE commit_id IS NOT NULL")
         while let row = try archived.next() {
@@ -67,16 +72,12 @@ struct BusinessEffectProofs {
             guard ordinal > lastRequest else { throw TaskPersistenceError.corruptRecord }
             lastRequest = ordinal
         }
+        if source.kind == .taskGroup {
+            return try readTaskGroup(fact, request: request, isHistory: source.groupHistory, in: db, scope: scope)
+        }
+        guard fact.groupControl == nil else { throw TaskPersistenceError.corruptRecord }
         if source.kind == .collection {
-            let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .collectionQueryEdit, .collectionRecycle, .collectionRestore, .undo, .redo]
-            guard kinds.contains(fact.kind), let row = try CollectionRequestRecord.read(request, in: db, scope: scope),
-                  row.commit == fact.commit else { throw TaskPersistenceError.corruptRecord }
-            guard fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
-            if fact.command == nil {
-                try Self.prove(fact, lifecycle: LifecycleEffect.collection(row.request.mutation),
-                    ordinary: BusinessHistoryProjection.collectionKind(row))
-            }
-            return .collection(row)
+            return try readCollection(fact, request: request, in: db, scope: scope)
         }
         if source.kind == .task {
             let record = try validatedRequests?.task(request, rowID: source.requestOrdinal) ??
@@ -124,6 +125,35 @@ struct BusinessEffectProofs {
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
         return try readDefinitionSources(fact, request: request, in: db, scope: scope)
+    }
+
+    private func readCollection(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)
+        throws -> BusinessEffectEvidence {
+        let kinds: [BusinessEffectKind] = [.collection, .collectionRename, .collectionQueryEdit, .collectionRecycle, .collectionRestore, .undo, .redo]
+        guard kinds.contains(fact.kind), let row = try CollectionRequestRecord.read(request, in: db, scope: scope),
+              row.commit == fact.commit, fact.occurrence == nil else { throw TaskPersistenceError.corruptRecord }
+        if fact.command == nil {
+            try Self.prove(fact, lifecycle: LifecycleEffect.collection(row.request.mutation),
+                ordinary: BusinessHistoryProjection.collectionKind(row))
+        }
+        return .collection(row)
+    }
+
+    private func readTaskGroup(_ fact: BusinessEffectRecord, request: CommitRequestRef, isHistory: Bool,
+                               in db: Database, scope: LibraryScope) throws -> BusinessEffectEvidence {
+        if isHistory {
+            guard let row = try TaskGroupHistoryRequestRecord.read(request, in: db, scope: scope) else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            try fact.requireTaskGroupControl(row)
+            return .taskGroupHistory(row)
+        }
+        guard let row = try TaskGroupRequestRecord.read(request, in: db, scope: scope), row.commit == fact.commit,
+              fact.kind == .taskGroup, fact.object == row.output.root.task, fact.occurrence == nil, fact.revision == nil,
+              fact.command == nil, fact.groupControl == nil, fact.id > 0, row.observedHead == fact.id - 1 else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return .taskGroup(row)
     }
 
     private func readLifecycleObject(_ fact: BusinessEffectRecord, kind: BusinessEffectKind, request: CommitRequestRef,
@@ -206,6 +236,7 @@ struct BusinessEffectProofs {
     }
 
     private func validatePrimitive(_ fact: BusinessEffectRecord, in db: Database) throws {
+        if let occurrence = fact.primitiveOccurrence { try OccurrenceRevisionHistory.requireRecorded(occurrence, in: db) }
         let supported: [BusinessEffectKind] = [.primitiveTask, .primitiveDefinition, .primitiveOccurrence, .primitiveDocumentCreate, .primitiveDocumentEdit]
         guard supported.contains(fact.kind), let object = fact.object, let revision = fact.revision,
               fact.commit == nil, fact.command == nil else { throw TaskPersistenceError.corruptRecord }

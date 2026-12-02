@@ -34,7 +34,9 @@ struct CoreTaskItemsView: View {
                 HStack {
                     Button("core.task.resolve") { session.invoke(.resolve) }
                     Button("core.task.retry") { session.invoke(.retry) }
-                }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                .disabled(session.taskGroup.recoveryIsBlocked)
             }
             if let draft = session.activeSharedDraft {
                 CoreTaskEditor(session: session, draft: draft, execution: session.activeEditDraft, workspace: workspace)

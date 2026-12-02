@@ -207,7 +207,7 @@ struct TaskParentStore: Sendable {
     }
 }
 
-private enum TaskParentInputError: Error { case unsupportedEndpoint }
+enum TaskParentInputError: Error { case unsupportedEndpoint }
 
 extension TemporaryTaskStore: TaskParentPersistencePort {
     public func readTaskRelations(_ object: ObjectRef, limit: Int, after: TaskChildrenCursor? = nil) throws -> TaskParentRelations {

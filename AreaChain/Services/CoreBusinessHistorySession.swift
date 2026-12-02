@@ -26,11 +26,13 @@ final class CoreBusinessHistorySession {
     private(set) var snapshot: BusinessHistorySnapshot?
     private(set) var filter = CoreBusinessHistoryQuery()
     private(set) var pending: BusinessHistoryCommand?
+    private(set) var pendingGroup: TaskGroupHistoryCommand?
+    var pendingReference: CommitRequestRef? { pending?.reference ?? pendingGroup?.reference }
     private(set) var work: Task<Void, Never>?
     private(set) var messageKey = "core.history.ready"
     private var pendingInput: CoreCommandSubmission?
     var isPresented = false
-    var isBusy: Bool { work != nil || pending != nil }
+    var isBusy: Bool { work != nil || pendingReference != nil }
 
     init(port: any BusinessHistoryPersistencePort, workspace: CoreWorkspaceSession) {
         self.port = port; self.workspace = workspace
@@ -44,7 +46,7 @@ final class CoreBusinessHistorySession {
     func invoke(_ operation: CoreBusinessHistoryOperation, command: CoreCommandSubmission?,
                 reference: CommitRequestRef? = nil, filter: CoreBusinessHistoryQuery = .init()) -> CoreCommandResult {
         guard work == nil, let workspace else { return .init(success: false, messageKey: "core.history.processing") }
-        guard pending == nil || operation == .history || operation == .resolve || operation == .retry else {
+        guard pendingReference == nil || operation == .history || operation == .resolve || operation == .retry else {
             return .init(success: false, messageKey: "core.history.uncertain")
         }
         let port = port
@@ -62,7 +64,7 @@ final class CoreBusinessHistorySession {
                 case .resolve, .retry:
                     try await self.recover(operation, reference: reference, submission: command)
                 }
-            } catch { self.report(self.pending == nil ? "core.history.failed" : "core.history.uncertain", command: command) }
+            } catch { self.report(self.pendingReference == nil ? "core.history.failed" : "core.history.uncertain", command: command) }
         }
         messageKey = "core.history.processing"
         return .init(success: true, messageKey: messageKey)
@@ -72,6 +74,10 @@ final class CoreBusinessHistorySession {
         let port = port
         let history = try await Self.io { try port.readBusinessHistory() }
         snapshot = history
+        if case .readyTaskGroup(let target) = history.availability(direction) {
+            try await changeGroup(target, direction: direction, command: command, workspace: workspace)
+            return
+        }
         guard case .ready(let candidate) = history.availability(direction) else {
             isPresented = true
             if case .blocked(let event) = history.availability(direction) {
@@ -97,11 +103,20 @@ final class CoreBusinessHistorySession {
 
     private func recover(_ operation: CoreBusinessHistoryOperation, reference: CommitRequestRef?,
                          submission: CoreCommandSubmission?) async throws {
-        guard let workspace, let ref = reference ?? pending?.reference, pending == nil || pending?.reference == ref else {
+        guard let workspace, let ref = reference ?? pendingReference, pendingReference == nil || pendingReference == ref else {
             report("core.history.noRequest", command: submission); return
         }
         let port = port
+        if let pendingGroup {
+            try await recoverGroup(pendingGroup, retry: operation == .retry, submission: submission, workspace: workspace)
+            return
+        }
         if let result = try await Self.io({ try port.resolveBusinessHistory(ref) }) {
+            if pending == nil, result == .rejected(.requestIdentityMismatch), let groups = port as? any TaskGroupHistoryPersistencePort,
+               let grouped = try await Self.io({ try groups.resolveTaskGroupHistory(ref) }), grouped != .rejected(.requestIdentityMismatch) {
+                await acceptGroup(grouped, reference: ref, submission: submission)
+                return
+            }
             await accept(result, reference: ref, expected: pending, command: submission)
         } else if operation == .retry, let request = pending, submission.map(workspace.tasks.commandBuffer.matches) ?? true {
             guard allowsChange(request.candidate.current, in: workspace) else {
@@ -110,6 +125,91 @@ final class CoreBusinessHistorySession {
             let result = try await Self.io { try port.commitBusinessHistory(request) }
             await accept(result, reference: ref, expected: request, command: submission)
         } else { report("core.history.notRecorded", command: submission) }
+    }
+
+    private func changeGroup(_ target: TaskGroupHistoryCandidate, direction: BusinessHistoryDirection,
+                             command: CoreCommandSubmission?, workspace: CoreWorkspaceSession) async throws {
+        guard command.map(workspace.tasks.commandBuffer.matches) ?? true,
+              workspace.tasks.documentEditingAvailable, let groups = port as? any TaskGroupHistoryPersistencePort else {
+            throw CoreTaskFailure.invalidInput
+        }
+        guard allowsGroup(target, workspace: workspace) else {
+            report("core.history.draftConflict", command: command); return
+        }
+        let request = try target.prepare(reference: .init(library: workspace.library, invocation: .fresh(), request: .fresh()),
+            direction: direction, at: Instant(Date()))
+        pendingGroup = request; pendingInput = command
+        let result = try await Self.io { try groups.commitTaskGroupHistory(request) }
+        await acceptGroup(result, reference: request.reference, submission: command)
+    }
+
+    private func recoverGroup(_ request: TaskGroupHistoryCommand, retry: Bool, submission: CoreCommandSubmission?,
+                              workspace: CoreWorkspaceSession) async throws {
+        guard workspace.tasks.documentEditingAvailable, let groups = port as? any TaskGroupHistoryPersistencePort else {
+            throw CoreTaskFailure.invalidInput
+        }
+        if let result = try await Self.io({ try groups.resolveTaskGroupHistory(request.reference) }) {
+            await acceptGroup(result, reference: request.reference, submission: submission)
+        } else if retry, submission.map(workspace.tasks.commandBuffer.matches) ?? true {
+            guard allowsGroup(request.candidate, workspace: workspace) else {
+                report("core.history.draftConflict", command: submission); return
+            }
+            let result = try await Self.io { try groups.commitTaskGroupHistory(request) }
+            await acceptGroup(result, reference: request.reference, submission: submission)
+        } else { report("core.history.notRecorded", command: submission) }
+    }
+
+    private func allowsGroup(_ target: TaskGroupHistoryCandidate, workspace: CoreWorkspaceSession) -> Bool {
+        !workspace.pipeline.requiresSettlement &&
+            target.members.allSatisfy { workspace.tasks.allowsHistoryChange($0.current.occurrence) }
+    }
+
+    private func acceptGroup(_ outcome: CommitOutcome<TaskGroupHistoryApplied>, reference: CommitRequestRef,
+                             submission: CoreCommandSubmission?) async {
+        guard let workspace, workspace.tasks.documentEditingAvailable else { return }
+        let receipt: CommitReceipt<TaskGroupHistoryApplied>
+        switch outcome {
+        case .committed(let value), .alreadyCommitted(let value): receipt = value
+        case .rejected(let reason):
+            pendingGroup = nil; pendingInput = nil
+            report(reason == .expectedStateMismatch ? "core.history.conflict" : "core.history.failed", command: submission)
+            return
+        case .indeterminate, .noChange: report("core.history.uncertain", command: submission); return
+        }
+        let value = receipt.output, command = value.command, event = value.event
+        guard receipt.request == reference, command.reference == reference, pendingGroup == nil || pendingGroup == command,
+              event.request == reference, event.commit == receipt.commit, event.kind.rawValue == command.direction.rawValue,
+              event.source == command.candidate.source, event.object == command.candidate.root, event.occurrence == nil,
+              event.id > 0, event.id - 1 == command.candidate.head, matchesGroupHistory(value) else {
+            report("core.history.uncertain", command: submission); return
+        }
+        let original = pendingInput
+        pendingGroup = nil; pendingInput = nil
+        let refreshed = workspace.tasks.refreshAfterTaskGroup(value.output.map(\.occurrence.reference))
+        let source = port
+        let fresh = try? await Self.io { try source.readBusinessHistory() }
+        if let fresh { snapshot = fresh }
+        if let original { workspace.tasks.commandBuffer.acknowledge(original) }
+        let key = command.direction == .undo ? "core.history.undone" : "core.history.redone"
+        report(refreshed && fresh != nil ? key : "core.tasks.savedRefreshFailed", command: submission, acknowledged: true)
+    }
+
+    private func matchesGroupHistory(_ value: TaskGroupHistoryApplied) -> Bool {
+        let command = value.command, targets = command.candidate.members.map(\.current.occurrence)
+        guard !targets.isEmpty, Set(targets).count == targets.count, targets == value.output.map(\.occurrence.reference),
+              targets == command.edits.map(\.target) else { return false }
+        let source = snapshot?.events.first { $0.id == command.candidate.source }
+        if let source, source.kind != .taskGroup { return false }
+        return zip(value.output, zip(command.candidate.members, command.edits)).allSatisfy { item, input in
+            let (member, edit) = input
+            guard item.occurrence.reference.task.library == command.reference.library, item.occurrence.revision == edit.newRevision,
+                  edit.newRevision != member.current.revision, item.definition.lifecycle?.revision == member.lifecycle,
+                  !item.definition.isRecycled, let last = item.occurrence.facts.last, let restoration = last.restoration,
+                  restoration.original.library == command.reference.library,
+                  source?.request.map({ $0 == restoration.original }) ?? true else { return false }
+            return last.command == .historyRestore && last.time.source == .user &&
+                last.time.occurredAt == .known(command.time) && last.time.recordedAt == command.time
+        }
     }
 
     private func accept(_ outcome: CommitOutcome<BusinessHistoryApplied>, reference: CommitRequestRef,

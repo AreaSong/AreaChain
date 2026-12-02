@@ -20,10 +20,10 @@ struct CoreBusinessHistoryPanel: View {
                 if visible.isEmpty { Text("core.history.empty").font(DaybookType.caption) }
                 else { events(visible) }
             }
-            if let pending = history.pending, history.work == nil {
+            if let pending = history.pendingReference, history.work == nil {
                 HStack(spacing: DaybookSpacing.sm) {
-                    recovery(.resolve, reference: pending.reference)
-                    recovery(.retry, reference: pending.reference)
+                    recovery(.resolve, reference: pending)
+                    recovery(.retry, reference: pending)
                 }
             }
         }
@@ -80,7 +80,7 @@ struct CoreBusinessHistoryPanel: View {
 
     private func recovery(_ operation: CoreBusinessHistoryOperation, reference: CommitRequestRef) -> some View {
         Button(LocalizedStringKey("core.history." + operation.rawValue)) {
-            guard history.pending?.reference == reference else { return }
+            guard history.pendingReference == reference else { return }
             workspace.invokeBusinessHistory(operation, reference: reference)
         }
         .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))

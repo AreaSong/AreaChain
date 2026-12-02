@@ -107,7 +107,8 @@ enum OCRStoreValidation {
                   try claim.binding(in: db, scope: scope) == binding else { throw TaskPersistenceError.corruptRecord }
         } else {
             guard claim == nil, kind != .taskRecurrence, kind != .taskRecurrenceChange,
-                  kind != .taskDefinitionEdit, kind != .ocrTaskDescription else { throw TaskPersistenceError.corruptRecord }
+                  kind != .taskDefinitionEdit, kind != .ocrTaskDescription, kind != .taskGroup,
+                  kind != .taskGroupHistory else { throw TaskPersistenceError.corruptRecord }
         }
     }
 }

@@ -176,6 +176,10 @@ struct CoreTaskActionInput {
 }
 
 extension CoreTaskSession {
+    func finishCommand(_ origin: CoreTaskDraftOrigin?) {
+        if case .command(_, let submission) = origin, let submission { commandBuffer.acknowledge(submission) }
+    }
+
     func hasPendingSharedContent(for object: ObjectRef) -> Bool {
         pendingRequest?.mutation.target.task == object || definitions.hasPending(for: object)
     }
