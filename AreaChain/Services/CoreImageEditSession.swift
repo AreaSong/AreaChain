@@ -409,8 +409,9 @@ enum CoreImageEditPhase { case idle, reading, rendering, preparing, publishing, 
     }
     func closeEditor() {
         if let draft = activeDraft { _ = enqueueDraftWrite(draft) }
-        viewGeneration = UUID(); renderWork?.cancel(); selected = nil
+        invalidatePresentationIntent(); renderWork?.cancel(); selected = nil
     }
+    func invalidatePresentationIntent() { viewGeneration = UUID() }
     private func observeDraft(_ draft: CoreImageEditDraft) {
         draft.onInputChanged = { [weak self, weak draft] in
             guard let self, let draft else { return }; _ = self.enqueueDraftWrite(draft)

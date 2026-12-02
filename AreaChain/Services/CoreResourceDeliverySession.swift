@@ -82,6 +82,13 @@ struct CoreResourceDeliveryItem: Identifiable {
     var isBusy: Bool { work != nil }
     var canClose: Bool { !isBusy && unconfirmed.isEmpty }
 
+    func hasUnsettledDelivery(from object: ObjectRef) -> Bool {
+        items.contains { item in
+            let origin = item.source?.object ?? item.tableSource?.owner.object
+            return origin == object && (item.id == activeRequest || unconfirmed.contains(item.id))
+        }
+    }
+
     init(resources: any ResourcePersistencePort, library: LibraryID, commandBuffer: CoreCommandBuffer,
          effects: CoreResourceDeliveryEffects, budget: CoreImageRenderBudget = .init(maximumPixels: 24_000_000, maximumDimension: 12000),
          renderer: @escaping @Sendable (ImageEditDefinition, ResourceVersionRead, CoreImageRenderBudget) throws -> CoreImageEditOutput = {

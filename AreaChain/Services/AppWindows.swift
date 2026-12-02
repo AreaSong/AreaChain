@@ -244,6 +244,7 @@ final class PanelWindowController: BaseWindow {
             }
             if let target = try? scope.resolve(nil) {
                 ordinaryCloseSession.installPreferences(for: target)
+                StandardActionCatalog.installCoreTabAction(library: ordinaryCloseSession, window: target)
                 installSearchFocus(target, registry: actions, buffer: buffer, workspace: ordinaryCloseSession.workspace)
                 (hostedWindow as? WorkspacePanelWindow)?.ordinarySearchShortcut =
                     StandardActionCatalog.installCoreSearchShortcut(target: target, session: ordinaryCloseSession)
@@ -255,14 +256,6 @@ final class PanelWindowController: BaseWindow {
                     buffer: managedCloseWorkspace.tasks.commandBuffer, workspace: managedCloseWorkspace)
             }
         }
-    }
-
-    private func installSearchFocus(_ target: ManagedWindowTarget, registry: ActionRegistry,
-                                    buffer: CoreCommandBuffer, workspace: CoreWorkspaceSession?) {
-        guard let panel = hostedWindow as? WorkspacePanelWindow else { return }
-        let action = StandardActionCatalog.coreSearchFocus(target: target, registry: registry, buffer: buffer, workspace: workspace)
-        registry.register(action)
-        panel.coreSearchFocusAction = action
     }
 
     func show() {

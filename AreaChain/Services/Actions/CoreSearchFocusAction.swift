@@ -143,6 +143,16 @@ struct CoreSearchFocusTicket: Equatable {
     }
 }
 
+extension PanelWindowController {
+    func installSearchFocus(_ target: ManagedWindowTarget, registry: ActionRegistry,
+                            buffer: CoreCommandBuffer, workspace: CoreWorkspaceSession?) {
+        guard let panel = hostedWindow as? WorkspacePanelWindow else { return }
+        let action = StandardActionCatalog.coreSearchFocus(target: target, registry: registry, buffer: buffer, workspace: workspace)
+        registry.register(action)
+        panel.coreSearchFocusAction = action
+    }
+}
+
 extension WorkspacePanelWindow {
     func resumeSearchFocusAfterOpening() {
         guard let opening = coreSearchFocusOpening, isKeyWindow, let mounted = coreSearchFocusField,

@@ -44,7 +44,7 @@ final class CoreWorkspaceSession {
     let capture: CoreCaptureWorkspace?
     var platformCaptureControls: CoreCaptureWorkspace? { capture?.hasPlatformDirectory == true ? capture : nil }
     let resourceSourceReader: CoreResourceSourceReader?
-    var resourcePreview: CoreResourcePresentation? { didSet { invalidatePageHelpIfChanged(oldValue == nil, resourcePreview == nil) } }
+    var resourcePreview: CoreResourcePresentation? { didSet { if oldValue?.id != resourcePreview?.id { navigation.pageHelp.invalidate() } } }
     var resourceWork: Task<Void, Never>?
     var resourcePreviewWork: Task<Void, Never>?
     private var resourcePreviewGeneration = UUID()
@@ -52,8 +52,8 @@ final class CoreWorkspaceSession {
     private(set) var objects: any DocumentObjectPersistencePort
     let navigation: WorkspaceNavigation
     var referencePicker: CoreReferencePickerState?
-    var preview: CoreObjectPreview? { didSet { invalidatePageHelpIfChanged(oldValue == nil, preview == nil) } }
-    private(set) var metadataPreview: ContentSearchHit? { didSet { invalidatePageHelpIfChanged(oldValue == nil, metadataPreview == nil) } }
+    var preview: CoreObjectPreview? { didSet { if oldValue !== preview { navigation.pageHelp.invalidate() } } }
+    private(set) var metadataPreview: ContentSearchHit? { didSet { if oldValue != metadataPreview { navigation.pageHelp.invalidate() } } }
     private var previewFromSearch = false
     var previewSearchQuery: ContentSearchQuery? {
         representsOrdinaryPreviewSearch ? definitionSearchReturn?.query ?? (previewFromSearch || canReturnFromTagSearch ? search?.query : nil) : nil
@@ -313,12 +313,12 @@ final class CoreWorkspaceSession {
         tasks.reportFeedback(result.messageKey)
     }
 
-    func dismissPreview() {
-        imageEdits?.closeEditor()
+    func dismissPreview(returnToPreviousTab: Bool = true, closeImageEditor: Bool = true) {
+        if closeImageEditor { imageEdits?.closeEditor() }
         ocr?.invalidateReadIntent()
         invalidateResourcePreview()
         preview = nil; metadataPreview = nil; previewFromSearch = false; backlinks = []
-        if let previewReturnTab { navigation.selectedTab = previewReturnTab }
+        if returnToPreviousTab, let previewReturnTab { navigation.selectedTab = previewReturnTab }
         previewReturnTab = nil
     }
 
@@ -346,7 +346,7 @@ final class CoreWorkspaceSession {
         return true
     }
 
-    private func invalidateResourcePreview() {
+    func invalidateResourcePreview() {
         cancelImageViewing()
         resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
     }

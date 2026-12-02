@@ -64,6 +64,28 @@ enum CoreObjectOperation: String, CaseIterable {
         } else if searchQuery != nil { workspace.search?.revealResults() }
         return .init(success: true, messageKey: "core.tasks.ready")
     }
+
+    /// 目标页由切页动作决定。这里执行原预览清退，跳过返回来源页的异步读取。
+    func closeForTabNavigation() -> String? {
+        guard let workspace, operation == .close, workspace.registry.action(for: id) === self else { return "nav.tab.stale" }
+        if let object = workspace.resourcePreview?.reference.object ?? workspace.preview?.object.owner.object ?? workspace.visibleTabEditorOwner,
+           let pending = workspace.pendingOutputOnPage(object) { return pending }
+        let imageEditorOnPage = workspace.resourcePreview.map {
+            $0.reference.object == workspace.imageEdits?.activeDraft?.source.object
+        } == true
+        if !imageEditorOnPage { workspace.imageEdits?.invalidatePresentationIntent() }
+        if workspace.hasPreview {
+            workspace.dismissPreview(returnToPreviousTab: false, closeImageEditor: imageEditorOnPage)
+        } else {
+            workspace.ocr?.invalidateReadIntent()
+            workspace.invalidateResourcePreview()
+        }
+        if workspace.trash?.inspection != nil { workspace.clearTrashInspection() }
+        workspace.collections?.smartReturn = nil
+        workspace.savedDefinitionSearchReturn = nil
+        workspace.tags?.searchReturn = nil
+        return nil
+    }
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {
         guard let workspace else { throw CoreContentFailure.invalidTarget }
         if operation == .close {

@@ -8,11 +8,29 @@ struct WorkspaceSidebarView: View {
     var tags: [TagItem]
     var todos: [TodoItem]
     var coreTabs: [WorkspaceTab]?
+    var coreRegistry: ActionRegistry? = nil
 
     @Query(sort: \DailyRoutine.sortOrder) private var routines: [DailyRoutine]
     @Query private var checks: [RoutineCheck]
 
+    private var coreAction: CoreTabAction? { coreRegistry?.action(for: CoreTabAction.actionID) as? CoreTabAction }
+
     var body: some View {
+        VStack(spacing: 0) {
+            sidebar
+            if let key = coreAction?.feedback {
+                Text(LocalizedStringKey(key))
+                    .font(DaybookType.caption)
+                    .foregroundStyle(DaybookPalette.text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(DaybookSpacing.sm)
+                    .accessibilityIdentifier("workspace.sidebar.navigation.feedback")
+                    .background(SyntaxViewAnchor("syntax.workspace.sidebar.navigation.feedback"))
+            }
+        }
+    }
+
+    private var sidebar: some View {
         ZStack {
             // 第一层：最外层窗口底板（与右侧主画布共用同一原生灰底，消除分栏边界接缝）
             Color(nsColor: .windowBackgroundColor) // token-exempt: 侧栏外框与右侧主画布共用系统灰底以消除分界
@@ -144,16 +162,18 @@ struct WorkspaceSidebarView: View {
     }
 
     private func tabRow(_ tab: WorkspaceTab, badgeCount: Int? = nil) -> some View {
+        let choice = coreAction?.sidebarChoice()
         let isSelected = !navigation.isShowingShellPreview
             && navigation.selectedTagID == nil
             && navigation.selectedTab == tab
         return WorkspaceSidebarRow(
-            titleKey: coreTabs != nil && tab == .attachments ? "resources.title" : tab.titleKey,
+            titleKey: coreTabs != nil ? LocalizedStringKey(tab.coreTitleKeyName) : tab.titleKey,
             systemImage: tab.iconName,
             badgeCount: badgeCount,
             isSelected: isSelected
         ) {
-            navigation.revealTab(tab)
+            if coreRegistry != nil { choice?(tab) }
+            else { navigation.revealTab(tab) }
         }
         .accessibilityIdentifier("workspace.sidebar.tab." + tab.rawValue)
     }

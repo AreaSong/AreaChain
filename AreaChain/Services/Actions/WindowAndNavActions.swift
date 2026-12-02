@@ -43,6 +43,10 @@ enum WindowAndNavActions {
         let aliases: [String]
     }
 
+    static func aliases(for tab: WorkspaceTab) -> [String] {
+        navigationSpecs.first { $0.tab == tab }?.aliases ?? []
+    }
+
     private static let navigationSpecs: [TabSpec] = [
         .init(id: "go.dashboard", tab: .dashboard, englishTitle: "Go to Dashboard", chineseTitle: "前往总览看板", aliases: ["dashboard", "看板", "总览"]),
         .init(id: "go.today", tab: .today, englishTitle: "Go to Today", chineseTitle: "前往今日待办", aliases: ["today", "今日", "今天"]),

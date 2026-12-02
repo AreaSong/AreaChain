@@ -58,7 +58,7 @@ extension CoreWorkspaceSession {
         else { trash.load(.init(text: .init(library: library, text: "", localeIdentifier: searchLocaleIdentifier))) }
     }
 
-    private func clearTrashInspection() {
+    func clearTrashInspection() {
         let prior = trash?.inspection
         trash?.inspection = nil
         if bookmarks?.inspectedTombstone?.reference == prior?.subject.tombstone { bookmarks?.inspectedTombstone = nil }

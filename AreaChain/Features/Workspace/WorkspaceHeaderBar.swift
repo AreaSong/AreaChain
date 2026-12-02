@@ -97,7 +97,7 @@ struct WorkspaceHeaderBar: View {
         } else if navigation.isShowingShellPreview {
             return Text("workspace.today.title")
         } else if coreWorkspace?.resources != nil && navigation.selectedTab == .attachments {
-            return Text("resources.title")
+            return Text(LocalizedStringKey(navigation.selectedTab.coreTitleKeyName))
         } else if let tag = tags.first(where: { $0.id == navigation.selectedTagID && $0.deletedAt == nil }) {
             return Text("#\(tag.name)")
         } else {

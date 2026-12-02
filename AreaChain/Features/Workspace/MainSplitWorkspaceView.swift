@@ -48,7 +48,7 @@ struct MainSplitWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ordinaryLibraryWorkspace) private var installedLibrary
     private var library: OrdinaryLibraryWorkspaceSession? { isolatedCore != nil ? installedLibrary : nil }
-    private var coreTabs: [WorkspaceTab]? { isolatedCore.map { $0.tabs + (library?.preferences == nil ? [] : [.settings]) } }
+    private var coreTabs: [WorkspaceTab]? { library?.availableWorkspaceTabs ?? isolatedCore?.tabs }
     private var isInspectorVisible: Bool {
         isolatedCore == nil && navigation.isInspectorPresented && navigation.canInspectSelectedTask
     }
@@ -83,6 +83,7 @@ struct MainSplitWorkspaceView: View {
         .environment(\.workspaceSearchRouter, searchRouter)
         .background(WorkspaceNavigationProbe(router: searchRouter, key: "host"))
         .background(CoreCaptureControlWindowHost(capture: coreWorkspace?.platformCaptureControls))
+        .background(CoreTabWindowAttachment(workspace: library == nil ? coreWorkspace : nil))
         .background(WorkspaceBusinessHistoryKeys(workspace: coreWorkspace).id(coreWorkspace.map { ObjectIdentifier($0) }))
         .businessHistoryPresentation(coreWorkspace)
         .pipelineRunsPresentation(coreWorkspace)
@@ -100,7 +101,7 @@ struct MainSplitWorkspaceView: View {
             navigation: navigation,
             tags: tags,
             todos: todos,
-            coreTabs: coreTabs
+            coreTabs: coreTabs, coreRegistry: library?.registry ?? coreWorkspace?.registry
         )
         .frame(width: WorkspaceLayout.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -110,7 +111,6 @@ struct MainSplitWorkspaceView: View {
         ZStack {
             Color(nsColor: .windowBackgroundColor) // token-exempt: 右侧内嵌面板外框与主画布共用系统灰底
                 .ignoresSafeArea(.all, edges: .top)
-
             ZStack(alignment: .top) {
                 DaybookPalette.sidebarFill
 

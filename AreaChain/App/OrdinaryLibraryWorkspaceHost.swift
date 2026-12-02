@@ -56,7 +56,13 @@ enum OrdinaryWorkspaceLaunchFailure: Error, Equatable { case preferences, source
 
     func show() { AppWindows.revealWorkspace(opening: windowOpening) }
 
-    func showSettings() { AppWindows.openSettings(opening: windowOpening) }
+    func showSettings() {
+        show()
+        guard let action = session.registry.action(for: CoreTabAction.actionID) as? CoreTabAction,
+              let source = action.capture(requiresKey: false) else { return }
+        let result = action.invoke(.settings, source: source, requiresKey: false)
+        if !result.success { session.workspace?.tasks.reportFeedback(result) }
+    }
 
     @discardableResult func focusSearch() -> Bool {
         if let active = NSApp.keyWindow, active !== window.hostedWindow { return false }
