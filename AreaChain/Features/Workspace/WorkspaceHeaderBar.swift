@@ -121,7 +121,7 @@ struct WorkspaceHeaderBar: View {
         if corePageUnavailable || coreWorkspace?.search?.isPresented == true || navigation.isSearching || navigation.selectedTagID != nil { return nil }
         if navigation.isShowingShellPreview { return WorkspaceTab.today.helpKey }
         if coreWorkspace?.resources != nil && navigation.selectedTab == .attachments { return "resources.help" }
-        return navigation.selectedTab.helpKey
+        return navigation.selectedTab.helpKeyName(forCore: coreWorkspace != nil).map { LocalizedStringKey($0) }
     }
 
     private var visibleActions: [WorkspaceHeaderAction] {

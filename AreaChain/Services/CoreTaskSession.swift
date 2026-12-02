@@ -27,6 +27,7 @@ final class CoreTaskSession {
     let calendar = CorePlanBrowseSession()
     let quadrant = CorePlanBrowseSession(tab: .quadrant)
     let today = CorePlanBrowseSession(tab: .today)
+    let gantt = CorePlanBrowseSession(tab: .gantt)
     let attention = CoreTaskAttentionSession()
     let planReads = CorePlanBrowseReadQueue()
     var quadrantDrag: CoreQuadrantDrag?
@@ -96,7 +97,7 @@ final class CoreTaskSession {
     }
 
     func invalidatePlanBrowsers() {
-        calendar.invalidate(); quadrant.invalidate(); today.invalidate(); attention.invalidate(); quadrantDrag = nil
+        calendar.invalidate(); quadrant.invalidate(); today.invalidate(); gantt.invalidate(); attention.invalidate(); quadrantDrag = nil
     }
 
     var activePlanBrowse: CorePlanBrowseSession? {
@@ -104,6 +105,7 @@ final class CoreTaskSession {
         case .calendar: calendar
         case .quadrant: quadrant
         case .today: today
+        case .gantt: gantt
         default: nil
         }
     }

@@ -16,7 +16,8 @@ struct IsolatedCoreWorkspaceNativeTests {
         try await SystemPageHost.settle(host.window)
         let initial = NativeSyntaxUI.identifiers(in: host.window)
         #expect(Set(initial.filter { $0.hasPrefix("workspace.sidebar.tab.") }) ==
-            ["workspace.sidebar.tab.allItems", "workspace.sidebar.tab.diary"])
+            ["workspace.sidebar.tab.allItems", "workspace.sidebar.tab.diary", "workspace.sidebar.tab.tags",
+             "workspace.sidebar.tab.bookmarks", "workspace.sidebar.tab.trash"])
         #expect(initial.contains("core.tasks.feedback"))
         #expect(!initial.contains("workspace.header.inspector.toggle"))
         navigation.selectedTab = .diary
@@ -24,7 +25,7 @@ struct IsolatedCoreWorkspaceNativeTests {
         #expect(NativeSyntaxUI.identifiers(in: host.window).contains("records.feedback"))
 
         let unavailable = L10n.string("unified.page.unavailable", locale: host.locale)
-        for tab in [WorkspaceTab.privacy, .dataBackup, .attachments, .clipboard, .collections, .settings] {
+        for tab in [WorkspaceTab.privacy, .dataBackup, .attachments, .clipboard, .collections, .settings, .gantt] {
             navigation.selectedTab = tab
             try await SystemPageHost.settle(host.window)
             #expect(try host.strings(identifier: "workspace.core.page.unavailable").contains(unavailable))
@@ -44,7 +45,7 @@ struct IsolatedCoreWorkspaceNativeTests {
             container: try AppStartup.memoryContainer(), scheme: .light, locale: "en",
             size: DaybookMetrics.Window.workspaceMinSize, prefs: prefs)
         defer { SystemPageHost.release(window) }
-        for tab in [WorkspaceTab.allItems, .diary, .privacy, .dataBackup] {
+        for tab in [WorkspaceTab.allItems, .diary, .privacy, .dataBackup, .gantt] {
             navigation.selectedTab = tab
             try await SystemPageHost.settle(window)
             let ids = NativeSyntaxUI.identifiers(in: window)

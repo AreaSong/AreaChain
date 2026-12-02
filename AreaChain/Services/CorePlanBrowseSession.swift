@@ -31,6 +31,7 @@ import Observation
     private(set) var context: Context?
     private(set) var today: CivilDate?
     private(set) var range: CoreTaskPlanRange?
+    private(set) var ganttTimeline: CoreGanttTimeline?
     private(set) var generation = UUID()
     private(set) var occurrence: OccurrenceRef?
     private(set) var listFocused = false
@@ -41,6 +42,7 @@ import Observation
     @ObservationIgnored weak var workspace: CoreWorkspaceSession?
     var navigation: WorkspaceNavigation? { workspace?.navigation }
     private var reading = UUID()
+    private var readingTab: UUID?
     private var windows: [CivilDate: OccurrencePlanRange] = [:]
     private var windowScope: OccurrencePlanRange?
 
@@ -50,7 +52,9 @@ import Observation
     var work: Task<Void, Never>? { workspace?.tasks.planReads.work(for: tab) }
     var canExtend: Bool { range?.next != nil && hasCurrentDate(context) && !hasCurrentRead && messageKey == nil }
     var isComplete: Bool { range != nil && range?.next == nil && hasCurrentDate(context) && !hasCurrentRead && messageKey == nil }
-    var hasCurrentRead: Bool { workspace?.tasks.planReads.contains(reading) == true }
+    var hasCurrentRead: Bool {
+        workspace?.tasks.planReads.contains(reading) == true && (tab != .gantt || readingTab == navigation?.tabGeneration)
+    }
 
     fileprivate struct ReadIntent {
         let job: UUID
@@ -120,7 +124,15 @@ import Observation
         )
     }
 
-    var rows: [TaskRecurrencePlanItem] { let day = dayRows(); return day.scheduled + day.unresolved }
+    var rows: [TaskRecurrencePlanItem] {
+        let visible = tab == .gantt ? monthRows() : dayRows()
+        return visible.scheduled + visible.unresolved
+    }
+
+    func monthRows() -> (scheduled: [TaskRecurrencePlanItem], unresolved: [TaskRecurrencePlanItem]) {
+        guard let range, messageKey == nil else { return ([], []) }
+        return (range.items, range.unresolved)
+    }
 
     var todayScheduleCounts: [OccurrenceState: Int]? {
         guard tab == .today, isComplete else { return nil }
@@ -166,7 +178,7 @@ import Observation
 
     func invalidate() {
         workspace?.tasks.planReads.removePending(for: tab); reading = UUID()
-        range = nil; generation = UUID(); messageKey = nil
+        range = nil; ganttTimeline = nil; generation = UUID(); messageKey = nil
     }
 
     func read(_ requested: Context, in workspace: CoreWorkspaceSession, reload: Bool,
@@ -196,7 +208,7 @@ import Observation
         if !extending { invalidate() }
         let job = UUID()
         let buffer = tasks.commandBuffer, submitted = command ?? buffer.capture(buffer.text)
-        reading = job; messageKey = nil
+        reading = job; readingTab = nav.tabGeneration; messageKey = nil
         let intent = ReadIntent(job: job, source: workspace.planBrowseSource(self), buffer: buffer, submitted: submitted,
             command: command, confirmedRefresh: confirmedRefresh, port: port, library: tasks.library, query: query, previous: previous)
         tasks.planReads.submit(intent, to: self)
@@ -207,6 +219,7 @@ import Observation
         switch outcome {
         case .success(let page):
             range = page
+            if tab == .gantt { ganttTimeline = .init(windows: windows, items: page.items) }
             if occurrence.flatMap(item) == nil, page.next == nil { occurrence = nil }
             if let command = request.command { request.buffer.acknowledge(command) }
         case .failure(TaskPlanDayQueryError.staleCursor), .failure(TaskPlanDayQueryError.cursorMismatch):
@@ -219,6 +232,11 @@ import Observation
     fileprivate func accepts(_ request: ReadIntent) -> Bool {
         guard request.job == reading, let workspace, isCurrentPage, hasCurrentDate(context) else { return false }
         let current = workspace.planBrowseSource(self)
+        if tab == .gantt {
+            // 月份读取仍可落在同一页。只有原提交代次可以确认命令。
+            return workspace.tasks.documentEditingAvailable && request.source.tab == current.tab &&
+                request.source.port == current.port && request.query == windowScope
+        }
         guard workspace.tasks.documentEditingAvailable, request.source.hasSamePresentation(as: current) else { return false }
         // 确认写后的刷新只更新仍显示的日期范围，没有提交或清除后来输入的权限。
         return request.confirmedRefresh || (request.source == current && workspace.tasks.commandBuffer === request.buffer &&
@@ -398,6 +416,7 @@ extension CoreWorkspaceSession {
     var currentCalendarReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.calendar) }
     var currentQuadrantReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.quadrant) }
     var currentTodayReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.today) }
+    var currentGanttReturn: CorePlanBrowseReturn? { currentPlanReturn(from: tasks.gantt) }
 
     private func currentPlanReturn(from lane: CorePlanBrowseSession) -> CorePlanBrowseReturn? {
         guard let ticket = planReturnForCurrentEditor(from: lane), lane.hasCurrentDate(ticket.context) else { return nil }
@@ -431,6 +450,12 @@ extension CoreWorkspaceSession {
         lane.returnedFrom = nil
         navigation.selectedTab = lane.tab
         try lane.read(ticket.context, in: self, reload: true, preservingSelection: true, command: command)
-        return .init(success: true, messageKey: lane.tab == .today ? "core.today.ready" : "core.calendar.ready")
+        let key: String
+        switch lane.tab {
+        case .today: key = "core.today.ready"
+        case .gantt: key = "core.gantt.ready"
+        default: key = "core.calendar.ready"
+        }
+        return .init(success: true, messageKey: key)
     }
 }

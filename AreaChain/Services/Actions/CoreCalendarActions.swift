@@ -125,6 +125,7 @@ extension CoreWorkspaceSession {
         tasks.calendar.workspace = self
         tasks.quadrant.workspace = self
         tasks.today.workspace = self
+        tasks.gantt.workspace = self
         tasks.attention.workspace = self
         let port = tasks.documentPortGeneration
         tasks.onConfirmedContentChange = { [weak self] in
@@ -135,6 +136,7 @@ extension CoreWorkspaceSession {
         if tasks.recurrence.isAvailable { registry.register(CoreCalendarOperation.allCases.map { CoreCalendarAction($0, workspace: self) }) }
         installQuadrant()
         installToday()
+        installGantt()
         installAttention()
     }
 

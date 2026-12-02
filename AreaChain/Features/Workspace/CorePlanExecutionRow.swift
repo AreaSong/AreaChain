@@ -8,6 +8,7 @@ struct CorePlanExecutionRow: View {
     let identifier: String
     let onSelect: () -> Void
     let onOpen: () -> Void
+    var showsDeadline = false
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -20,6 +21,11 @@ struct CorePlanExecutionRow: View {
                     .accessibilityIdentifier(identifier + ".select-row")
                 if let plan = CoreTaskTimingDisplay.plan(item.plan, locale: locale) {
                     Text(verbatim: plan).font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                }
+                if showsDeadline, case .recorded(let snapshot) = item, let deadline = snapshot.occurrence.timing.deadline {
+                    Text(verbatim: CoreTaskTimingDisplay.deadline(deadline, locale: locale))
+                        .font(DaybookType.caption).foregroundStyle(DaybookPalette.text.secondary)
+                        .accessibilityIdentifier(identifier + ".deadline")
                 }
                 if case .recorded(let snapshot) = item, snapshot.occurrence.state != .pending {
                     Text(snapshot.occurrence.state.labelKey).font(DaybookType.caption)

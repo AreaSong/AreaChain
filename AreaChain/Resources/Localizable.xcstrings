@@ -2895,6 +2895,48 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回日历"}}
       }
     },
+    "core.gantt.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to Schedule"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回安排"}}
+      }
+    },
+    "core.gantt.executions": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Occurrences"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "事项执行"}}
+      }
+    },
+    "core.gantt.help": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Use the arrow keys to select an occurrence, Return to open its details, and Space to complete it."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "用方向键选中一次执行，按回车查看详情，按空格完成。"}}
+      }
+    },
+    "core.gantt.invalid": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The schedule selection is unavailable. Select a month or occurrence again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前安排选择已不可用，请重新选择月份或执行。"}}
+      }
+    },
+    "core.gantt.next": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Next month"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "下个月"}}
+      }
+    },
+    "core.gantt.previous": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Previous month"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "上个月"}}
+      }
+    },
+    "core.gantt.ready": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Schedule ready."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "安排已就绪。"}}
+      }
+    },
     "core.quadrant.definitionPriority": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Moving a recurring task changes the priority of all its occurrences."}},

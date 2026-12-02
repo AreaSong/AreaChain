@@ -66,10 +66,10 @@ extension WorkspaceTab {
         }
     }
 
-    var helpKey: LocalizedStringKey? { helpKeyName.map { LocalizedStringKey($0) } }
+    var helpKey: LocalizedStringKey? { helpKeyName().map { LocalizedStringKey($0) } }
 
-    /// 页面说明的唯一文案键；页头说明与统一搜索的 help.page 共用。
-    var helpKeyName: String? {
+    /// 同一页签在不同宿主按实际能力提供页面说明。
+    func helpKeyName(forCore: Bool = false) -> String? {
         switch self {
         case .collections: "collections.scope"
         case .bookmarks: "bookmarks.scope"
@@ -77,7 +77,7 @@ extension WorkspaceTab {
         case .diary: "diary.page.subtitle"
         case .clipboard: "clipboard.subtitle"
         case .attachments: "attachments.hint"
-        case .gantt: "gantt.hint"
+        case .gantt: forCore ? "core.gantt.help" : "gantt.hint"
         case .quadrant: "quadrant.hint"
         default: nil
         }
