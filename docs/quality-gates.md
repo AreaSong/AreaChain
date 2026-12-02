@@ -220,6 +220,22 @@ Release 的 1,000 对象档在 180.010 秒实验硬限额后停止。最后一�
 
 同输入无采样 Release 100 全程 4.329 秒、种库 2.339 秒，前一次分别为 4.509 和 2.448 秒。峰值 RSS 从 26,198,016 增至 26,345,472 字节，两类受控写入计数相同。单次观察的变化不足以重估规模能力，未复跑 1,000 档。本地报告 `build/ResourceRequestEvidence/release-100-final.json` 对应原始实验 `abd8d6eb-274b-45de-b163-d10b2d7e8e24`，源码摘要 `4f69348b216146f7bbfe4a4f30a8d42657a520bff38a28b266e976644be869ce`。
 
+#### Release 千对象复测
+
+同一台 M4 Pro 和同一工具链使用新临时库，无采样复测 `workspaceMixed` Release GRDB/WAL 1,000 档。探针实测写连接 busy timeout 3,000 毫秒、外键开启、synchronous 为 2。请求与原千档相同，种子为 7341，`samples` 请求字段为 5。生成的规范编码 3,721,051 字节及 SHA-256 `6787b048f2426a352b59838a52c79e6912879069136ed9b02b190932f06c8b01` 均一致。
+
+输入生成和首次开库分别用时 0.164449 和 0.009591 秒。整档在 180.002450 秒触及原硬限，探针被回收，临时根已移除。种库未完成，最后完整进度为 999 对象及 1,148 次种库 API 调用。提交及回执核对累计 157.808 秒，资源准备 19.271 秒，用户态及内核态 CPU 累计 172.228800、6.064249 秒，峰值 RSS 53,313,536 字节。最后报告的主库、WAL 和受管字节为 18,980,864、510,912、24,928 字节。任务和记录各有 390 次受控写入，完整审计分别为 20 和 40 次。最终种库输入指纹未生成。
+
+自身文字搜索、打开搜索命中、回收站首屏及续页、关系读取、编辑前读取、记录编辑、核对回执、无变化、业务历史、保留系统缓存的重开和独立计数全未到达。与旧千档同一进度（993 对象、1,140 次 API）比较，提交及回执核对累计为旧 155.930 秒、本次 149.283 秒。此单次对照仅表明这轮可在硬截止前多确认 6 个对象，证据不足以定位新的单项热点或归因于某一改动。千档仍未证实完整通过，1 万和 10 万对象未运行，产品基线沿用原未建立状态。
+
+工作树包含全部事项草稿的 App 改动，外层 `quality_gate.py` 按整树范围拒绝调度混合改动的存储实验。本次直接调用其包分支 `swift_package_gate.run_checks`，沿原锁、固定依赖、包先验及现有探针 CLI。冻结候选包（含未提交的混合列表读取）SHA-256 为 `d19d6adbebd752fceec3ce418643ed808f87e68ad0d47994cc1ff6d941b6e4c0`，取锁前、取锁后和运行后匹配。Release 包 767 例及类型正反例通过，执行探针 SHA-256 为 `69f2411d6f547f3d222f36a901298e334c2f5027c9bcb5f3093a863863095c2f`。完整报告为 `build/CoreMixedScale1000/release-1000.json`，原始实验目录为 `build/storage-experiments/7ce9dd0c-2139-433c-bfba-bb95f17b44e8/`。
+
+另起的诊断轮复用同源包先验及相同探针，在原锁与原限额内运行。只对该轮进程 PID 59210 采一次 1 秒栈。采前和采后最后完整事件均为 897 对象、1,030 次 API。按探针的进度输出顺序，已确认 Tag896 创建，下一项是将其直接关联到记录。样本在标签写事务的写前和写后全审中都观察到 `TaskStoreSchema.validateRelations → LocalRequestLedger.validateAll → validateEffectRequest`，以及 `TaskRequestRecord`、`RecordRequestRecord` 重新解码已有请求及正文内容。该成本由本次标签关联附带触发，样本范围只覆盖这一写入窗口。本轮未调整审计或受控写入范围。[标签事务](../Packages/AreaChainCore/Sources/LocalData/TagStore.swift#L149) · [全审请求验证](../Packages/AreaChainCore/Sources/LocalData/TaskStoreSchema.swift#L287)
+
+下一步可先用合成库 SQL 跟踪核对写前和写后读到的请求行。两种请求记录构造器先解码 `input`、`baseline` 和 `output`，随后分别检查行身份、重放结果和关系。待验证的候选方案仅在同一事务内按解码类型和完整相同字节复用纯解码结果。每个快照仍重新取行并完整执行关系、历史和完整性核验，需另测缓存开销与峰值内存。[事项请求](../Packages/AreaChainCore/Sources/LocalData/TaskRequestRecord.swift#L25) · [记录请求](../Packages/AreaChainCore/Sources/LocalData/RecordRequestRecord.swift#L25)
+
+诊断轮的种库阶段用时 179.222975 秒，确认 1,000 对象、1,150 次 API，二次生成与已种入指纹一致。首次自身文字搜索已开始，整档在 180.009982 秒达到硬限时尚无搜索结果，其余 11 个使用阶段未到达。种库完成事件的用户态及内核态 CPU 为 172.424130、6.087085 秒，峰值 RSS 53,526,528 字节。探针已回收并清理临时根。诊断轮有采样，不用于无采样耗时对照，仍未验证千档完整使用。原始实验目录为 `build/storage-experiments/b2f8a98c-a9f5-483b-a5f7-ef26ec9df7b6/`。`build/CoreMixedScale1000/diagnostic/` 保存 `release-1000-diagnostic.json`、`sample.json` 和原始调用栈。
+
 ## 覆盖缺口
 
 各列独立：有方法不等于已自动化，已自动化不等于本次运行通过。“未运行”不是“不适用”。
