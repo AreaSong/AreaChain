@@ -76,16 +76,8 @@ struct OrdinaryLibraryStartupTests {
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
         await session.work?.value
         let workspace = try #require(session.workspace)
-        try #require(OrdinaryLibraryWorkspaceFixture.submit("/task create \"Pending fixture\"", in: session))
-        try #require(OrdinaryLibraryWorkspaceFixture.submit("/task priority \"Pending fixture\" --priority p3", in: session))
-        try #require(OrdinaryLibraryWorkspaceFixture.submit("/history", in: session))
+        let pending = try await makePendingHistory(in: session)
         let history = try #require(workspace.businessHistory)
-        await history.work?.value
-        let snapshot = try #require(history.snapshot)
-        workspace.installBusinessHistory(UnsettledHistoryReceipt(snapshot: snapshot))
-        try #require(OrdinaryLibraryWorkspaceFixture.submit("/undo", in: session))
-        await history.work?.value
-        let pending = try #require(history.pending)
         #expect(delegate.applicationShouldTerminate(NSApp) == .terminateCancel)
         #expect(!OrdinaryLibraryWorkspaceFixture.submit("/library close", in: session))
         #expect(session.workspace === workspace && history.pending == pending && legacyCalls == 0)
@@ -101,6 +93,56 @@ struct OrdinaryLibraryStartupTests {
         #expect(session.workspace == nil && legacyCalls == 0)
         let reopened = try f.slot.openExisting()
         try reopened.store.close()
+    }
+
+    @Test func menuQuitUsesOneConfirmationAndPreservesTheUnconfirmedRequest() async throws {
+        let fixture = try OrdinaryLibraryWorkspaceFixture(), delegate = AppDelegate()
+        let host = try candidate(fixture, delegate: delegate), session = host.session
+        delegate.terminationPolicy = .application
+        let menu = NSMenu(ordinaryWorkspace: delegate)
+        var replies: [NSApplication.TerminateReply] = [], prompts = 0
+        _ = OrdinaryLibraryWorkspaceFixture.submit("/library create", in: session)
+        await session.work?.value
+        let pending = try await makePendingHistory(in: session)
+        let workspace = try #require(session.workspace)
+        let history = try #require(workspace.businessHistory)
+        let input = "Later search input"
+        session.commandBuffer.text = input
+        delegate.invokeTermination = { [unowned delegate] in replies.append(delegate.applicationShouldTerminate(NSApp)) }
+        delegate.presentQuitConfirmation = { _ in prompts += 1; return .alertSecondButtonReturn }
+        try menu.choose(.quit)
+        #expect(replies == [.terminateCancel] && prompts == 1)
+        #expect(session.workspace === workspace && history.pending == pending && session.commandBuffer.text == input)
+
+        delegate.presentQuitConfirmation = { [weak menu] _ in
+            prompts += 1
+            do { try menu?.choose(.quit) } catch { Issue.record(error) }
+            return .alertFirstButtonReturn
+        }
+        try menu.choose(.quit)
+        #expect(replies == [.terminateCancel, .terminateCancel, .terminateCancel] && prompts == 2)
+        #expect(session.workspace === workspace && history.pending == pending && session.commandBuffer.text == input)
+        workspace.invokeBusinessHistory(.resolve, reference: pending.reference)
+        await history.work?.value
+        try #require(history.pending == nil)
+        session.commandBuffer.text = ""
+        delegate.presentQuitConfirmation = { _ in prompts += 1; return .alertFirstButtonReturn }
+        try menu.choose(.quit)
+        #expect(replies.last == .terminateNow && prompts == 3 && session.workspace == nil)
+    }
+
+    private func makePendingHistory(in session: OrdinaryLibraryWorkspaceSession) async throws -> BusinessHistoryCommand {
+        let workspace = try #require(session.workspace)
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/task create \"Pending fixture\"", in: session))
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/task priority \"Pending fixture\" --priority p3", in: session))
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/history", in: session))
+        let history = try #require(workspace.businessHistory)
+        await history.work?.value
+        let snapshot = try #require(history.snapshot)
+        workspace.installBusinessHistory(UnsettledHistoryReceipt(snapshot: snapshot))
+        try #require(OrdinaryLibraryWorkspaceFixture.submit("/undo", in: session))
+        await history.work?.value
+        return try #require(history.pending)
     }
 
     @Test func applicationAssemblyDoesNotOpenOrCreateTheLibraryAndFailsBeforeMountingEitherDependency() throws {

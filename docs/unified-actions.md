@@ -235,6 +235,10 @@
 
 可用 `/task parent "子事项" --parent "父事项"` 与 `/task unparent "子事项"`，也可用 `/事项 设父项`、`/事项 解除归属`。标题分别按原事项目标查找，父项和子项都须唯一。改变同一子项的父命令即可移动原事项。详情中点击父项或子项打开原事项，`/task children-more` 与详情按钮沿同一分页动作。归属请求的 `/task resolve` 与 `/task retry` 仍操作原意图，失败保留原输入或后来输入。
 
+### 普通工作台的菜单栏入口
+
+菜单栏的「工作台」「搜索」「设置」与应用菜单使用同一 [普通菜单项](../AreaChain/App/OrdinaryWorkspaceMenu.swift) 和 AppDelegate 路由。搜索走 `nav.focusSearch`，设置走 `nav.tab`，打开工作台保留现有页面和会话。「退出」进入系统退出流程，沿用原确认与未保存状态检查，对应工作台内的 `/app quit`。菜单只显示已启用的搜索快捷键，停用后仍可点选。
+
 ### 合成工作台的本地资料库动作
 
 [OrdinaryLibraryActions](../AreaChain/Services/Actions/OrdinaryLibraryActions.swift) 由 StandardActionCatalog 的宿主方法局部登记。闭合会话支持 `/library create`、`/library open`，已打开会话支持 `/library close`，均有「资料库」中文路径。顶栏按钮与同一会话的指令执行同一动作实例。旧注册实例及旧缓冲不能消费新会话的输入。日用菜单栏、全局注册表和外部命令网关未登记三项生命周期动作。见[普通本地新库候选](architecture.md#普通本地新库候选)。

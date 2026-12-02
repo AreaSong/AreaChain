@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         didSet { observeSearchMenuLabel() }
     }
     var terminationLocale: () -> Locale = { AppLanguage.system.resolvedLocale }
-    private var startupFailure: OrdinaryWorkspaceLaunchFailure?
+    @Published private var startupFailure: OrdinaryWorkspaceLaunchFailure?
     private var hasPendingUnsupportedEntry = false
     private var isConfirmingTermination = false
     private var confirmedQuit: OrdinaryWorkspaceQuitTicket?
@@ -112,14 +112,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc func focusOrdinaryWorkspaceSearch(_ sender: Any?) {
-        _ = ordinaryWorkspace?.focusSearch()
+        if let ordinaryWorkspace { _ = ordinaryWorkspace.focusSearch() }
+        else { showOrdinaryWorkspace() }
+    }
+
+    @objc func openOrdinaryWorkspaceFromMenu(_ sender: Any?) { showOrdinaryWorkspace() }
+    @objc func openOrdinarySettingsFromMenu(_ sender: Any?) { showOrdinaryWorkspace(settings: true) }
+    @objc func quitFromOrdinaryMenu(_ sender: Any?) { invokeTermination() }
+
+    var canOpenOrdinaryMenuDestination: Bool { ordinaryWorkspace != nil || startupFailure != nil }
+
+    var ordinaryMenuLocale: Locale {
+        ordinaryWorkspace?.session.preferences?.resolvedLocale ?? AppLanguage.system.resolvedLocale
     }
 
     var ordinarySearchMenuLabel: String {
-        let preferences = ordinaryWorkspace?.session.preferences
-        let locale = preferences?.resolvedLocale ?? AppLanguage.system.resolvedLocale
+        let locale = ordinaryMenuLocale
         let title = L10n.string("shortcut.search", locale: locale)
-        guard let chord = preferences?.ordinarySearchShortcut?.chord else { return title }
+        guard let chord = ordinaryWorkspace?.session.preferences?.ordinarySearchShortcut?.chord else { return title }
         return title + " (" + chord.displayName(locale: locale) + ")"
     }
 
@@ -235,13 +245,17 @@ struct AreaChainApp: App {
     init() { AppStartup.requireAllowed() }
 
     var body: some Scene {
-        // SwiftUI App 必须有 Scene。Settings 场景会单独开窗并接走 ⌘,；
-        // 这里只占一个不插入的菜单栏场景，设置改由应用菜单进入工作台。
-        MenuBarExtra("AreaChain", isInserted: .constant(false)) {
-            Color.clear
+        let showOrdinaryMenu = AppStartup.requireAllowed().showsOrdinaryStatusMenu
+        // 关闭工作台后，普通 App 仍需要菜单栏入口。隔离宿主继续显式挂载。
+        MenuBarExtra(isInserted: .constant(showOrdinaryMenu)) {
+            OrdinaryWorkspaceMenu(delegate: appDelegate)
+        } label: {
+            Image(nsImage: MenuBarStatusImage.make(status: nil))
+                .accessibilityLabel(Text("a11y.app"))
         }
+        .menuBarExtraStyle(.menu)
         .commands {
-            if AppStartup.requireAllowed() == .application {
+            if showOrdinaryMenu {
                 AreaChainCommands(delegate: appDelegate)
             }
         }
@@ -253,11 +267,11 @@ private struct AreaChainCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("window.workspace") { delegate.showOrdinaryWorkspace() }
-            Button { delegate.focusOrdinaryWorkspaceSearch(nil) } label: { Text(verbatim: delegate.ordinarySearchMenuLabel) }
+            OrdinaryWorkspaceMenuButton(item: .workspace, delegate: delegate)
+            OrdinaryWorkspaceMenuButton(item: .search, delegate: delegate)
         }
         CommandGroup(replacing: .appSettings) {
-            Button("window.settings") { delegate.showOrdinaryWorkspace(settings: true) }
+            OrdinaryWorkspaceMenuButton(item: .settings, delegate: delegate)
                 .keyboardShortcut(",", modifiers: .command)
         }
     }
