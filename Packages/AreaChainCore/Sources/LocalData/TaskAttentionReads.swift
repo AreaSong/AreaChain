@@ -37,7 +37,7 @@ extension TaskRecurrenceStore {
     }
 }
 
-private struct TaskAttentionRead {
+struct TaskAttentionRead {
     private(set) var cursor: TaskAttentionCursor
     let store: TemporaryTaskStore
     let predicate: TaskListReadPredicate

@@ -6,12 +6,15 @@ import SwiftUI
 struct CorePlanClockObservation: ViewModifier {
     let tasks: CoreTaskSession
     var nextChange: Instant?
+    var boundaryDelay: (() throws -> TimeInterval)?
+    var boundaryKey: String?
     let observe: (Bool) -> Void
     @State private var wake = UUID()
 
     func body(content: Content) -> some View {
         content
             .task(id: wake) { await waitForBoundary() }
+            .onChange(of: boundaryKey) { _, _ in wake = UUID() }
             .onChange(of: nextChange) { _, _ in wake = UUID() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in signal(force: true) }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in signal() }
@@ -23,7 +26,7 @@ struct CorePlanClockObservation: ViewModifier {
     private func waitForBoundary() async {
         while !Task.isCancelled, tasks.documentEditingAvailable {
             observe(false)
-            guard let day = try? tasks.today.timeUntilNextDay() else { return }
+            guard let day = try? (boundaryDelay ?? tasks.today.timeUntilNextDay)() else { return }
             let next = nextChange.map { $0.value.timeIntervalSince(tasks.today.clock()) } ?? day
             do { try await Task.sleep(for: .seconds(max(0.01, min(day, next)))) } catch { return }
         }

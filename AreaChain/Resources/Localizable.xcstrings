@@ -3012,6 +3012,204 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "移动重复事项会改变该事项所有执行的优先级。"}}
       }
     },
+    "core.dashboard.attention": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Pending preview · All levels"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "待处理预览 · 所有层级"}}
+      }
+    },
+    "core.dashboard.attention.more": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Continue in Pending"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "转到待处理继续查看"}}
+      }
+    },
+    "core.dashboard.back": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to overview"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回总览"}}
+      }
+    },
+    "core.dashboard.backToDrill": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Back to Dashboard"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "返回总览来源"}}
+      }
+    },
+    "core.dashboard.children": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Today · Direct children of active top-level tasks"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "今日 · 活动顶层事项的直接子项"}}
+      }
+    },
+    "core.dashboard.completion.title": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Current effective completions · 365 days"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前有效完成 · 近 365 日"}}
+      }
+    },
+    "core.dashboard.completion.total": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Completions dated in the last 365 days"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "近 365 日有日期的完成"}}
+      }
+    },
+    "core.dashboard.completion.unknown": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Active top-level completions without a known date"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前顶层无法归日的有效完成"}}
+      }
+    },
+    "core.dashboard.derived": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Planned execution · Opens task definition"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "派生执行 · 打开原事项定义"}}
+      }
+    },
+    "core.dashboard.empty": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No matching items"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "没有匹配的条目"}}
+      }
+    },
+    "core.dashboard.failed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Unable to read the dashboard. Use Refresh to try again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法读取总览，请刷新重试。"}}
+      }
+    },
+    "core.dashboard.invalid": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The dashboard action is unavailable for this selection."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前选择无法执行此总览动作。"}}
+      }
+    },
+    "core.dashboard.loading": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Reading dashboard…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在读取总览…"}}
+      }
+    },
+    "core.dashboard.notApplicable": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No applicable data"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无适用数据"}}
+      }
+    },
+    "core.dashboard.partialPage": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Continue to finish reading the results."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "继续读取以查看其余结果。"}}
+      }
+    },
+    "core.dashboard.ready": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Dashboard ready"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "总览已就绪"}}
+      }
+    },
+    "core.dashboard.recent": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Recently created · 30 days"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "近期创建 · 近 30 日"}}
+      }
+    },
+    "core.dashboard.recent.bookmark": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Bookmarks"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "收藏"}}
+      }
+    },
+    "core.dashboard.recent.record": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Records"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "记录"}}
+      }
+    },
+    "core.dashboard.recent.resource": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Resources"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "资源"}}
+      }
+    },
+    "core.dashboard.stale": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The dashboard observation changed. Refresh before opening results."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "总览的读取条件已改变，请刷新后查看结果。"}}
+      }
+    },
+    "core.dashboard.state.cancelled": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Cancelled"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已取消"}}
+      }
+    },
+    "core.dashboard.state.completed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Completed"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已完成"}}
+      }
+    },
+    "core.dashboard.state.inProgress": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "In progress"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "进行中"}}
+      }
+    },
+    "core.dashboard.state.pending": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Pending"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "未开始"}}
+      }
+    },
+    "core.dashboard.state.planned": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Scheduled executions"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已安排执行"}}
+      }
+    },
+    "core.dashboard.state.processed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Processed"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已处理"}}
+      }
+    },
+    "core.dashboard.state.skipped": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Skipped"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已跳过"}}
+      }
+    },
+    "core.dashboard.state.unresolved": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Unresolved plans"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "待定计划"}}
+      }
+    },
+    "core.dashboard.systemZone": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "System time zone"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "系统时区"}}
+      }
+    },
+    "core.dashboard.today": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Today · Current top-level plan"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "今日 · 当前顶层计划"}}
+      }
+    },
+    "core.dashboard.trend": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Current plan · 7 days"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前计划 · 近 7 日"}}
+      }
+    },
+    "core.dashboard.trend.total": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Distinct executions completed"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "去重后的已完成执行"}}
+      }
+    },
     "core.pending.plan-passed": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "Plan Passed"}},

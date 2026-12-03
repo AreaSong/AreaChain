@@ -17,6 +17,8 @@ struct IsolatedCoreWorkspace {
             CoreSearchResultsView(workspace: workspace, search: search)
         } else {
             switch tab {
+            case .dashboard:
+                if let workspace { CoreDashboardPage(workspace: workspace) }
             case .today:
                 if let workspace { CoreTodayPage(workspace: workspace) }
             case .pending:

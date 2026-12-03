@@ -75,8 +75,8 @@ struct CivilTimeZoneDay {
     }
 }
 
-enum RecurrenceWallClock {
-    static func civilDay(of instant: Instant, in zone: PlanningTimeZone) throws -> CivilDate {
+package enum RecurrenceWallClock {
+    package static func civilDay(of instant: Instant, in zone: PlanningTimeZone) throws -> CivilDate {
         guard let timeZone = TimeZone(identifier: zone.identifier) else { throw DomainValidation.invalidTimeZone }
         return try civilDay(of: instant, in: timeZone)
     }

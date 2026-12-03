@@ -11,6 +11,7 @@ struct CoreBookmarksPage: View {
         DaybookPage(title: "bookmarks.title", systemImage: "bookmark") {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                    CoreDashboardBackButton(workspace: workspace)
                     Text(LocalizedStringKey(bookmarks.messageKey)).font(DaybookType.caption)
                         .accessibilityIdentifier("bookmarks.feedback")
                     CoreCommandFeedbackText(session: workspace.tasks, alongside: bookmarks.messageKey)

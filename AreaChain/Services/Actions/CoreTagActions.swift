@@ -241,7 +241,7 @@ extension CoreWorkspaceSession {
     }
 
     func cancelSearchBeforeStoreClose() { search?.cancel(); dismissPreview() }
-    func finishClosing() { tableImport.cancel(); cancelSearchBeforeStoreClose() }
+    func finishClosing() { tableImport.cancel(); dashboard.invalidate(); cancelSearchBeforeStoreClose() }
 
     func presentTagSearch(_ opened: ContentSearchOpened) throws -> Bool {
         guard opened.hit.kind == .tag else { return false }

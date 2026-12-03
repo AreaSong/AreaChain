@@ -26,6 +26,7 @@ final class CoreObjectPreview {
 @MainActor @Observable
 final class CoreWorkspaceSession {
     let tasks: CoreTaskSession
+    let dashboard = CoreDashboardSession()
     var collections: CoreCollectionsSession? { didSet { invalidatePageHelpIfChanged(oldValue == nil, collections == nil) } }
     var trash: CoreTrashSession?
     var tags: CoreTagsSession? { didSet { invalidatePageHelpIfChanged(oldValue == nil, tags == nil) } }
@@ -77,12 +78,7 @@ final class CoreWorkspaceSession {
         self.resources = resources; self.resourceSourceReader = resourceSourceReader; self.ocr = ocr; self.capture = capture; self.imageEdits = imageEdits
         self.clipboard = clipboard
         self.resourceDelivery = resourceDelivery
-        if let clipboard {
-            registry.register(StandardActionCatalog.coreClipboardActions(workspace: self))
-            clipboard.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
-            clipboard.onPublished = { [weak resources] _ in _ = resources?.refreshAfterPublication() }
-            clipboard.records?.onPublished = { [weak records] _ in _ = records?.refreshAfterPublication() }
-        }
+        if let clipboard { installClipboardWorkspace(clipboard) }
         if let resourceDelivery {
             registry.register(StandardActionCatalog.coreResourceDeliveryActions(workspace: self))
             resourceDelivery.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
@@ -108,7 +104,8 @@ final class CoreWorkspaceSession {
             imageEdits.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
             imageEdits.hasConflictingResourceDraft = { [weak resources] in resources?.isDirty($0) == true }
             imageEdits.captureCleanResourceDraft = { [weak resources] in resources?.cleanDraftStamp($0) }
-            imageEdits.onSaved = { [weak resources] _, _, stamp in
+            imageEdits.onSaved = { [weak self, weak resources] _, _, stamp in
+                self?.dashboardSourceChanged()
                 guard let resources else { return false }
                 let synchronized = stamp.map(resources.synchronizeCleanDraft) ?? true
                 return resources.refreshAfterPublication() && synchronized
@@ -126,6 +123,7 @@ final class CoreWorkspaceSession {
             capture.onPublished = { [weak self] value, intent in
                 guard let self else { return }
                 _ = self.resources?.refreshAfterPublication()
+                self.dashboardSourceChanged()
                 if let intent, self.previewIntentID == intent { self.startResourcePreview(.fixed(value.content.reference)) }
             }
         }
@@ -143,6 +141,7 @@ final class CoreWorkspaceSession {
             }
         }
         installCatalogQueries(objects)
+        installDashboard(objects as? any DashboardReadingPort)
         if let searchPort {
             installSearch(searchPort)
             pipeline.install(objects as? any PipelineRunPersistencePort, library: library)
@@ -226,6 +225,7 @@ final class CoreWorkspaceSession {
         tableImport.cancel(); navigation.pageHelp.invalidate(); objects = port
         installBusinessHistory(port as? any BusinessHistoryPersistencePort)
         installCatalogQueries(port)
+        installDashboard(port as? any DashboardReadingPort)
         if search != nil { pipeline.install(port as? any PipelineRunPersistencePort, library: library) }
         if let port = port as? any BookmarkPersistencePort { bookmarks?.replacePort(port) }
     }
@@ -321,30 +321,6 @@ final class CoreWorkspaceSession {
         previewReturnTab = nil
     }
 
-    func prepareToClose() -> Bool {
-        guard checkCanClose() else { return false }
-        finishClosing()
-        return true
-    }
-    func checkCanClose(libraryCloseCommand: CoreCommandSubmission? = nil) -> Bool {
-        if pipeline.requiresSettlement { tasks.reportFeedback(pipeline.messageKey); return false }
-        if let businessHistory, businessHistory.isBusy { tasks.reportFeedback(businessHistory.messageKey); return false }
-        if let issue = bookmarks?.closeIssue { tasks.reportFeedback(issue); return false }
-        if tags?.canClose == false { tasks.reportFeedback("core.tags.unsaved"); return false }
-        if let collections, !collections.canClose { tasks.reportFeedback(collections.closeIssue); return false }
-        if let clipboard, !clipboard.canClose { tasks.reportFeedback("clipboard.retention.uncertain"); return false }
-        guard tasks.prepareToClose(durableImageCommand: imageEdits?.durableCommandCloseProof, libraryCloseCommand: libraryCloseCommand,
-                                  durablePipelineCommand: pipeline.closeSubmission) else { return false }
-        guard records.prepareToClose() else { tasks.reportFeedback(records.messageKey); return false }
-        guard resourceWork == nil else { tasks.reportFeedback("resources.processing"); return false }
-        if let resourceDelivery, !resourceDelivery.canClose { tasks.reportFeedback("image.delivery.uncertain"); return false }
-        if let resources, !resources.prepareToClose() { tasks.reportFeedback(resources.messageKey); return false }
-        if let imageEdits, !imageEdits.prepareToClose() { tasks.reportFeedback(imageEdits.messageKey); return false }
-        if let ocr, !ocr.prepareToClose() { tasks.reportFeedback(ocr.messageKey); return false }
-        if let capture, !capture.prepareToClose() { tasks.reportFeedback(capture.messageKey); return false }
-        return true
-    }
-
     func invalidateResourcePreview() {
         cancelImageViewing()
         resourcePreviewGeneration = UUID(); resourcePreviewWork?.cancel(); resourcePreviewWork = nil; resourcePreview = nil
@@ -398,7 +374,7 @@ final class CoreWorkspaceSession {
                               command: CoreCommandSubmission? = nil, searchSource: CoreSearchSource? = nil,
                               searchHit: ContentSearchHit? = nil, imageDraft: UUID? = nil,
                               imageGallery: CoreResourceImageGallery? = nil, viewingOnly: Bool = false, inspection: ObjectRevisionRef? = nil,
-                              afterPresentingInspection: (() -> Void)? = nil) {
+                              afterPresentingInspection: (() -> Void)? = nil, dashboardOpen: CoreDashboardResourceOpening? = nil) {
         guard let resources else { tasks.reportFeedback("resources.unavailable"); return }
         if let searchSource {
             guard searchSession(for: searchSource) != nil else { tasks.reportFeedback("content.search.stale"); return }
@@ -408,7 +384,7 @@ final class CoreWorkspaceSession {
             guard let draft = imageEdits?.activeDraft, draft.id == imageDraft, reference == .fixed(draft.source) else { return }
         } else { closeImageEditorForResourcePreview(viewingOnly: viewingOnly || filteredSource != nil) }
         let gallery = imageGallery ?? makeImageGallery(searchSource: searchSource), retainedInspection = currentTrashInspection
-        let deferPresentation = retainedInspection != nil || filteredSource != nil
+        let deferPresentation = retainedInspection != nil || filteredSource != nil || dashboardOpen != nil
         let job = UUID(); resourcePreviewGeneration = job
         if !deferPresentation {
             presentResourcePreview(.init(id: job, reference: reference, page: page, searchSource: searchSource, inspection: inspection),
@@ -444,11 +420,13 @@ final class CoreWorkspaceSession {
                     }
                 } else { try resources.requireActive(.init(read.snapshot.metadata)) }
                 let incoming = inspection == nil ? try self.objects.readBacklinks(to: reference.object) : []
+                try dashboardOpen?.validate(read.snapshot.metadata.reference)
                 let shown = CoreResourcePresentation(id: inspection == nil && filteredSource == nil ? UUID() : job, reference: reference, page: page,
                     searchSource: searchSource, inspection: inspection, read: read, visual: visual)
                 if deferPresentation { self.finishDeferredResourcePreview(shown, searchSource: searchSource, viewingOnly: viewingOnly) }
                 else { self.resourcePreview = shown }
                 if inspection != nil { afterPresentingInspection?() }
+                dashboardOpen?.didPresent()
                 if inspection == nil, read.content.mediaType.hasPrefix("image/"), let presentation = self.resourcePreview {
                     self.imageViewer.attach(read, previewID: presentation.id,
                         gallery: gallery.resolving(reference, displayed: read.content.reference), resources: resources)
@@ -456,11 +434,7 @@ final class CoreWorkspaceSession {
                 self.backlinks = incoming
                 self.referenceTitles[reference.object] = read.snapshot.metadata.name
                 self.tasks.reportFeedback("content.location.opened")
-                if let command {
-                    if searchSource != nil, let query = self.previewSearchQuery, resources.commandBuffer.matches(command) {
-                        self.restoreSearchInput(query.text)
-                    } else { resources.commandBuffer.acknowledge(command) }
-                }
+                self.completeResourcePreviewCommand(command, fromSearch: searchSource != nil, buffer: resources.commandBuffer)
                 self.resourcePreviewWork = nil
             } catch {
                 guard let self, self.resourcePreviewGeneration == job,
@@ -470,6 +444,9 @@ final class CoreWorkspaceSession {
                     command.map(resources.commandBuffer.matches) == false {
                     self.resourcePreviewWork = nil
                     return
+                }
+                if dashboardOpen?.acceptsFailure(error, workspace: self) == false {
+                    self.resourcePreviewWork = nil; return
                 }
                 let key = CoreResourcePresentation.errorKey(error)
                 if !deferPresentation {

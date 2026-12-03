@@ -246,6 +246,7 @@ private struct CoreTaskEditor: View {
                 }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("core.pending.back")
             }
+            if let workspace { CoreDashboardBackButton(workspace: workspace) }
             if let workspace, let origin = workspace.currentTodayReturn {
                 let buffer = session.commandBuffer, submitted = buffer.capture(buffer.text)
                 Button("core.today.back") {

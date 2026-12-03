@@ -28,6 +28,7 @@ struct CoreRecordsPage: View {
         DaybookPage(title: "window.diary", systemImage: "note.text", minWidth: 480, minHeight: 480) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+                    CoreDashboardBackButton(workspace: workspace)
                     if records.recycling.isAvailable { scopeControls }
                     if showsEditor {
                         editorHeader

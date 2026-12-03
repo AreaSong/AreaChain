@@ -33,7 +33,10 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
     private let clock: () -> Date
     private(set) var creator = CoreBookmarkDraft()
     private(set) var drafts: [ObjectRef: CoreBookmarkDraft] = [:]
-    private(set) var editing: ObjectRef?
+    private(set) var editing: ObjectRef? {
+        didSet { if editing != oldValue { editorGeneration = UUID() } }
+    }
+    private(set) var editorGeneration = UUID()
     var inspectedTombstone: BookmarkSnapshot?
     var inspectionTab: UUID?
     var inspectionID = UUID()
@@ -188,6 +191,7 @@ enum CoreBookmarkFailure: Error { case invalid, dirty, unresolved, rejected, sta
             drafts[value.reference.object] = .init(value)
         }
         archive?.closeReader()
+        editorGeneration = UUID()
         editing = value.reference.object; messageKey = "bookmarks.ready"
     }
 

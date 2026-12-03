@@ -53,6 +53,12 @@ extension CoreWorkspaceSession {
     func cancelImageViewing() {
         imageNavigationWork?.cancel(); imageNavigationWork = nil; imageViewer.close()
     }
+    func completeResourcePreviewCommand(_ command: CoreCommandSubmission?, fromSearch: Bool, buffer: CoreCommandBuffer) {
+        guard let command else { return }
+        if fromSearch, let query = previewSearchQuery, buffer.matches(command) { restoreSearchInput(query.text) }
+        else { buffer.acknowledge(command) }
+    }
+
     func completeImageViewCommand(_ command: CoreCommandSubmission) {
         if let query = previewSearchQuery, tasks.commandBuffer.matches(command) { restoreSearchInput(query.text) }
         else { tasks.commandBuffer.acknowledge(command) }

@@ -55,7 +55,7 @@ extension TaskRecurrenceStore {
     }
 }
 
-private struct TaskRecurrencePlanScan {
+struct TaskRecurrencePlanScan {
     let query: OccurrencePlanRange
     let store: TemporaryTaskStore
     let predicate: TaskListReadPredicate
@@ -97,7 +97,7 @@ private struct TaskRecurrencePlanScan {
         return (rows, nil)
     }
 
-    private mutating func run(in db: Database, cancellation: ContentSearchCancellation?, capacity: () -> Int,
+    mutating func run(in db: Database, cancellation: ContentSearchCancellation?, capacity: () -> Int,
                               receive: (TaskPlanCandidate, TaskDefinition) throws -> Void) throws {
         while capacity() > 0, remainingWork > 1, let position {
             try cancellation?.check()
@@ -174,7 +174,7 @@ private extension TaskPlanPriorityScan {
     }
 }
 
-private extension TemporaryTaskStore {
+extension TemporaryTaskStore {
     func hydratePlanCandidate(_ candidate: TaskPlanCandidate, definition: TaskDefinition? = nil, in db: Database) throws
         -> TaskRecurrencePlanItem {
         switch candidate.source {

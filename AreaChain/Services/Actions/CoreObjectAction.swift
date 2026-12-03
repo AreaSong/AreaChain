@@ -44,6 +44,10 @@ enum CoreObjectOperation: String, CaseIterable {
                 workspace.definitionSearchReturn != nil || workspace.ocr?.phase == .reading || workspace.ocr?.completedReadOperation != nil else {
             return .init(success: false, messageKey: "core.tasks.invalid")
         }
+        if let dashboard = workspace.currentDashboardReturn {
+            let returned = workspace.invokeDashboard(.back, input: .init(returnID: dashboard.id))
+            return .init(success: returned, messageKey: returned ? "core.dashboard.ready" : "core.dashboard.stale")
+        }
         if let ticket = workspace.currentSmartReturn {
             do {
                 try workspace.returnToSmartCollection(ticket.id)

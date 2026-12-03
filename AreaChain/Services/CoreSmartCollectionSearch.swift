@@ -136,6 +136,7 @@ extension CoreWorkspaceSession {
         let confirmed = { [weak self, weak collections] in
             guard let self, let collections, self.collections === collections, collections.smartMount == mount else { return }
             self.smartCollectionSourceChanged()
+            self.dashboardSourceChanged()
         }
         records.onConfirmedContentChange = confirmed
         resources?.onConfirmedContentChange = confirmed

@@ -170,4 +170,15 @@ extension CoreWorkspaceSession {
         let result = action.invoke(input); tasks.reportFeedback(result.messageKey); return result.success
     }
     func revealClipboard() { dismissPreview(); navigation.selectedTab = .clipboard }
+
+    func installClipboardWorkspace(_ clipboard: CoreClipboardSession) {
+        registry.register(StandardActionCatalog.coreClipboardActions(workspace: self))
+        clipboard.onFeedback = { [weak tasks] in tasks?.reportFeedback($0) }
+        clipboard.onPublished = { [weak self, weak resources] _ in
+            _ = resources?.refreshAfterPublication(); self?.dashboardSourceChanged()
+        }
+        clipboard.records?.onPublished = { [weak self, weak records] _ in
+            _ = records?.refreshAfterPublication(); self?.dashboardSourceChanged()
+        }
+    }
 }

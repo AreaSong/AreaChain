@@ -11,7 +11,8 @@ struct CoreObjectPreviewView: View {
             DaybookPage(title: "content.preview", systemImage: "doc.text.magnifyingglass") {
                 HStack {
                     Spacer()
-                    closeButton { workspace.resourcePreview?.id == resource.id }
+                    if workspace.currentDashboardReturn != nil { CoreDashboardBackButton(workspace: workspace) }
+                    else { closeButton { workspace.resourcePreview?.id == resource.id } }
                 }
                 CoreCommandFeedbackText(session: workspace.tasks)
                 ScrollView {

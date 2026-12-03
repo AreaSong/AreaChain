@@ -148,6 +148,12 @@
 
 持久控制动作共用原注册表。 `/pipeline runs`（`/管道 运行列表`）打开运行列表，可查看更早记录并选择；`/pipeline select --run <运行ID>`（`/管道 选择`）直接选择。 `/pipeline close`（`/管道 关闭列表`）只关列表。 `/pipeline status`、`pause`、`resume`、`cancel`、`resolve`、`retry` 的中文分别为「状态」「暂停」「继续」「停止」「核对」「重试」。运行控制可指定 `--run`。按钮固定渲染时的当前资料库挂载、原运行和保存修订。打开、选择、状态及核对均只读。暂停保留运行，用户明确继续时使用已保存的步骤和请求。停止后不再继续，已确认的业务效果保留。控制命令在相应操作确认后才消费其输入，运行原输入仍按原代次独立确认。见 [管道契约](architecture.md#core-命令管道) 和 [操作方法](usage.md#隔离-qa-中的命令管道)。
 
+### Core 总览
+
+侧栏「总览」和 `/tab dashboard`（`/去页面 总览`）进入同一页面。 `/dashboard show --zone UTC`（`/总览 打开`）指定统计时区，`--zone system` 恢复跟随系统。 `/dashboard refresh`（`/总览 刷新`）重读当前范围。指标按钮与 `/dashboard drill <metric>`（`/总览 查看明细`）共用动作。指标包括 `today`、`trend`、`children`、`completion`、`unknown-completion` 以及 `record`、`resource`、`bookmark`。 `trend` 和 `completion` 支持 `--day YYYY-MM-DD`。计划类指标可用 `--status planned|processed|completed|skipped|cancelled|unresolved`，默认查已安排执行。例如 `/dashboard drill trend --day 2026-03-08 --status completed` 与当天趋势柱共用条件。
+
+明细用 `/dashboard more`（`/总览 更多`）继续。点击明细行或提交 `/dashboard open <完整引用或唯一可见标题>`（`/总览 打开条目`）打开原详情。派生机会打开原事项定义。 `/dashboard back`（`/总览 返回`）从原详情回到同条件的新读明细，也可从明细回到总览。已读数据变化时刷新后再钻取。待处理预览的链接复用原待处理范围动作。
+
 ### Core 待处理
 
 `/pending show`（`/待处理 打开`）打开待处理。`/pending filters plan-passed|deadline-overdue|upcoming` 选择范围，中文路径为 `/待处理 范围`。即将默认从今天起七个民事日期，`/pending filters upcoming --days 14` 可调整窗口。页面的刷新、更多、选择、完成、打开执行及返回沿同一动作。明确选中时仍可用原 `/task complete @current` 或给出原区间参数的 `/task schedule @current`。重开已完成的执行用其完整引用或原业务撤销；已关闭执行不在待处理列表。

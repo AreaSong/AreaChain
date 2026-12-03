@@ -133,6 +133,7 @@ extension CoreWorkspaceSession {
         tasks.onConfirmedContentChange = { [weak self] in
             guard let self, self.tasks.documentEditingAvailable, self.tasks.documentPortGeneration == port else { return }
             self.refreshPlanBrowsersAfterChange()
+            self.dashboardSourceChanged()
             self.smartCollectionSourceChanged()
         }
         if tasks.recurrence.isAvailable { registry.register(CoreCalendarOperation.allCases.map { CoreCalendarAction($0, workspace: self) }) }

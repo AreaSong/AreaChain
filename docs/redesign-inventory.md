@@ -202,7 +202,7 @@
 
 | WorkspaceTab | 渲染行 | 推荐去向 |
 |---|---:|---|
-| dashboard | 281 | 保留总览，统计钻取使用统一查询与对象定位 |
+| dashboard | 281 | Core 原总览入口接同一只读锚的统计和钻取；旧 SwiftData 投影仍为旧工作台所用。见 [Core 总览](redesign.md#core-总览的接续状态) |
 | today | 283 | 保留今日事项查询及捕获宿主 |
 | pending | 285 | 保留逾期、未来等条件视图 |
 | allItems | 287 | 保留完整事项查询和类型、状态筛选 |

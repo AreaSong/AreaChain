@@ -65,7 +65,7 @@ extension CoreWorkspaceSession {
     var hasPreview: Bool { preview != nil || metadataPreview != nil || resourcePreview != nil }
 
     var availableTabs: [WorkspaceTab] {
-        var tabs: [WorkspaceTab] = []
+        var tabs: [WorkspaceTab] = dashboardAvailable ? [.dashboard] : []
         if todayAvailable { tabs.append(.today) }
         if attentionAvailable { tabs.append(.pending) }
         tabs.append(.allItems)

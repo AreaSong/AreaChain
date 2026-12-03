@@ -90,6 +90,7 @@ extension CoreWorkspaceSession {
 
     func retireDocumentAccess() {
         navigation.pageHelp.invalidate()
+        dashboard.invalidate()
         tasks.retireDocumentEditing()
         records.recycling.retire()
         trash?.retire()
