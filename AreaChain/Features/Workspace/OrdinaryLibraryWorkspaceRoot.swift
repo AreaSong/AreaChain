@@ -33,8 +33,7 @@ extension OrdinaryLibraryWorkspaceSession {
     }
 
     func appearanceSettings(choose: @escaping (LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?) -> some View {
-        SettingsView(appearanceChoice: choose,
-            searchShortcutAction: registry.action(for: CoreSearchShortcutAction.actionID) as? CoreSearchShortcutAction)
+        SettingsView(appearanceChoice: choose)
             .id(navigation.tabGeneration)
             .id(registry.action(for: "pref.theme").map(ObjectIdentifier.init))
     }

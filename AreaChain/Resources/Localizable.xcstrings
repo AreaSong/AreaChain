@@ -44920,6 +44920,48 @@
         }
       }
     },
+    "shortcut.ordinary.help": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Manage shortcuts for this app and the current workspace."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "管理此应用及当前工作台的快捷键。"}}
+      }
+    },
+    "shortcut.ordinary.quit.help": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Request quit through the app’s usual confirmation."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "通过应用原有的确认流程退出。"}}
+      }
+    },
+    "shortcut.ordinary.settings.help": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open Settings in the same workbench."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在同一个工作台打开设置。"}}
+      }
+    },
+    "shortcut.ordinary.workspace.help": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open or bring forward the same workbench."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "打开或显示同一个工作台。"}}
+      }
+    },
+    "shortcut.ordinary.recordSave": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Save current record"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "保存当前记录"}}
+      }
+    },
+    "shortcut.ordinary.recordSave.help": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Saves the visible record draft in this workspace."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "保存当前工作台正在显示的记录草稿。"}}
+      }
+    },
+    "shortcut.search.setting.partialRestore": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Some shortcuts were restored. The remaining settings need checking."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已恢复部分快捷键，其余设置仍需核对。"}}
+      }
+    },
     "shortcut.resetAll": {
       "extractionState": "manual",
       "localizations": {
@@ -45096,13 +45138,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Search shortcut saved."
+            "value": "Shortcut saved."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已保存搜索快捷键。"
+            "value": "快捷键已保存。"
           }
         }
       }
@@ -45164,13 +45206,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The search shortcut could not be read or saved."
+            "value": "The shortcut could not be read or saved."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法读取或保存搜索快捷键。"
+            "value": "无法读取或保存快捷键。"
           }
         }
       }
@@ -45181,13 +45223,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The change could not be confirmed. Use the Search menu or focus command."
+            "value": "The change could not be confirmed. Check the binding before using it."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法确认更改结果。可使用菜单或聚焦命令。"
+            "value": "无法确认变更，请核对绑定后再使用。"
           }
         }
       }

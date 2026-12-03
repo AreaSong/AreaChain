@@ -62,6 +62,17 @@ final class OrdinaryStatusMenuPresentation: ObservableObject {
 enum OrdinaryWorkspaceMenuItem: CaseIterable {
     case workspace, search, settings, quit
 
+    var nativeIdentifier: NSUserInterfaceItemIdentifier { .init("areachain.menu.ordinary." + String(describing: self)) }
+
+    var shortcutAction: ShortcutAction? {
+        switch self {
+        case .workspace: .openWorkspace
+        case .settings: .openSettings
+        case .quit: .quit
+        case .search: nil
+        }
+    }
+
     var selector: Selector {
         switch self {
         case .workspace: #selector(AppDelegate.openOrdinaryWorkspaceFromMenu(_:))

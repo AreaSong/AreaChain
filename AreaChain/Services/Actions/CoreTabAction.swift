@@ -139,8 +139,12 @@ extension WorkspaceTab {
 }
 
 extension OrdinaryLibraryWorkspaceSession {
+    var shortcutManagement: CoreSearchShortcutAction? {
+        registry.action(for: CoreSearchShortcutAction.managementID) as? CoreSearchShortcutAction
+    }
     var availableWorkspaceTabs: [WorkspaceTab] {
         (workspace?.availableTabs ?? []) + (mountedPreferenceChoice() == nil ? [] : [.settings])
+            + (shortcutManagement == nil ? [] : [.shortcuts])
             + (registry.action(for: CoreTabAction.actionID) is CoreTabAction ? [.searchGuide] : [])
     }
 }

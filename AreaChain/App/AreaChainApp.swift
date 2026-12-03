@@ -20,8 +20,9 @@ enum AreaChainEntry {
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var terminationPolicy = AppStartup.requireAllowed()
     private var interactiveQA: InteractiveQAWorkspace?
+    private var ordinaryApplicationMenu: OrdinaryApplicationMenu?
     @Published private var ordinaryWorkspace: OrdinaryLibraryWorkspaceHost? {
-        didSet { observeSearchMenuLabel() }
+        didSet { observeOrdinaryMenuBindings() }
     }
     var terminationLocale: () -> Locale = { AppLanguage.system.resolvedLocale }
     @Published private var startupFailure: OrdinaryWorkspaceLaunchFailure?
@@ -88,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             hasPendingUnsupportedEntry = false
             terminationLocale = { [weak host] in host?.session.preferences?.resolvedLocale ?? AppLanguage.system.resolvedLocale }
             host.show()
+            if !mountOrdinaryApplicationMenu() {
+                DispatchQueue.main.async { [weak self] in _ = self?.mountOrdinaryApplicationMenu() }
+            }
         } catch {
             startupFailure = (error as? OrdinaryWorkspaceLaunchFailure) ?? .source
             showOrdinaryWorkspace()
@@ -114,13 +118,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc func focusOrdinaryWorkspaceSearch(_ sender: Any?) {
+        guard acceptsOrdinaryMenuSender(sender, role: .search) else { return }
         if let ordinaryWorkspace { _ = ordinaryWorkspace.focusSearch() }
         else { showOrdinaryWorkspace() }
     }
 
-    @objc func openOrdinaryWorkspaceFromMenu(_ sender: Any?) { showOrdinaryWorkspace() }
-    @objc func openOrdinarySettingsFromMenu(_ sender: Any?) { showOrdinaryWorkspace(settings: true) }
-    @objc func quitFromOrdinaryMenu(_ sender: Any?) { invokeTermination() }
+    @objc func openOrdinaryWorkspaceFromMenu(_ sender: Any?) {
+        guard acceptsOrdinaryMenuSender(sender, role: .workspace) else { return }
+        showOrdinaryWorkspace()
+    }
+
+    @objc func openOrdinarySettingsFromMenu(_ sender: Any?) {
+        guard acceptsOrdinaryMenuSender(sender, role: .settings) else { return }
+        showOrdinaryWorkspace(settings: true)
+    }
+
+    @objc func quitFromOrdinaryMenu(_ sender: Any?) {
+        guard acceptsOrdinaryMenuSender(sender, role: .quit) else { return }
+        invokeTermination()
+    }
+
+    private func acceptsOrdinaryMenuSender(_ sender: Any?, role: OrdinaryWorkspaceMenuItem) -> Bool {
+        guard let item = sender as? NSMenuItem else { return true }
+        if item.identifier == role.nativeIdentifier { return ordinaryApplicationMenu?.accepts(item, role: role) == true }
+        return item.keyEquivalent.isEmpty
+    }
+
+    @discardableResult func mountOrdinaryApplicationMenu() -> Bool {
+        guard ordinaryWorkspace != nil, let menu = NSApp.mainMenu else { return false }
+        if let ordinaryApplicationMenu {
+            guard ordinaryApplicationMenu.main === menu else { return false }
+        } else {
+            ordinaryApplicationMenu = OrdinaryApplicationMenu(main: menu, owner: self)
+        }
+        ordinaryApplicationMenu?.refresh()
+        return ordinaryApplicationMenu != nil
+    }
+
+    func unmountOrdinaryApplicationMenu() {
+        ordinaryApplicationMenu?.detach()
+        ordinaryApplicationMenu = nil
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if terminationPolicy == .application { mountOrdinaryApplicationMenu() }
+    }
 
     var canOpenOrdinaryMenuDestination: Bool { ordinaryWorkspace != nil || startupFailure != nil }
 
@@ -135,13 +177,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         return title + " (" + chord.displayName(locale: locale) + ")"
     }
 
-    private func observeSearchMenuLabel() {
+    var ordinarySearchMenuBinding: OrdinarySearchShortcut? { ordinaryWorkspace?.session.preferences?.ordinarySearchShortcut }
+
+    func ordinaryMenuBinding(for item: OrdinaryWorkspaceMenuItem) -> OrdinarySearchShortcut? {
+        guard let action = item.shortcutAction else { return nil }
+        return ordinaryWorkspace?.session.preferences?.ordinaryShortcuts?[action]
+    }
+
+    private func observeOrdinaryMenuBindings() {
         let host = ordinaryWorkspace
-        withObservationTracking { _ = ordinarySearchMenuLabel } onChange: { [weak self, weak host] in
+        withObservationTracking {
+            _ = ordinarySearchMenuLabel
+            for item in OrdinaryWorkspaceMenuItem.allCases {
+                _ = ordinaryMenuBinding(for: item)?.published
+                _ = ordinaryMenuBinding(for: item)?.chord
+            }
+        } onChange: { [weak self, weak host] in
             Task { @MainActor in
                 guard let self, let host, self.ordinaryWorkspace === host else { return }
+                self.ordinaryApplicationMenu?.refresh()
                 self.objectWillChange.send()
-                self.observeSearchMenuLabel()
+                self.observeOrdinaryMenuBindings()
             }
         }
     }
@@ -257,25 +313,5 @@ struct AreaChainApp: App {
             statusMenu.label()
         }
         .menuBarExtraStyle(.menu)
-        .commands {
-            if application {
-                AreaChainCommands(delegate: appDelegate)
-            }
-        }
-    }
-}
-
-private struct AreaChainCommands: Commands {
-    @ObservedObject var delegate: AppDelegate
-
-    var body: some Commands {
-        CommandGroup(after: .newItem) {
-            OrdinaryWorkspaceMenuButton(item: .workspace, delegate: delegate)
-            OrdinaryWorkspaceMenuButton(item: .search, delegate: delegate)
-        }
-        CommandGroup(replacing: .appSettings) {
-            OrdinaryWorkspaceMenuButton(item: .settings, delegate: delegate)
-                .keyboardShortcut(",", modifiers: .command)
-        }
     }
 }

@@ -30,7 +30,10 @@ struct OrdinaryWorkspaceMenuTests {
         try menu.choose(.settings)
         try await SystemPageHost.settle(reopened)
         #expect(session.navigation.selectedTab == .settings)
-        try requireSettingsRecorder(in: reopened)
+        #expect(!NativeSyntaxUI.identifiers(in: reopened).contains("syntax.shortcut.record.search"))
+        try await fixture.enter("/去页面 快捷键", field: field, in: reopened)
+        #expect(session.navigation.selectedTab == .shortcuts)
+        try requireShortcutsRecorder(in: reopened)
         #expect(session.workspace == nil && session.work == nil)
         try await fixture.enter("/library create", field: field, in: reopened)
         await session.work?.value
@@ -91,11 +94,11 @@ struct OrdinaryWorkspaceMenuTests {
         try menu.choose(.settings)
         try await SystemPageHost.settle(reopened)
         #expect(workspace.navigation.selectedTab == .settings && !search.isPresented)
-        try requireSettingsRecorder(in: reopened)
+        #expect(!NativeSyntaxUI.identifiers(in: reopened).contains("syntax.shortcut.record.search"))
         #expect(draft.title == "Unsubmitted original" && workspace.tasks.commandDraft == "retained search")
     }
 
-    private func requireSettingsRecorder(in window: NSWindow) throws {
+    private func requireShortcutsRecorder(in window: NSWindow) throws {
         let frame = try NativeSyntaxUI.frame("syntax.shortcut.record.search", in: window)
         let contents = try #require(window.contentView)
         try #require(contents.convert(contents.bounds, to: nil).intersects(frame))

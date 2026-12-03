@@ -7,7 +7,6 @@ struct SettingsView: View {
     @Environment(\.ordinaryLibraryWorkspace) private var ordinaryLibrary
     var observesSystemStatus = true
     var appearanceChoice: ((LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?)?
-    var searchShortcutAction: CoreSearchShortcutAction?
     @State private var markers: Set<String> = []
 
     var body: some View {
@@ -17,7 +16,6 @@ struct SettingsView: View {
                     Section("settings.chrome") {
                         AppearanceLanguageSettingsControls(prefs: prefs, apply: appearanceChoice)
                     }
-                    if let searchShortcutAction { OrdinarySearchShortcutSetting(action: searchShortcutAction) }
                     if let ordinaryLibrary {
                         OrdinarySettingsPreferenceFeedback(library: ordinaryLibrary)
                         ProjectVersionSection()
@@ -42,7 +40,7 @@ struct SettingsView: View {
     }
 }
 
-private struct OrdinarySettingsPreferenceFeedback: View {
+struct OrdinarySettingsPreferenceFeedback: View {
     @Bindable var library: OrdinaryLibraryWorkspaceSession
     @Environment(\.locale) private var locale
 

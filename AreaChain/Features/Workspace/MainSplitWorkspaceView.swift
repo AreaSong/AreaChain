@@ -282,6 +282,8 @@ struct MainSplitWorkspaceView: View {
     private var detailView: some View {
         if let library, navigation.selectedTab == .settings, let choice = library.mountedPreferenceChoice() {
             library.appearanceSettings(choose: choice)
+        } else if let library, navigation.selectedTab == .shortcuts, let action = library.shortcutManagement {
+            ShortcutsSettingsView(ordinary: action).id(navigation.tabGeneration).id(ObjectIdentifier(action))
         } else if let library, library.workspace == nil {
             if navigation.selectedTab == .searchGuide { SearchGuidePage(core: library.commandDiscovery) }
             else { OrdinaryLibraryClosedPage(session: library) }

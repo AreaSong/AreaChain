@@ -110,7 +110,8 @@ final class AppPreferences {
     @ObservationIgnored private var isApplyingLocalSetting = false
     let localPreferenceSource: LocalPreferenceSource
     let ordinaryWindowSuite: String?
-    let ordinarySearchShortcut: OrdinarySearchShortcut?
+    let ordinaryShortcuts: OrdinaryShortcutPreferences?
+    var ordinarySearchShortcut: OrdinarySearchShortcut? { ordinaryShortcuts?[.search] }
     private(set) var localPreferenceBackend: LocalPreferenceBackendState
     private(set) var lastLocalPreferenceCommit: LocalPreferenceFileCommit?
     private(set) var lastLocalPreferenceRecovery: LocalPreferenceFileRecovery?
@@ -223,7 +224,7 @@ final class AppPreferences {
     private init(defaults: UserDefaults, localStorage: LocalPreferenceStorage?, effects: LocalPreferenceEffects?, ordinaryWindowSuite: String?) {
         self.defaults = defaults
         self.ordinaryWindowSuite = ordinaryWindowSuite
-        ordinarySearchShortcut = ordinaryWindowSuite.map { OrdinarySearchShortcut(defaults: defaults, suite: $0) }
+        ordinaryShortcuts = ordinaryWindowSuite.map { OrdinaryShortcutPreferences(defaults: defaults, suite: $0) }
         let storage = localStorage ?? LocalPreferenceStorage(defaults: defaults)
         self.localStorage = storage
         fileStore = nil
@@ -255,7 +256,7 @@ final class AppPreferences {
          effects: LocalPreferenceEffects) {
         self.defaults = defaults
         ordinaryWindowSuite = nil
-        ordinarySearchShortcut = nil
+        ordinaryShortcuts = nil
         localStorage = nil
         self.fileStore = fileStore
         self.effects = effects

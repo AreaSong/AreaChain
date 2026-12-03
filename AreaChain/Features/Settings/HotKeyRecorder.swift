@@ -7,6 +7,7 @@ struct ShortcutRecorder: View {
     var record: () -> ((ShortcutChord, NSEvent) -> Void)?
     var reset: (() -> Void)?
     var disable: (() -> Void)?
+    var titleKey: String? = nil
     var helpKey: String? = nil
     var windowScoped = false
     var recordingAvailable = true
@@ -24,10 +25,10 @@ struct ShortcutRecorder: View {
     }
 
     init(action: ShortcutAction, binding: @escaping () -> ShortcutBinding, record: @escaping () -> ((ShortcutChord, NSEvent) -> Void)?,
-         reset: (() -> Void)?, disable: (() -> Void)? = nil, helpKey: String? = nil, windowScoped: Bool = false,
+         reset: (() -> Void)?, disable: (() -> Void)? = nil, titleKey: String? = nil, helpKey: String? = nil, windowScoped: Bool = false,
          recordingAvailable: Bool = true) {
         self.action = action; self.binding = binding; self.record = record; self.reset = reset; self.disable = disable
-        self.helpKey = helpKey; self.windowScoped = windowScoped; self.recordingAvailable = recordingAvailable
+        self.titleKey = titleKey; self.helpKey = helpKey; self.windowScoped = windowScoped; self.recordingAvailable = recordingAvailable
     }
 
     var body: some View {
@@ -36,7 +37,7 @@ struct ShortcutRecorder: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(action.titleKey))
+                    Text(LocalizedStringKey(titleKey ?? action.titleKey))
                     Text(help)
                         .font(DaybookType.subtitle)
                         .foregroundStyle(DaybookPalette.text.secondary)
@@ -65,7 +66,7 @@ struct ShortcutRecorder: View {
                 .buttonStyle(DaybookButtonStyle(listening ? .active : .quiet))
                 .help(help)
                 .background {
-                    if windowScoped { SyntaxViewAnchor("syntax.shortcut.record.search") }
+                    if windowScoped { SyntaxViewAnchor("syntax.shortcut.record." + action.rawValue) }
                 }
                 .accessibilityIdentifier("shortcut.record.\(action.rawValue)")
                 .disabled(!recordingAvailable)
@@ -124,6 +125,7 @@ struct ShortcutRecorder: View {
     }
 
     private func observeCancellation(in panel: WorkspacePanelWindow) {
+        panel.ordinaryShortcutRecording?.cancel()
         let id = UUID()
         recordingID = id
         panel.ordinaryShortcutRecording = (id, stopListening)

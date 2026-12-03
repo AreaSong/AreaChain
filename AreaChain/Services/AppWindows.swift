@@ -367,6 +367,7 @@ final class WorkspacePanelWindow: NSWindow {
     var coreSearchFocusOpening: CoreSearchFocusOpening?
     var ordinarySearchShortcut: OrdinarySearchShortcut?
     var ordinaryShortcutRecording: (id: UUID, cancel: () -> Void)?
+    var ordinaryRecordSaveKey: (owner: ObjectIdentifier, perform: (NSEvent) -> Bool)?
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let accepted = super.makeFirstResponder(responder)
         if accepted, (firstResponder as? NSTextView)?.isEditable == true { ordinaryShortcutRecording?.cancel() }
@@ -427,7 +428,9 @@ final class WorkspacePanelWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        focusCoreSearch(event) || businessHistoryKeys?.perform(event) == true || super.performKeyEquivalent(with: event)
+        if focusCoreSearch(event) || businessHistoryKeys?.perform(event) == true { return true }
+        if super.performKeyEquivalent(with: event) { return true }
+        return ordinaryRecordSaveKey?.perform(event) == true
     }
 
     private func focusCoreSearch(_ event: NSEvent) -> Bool {

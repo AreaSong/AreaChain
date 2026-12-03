@@ -7,6 +7,7 @@ struct CoreRecordsPage: View {
     @Bindable var workspace: CoreWorkspaceSession
     @Bindable var records: CoreRecordSession
     @Environment(\.locale) private var locale
+    @Environment(\.ordinaryLibraryWorkspace) private var ordinaryLibrary
     @State private var titleFocused = false
     @State private var dayFocused = false
     @State private var listDayText = ""
@@ -161,9 +162,14 @@ struct CoreRecordsPage: View {
     private var documentEditor: some View {
         let current = editor
         let object = current.baseline.owner.object
+        let submit = { workspace.invokeRecord(.draftSave, input: .init(target: object)) }
         return CoreDocumentEditor(editor: current, actions: workspace.documentActions(current,
-            save: { workspace.invokeRecord(.draftSave, input: .init(target: object)) },
-            discard: { workspace.invokeRecord(.draftDiscard, input: .init(target: object)) }))
+            save: { _ = submit() }, discard: { workspace.invokeRecord(.draftDiscard, input: .init(target: object)) }))
+            .background {
+                if let ordinaryLibrary {
+                    OrdinaryRecordSaveKey(library: ordinaryLibrary, workspace: workspace, editor: current, submit: submit)
+                }
+            }
             .id(current.id)
     }
 

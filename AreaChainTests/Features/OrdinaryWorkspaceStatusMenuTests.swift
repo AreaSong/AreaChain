@@ -121,7 +121,7 @@ struct OrdinaryWorkspaceStatusMenuTests {
         let settings = try openSystemMenu(button, selecting: .settings, for: owner)
         try verifyItems(in: settings, owner: owner)
         try await SystemPageHost.settle(reopened)
-        #expect(NativeSyntaxUI.identifiers(in: reopened).contains("syntax.shortcut.record.search"))
+        #expect(!NativeSyntaxUI.identifiers(in: reopened).contains("syntax.shortcut.record.search"))
         #expect(fixture.host.session.navigation.selectedTab == .settings && fixture.host.session.workspace == nil)
         #expect(try fixture.libraryContents() == fixture.originalContents)
     }

@@ -16,12 +16,14 @@ extension CoreSearchFocusNativeTests {
         _ = store.capture()
         #expect(store.chord == nil)
         let custom = ShortcutChord(keyCode: 0x28, modifiers: ShortcutModifier.command | ShortcutModifier.shift)
-        fixture.host.showSettings()
+        fixture.host.show()
         let window = try #require(fixture.host.window.hostedWindow)
         if language == "zh-Hans" { window.setContentSize(fixture.host.window.minimumContentSize) }
         try await NativeSyntaxUI.prepareFocus(in: window)
         try await SystemPageHost.settle(window)
         let field = try fixture.field(in: window, key: "library.command")
+        try await fixture.enter("/tab shortcuts", field: field, in: window)
+        #expect(session.navigation.selectedTab == .shortcuts)
         try await fixture.enter("/search shortcut reset", field: field, in: window)
         #expect(store.value == .standard && !session.registry.historyStore.canUndo)
         try await fixture.enter("/undo --scope app", field: field, in: window)
@@ -65,7 +67,7 @@ extension CoreSearchFocusNativeTests {
         await session.work?.value
         try await SystemPageHost.settle(window)
         let workspace = try #require(session.workspace)
-        try await verifyLoadedSettingsFeedback(workspace, fixture: fixture, window: window, conflict: conflict, custom: custom)
+        try await verifyLoadedShortcutFeedback(workspace, fixture: fixture, window: window, conflict: conflict, custom: custom)
         try await verifyEditorKeepsCompositionAndUndo(workspace, fixture: fixture, window: window)
         try await verifyOtherWindow(fixture, in: window, shortcut: custom)
         try #require(workspace.records.discardCreator())
@@ -83,9 +85,9 @@ extension CoreSearchFocusNativeTests {
         _ = try fixture.editor(mounted, in: reopened)
     }
 
-    private func verifyLoadedSettingsFeedback(_ workspace: CoreWorkspaceSession, fixture: FocusFixture, window: NSWindow,
+    private func verifyLoadedShortcutFeedback(_ workspace: CoreWorkspaceSession, fixture: FocusFixture, window: NSWindow,
                                                conflict: String, custom: ShortcutChord) async throws {
-        workspace.navigation.selectedTab = .settings
+        workspace.navigation.selectedTab = .shortcuts
         try await SystemPageHost.settle(window)
         let loaded = try fixture.field(in: window, key: "content.search.currentList")
         try await fixture.enter(conflict, field: loaded, in: window)
@@ -110,7 +112,7 @@ extension CoreSearchFocusNativeTests {
         let action = try #require(session.registry.action(for: CoreSearchShortcutAction.actionID) as? CoreSearchShortcutAction)
         let ticket = try #require(action.captureSetting())
         session.navigation.selectedTab = .allItems
-        session.navigation.selectedTab = .settings
+        session.navigation.selectedTab = .shortcuts
         #expect(action.apply(.disabled, setting: ticket) == .stale)
         try await SystemPageHost.settle(window)
     }

@@ -91,6 +91,12 @@
 
 使用包含 Command 的组合。录制以当前窗口的实际按键为准，命令中的键名表示物理键。与应用菜单或原生编辑按键存在冲突时拒绝新绑定，保留原设置。键盘布局改变后，实际字符若与原有动作冲突，仍交给原动作处理。录制时按 Esc 保留原值。普通工作台在自己的偏好域保存键。已确认的合法配置变更可在本次运行通过 `/undo --scope app` 和 `/redo --scope app` 回放。
 
+## 普通 Core 快捷键
+
+在侧栏「快捷键」或用 `/tab shortcuts`（`/去页面 快捷键`）打开唯一管理页。 `/shortcut set workspace --key J --modifiers command+shift` 重绑工作台，也可用 `/快捷键 设置 workspace`。项目为 `search`、`workspace`、`settings`、`quit`、`record-save`。用 `disable`、`reset` 分别停用或恢复该项，`reset-all` 恢复这五项。中文动作分别为「停用」「恢复」「恢复全部」。原 `/search shortcut` 和 `/搜索 快捷键` 命令继续使用同一搜索绑定。已确认的变更可用 `/undo --scope app` 或 `/redo --scope app`。
+
+停用只关掉快捷键，原按钮或菜单动作可继续使用。新的非搜索键使用原目录支持的键，带 Shift 时只接受字母以保持录入与菜单等效键一致。冲突保留原值。全部恢复按项读回，若部分成功会提示仍需核对。
+
 ## 工作台页面说明
 
 在有说明的 Core 页面，页头信息按钮、`/help page` 和 `/帮助 页面` 共用动作 `help.page` 和原页头弹层。命令输入后按回车显示。加 `close` 或 `关闭` 关闭，加 `toggle` 或 `切换` 切换。Esc 或点击弹层外也可关闭。
