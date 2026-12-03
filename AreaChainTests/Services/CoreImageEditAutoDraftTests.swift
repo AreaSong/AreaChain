@@ -8,6 +8,33 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CoreImageEditAutoDraftTests {
+    @Test func guidePrefillDoesNotBecomePartOfAnActiveImageDraft() async throws {
+        let fixture = try CoreResourceWorkspaceFixture(); defer { fixture.close() }
+        let saved = try await fixture.importFile(fixture.file("guide-draft.png", fixture.image()), name: "Guide draft")
+        let port = ImageDraftReplyLossPort(fixture.task.store)
+        let tasks = fixture.task.session
+        let session = CoreImageEditSession(resources: fixture.task.store, library: fixture.task.library,
+            commandBuffer: tasks.commandBuffer, draftPersistence: .init(port: port))
+        let workspace = CoreWorkspaceSession(tasks: tasks, records: fixture.records, objects: fixture.task.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection()), searchPort: fixture.searchPort,
+            resources: fixture.resources, imageEdits: session)
+        try session.open(saved.content.reference)
+        await session.work?.value
+        try #require(await session.flushDrafts())
+        let draft = try #require(session.activeDraft)
+        let before = try #require(draft.persisted), writes = port.writes.count
+        let entry = try #require(CoreCommandCatalog.entries(registry: workspace.registry, locale: .init(identifier: "en"), input: "")
+            .first { CoreImageEditSession.ownsCommandInput($0.prefillText) })
+        tasks.commandBuffer.prefillCommand(entry.prefillText)
+        #expect(tasks.commandBuffer.text == entry.prefillText && draft.command == before.body.command)
+        #expect(port.writes.count == writes && !session.hasDraftPersistenceWork)
+        #expect(try fixture.task.store.readImageEditDraft(draft.reference) == before)
+        tasks.commandBuffer.text = entry.prefillText
+        #expect(draft.command?.text == entry.prefillText)
+        try #require(await session.flushDrafts())
+        #expect(port.writes.count > writes)
+    }
+
     @Test func ordinaryOperationsAndUnappendedParametersAutomaticallyBecomeDurableBeforeClose() async throws {
         let fixture = try CoreResourceWorkspaceFixture(); defer { fixture.close() }
         let saved = try await fixture.importFile(fixture.file("automatic-draft.png", fixture.image()), name: "Automatic draft")

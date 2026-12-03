@@ -204,7 +204,7 @@ struct CoreRecordWorkspaceTests {
         #expect(recordEntries.first { $0.id == "record.refresh" }?.synopsis == "/记录 刷新 [--scope <records|references>]")
         #expect(recordEntries.first { $0.id == "record.more" }?.synopsis == "/记录 更多 [--scope <records|references>]")
         #expect(command("/", workspace))
-        #expect(workspace.showsCommandHelp)
+        #expect(workspace.tasks.commandBuffer.commandHelp != nil)
         #expect(records.items.isEmpty && fixture.session.items.isEmpty)
     }
 

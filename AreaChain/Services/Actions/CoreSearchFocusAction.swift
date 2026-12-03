@@ -68,15 +68,15 @@ struct CoreSearchFocusTicket: Equatable {
         return .init(registry: registry, buffer: buffer, port: workspace?.tasks.documentPortGeneration)
     }
 
-    private func currentField() -> (WorkspacePanelWindow, CoreSearchFocusField, DaybookAppKitTextField)? {
+    private func currentField(requiresKey: Bool = true) -> (WorkspacePanelWindow, CoreSearchFocusField, DaybookAppKitTextField)? {
         guard let context = currentContext, let window = (try? target.resolve().window) as? WorkspacePanelWindow,
-              window.isVisible, window.isKeyWindow, let mounted = window.coreSearchFocusField, mounted.context == context,
+              window.isVisible, !requiresKey || window.isKeyWindow, let mounted = window.coreSearchFocusField, mounted.context == context,
               let field = mounted.resolve(in: window) else { return nil }
         return (window, mounted, field)
     }
 
-    func capture() -> CoreSearchFocusTicket? {
-        guard let (_, mounted, _) = currentField() else { return nil }
+    func capture(requiresKey: Bool = true) -> CoreSearchFocusTicket? {
+        guard let (_, mounted, _) = currentField(requiresKey: requiresKey) else { return nil }
         return .init(context: mounted.context, mount: mounted.mount)
     }
 
@@ -113,23 +113,46 @@ struct CoreSearchFocusTicket: Equatable {
 
     func invoke(ticket: CoreSearchFocusTicket? = nil, command: CoreCommandSubmission? = nil,
                 validateShortcut: (() -> Bool)? = nil) -> CoreCommandResult {
-        let unavailable = CoreCommandResult(success: false, messageKey: "search.focus.unavailable")
-        guard let buffer, validateShortcut?() != false, command.map(buffer.matches) != false, let (window, mounted, field) = currentField(),
-              ticket.map({ $0 == .init(context: mounted.context, mount: mounted.mount) }) != false,
-              (window.firstResponder as? NSTextView).map(DaybookTextEditing.isProtected) != true,
-              field.focusForCommand?() == true else { return unavailable }
-        // AppKit 转移焦点时可能同步执行回调，须再次核对原挂载。
-        guard let (verifiedWindow, verifiedMount, verifiedField) = currentField(),
-              verifiedWindow === window, verifiedField === field,
-              verifiedMount.context == mounted.context, verifiedMount.mount == mounted.mount,
-              let editor = field.currentEditor(), window.firstResponder === editor,
-              validateShortcut?() != false else { return unavailable }
-        verifiedMount.closePopovers()
+        guard let buffer, command.map(buffer.matches) != false,
+              let mounted = focusMountedField(ticket: ticket, valid: { validateShortcut?() != false }) else {
+            return .init(success: false, messageKey: "search.focus.unavailable")
+        }
+        mounted.closePopovers()
         if let command, buffer.matches(command) {
             if let workspace { workspace.restoreSearchInput("") }
             else { buffer.acknowledge(command) }
         }
         return .init(success: true, messageKey: "search.focus.succeeded")
+    }
+
+    func prefill(_ text: String, ticket: CoreSearchFocusTicket, replacing input: CoreCommandSubmission, valid: () -> Bool) -> Bool {
+        guard let buffer, let mounted = focusMountedField(ticket: ticket, valid: { valid() && buffer.matches(input) }) else { return false }
+        buffer.prefillCommand(text)
+        mounted.closePopovers()
+        return true
+    }
+
+    func dismissCommandHelp(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == 53,
+              event.modifierFlags.isDisjoint(with: [.command, .shift, .option, .control]),
+              let buffer, let presented = buffer.commandHelp, let (window, _, _) = currentField(), event.window === window,
+              (window.firstResponder as? NSTextView).map(DaybookTextEditing.isProtected) != true else { return false }
+        buffer.closeCommandHelp(presented)
+        return true
+    }
+
+    private func focusMountedField(ticket: CoreSearchFocusTicket?, valid: () -> Bool) -> CoreSearchFocusField? {
+        guard valid(), let (window, mounted, field) = currentField(),
+              ticket.map({ $0 == .init(context: mounted.context, mount: mounted.mount) }) != false,
+              (window.firstResponder as? NSTextView).map(DaybookTextEditing.isProtected) != true,
+              field.focusForCommand?() == true else { return nil }
+        // AppKit 转移焦点时可能同步执行回调，须再次核对原挂载。
+        guard let (verifiedWindow, verifiedMount, verifiedField) = currentField(),
+              verifiedWindow === window, verifiedField === field,
+              verifiedMount.context == mounted.context, verifiedMount.mount == mounted.mount,
+              let editor = field.currentEditor() as? NSTextView, window.firstResponder === editor,
+              !DaybookTextEditing.isProtected(editor), valid() else { return nil }
+        return verifiedMount
     }
 
     func performCommand(_ step: BoundCommandStep, source: String) throws -> CoreCommandResult {

@@ -42189,6 +42189,24 @@
         }
       }
     },
+    "searchGuide.open": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "View all commands"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "查看全部指令"}}
+      }
+    },
+    "searchGuide.core.hint": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Commands for this workspace. Some require a specific page or a target."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前工作台的指令。有些需要切到对应页面或指定目标。"}}
+      }
+    },
+    "searchGuide.core.prefill": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Fill the command name without running it."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "只填入指令名，不执行。"}}
+      }
+    },
     "searchGuide.basics.command": {
       "extractionState": "manual",
       "localizations": {

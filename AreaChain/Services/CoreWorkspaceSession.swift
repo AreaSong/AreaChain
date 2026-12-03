@@ -62,7 +62,6 @@ final class CoreWorkspaceSession {
     private(set) var search: CoreSearchSession?
     private(set) var searchLocaleIdentifier = Locale.current.identifier
     @ObservationIgnored private var restoringSearchInput = false
-    var showsCommandHelp = false
     var previewReturnTab: WorkspaceTab?
     private(set) var backlinks: [RelationRef] = []
     private var referenceTitles: [ObjectRef: String] = [:]

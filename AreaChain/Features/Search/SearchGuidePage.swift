@@ -2,24 +2,39 @@ import SwiftUI
 
 /// 工作台「搜索与指令」页：基本用法、条件速查、常用精选与从 `ActionRegistry` 自动派生的全量动作目录。
 struct SearchGuidePage: View {
-    var workspace: UnifiedSearchController?
-    var menubar: UnifiedSearchController?
+    private enum Source {
+        case legacy(SearchGuideHosts)
+        case core(CoreCommandDiscovery)
+    }
+
+    private let source: Source
     @State private var expanded: Set<String> = []
     @Environment(\.locale) private var locale
+
+    init(workspace: UnifiedSearchController?, menubar: UnifiedSearchController?) {
+        source = .legacy(.init(workspace: workspace, menubar: menubar))
+    }
+
+    init(core: CoreCommandDiscovery) { source = .core(core) }
 
     var body: some View {
         DaybookPage(title: "tab.searchGuide", systemImage: WorkspaceTab.searchGuide.iconName, minWidth: 420, minHeight: 560) {
             Form {
-                basicsSection
-                conditionsSection
-                ForEach(SearchGuideFeatured.Group.allCases, id: \.self) { group in
-                    Section(LocalizedStringKey(group.titleKey)) {
-                        ForEach(SearchGuideFeatured.all.filter { $0.group == group }) { row in
-                            SearchGuideFeaturedRow(row: row, hosts: hosts)
+                switch source {
+                case .legacy(let hosts):
+                    basicsSection(hosts)
+                    conditionsSection
+                    ForEach(SearchGuideFeatured.Group.allCases, id: \.self) { group in
+                        Section(LocalizedStringKey(group.titleKey)) {
+                            ForEach(SearchGuideFeatured.all.filter { $0.group == group }) { row in
+                                SearchGuideFeaturedRow(row: row, hosts: hosts)
+                            }
                         }
                     }
+                    legacyCatalogSection(hosts)
+                case .core(let discovery):
+                    coreCatalogSection(discovery)
                 }
-                catalogSection
             }
             .formStyle(.grouped)
             .daybookScroll()
@@ -28,16 +43,14 @@ struct SearchGuidePage: View {
         .accessibilityIdentifier("searchGuide.page")
     }
 
-    private var hosts: SearchGuideHosts { .init(workspace: workspace, menubar: menubar) }
-
     private var catalogGroups: [ActionCatalogGroup] {
         StandardActionCatalog.bootstrapIfNeeded()
         return ActionRegistry.shared.exportedCatalogGroups()
     }
 
-    private var basicsSection: some View {
+    private func basicsSection(_ hosts: SearchGuideHosts) -> some View {
         Section("searchGuide.basics.title") {
-            if workspace == nil || menubar == nil {
+            if hosts.workspace == nil || hosts.menubar == nil {
                 note("searchGuide.hostsUnavailable")
                     .accessibilityIdentifier("searchGuide.hostsUnavailable")
             }
@@ -71,7 +84,7 @@ struct SearchGuidePage: View {
         }
     }
 
-    private var catalogSection: some View {
+    private func legacyCatalogSection(_ hosts: SearchGuideHosts) -> some View {
         Section("searchGuide.catalog.title") {
             note("searchGuide.catalog.hint")
             ForEach(catalogGroups) { group in
@@ -94,6 +107,34 @@ struct SearchGuidePage: View {
         }
     }
 
+    private func coreCatalogSection(_ discovery: CoreCommandDiscovery) -> some View {
+        let groups = Dictionary(grouping: CoreCommandCatalog.entries(registry: discovery.registry, locale: locale, input: "")) {
+            $0.category
+        }
+        return Section("searchGuide.catalog.title") {
+            note("searchGuide.core.hint")
+            ForEach(ActionCategory.allCases.filter { groups[$0] != nil }, id: \.self) { category in
+                let state = binding(category.rawValue)
+                Button {
+                    state.wrappedValue.toggle()
+                } label: {
+                    HStack(spacing: DaybookSpacing.xs) {
+                        Image(systemName: state.wrappedValue ? "chevron.down" : "chevron.right").accessibilityHidden(true)
+                        Text(verbatim: category.localizedTitle(for: locale)).font(DaybookType.body.weight(.semibold))
+                    }
+                }
+                .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                .accessibilityValue(Text(state.wrappedValue ? "filter.expanded" : "filter.collapsed"))
+                .accessibilityIdentifier("searchGuide.catalog." + category.rawValue)
+                if state.wrappedValue {
+                    ForEach(groups[category] ?? []) { entry in
+                        CoreSearchGuideRow(entry: entry, fill: discovery.prefill(entry, from: .guide))
+                    }
+                }
+            }
+        }
+    }
+
     private func binding(_ id: String) -> Binding<Bool> {
         Binding(get: { expanded.contains(id) },
                 set: { open in if open { expanded.insert(id) } else { expanded.remove(id) } })
@@ -104,6 +145,30 @@ struct SearchGuidePage: View {
             .font(DaybookType.caption)
             .foregroundStyle(DaybookPalette.text.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CoreSearchGuideRow: View {
+    let entry: CoreCommandHelpEntry
+    let fill: (() -> Bool)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.xs) {
+            Text(verbatim: entry.title).font(DaybookType.body.weight(.semibold))
+            Button {
+                _ = fill?()
+            } label: {
+                Text(verbatim: entry.synopsis).font(DaybookType.caption.monospaced())
+            }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .disabled(fill == nil)
+            .help(Text("searchGuide.core.prefill"))
+            .accessibilityIdentifier("searchGuide.command." + entry.id)
+            if !entry.aliases.isEmpty {
+                Text(verbatim: entry.aliases.joined(separator: " · "))
+                    .font(DaybookType.caption.monospaced()).foregroundStyle(DaybookPalette.text.secondary)
+            }
+        }
     }
 }
 

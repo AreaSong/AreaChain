@@ -416,6 +416,7 @@ final class WorkspacePanelWindow: NSWindow {
     ]
 
     override func sendEvent(_ event: NSEvent) {
+        if coreSearchFocusAction?.dismissCommandHelp(event) == true { return }
         if event.type == .keyDown, focusCoreSearch(event) || businessHistoryKeys?.perform(event) == true { return }
         if event.type == .leftMouseDown, event.clickCount == 2,
            shouldZoomOnTitlebarDoubleClick(at: event.locationInWindow) {

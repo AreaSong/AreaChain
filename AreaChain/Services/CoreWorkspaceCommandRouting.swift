@@ -8,7 +8,7 @@ extension CoreWorkspaceSession {
             case .search(let query):
                 return invokeSearch(.query, input: .init(text: query))
             case .help:
-                showsCommandHelp = true; tasks.reportFeedback("content.command.help"); return true
+                tasks.commandBuffer.presentCommandHelp(); tasks.reportFeedback("content.command.help"); return true
             case .command(let syntax):
                 let bound = try registry.bindCoreCommand(syntax)
                 let result = if bound.steps.count > 1 { try pipeline.start(bound, in: self) }

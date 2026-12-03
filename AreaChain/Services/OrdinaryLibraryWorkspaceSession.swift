@@ -137,7 +137,10 @@ import Observation
             case .command(let pipeline):
                 let result = try registry.performCoreCommand(pipeline, source: commandBuffer.text)
                 return feedback(result.success, result.messageKey, arguments: result.messageArguments).success
-            case .help, .search: return feedback(false, "library.choose").success
+            case .help:
+                commandBuffer.presentCommandHelp()
+                return feedback(true, "content.command.help").success
+            case .search: return feedback(false, "library.choose").success
             }
         } catch { return feedback(false, "core.tasks.invalid").success }
     }

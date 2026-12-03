@@ -9,10 +9,10 @@ struct CoreTaskCommandInput: View {
     private let minimumWidth: CGFloat
     private let placeholder: String.LocalizationValue
     private let submit: () -> Void
+    private let navigation: WorkspaceNavigation?
     private var workspace: CoreWorkspaceSession?
     private let isLibraryControl: Bool
     @State private var focused = false
-    @State private var showsLocalHelp = false
     @State private var showsSearchFilters = false
 
     init(session: CoreTaskSession, minimumWidth: CGFloat, workspace: CoreWorkspaceSession? = nil) {
@@ -21,6 +21,7 @@ struct CoreTaskCommandInput: View {
         self.minimumWidth = minimumWidth; self.workspace = workspace
         placeholder = workspace == nil ? "core.tasks.search" : "content.search.currentList"
         submit = { _ = session.submitCommand() }
+        navigation = workspace?.navigation
         isLibraryControl = false
     }
 
@@ -30,6 +31,7 @@ struct CoreTaskCommandInput: View {
         self.minimumWidth = minimumWidth
         placeholder = "library.command"
         submit = { _ = library.submit() }
+        navigation = library.navigation
         isLibraryControl = true
     }
 
@@ -61,7 +63,7 @@ struct CoreTaskCommandInput: View {
             }
             if workspace != nil || isLibraryControl {
                 DaybookIconButton(systemName: "questionmark.circle", label: "content.command.help", size: .inline) {
-                    help.wrappedValue = true
+                    buffer.presentCommandHelp()
                 }
             }
             if let workspace, workspace.search != nil {
@@ -80,33 +82,48 @@ struct CoreTaskCommandInput: View {
             }
         }
         .popover(isPresented: help, arrowEdge: .bottom) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
-                    Text("content.command.help").font(DaybookType.caption)
-                    ForEach(CoreCommandCatalog.entries(registry: registry, locale: locale, input: buffer.text)) { entry in
-                        Button {
-                            buffer.text = entry.prefix + " "
-                            help.wrappedValue = false
-                        } label: {
-                            Text(entry.synopsis).font(DaybookType.caption).multilineTextAlignment(.leading)
-                        }.buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
-                    }
-                }.padding(DaybookSpacing.md)
-            }.frame(width: minimumWidth * 2, height: DaybookMetrics.inputHeight * 8)
+            if let presented = buffer.commandHelp {
+                commandHelp(presented)
+                    .onExitCommand { buffer.closeCommandHelp(presented) }
+                    .onDisappear { buffer.closeCommandHelp(presented) }
+            }
         }
     }
 
     private func mount(_ field: DaybookAppKitTextField, port: UUID?) {
         guard let window = field.window as? WorkspacePanelWindow else { return }
         let context = CoreSearchFocusContext(registry: registry, buffer: buffer, port: port)
-        let filters = $showsSearchFilters, localHelp = $showsLocalHelp
-        window.coreSearchFocusField = CoreSearchFocusField(field, context: context) { [weak workspace] in
+        let filters = $showsSearchFilters, buffer = buffer
+        window.coreSearchFocusField = CoreSearchFocusField(field, context: context) { [weak workspace, weak buffer] in
             filters.wrappedValue = false
-            if let workspace {
-                workspace.showsCommandHelp = false
-                workspace.navigation.pageHelp.clear()
-            } else { localHelp.wrappedValue = false }
+            buffer?.closeCommandHelp()
+            workspace?.navigation.pageHelp.clear()
         }
+    }
+
+    private func commandHelp(_ presented: UUID) -> some View {
+        let discovery = navigation.map { CoreCommandDiscovery(registry: registry, buffer: buffer, navigation: $0, workspace: workspace) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
+                Text("content.command.help").font(DaybookType.caption)
+                if let show = discovery?.showGuide(from: presented) {
+                    Button("searchGuide.open", action: show)
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact)).accessibilityIdentifier("searchGuide.open")
+                }
+                ForEach(CoreCommandCatalog.entries(registry: registry, locale: locale, input: buffer.text)) { entry in
+                    let fill = discovery?.prefill(entry, from: .help(presented))
+                    Button {
+                        _ = fill?()
+                    } label: {
+                        Text(entry.synopsis).font(DaybookType.caption).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                    .disabled(fill == nil)
+                }
+            }
+            .padding(DaybookSpacing.md)
+        }
+        .frame(width: minimumWidth * 2, height: DaybookMetrics.inputHeight * 8)
     }
 
     private func pipelineButton(_ operation: CorePipelineControlOperation, symbol: String, label: LocalizedStringKey,
@@ -119,9 +136,10 @@ struct CoreTaskCommandInput: View {
     }
 
     private var help: Binding<Bool> {
-        if let workspace {
-            return Binding(get: { workspace.showsCommandHelp }, set: { workspace.showsCommandHelp = $0 })
-        }
-        return $showsLocalHelp
+        let presented = buffer.commandHelp
+        return Binding(get: { buffer.commandHelp != nil }, set: { shown in
+            if shown { buffer.presentCommandHelp() }
+            else if let presented { buffer.closeCommandHelp(presented) }
+        })
     }
 }

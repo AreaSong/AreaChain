@@ -28,6 +28,10 @@ extension EnvironmentValues {
 }
 
 extension OrdinaryLibraryWorkspaceSession {
+    var commandDiscovery: CoreCommandDiscovery {
+        .init(registry: registry, buffer: commandBuffer, navigation: navigation, workspace: workspace)
+    }
+
     func appearanceSettings(choose: @escaping (LocalPreferenceValue, AppearanceLanguageAction.Kind) -> String?) -> some View {
         SettingsView(appearanceChoice: choose,
             searchShortcutAction: registry.action(for: CoreSearchShortcutAction.actionID) as? CoreSearchShortcutAction)

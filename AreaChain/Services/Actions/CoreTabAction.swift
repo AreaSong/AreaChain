@@ -49,10 +49,15 @@ struct CoreTabNavigationSource: Equatable {
     }
 
     private var tabs: [WorkspaceTab] { ordinary ? library?.availableWorkspaceTabs ?? [] : workspace?.availableTabs ?? [] }
+    var canShowSearchGuide: Bool { tabs.contains(.searchGuide) }
 
     func capture(requiresKey: Bool = true) -> CoreTabNavigationSource? {
+        capture { window in window.isVisible && (!requiresKey || window.isKeyWindow) }
+    }
+
+    private func capture(windowIsEligible: (NSWindow) -> Bool) -> CoreTabNavigationSource? {
         guard let registry, let navigation, let buffer, registry.action(for: id) === self,
-              let window = window(), window.isVisible, !requiresKey || window.isKeyWindow else { return nil }
+              let window = window(), windowIsEligible(window) else { return nil }
         if ordinary {
             guard let library, library.registry === registry, library.navigation === navigation,
                   library.commandBuffer === buffer, library.workspace === workspace else { return nil }
@@ -73,6 +78,7 @@ struct CoreTabNavigationSource: Equatable {
         guard tabs.contains(tab) else { return reject("unified.page.unavailable") }
         if let workspace, let failure = workspace.retirePagePresentationForNavigation() { return reject(failure) }
         navigation.revealTab(tab)
+        buffer.closeCommandHelp()
         feedback = nil
         if let command, buffer.matches(command) {
             if let workspace { workspace.restoreSearchInput("") }
@@ -82,7 +88,8 @@ struct CoreTabNavigationSource: Equatable {
     }
 
     func sidebarChoice() -> ((WorkspaceTab) -> Void)? {
-        guard let source = capture(requiresKey: false) else { return nil }
+        // 普通面板可能在显示前构建侧栏，受管窗口票仍绑定该次挂载。操作时另核可见性与焦点。
+        guard let source = capture(windowIsEligible: { ordinary || $0.isVisible }) else { return nil }
         return { [weak self] tab in _ = self?.invoke(tab, source: source) }
     }
 
@@ -134,5 +141,6 @@ extension WorkspaceTab {
 extension OrdinaryLibraryWorkspaceSession {
     var availableWorkspaceTabs: [WorkspaceTab] {
         (workspace?.availableTabs ?? []) + (mountedPreferenceChoice() == nil ? [] : [.settings])
+            + (registry.action(for: CoreTabAction.actionID) is CoreTabAction ? [.searchGuide] : [])
     }
 }

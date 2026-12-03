@@ -8,8 +8,8 @@ struct IsolatedCoreWorkspace {
 
     var tabs: [WorkspaceTab] { workspace?.availableTabs ?? (tasks == nil ? [] : [.allItems]) }
 
-    @ViewBuilder func page(for tab: WorkspaceTab) -> some View {
-        if !tabs.contains(tab) {
+    @ViewBuilder func page(for tab: WorkspaceTab, guide: CoreCommandDiscovery? = nil) -> some View {
+        if !tabs.contains(tab), !(tab == .searchGuide && guide != nil) {
             unavailablePage
         } else if let workspace, workspace.hasPreview {
             CoreObjectPreviewView(workspace: workspace)
@@ -47,6 +47,8 @@ struct IsolatedCoreWorkspace {
                 if let workspace, let clipboard = workspace.clipboard {
                     CoreClipboardContent(workspace: workspace, clipboard: clipboard)
                 }
+            case .searchGuide:
+                if let guide { SearchGuidePage(core: guide) }
             default: unavailablePage
             }
         }

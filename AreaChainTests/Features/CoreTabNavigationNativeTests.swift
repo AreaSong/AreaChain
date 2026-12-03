@@ -8,6 +8,37 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct CoreTabNavigationNativeTests {
+    @Test func ordinarySidebarCanPrepareBeforeDisplayWithoutRebindingItsTicket() async throws {
+        let fixture = try CoreSearchFocusNativeTests.FocusFixture(language: "en")
+        defer { fixture.close() }
+        fixture.host.show()
+        let window = try #require(fixture.host.window.hostedWindow)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        let session = fixture.host.session
+        let action = try #require(session.registry.action(for: CoreTabAction.actionID) as? CoreTabAction)
+        window.orderOut(nil)
+        let choice = try #require(action.sidebarChoice())
+        try #require(!window.isVisible && action.capture() == nil && session.navigation.selectedTab != .searchGuide)
+        choice(.searchGuide)
+        #expect(session.navigation.selectedTab != .searchGuide)
+
+        window.makeKeyAndOrderFront(nil)
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        choice(.searchGuide)
+        try #require(session.navigation.selectedTab == .searchGuide)
+        choice(.settings)
+        #expect(session.navigation.selectedTab == .searchGuide)
+        let priorMount = try #require(action.sidebarChoice())
+        try #require(fixture.host.window.closeWindow())
+        fixture.host.show()
+        let reopened = try #require(fixture.host.window.hostedWindow)
+        try await NativeSyntaxUI.prepareFocus(in: reopened)
+        let tab = session.navigation.selectedTab
+        priorMount(tab == .searchGuide ? .settings : .searchGuide)
+        #expect(session.navigation.selectedTab == tab)
+        #expect(session.registry.action(for: CoreTabAction.actionID) !== action)
+    }
+
     @Test(arguments: ["en", "zh-Hans"])
     func sidebarAndCommandsRetireActualOverlaysWithoutConsumingDrafts(language: String) async throws {
         let fixture = try CoreCalendarFixture()
@@ -63,7 +94,7 @@ struct CoreTabNavigationNativeTests {
         try await NativeSyntaxUI.prepareFocus(in: window)
         try await SystemPageHost.settle(window)
         let action = try #require(session.registry.action(for: CoreTabAction.actionID) as? CoreTabAction)
-        #expect(session.availableWorkspaceTabs == [.settings])
+        #expect(session.availableWorkspaceTabs == [.settings, .searchGuide])
         let field = try fixture.field(in: window, key: "library.command")
         let contents = try fixture.libraryContents()
         try await fixture.enter("/go allItems", field: field, in: window)

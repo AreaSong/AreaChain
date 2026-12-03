@@ -283,9 +283,10 @@ struct MainSplitWorkspaceView: View {
         if let library, navigation.selectedTab == .settings, let choice = library.mountedPreferenceChoice() {
             library.appearanceSettings(choose: choice)
         } else if let library, library.workspace == nil {
-            OrdinaryLibraryClosedPage(session: library)
+            if navigation.selectedTab == .searchGuide { SearchGuidePage(core: library.commandDiscovery) }
+            else { OrdinaryLibraryClosedPage(session: library) }
         } else if let isolatedCore {
-            isolatedCore.page(for: navigation.selectedTab)
+            isolatedCore.page(for: navigation.selectedTab, guide: library?.commandDiscovery)
         } else if let search, let router = searchRouter, let contents = router.contents,
            case .content(let object) = router.destination {
             WorkspaceReadOnlyContentView(session: contents, object: object, controller: search)
@@ -327,12 +328,8 @@ struct MainSplitWorkspaceView: View {
                 TagManagementPage()
             case .trash:
                 TrashPage()
-            case .settings:
-                SettingsView(observesSystemStatus: !isIsolatedHost)
-                    .disabled(isIsolatedHost)
-            case .shortcuts:
-                ShortcutsSettingsView(store: hostContext?.shortcuts)
-                    .disabled(isIsolatedHost)
+            case .settings: SettingsView(observesSystemStatus: !isIsolatedHost).disabled(isIsolatedHost)
+            case .shortcuts: ShortcutsSettingsView(store: hostContext?.shortcuts).disabled(isIsolatedHost)
             case .searchGuide:
                 SearchGuidePage(workspace: search, menubar: menubarSearch)
             }

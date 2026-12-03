@@ -12,10 +12,12 @@ final class CoreCommandBuffer {
     var text = "" {
         didSet {
             generation = UUID()
-            onChange?(text)
+            if !isPrefilling { onChange?(text) }
         }
     }
     @ObservationIgnored var onChange: ((String) -> Void)?
+    @ObservationIgnored private var isPrefilling = false
+    private(set) var commandHelp: UUID?
     private var generation = UUID()
     func capture(_ source: String) -> CoreCommandSubmission { .init(source: source, generation: generation) }
     func matches(_ submitted: CoreCommandSubmission) -> Bool {
@@ -23,5 +25,19 @@ final class CoreCommandBuffer {
     }
     func acknowledge(_ submitted: CoreCommandSubmission) {
         if matches(submitted) { text = "" }
+    }
+
+    /// 示例只更新可见文本及代次，不触发普通输入的业务观察回调。
+    func prefillCommand(_ value: String) {
+        let previous = isPrefilling
+        isPrefilling = true
+        defer { isPrefilling = previous }
+        text = value
+    }
+
+    func presentCommandHelp() { if commandHelp == nil { commandHelp = UUID() } }
+
+    func closeCommandHelp(_ presented: UUID? = nil) {
+        if presented == nil || presented == commandHelp { commandHelp = nil }
     }
 }
