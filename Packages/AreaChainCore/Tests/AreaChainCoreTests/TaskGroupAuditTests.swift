@@ -90,7 +90,7 @@ extension TaskGroupPersistenceTests {
         }
         XCTAssertThrowsError(try store.resolveTaskGroup(observed.reference))
         try store.queue.write { db in
-            try db.execute(sql: "UPDATE requests SET group_observed_head=group_observed_head-1 WHERE kind='taskGroup'")
+            try db.execute(sql: "UPDATE requests SET observed_business_head=observed_business_head-1 WHERE kind='taskGroup'")
         }
         XCTAssertThrowsError(try store.resolveTaskGroup(observed.reference))
     }

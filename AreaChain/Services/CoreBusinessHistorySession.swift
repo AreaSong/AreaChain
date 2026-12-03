@@ -27,7 +27,8 @@ final class CoreBusinessHistorySession {
     private(set) var filter = CoreBusinessHistoryQuery()
     private(set) var pending: BusinessHistoryCommand?
     private(set) var pendingGroup: TaskGroupHistoryCommand?
-    var pendingReference: CommitRequestRef? { pending?.reference ?? pendingGroup?.reference }
+    private(set) var pendingParent: TaskParentHistoryCommand?
+    var pendingReference: CommitRequestRef? { pending?.reference ?? pendingGroup?.reference ?? pendingParent?.reference }
     private(set) var work: Task<Void, Never>?
     private(set) var messageKey = "core.history.ready"
     private var pendingInput: CoreCommandSubmission?
@@ -78,6 +79,10 @@ final class CoreBusinessHistorySession {
             try await changeGroup(target, direction: direction, command: command, workspace: workspace)
             return
         }
+        if case .readyTaskParent(let target) = history.availability(direction) {
+            try await changeParent(target, direction: direction, command: command, workspace: workspace)
+            return
+        }
         guard case .ready(let candidate) = history.availability(direction) else {
             isPresented = true
             if case .blocked(let event) = history.availability(direction) {
@@ -111,10 +116,19 @@ final class CoreBusinessHistorySession {
             try await recoverGroup(pendingGroup, retry: operation == .retry, submission: submission, workspace: workspace)
             return
         }
+        if let pendingParent {
+            try await recoverParent(pendingParent, retry: operation == .retry, submission: submission, workspace: workspace)
+            return
+        }
         if let result = try await Self.io({ try port.resolveBusinessHistory(ref) }) {
             if pending == nil, result == .rejected(.requestIdentityMismatch), let groups = port as? any TaskGroupHistoryPersistencePort,
                let grouped = try await Self.io({ try groups.resolveTaskGroupHistory(ref) }), grouped != .rejected(.requestIdentityMismatch) {
                 await acceptGroup(grouped, reference: ref, submission: submission)
+                return
+            }
+            if pending == nil, result == .rejected(.requestIdentityMismatch), let parents = port as? any TaskParentHistoryPersistencePort,
+               let parent = try await Self.io({ try parents.resolveTaskParentHistory(ref) }), parent != .rejected(.requestIdentityMismatch) {
+                await acceptParent(parent, reference: ref, submission: submission)
                 return
             }
             await accept(result, reference: ref, expected: pending, command: submission)
@@ -125,6 +139,70 @@ final class CoreBusinessHistorySession {
             let result = try await Self.io { try port.commitBusinessHistory(request) }
             await accept(result, reference: ref, expected: request, command: submission)
         } else { report("core.history.notRecorded", command: submission) }
+    }
+
+    private func changeParent(_ target: TaskParentHistoryCandidate, direction: BusinessHistoryDirection,
+                              command: CoreCommandSubmission?, workspace: CoreWorkspaceSession) async throws {
+        guard command.map(workspace.tasks.commandBuffer.matches) ?? true,
+              allowsParentChange(in: workspace), let parents = port as? any TaskParentHistoryPersistencePort else {
+            throw CoreTaskFailure.invalidInput
+        }
+        let request = try target.prepare(reference: .init(library: workspace.library, invocation: .fresh(), request: .fresh()),
+            direction: direction, at: Instant(Date()))
+        pendingParent = request; pendingInput = command
+        let result = try await Self.io { try parents.commitTaskParentHistory(request) }
+        await acceptParent(result, reference: request.reference, submission: command)
+    }
+
+    private func recoverParent(_ request: TaskParentHistoryCommand, retry: Bool, submission: CoreCommandSubmission?,
+                               workspace: CoreWorkspaceSession) async throws {
+        guard workspace.tasks.documentEditingAvailable, let parents = port as? any TaskParentHistoryPersistencePort else {
+            throw CoreTaskFailure.invalidInput
+        }
+        if let result = try await Self.io({ try parents.resolveTaskParentHistory(request.reference) }) {
+            await acceptParent(result, reference: request.reference, submission: submission)
+        } else if retry, allowsParentChange(in: workspace), submission.map(workspace.tasks.commandBuffer.matches) ?? true {
+            let result = try await Self.io { try parents.commitTaskParentHistory(request) }
+            await acceptParent(result, reference: request.reference, submission: submission)
+        } else { report("core.history.notRecorded", command: submission) }
+    }
+
+    private func allowsParentChange(in workspace: CoreWorkspaceSession) -> Bool {
+        workspace.tasks.documentEditingAvailable && !workspace.tasks.hasPendingWrite &&
+            !workspace.pipeline.requiresSettlement
+    }
+
+    private func acceptParent(_ outcome: CommitOutcome<TaskParentHistoryApplied>, reference: CommitRequestRef,
+                              submission: CoreCommandSubmission?) async {
+        guard let workspace, workspace.tasks.documentEditingAvailable else { return }
+        let receipt: CommitReceipt<TaskParentHistoryApplied>
+        switch outcome {
+        case .committed(let value), .alreadyCommitted(let value): receipt = value
+        case .rejected(let reason):
+            pendingParent = nil; pendingInput = nil
+            report(reason == .expectedStateMismatch ? "core.history.conflict" : "core.history.failed", command: submission)
+            return
+        case .indeterminate, .noChange: report("core.history.uncertain", command: submission); return
+        }
+        let value = receipt.output, command = value.command, target = command.candidate, event = value.event
+        guard receipt.request == reference, command.reference == reference,
+              pendingParent == nil || pendingParent == command,
+              event.request == reference, event.commit == receipt.commit, event.kind.rawValue == command.direction.rawValue,
+              event.source == target.source, event.object == target.assignment.child, event.occurrence == nil,
+              event.id > 0, event.id - 1 == target.head, value.assignment.child == target.assignment.child,
+              value.assignment.parent == target.destination, value.assignment.revision == command.newGraphRevision,
+              value.assignment.revision != target.assignment.revision else {
+            report("core.history.uncertain", command: submission); return
+        }
+        let original = pendingInput
+        pendingParent = nil; pendingInput = nil
+        let refreshed = workspace.tasks.taskParents.refreshAfterHistory(session: workspace.tasks)
+        let source = port
+        let fresh = try? await Self.io { try source.readBusinessHistory() }
+        if let fresh { snapshot = fresh }
+        if let original { workspace.tasks.commandBuffer.acknowledge(original) }
+        let key = command.direction == .undo ? "core.history.undone" : "core.history.redone"
+        report(refreshed != .failed && fresh != nil ? key : "core.tasks.savedRefreshFailed", command: submission, acknowledged: true)
     }
 
     private func changeGroup(_ target: TaskGroupHistoryCandidate, direction: BusinessHistoryDirection,

@@ -36,7 +36,9 @@ struct CoreTaskParentTests {
         let reopened = try await open(fresh, create: false)
         #expect(submit("/task open Second", fresh))
         #expect(reopened.tasks.taskParents.relations?.children == [child.definition])
-        reopened.tasks.taskParents.open(child.definition.reference.object, session: reopened.tasks)
+        let reopenedAssignment = try #require(reopened.tasks.taskParents.relations?.assignment)
+        let ticket = reopened.tasks.taskParents.ticket(for: reopenedAssignment, session: reopened.tasks)
+        reopened.tasks.taskParents.open(child.definition.reference.object, from: ticket, session: reopened.tasks)
         #expect(reopened.tasks.activeEditDraft?.baseline == completed)
         #expect(reopened.tasks.taskParents.relations?.assignment == moved)
         #expect(submit("/task unparent Child", fresh))
@@ -121,6 +123,76 @@ struct CoreTaskParentTests {
         }
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func relationshipReadCannotReplaceALaterEditor(duringFinalRead: Bool, failsAfterSelection: Bool) throws {
+        let f = try CoreTaskSessionFixture(withTaskParents: true); defer { f.close() }
+        let child = try f.seed("Child"), parent = try f.seed("Parent"), later = try f.seed("Later")
+        let tasks = f.session
+        tasks.commandDraft = "/task parent Child --parent Parent"
+        try #require(tasks.submitCommand())
+        tasks.beginEditing(child)
+        let assignment = try #require(tasks.taskParents.relations?.assignment)
+        let ticket = tasks.taskParents.ticket(for: assignment, session: tasks)
+        let readReply = {
+            tasks.beginEditing(later)
+            tasks.reportFeedback("Keep newer feedback")
+            if failsAfterSelection { throw TaskPersistenceError.unavailable }
+        }
+        if duringFinalRead { f.port.afterNextTargetRead { f.port.afterNextTargetRead(readReply) } }
+        else { f.port.afterNextTargetRead(readReply) }
+        tasks.taskParents.open(parent.definition.reference.object, from: ticket, session: tasks)
+        #expect(tasks.activeEditDraft?.baseline == later)
+        #expect(tasks.messageKey == "Keep newer feedback")
+        tasks.beginEditing(child)
+        #expect(tasks.taskParents.relations?.assignment == assignment)
+        tasks.taskParents.open(parent.definition.reference.object, from: ticket, session: tasks)
+        #expect(tasks.activeEditDraft?.baseline == child)
+    }
+
+    @Test(arguments: [false, true])
+    func historyRelationshipRefreshCannotReplaceTheNewEditor(failsAfterSelection: Bool) throws {
+        let f = try CoreTaskSessionFixture(); defer { f.close() }
+        let old = try f.seed("Old"), current = try f.seed("Current")
+        let relations = ParentReplyLossPort(f.store)
+        let tasks = CoreTaskSession(port: f.port, library: f.library, taskParentPort: relations)
+        tasks.beginEditing(old)
+        relations.afterNextRelationsRead {
+            tasks.beginEditing(current)
+            tasks.reportFeedback("Keep newer feedback")
+            if failsAfterSelection { throw TaskPersistenceError.unavailable }
+        }
+
+        #expect(tasks.taskParents.refreshAfterHistory(session: tasks) == .superseded)
+        #expect(tasks.activeEditDraft?.baseline == current)
+        #expect(tasks.taskParents.relations?.assignment.child == current.definition.reference.object)
+        #expect(tasks.messageKey == "Keep newer feedback")
+    }
+
+    @Test func pagingFailureDoesNotPublishAnOldPageRefreshToTheNewEditor() throws {
+        let f = try CoreTaskSessionFixture(withTaskParents: true); defer { f.close() }
+        let parent = try f.seed("Parent"), later = try f.seed("Later")
+        for index in 0...20 {
+            _ = try f.seed("Child\(index)")
+            f.session.commandDraft = "/task parent Child\(index) --parent Parent"
+            try #require(f.session.submitCommand())
+        }
+        let relations = ParentReplyLossPort(f.store)
+        let tasks = CoreTaskSession(port: f.port, library: f.library, taskParentPort: relations)
+        tasks.beginEditing(parent)
+        try #require(tasks.taskParents.relations?.next != nil)
+        relations.afterNextRelationsRead {
+            relations.afterNextRelationsRead {
+                tasks.beginEditing(later)
+                tasks.reportFeedback("Keep newer feedback")
+            }
+            throw TaskPersistenceError.unavailable
+        }
+
+        #expect(!tasks.invoke(.childrenMore))
+        #expect(tasks.taskParents.relations?.assignment.child == later.definition.reference.object)
+        #expect(tasks.messageKey == "Keep newer feedback")
+    }
+
     @Test func parentAndChildResolveIndependentlyOfTheLoadedFirstTaskPage() throws {
         let f = try CoreTaskSessionFixture(); defer { f.close() }
         for index in 0..<102 {
@@ -138,7 +210,9 @@ struct CoreTaskParentTests {
         session.commandDraft = "/task open \"\(parent.definition.title)\""
         #expect(session.submitCommand())
         #expect(session.taskParents.relations?.children == [child.definition])
-        session.taskParents.open(child.definition.reference.object, session: session)
+        let displayed = try #require(session.taskParents.relations?.assignment)
+        let ticket = session.taskParents.ticket(for: displayed, session: session)
+        session.taskParents.open(child.definition.reference.object, from: ticket, session: session)
         #expect(session.activeEditDraft?.baseline == child && session.taskParents.relations?.parent == parent.definition)
         let invalid = "/task parent \"\(child.definition.title)\" --parent \"\(parent.definition.title)\" --parent \"\(child.definition.title)\""
         session.commandDraft = invalid
@@ -157,10 +231,21 @@ private final class ParentReplyLossPort: TaskParentPersistencePort, @unchecked S
     let store: TemporaryTaskStore
     private let lock = NSLock()
     private var recorded: [TaskParentRequest] = []
+    private var nextRelationsRead: (() throws -> Void)?
     var requests: [TaskParentRequest] { lock.withLock { recorded } }
     init(_ store: TemporaryTaskStore) { self.store = store }
+    func afterNextRelationsRead(_ action: @escaping () throws -> Void) {
+        lock.withLock { nextRelationsRead = action }
+    }
     func readTaskRelations(_ object: ObjectRef, limit: Int, after: TaskChildrenCursor?) throws -> TaskParentRelations {
-        try store.readTaskRelations(object, limit: limit, after: after)
+        let page = try store.readTaskRelations(object, limit: limit, after: after)
+        let callback = lock.withLock {
+            let callback = nextRelationsRead
+            nextRelationsRead = nil
+            return callback
+        }
+        try callback?()
+        return page
     }
     func commitTaskParent(_ request: TaskParentRequest) throws -> CommitOutcome<TaskParentAssignment> {
         let losesReply = lock.withLock { recorded.append(request); return recorded.count == 1 }

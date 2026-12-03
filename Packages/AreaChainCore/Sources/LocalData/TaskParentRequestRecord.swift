@@ -9,14 +9,20 @@ struct TaskParentRequestRecord {
     let baseline: TaskParentAssignment
     let output: TaskParentAssignment
     let commit: CommitID?
+    let observedHead: Int64?
 
-    init(request: TaskParentRequest, baseline: TaskParentAssignment, output: TaskParentAssignment, commit: CommitID?) throws {
+    init(request: TaskParentRequest, baseline: TaskParentAssignment, output: TaskParentAssignment, commit: CommitID?,
+         observedHead: Int64? = nil) throws {
         let changed = baseline.parent != request.parent
         guard baseline.child == request.child, baseline.revision == request.context.expectedRevision,
               output.child == request.child, output.parent == request.parent, changed == (commit != nil),
               output.revision == (changed ? request.context.newRevision : baseline.revision),
-              !changed || output.revision != baseline.revision else { throw TaskPersistenceError.corruptRecord }
+              !changed || output.revision != baseline.revision,
+              (observedHead != nil) == (commit == nil), observedHead.map({ $0 >= 0 }) ?? true else {
+            throw TaskPersistenceError.corruptRecord
+        }
         self.request = request; self.baseline = baseline; self.output = output; self.commit = commit
+        self.observedHead = observedHead
     }
 
     init(row: Row, scope: LibraryScope) throws {
@@ -28,7 +34,8 @@ struct TaskParentRequestRecord {
               let baseline = row["baseline"] as Data? else { throw TaskPersistenceError.corruptRecord }
         try self.init(request: request, baseline: TaskParentCoding.assignment(from: baseline),
             output: TaskParentCoding.assignment(from: row["output"]),
-            commit: (row["commit_id"] as String?).map { try .init(rawValue: TaskParentStore.uuid($0)) })
+            commit: (row["commit_id"] as String?).map { try .init(rawValue: TaskParentStore.uuid($0)) },
+            observedHead: row["observed_business_head"])
     }
 
     var outcome: CommitOutcome<TaskParentAssignment> {
@@ -43,10 +50,14 @@ struct TaskParentRequestRecord {
     }
 
     func insert(in db: Database) throws {
-        try db.execute(sql: "INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id) VALUES (?,?,?,'taskParent',?,?,?,?)",
+        try db.execute(sql: """
+            INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id,observed_business_head)
+            VALUES (?,?,?,'taskParent',?,?,?,?,?)
+            """,
             arguments: [request.reference.library.rawValue.uuidString, request.reference.invocation.rawValue.uuidString,
                 request.reference.request.rawValue.uuidString, try TaskParentCoding.encode(request),
-                try TaskParentCoding.encode(baseline), try TaskParentCoding.encode(output), commit?.rawValue.uuidString])
+                              try TaskParentCoding.encode(baseline), try TaskParentCoding.encode(output), commit?.rawValue.uuidString,
+                              observedHead])
         try BusinessEffectLedger.recordRequest(request.reference, kind: .taskParent, commit: commit, in: db)
     }
 }

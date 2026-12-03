@@ -6,6 +6,108 @@ import Testing
 @Suite(.serialized) @MainActor
 struct CoreBusinessHistoryNativeTests {
     @Test(arguments: ["en", "zh-Hans"])
+    func ordinaryParentAssignmentAndWindowKeysRestoreOnlyTheRelationship(language: String) async throws {
+        let f = try CoreTaskSessionFixture(directStore: true)
+        defer { f.close() }
+        let workspace = try CoreWorkspaceAssembly(tasks: f.session, recordPort: f.store, objects: f.store, search: f.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
+        workspace.navigation.selectedTab = .allItems
+        let parent = try f.seed("Native history parent"), child = try f.seed("Native history child")
+        let tasks = workspace.tasks
+        tasks.commandDraft = #"/task complete "Native history child""#
+        try #require(tasks.submitCommand())
+        let completed = try #require(try f.store.readTask(child.occurrence.reference))
+        try #require(completed.occurrence.effectiveState.completion != nil)
+        tasks.commandDraft = #"/task parent "Native history child" --parent "Native history parent""#
+        try #require(tasks.submitCommand())
+        tasks.beginEditing(completed)
+        let draft = try #require(tasks.activeEditDraft)
+        draft.body = "Unsubmitted native body"
+        let size = language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize
+        let window = WorkspacePanelWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable],
+            backing: .buffered, defer: false)
+        let host = try CoreTaskNativeHost(data: f, language: language, scheme: language == "en" ? .light : .dark,
+            size: size, workspace: workspace, suppliedWindow: window)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: window)
+        try await SystemPageHost.settle(window)
+        #expect(try host.strings(identifier: "core.task.parent.details").contains(parent.definition.title))
+        let displayed = try #require(tasks.taskParents.relations?.assignment)
+        let ticket = tasks.taskParents.ticket(for: displayed, session: tasks)
+        let history = try #require(workspace.businessHistory)
+        try #require(window.makeFirstResponder(nil))
+        window.sendEvent(try shortcut(in: window, redo: false))
+        await history.work?.value
+        try await SystemPageHost.settle(window)
+        #expect(tasks.taskParents.relations?.assignment.parent == nil)
+        #expect(try host.strings(identifier: "core.task.parent.details").contains(L10n.string("core.task.parent.none", locale: host.locale)))
+        tasks.taskParents.open(parent.definition.reference.object, from: ticket, session: tasks)
+        #expect(tasks.activeEditDraft === draft && tasks.taskParents.relations?.assignment.parent == nil)
+        #expect(window.performKeyEquivalent(with: try shortcut(in: window, redo: true)))
+        await history.work?.value
+        try await SystemPageHost.settle(window)
+        #expect(tasks.taskParents.relations?.assignment.parent == parent.definition.reference.object)
+        #expect(try host.strings(identifier: "core.task.parent.details").contains(parent.definition.title))
+        #expect(tasks.activeEditDraft === draft && draft.body == "Unsubmitted native body")
+        #expect(try f.store.readTask(child.occurrence.reference) == completed)
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
+    func groupButtonAndTypedHistoryRestoreOnlyTheOriginalGroupAfterAMove(language: String) async throws {
+        let f = try CoreTaskSessionFixture(directStore: true)
+        defer { f.close() }
+        let workspace = try CoreWorkspaceAssembly(tasks: f.session, recordPort: f.store, objects: f.store, search: f.store,
+            navigation: WorkspaceNavigation(boardSelection: BoardSelection())).makeWorkspace()
+        workspace.navigation.selectedTab = .allItems
+        let root = try f.seed("Root"), child = try f.seed("Group member marker"), other = try f.seed("Other parent")
+        let tasks = workspace.tasks
+        tasks.commandDraft = #"/task parent "Group member marker" --parent "Root""#
+        try #require(tasks.submitCommand())
+        tasks.beginEditing(root)
+        let before = try #require(tasks.taskParents.relations?.assignment)
+        let host = try CoreTaskNativeHost(data: f, language: language, scheme: language == "en" ? .light : .dark,
+            size: language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize, workspace: workspace)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        try await SystemPageHost.settle(host.window)
+        let button = try SettingsButtonTestSupport.button("core.task.complete-group", locale: language, in: host.window, unique: true)
+        try await SettingsButtonTestSupport.reveal(button, in: host.window)
+        try await SettingsButtonTestSupport.click(button, in: host.window)
+        await tasks.taskGroup.work?.value
+        let done = try #require(try f.store.readTask(child.occurrence.reference))
+        #expect(done.occurrence.state == .completed)
+        let history = try #require(workspace.businessHistory)
+
+        try await submitInSearch(#"/task parent "Group member marker" --parent "Other parent""#, host: host)
+        let movedDisplay = try host.strings(identifier: "core.task.parent.details")
+        #expect(!movedDisplay.contains(child.definition.title))
+        try await submitInSearch("/undo", host: host)
+        await history.work?.value
+        try await SystemPageHost.settle(host.window)
+        #expect(try host.strings(identifier: "core.task.parent.details").contains(child.definition.title))
+        #expect(tasks.taskParents.relations?.assignment.revision != before.revision)
+        #expect(try f.store.readTask(child.occurrence.reference) == done)
+
+        try await submitInSearch("/undo", host: host)
+        await history.work?.value
+        #expect(try f.store.readTask(root.occurrence.reference)?.occurrence.state == .pending)
+        #expect(try f.store.readTask(child.occurrence.reference)?.occurrence.state == .pending)
+        #expect(try f.store.readTask(other.occurrence.reference) == other)
+        try await submitInSearch("/redo", host: host)
+        await history.work?.value
+        #expect(try f.store.readTask(child.occurrence.reference)?.occurrence.effectiveState == done.occurrence.effectiveState)
+        #expect(try f.store.readTask(other.occurrence.reference) == other)
+    }
+
+    private func submitInSearch(_ command: String, host: CoreTaskNativeHost) async throws {
+        let field = try await focus(host)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        enter(command, in: editor)
+        host.window.sendEvent(try host.returnEvent())
+        try await SystemPageHost.settle(host.window)
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
     func recordPageSaveAndWorkspaceKeysRestoreTheCompleteMetadataEdit(language: String) async throws {
         let f = try CoreSearchFixture(); defer { f.close() }
         let item = try f.seedRecord("Original record", body: "Body preserved")

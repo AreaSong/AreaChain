@@ -1,6 +1,7 @@
 import ApplicationCore
 import CoreContracts
 import Domain
+import Foundation
 import Observation
 
 @MainActor @Observable
@@ -10,6 +11,32 @@ final class CoreTaskParentSession {
         let expected: TaskParentAssignment
         let changed: Bool
         let submission: CoreCommandSubmission?
+    }
+
+    struct RelationshipTicket {
+        let assignment: TaskParentAssignment
+        fileprivate let owner: RelationshipOwner
+    }
+
+    enum RelationshipRefresh: Equatable {
+        case updated, failed, superseded
+    }
+
+    @MainActor fileprivate struct RelationshipOwner {
+        let task: ObjectRef
+        let editor: UUID
+        let port: UUID
+
+        init(_ task: ObjectRef, session: CoreTaskSession) {
+            self.task = task
+            editor = session.editorSelectionGeneration
+            port = session.documentPortGeneration
+        }
+
+        func matches(_ session: CoreTaskSession) -> Bool {
+            session.editing?.task == task && session.editorSelectionGeneration == editor &&
+                session.documentPortGeneration == port
+        }
     }
 
     private var port: (any TaskParentPersistencePort)?
@@ -33,37 +60,63 @@ final class CoreTaskParentSession {
         _ = refreshRelations(object, session: session)
     }
 
-    private func refreshRelations(_ object: ObjectRef?, session: CoreTaskSession) -> Bool {
-        guard let port, let object else { clear(); return true }
+    func refreshAfterHistory(session: CoreTaskSession) -> RelationshipRefresh {
+        clear()
+        return refreshRelations(session.editing?.task, session: session)
+    }
+
+    private func refreshRelations(_ object: ObjectRef?, session: CoreTaskSession) -> RelationshipRefresh {
+        guard let port, let object else { clear(); return .updated }
+        let owner = RelationshipOwner(object, session: session)
+        guard owner.matches(session) else { return .superseded }
         do {
             let page = try port.readTaskRelations(object, limit: pageSize, after: nil)
             try validate(page, owner: object, after: nil, limit: pageSize)
+            guard owner.matches(session) else { return .superseded }
             relations = page
-            return true
+            return .updated
         } catch {
+            guard owner.matches(session) else { return .superseded }
             clear()
             session.reportFeedback("core.task.parent.readFailed")
-            return false
+            return .failed
         }
     }
 
-    func open(_ target: ObjectRef, session: CoreTaskSession) {
+    func ticket(for assignment: TaskParentAssignment, session: CoreTaskSession) -> RelationshipTicket {
+        .init(assignment: assignment, owner: .init(assignment.child, session: session))
+    }
+
+    func matches(_ ticket: RelationshipTicket, session: CoreTaskSession) -> Bool {
+        relations?.assignment == ticket.assignment && ticket.owner.matches(session)
+    }
+
+    func open(_ target: ObjectRef, from ticket: RelationshipTicket, session: CoreTaskSession) {
+        guard matches(ticket, session: session) else { return }
         do {
             let item = try session.readTarget(.definition(target))
-            session.invoke(.open, input: .init(target: item.occurrence.reference, snapshot: item))
-        } catch { session.reportFeedback("core.task.parent.readFailed") }
+            guard matches(ticket, session: session) else { return }
+            session.invoke(.open, input: .init(relationshipTicket: ticket, target: item.occurrence.reference, snapshot: item))
+        } catch {
+            if matches(ticket, session: session) { session.reportFeedback("core.task.parent.readFailed") }
+        }
     }
 
     func loadMore(session: CoreTaskSession) throws {
         guard let port, let original = relations, let cursor = original.next else { throw CoreTaskFailure.invalidInput }
+        let ticket = ticket(for: original.assignment, session: session)
+        guard matches(ticket, session: session) else { throw CoreTaskFailure.invalidInput }
         do {
             let next = try port.readTaskRelations(cursor.owner, limit: pageSize, after: cursor)
+            guard matches(ticket, session: session) else { throw CoreTaskFailure.reportedFailure }
             try validate(next, owner: cursor.owner, after: cursor, limit: pageSize)
             guard next.assignment == original.assignment else { throw CoreTaskFailure.invalidInput }
             relations = .init(assignment: next.assignment, parent: next.parent,
                               children: original.children + next.children, next: next.next, hasRecycledParent: next.hasRecycledParent)
         } catch {
-            if refreshRelations(cursor.owner, session: session) { session.reportFeedback("core.task.parent.pageChanged") }
+            if matches(ticket, session: session), refreshRelations(cursor.owner, session: session) == .updated {
+                session.reportFeedback("core.task.parent.pageChanged")
+            }
             throw CoreTaskFailure.reportedFailure
         }
     }
@@ -124,7 +177,7 @@ final class CoreTaskParentSession {
         self.pending = nil
         if let input = pending.submission { session.commandBuffer.acknowledge(input) }
         let refreshed = refreshRelations(session.editing?.task, session: session)
-        session.reportFeedback(refreshed ? "core.task.parent.saved" : "core.tasks.savedRefreshFailed")
+        session.reportFeedback(refreshed == .failed ? "core.tasks.savedRefreshFailed" : "core.task.parent.saved")
     }
 
     private func validate(_ page: TaskParentRelations, owner: ObjectRef, after: TaskChildrenCursor?, limit: Int) throws {

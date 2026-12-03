@@ -11,9 +11,11 @@ struct TaskGroupTopologyReplay {
 
     init(revision: ObjectRevision) { self.revision = revision }
 
-    mutating func advance(_ record: TaskParentRequestRecord) throws {
-        let child = record.request.child
-        guard revision == record.baseline.revision, parents[child] == record.baseline.parent else {
+    func parent(of child: ObjectRef) -> ObjectRef? { parents[child] }
+
+    mutating func advance(_ record: TaskParentRelationStep) throws {
+        let child = record.baseline.child
+        guard record.output.child == child, revision == record.baseline.revision, parents[child] == record.baseline.parent else {
             throw TaskPersistenceError.corruptRecord
         }
         if let before = record.baseline.parent {

@@ -7,18 +7,22 @@ struct CoreTaskParentDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DaybookSpacing.sm) {
             if let relations = session.taskParents.relations {
+                let ticket = session.taskParents.ticket(for: relations.assignment, session: session)
                 HStack(spacing: DaybookSpacing.sm) {
                     Text("core.task.parent.label")
-                    if let parent = relations.parent { related(parent) }
+                    if let parent = relations.parent { related(parent, from: ticket) }
                     else if relations.hasRecycledParent { Text("core.task.parent.recycled") }
                     else { Text("core.task.parent.none") }
                 }
                 if !relations.children.isEmpty {
                     Text("core.task.parent.children")
-                    ForEach(relations.children, id: \.reference.object) { related($0) }
+                    ForEach(relations.children, id: \.reference.object) { related($0, from: ticket) }
                     if relations.next != nil {
-                        Button("core.task.children-more") { session.invoke(.childrenMore) }
-                            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+                        Button("core.task.children-more") {
+                            guard session.taskParents.matches(ticket, session: session) else { return }
+                            session.invoke(.childrenMore)
+                        }
+                        .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                     }
                 }
                 groupButton
@@ -51,9 +55,9 @@ struct CoreTaskParentDetails: View {
         }
     }
 
-    private func related(_ definition: TaskDefinition) -> some View {
+    private func related(_ definition: TaskDefinition, from ticket: CoreTaskParentSession.RelationshipTicket) -> some View {
         Button {
-            session.taskParents.open(definition.reference.object, session: session)
+            session.taskParents.open(definition.reference.object, from: ticket, session: session)
         } label: {
             Text(verbatim: definition.title).lineLimit(1)
         }

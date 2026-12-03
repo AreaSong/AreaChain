@@ -9,6 +9,8 @@ enum BusinessEffectEvidence {
     case task(TaskRequestRecord)
     case taskGroup(TaskGroupRequestRecord)
     case taskGroupHistory(TaskGroupHistoryRequestRecord)
+    case taskParent(TaskParentRequestRecord)
+    case taskParentHistory(TaskParentHistoryRequestRecord)
     case taskDefinition(TaskDefinitionRequestRecord)
     case taskLifecycle(TaskLifecycleRequestRecord)
     case recurringDefinition(TaskDefinitionContent)
@@ -23,6 +25,7 @@ struct BusinessEffectProofs {
         var requestOrdinal: Int64?
         var version: ContentVersionRef?
         var groupHistory = false
+        var parentHistory = false
     }
 
     private var entries: [CommitRequestRef: Source] = [:]
@@ -43,13 +46,16 @@ struct BusinessEffectProofs {
                 category = .taskDefinitionEdit
             } else if kind == LocalRequestKind.taskGroupHistory.rawValue {
                 category = .taskGroup
+            } else if kind == LocalRequestKind.taskParentHistory.rawValue {
+                category = .taskParent
             } else {
                 guard let known = BusinessEffectKind(rawValue: kind) else { throw TaskPersistenceError.corruptRecord }
                 category = known
             }
             if category == .resource, try BookmarkOfflineRows.assetReserved(request, in: db) { continue }
             result.entries[request] = try .init(kind: category, commit: .init(rawValue: ParentTopologyHistory.canonicalUUID(row["commit_id"])),
-                requestOrdinal: row["sequence"], groupHistory: kind == LocalRequestKind.taskGroupHistory.rawValue)
+                requestOrdinal: row["sequence"], groupHistory: kind == LocalRequestKind.taskGroupHistory.rawValue,
+                parentHistory: kind == LocalRequestKind.taskParentHistory.rawValue)
         }
         let archived = try Row.fetchCursor(db, sql: "SELECT * FROM bookmark_offline_jobs WHERE commit_id IS NOT NULL")
         while let row = try archived.next() {
@@ -72,6 +78,10 @@ struct BusinessEffectProofs {
             guard ordinal > lastRequest else { throw TaskPersistenceError.corruptRecord }
             lastRequest = ordinal
         }
+        if source.kind == .taskParent {
+            return try readTaskParent(fact, request: request, history: source.parentHistory, in: db, scope: scope)
+        }
+        guard fact.parentControl == nil else { throw TaskPersistenceError.corruptRecord }
         if source.kind == .taskGroup {
             return try readTaskGroup(fact, request: request, isHistory: source.groupHistory, in: db, scope: scope)
         }
@@ -125,6 +135,23 @@ struct BusinessEffectProofs {
         guard fact.kind == source.kind, fact.command == nil, fact.object == source.version?.object, fact.occurrence == nil,
               fact.revision == source.version?.contentRevision.rawValue else { throw TaskPersistenceError.corruptRecord }
         return try readDefinitionSources(fact, request: request, in: db, scope: scope)
+    }
+
+    private func readTaskParent(_ fact: BusinessEffectRecord, request: CommitRequestRef, history: Bool,
+                                in db: Database, scope: LibraryScope) throws -> BusinessEffectEvidence {
+        if history {
+            guard let record = try TaskParentHistoryRequestRecord.read(request, in: db, scope: scope) else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            try fact.requireTaskParentControl(record)
+            return .taskParentHistory(record)
+        }
+        guard fact.kind == .taskParent, fact.command == nil, fact.groupControl == nil, fact.parentControl == nil,
+              fact.object == nil, fact.occurrence == nil, fact.revision == nil,
+              let record = try TaskParentRequestRecord.read(request, in: db, scope: scope), record.commit == fact.commit else {
+            throw TaskPersistenceError.corruptRecord
+        }
+        return .taskParent(record)
     }
 
     private func readCollection(_ fact: BusinessEffectRecord, request: CommitRequestRef, in db: Database, scope: LibraryScope)

@@ -15,6 +15,7 @@ struct BusinessEffectRecord {
     let revision: UUID?
     let command: BusinessHistoryCommand?
     let groupControl: GroupControl?
+    let parentControl: ParentControl?
     let requestCutoff: Int64?
     let primitiveOccurrence: TaskOccurrence?
     let primitiveDefinition: TaskDefinition?
@@ -24,6 +25,11 @@ struct BusinessEffectRecord {
         let head: Int64
         let source: Int64
         let time: Instant
+    }
+
+    struct ParentControl {
+        let anchor: GroupControl
+        let graph: ObjectRevision
     }
 
     init(_ row: Row, scope: LibraryScope) throws {
@@ -46,6 +52,57 @@ struct BusinessEffectRecord {
         requestCutoff = row["request_cutoff"]
         primitiveOccurrence = try (row["primitive_occurrence"] as Data?).map(TaskGroupCoding.primitive(from:))
         primitiveDefinition = try (row["primitive_definition"] as Data?).map(TaskGroupCoding.primitiveDefinition(from:))
+        let priorOccurrence = try (row["expected_occurrence_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
+        let priorContent = try (row["expected_content"] as String?).map(ParentTopologyHistory.canonicalUUID)
+        let proposedContent = try (row["content_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
+        let targetKind: String? = row["target_kind"]
+        if LifecycleEffect.kinds.contains(kind) {
+            guard let value: Double = row["occurred"] else { throw TaskPersistenceError.corruptRecord }
+            lifecycleTime = try Instant(Date(timeIntervalSinceReferenceDate: value))
+        } else { lifecycleTime = nil }
+        if targetKind == "taskParent" {
+            guard kind == .undo || kind == .redo, request != nil, commit != nil, object != nil, occurrence == nil, revision != nil,
+                  priorOccurrence == nil, priorContent == nil, proposedContent == nil else { throw TaskPersistenceError.corruptRecord }
+            guard let graph = row["expected_revision"] as String? else { throw TaskPersistenceError.corruptRecord }
+            parentControl = try .init(anchor: Self.historyAnchor(row, ordinal: id),
+                                      graph: .init(rawValue: ParentTopologyHistory.canonicalUUID(graph)))
+            command = nil; groupControl = nil
+        } else if targetKind == "taskGroup" {
+            parentControl = nil
+            guard kind == .undo || kind == .redo, request != nil, commit != nil, object != nil, occurrence == nil, revision == nil,
+                  priorOccurrence == nil, priorContent == nil, proposedContent == nil, (row["expected_revision"] as String?) == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            groupControl = try Self.historyAnchor(row, ordinal: id)
+            command = nil
+        } else if kind == .undo || kind == .redo {
+            parentControl = nil
+            groupControl = nil
+            guard let request, let object, let revision, let head = row["expected_head"] as Int64?,
+                  let source = row["source"] as Int64?, let expected = row["expected_revision"] as String?,
+                  let date = row["occurred"] as Double? else { throw TaskPersistenceError.corruptRecord }
+            let prior = try ObjectRevision(rawValue: ParentTopologyHistory.canonicalUUID(expected))
+            let target = try Self.target(object: object, occurrence: occurrence, metadata: prior,
+                occurrenceRevision: priorOccurrence, content: priorContent, kind: targetKind)
+            guard (target.document != nil) == (proposedContent != nil) else { throw TaskPersistenceError.corruptRecord }
+            command = try .init(reference: request, direction: kind == .undo ? .undo : .redo,
+                candidate: .init(head: head, source: source, current: target),
+                newRevision: .init(rawValue: revision), newContentRevision: proposedContent.map(ContentRevision.init(rawValue:)),
+                time: Instant(Date(timeIntervalSinceReferenceDate: date)))
+        } else {
+            parentControl = nil
+            groupControl = nil
+            guard (row["expected_head"] as Int64?) == nil, (row["source"] as Int64?) == nil,
+                  (row["expected_revision"] as String?) == nil, lifecycleTime != nil || (row["occurred"] as Double?) == nil,
+                  priorOccurrence == nil, priorContent == nil, proposedContent == nil, targetKind == nil else {
+                throw TaskPersistenceError.corruptRecord
+            }
+            command = nil
+        }
+        try validatePrimitiveEvidence()
+    }
+
+    private func validatePrimitiveEvidence() throws {
         guard (request == nil || kind == .bookmarkOffline) == (requestCutoff != nil),
               requestCutoff.map({ $0 >= 0 }) ?? true,
               (primitiveOccurrence != nil) == (kind == .primitiveTask || kind == .primitiveOccurrence),
@@ -65,43 +122,14 @@ struct BusinessEffectRecord {
                 throw TaskPersistenceError.corruptRecord
             }
         }
-        let priorOccurrence = try (row["expected_occurrence_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
-        let priorContent = try (row["expected_content"] as String?).map(ParentTopologyHistory.canonicalUUID)
-        let proposedContent = try (row["content_revision"] as String?).map(ParentTopologyHistory.canonicalUUID)
-        let targetKind: String? = row["target_kind"]
-        if LifecycleEffect.kinds.contains(kind) {
-            guard let value: Double = row["occurred"] else { throw TaskPersistenceError.corruptRecord }
-            lifecycleTime = try Instant(Date(timeIntervalSinceReferenceDate: value))
-        } else { lifecycleTime = nil }
-        if targetKind == "taskGroup" {
-            guard kind == .undo || kind == .redo, request != nil, commit != nil, object != nil, occurrence == nil, revision == nil,
-                  priorOccurrence == nil, priorContent == nil, proposedContent == nil, (row["expected_revision"] as String?) == nil,
-                  let head = row["expected_head"] as Int64?, let source = row["source"] as Int64?,
-                  source > 0, source <= head, head < id, let date = row["occurred"] as Double? else { throw TaskPersistenceError.corruptRecord }
-            groupControl = try .init(head: head, source: source, time: Instant(Date(timeIntervalSinceReferenceDate: date)))
-            command = nil
-        } else if kind == .undo || kind == .redo {
-            groupControl = nil
-            guard let request, let object, let revision, let head = row["expected_head"] as Int64?,
-                  let source = row["source"] as Int64?, let expected = row["expected_revision"] as String?,
-                  let date = row["occurred"] as Double? else { throw TaskPersistenceError.corruptRecord }
-            let prior = try ObjectRevision(rawValue: ParentTopologyHistory.canonicalUUID(expected))
-            let target = try Self.target(object: object, occurrence: occurrence, metadata: prior,
-                occurrenceRevision: priorOccurrence, content: priorContent, kind: targetKind)
-            guard (target.document != nil) == (proposedContent != nil) else { throw TaskPersistenceError.corruptRecord }
-            command = try .init(reference: request, direction: kind == .undo ? .undo : .redo,
-                candidate: .init(head: head, source: source, current: target),
-                newRevision: .init(rawValue: revision), newContentRevision: proposedContent.map(ContentRevision.init(rawValue:)),
-                time: Instant(Date(timeIntervalSinceReferenceDate: date)))
-        } else {
-            groupControl = nil
-            guard (row["expected_head"] as Int64?) == nil, (row["source"] as Int64?) == nil,
-                  (row["expected_revision"] as String?) == nil, lifecycleTime != nil || (row["occurred"] as Double?) == nil,
-                  priorOccurrence == nil, priorContent == nil, proposedContent == nil, targetKind == nil else {
-                throw TaskPersistenceError.corruptRecord
-            }
-            command = nil
+    }
+
+    private static func historyAnchor(_ row: Row, ordinal: Int64) throws -> GroupControl {
+        guard let head = row["expected_head"] as Int64?, let source = row["source"] as Int64?,
+              source > 0, source <= head, head < ordinal, let date = row["occurred"] as Double? else {
+            throw TaskPersistenceError.corruptRecord
         }
+        return try .init(head: head, source: source, time: Instant(Date(timeIntervalSinceReferenceDate: date)))
     }
 
     private static func target(object: ObjectRef, occurrence: OccurrenceRef?, metadata: ObjectRevision,
@@ -130,6 +158,13 @@ struct BusinessEffectRecord {
     }
 
     func event(_ evidence: BusinessEffectEvidence? = nil) -> BusinessHistoryEvent {
+        if case .taskParent(let record)? = evidence {
+            return .init(id: id, kind: kind, request: request, commit: commit, object: record.output.child)
+        }
+        if case .taskParentHistory(let record)? = evidence {
+            return .init(id: id, kind: kind, request: request, commit: commit, object: record.output.child,
+                         source: record.command.candidate.source)
+        }
         if case .taskGroup(let record)? = evidence {
             return .init(id: id, kind: kind, request: request, commit: commit, object: record.output.root.task)
         }
@@ -199,5 +234,15 @@ struct BusinessEffectRecord {
         guard let groupControl, request == value.reference, commit == record.commit, object == target.root,
               kind.rawValue == value.direction.rawValue, groupControl.source == target.source,
               groupControl.head == target.head, groupControl.time == value.time else { throw TaskPersistenceError.corruptRecord }
+    }
+
+    func requireTaskParentControl(_ record: TaskParentHistoryRequestRecord) throws {
+        let value = record.command, target = value.candidate
+        guard let parentControl, request == value.reference, commit == record.commit, object == target.assignment.child,
+              kind.rawValue == value.direction.rawValue, parentControl.anchor.source == target.source,
+              parentControl.anchor.head == target.head, parentControl.anchor.time == value.time,
+              parentControl.graph == target.assignment.revision, revision == value.newGraphRevision.rawValue else {
+            throw TaskPersistenceError.corruptRecord
+        }
     }
 }

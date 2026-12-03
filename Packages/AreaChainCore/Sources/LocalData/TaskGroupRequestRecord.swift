@@ -31,7 +31,7 @@ struct TaskGroupRequestRecord {
         request = try TaskGroupCoding.request(from: inputBytes)
         baseline = try TaskGroupCoding.baselines(from: row["baseline"])
         output = try TaskGroupCoding.result(from: row["output"])
-        guard let head = row["group_observed_head"] as Int64?, head >= 0 else { throw TaskPersistenceError.corruptRecord }
+        guard let head = row["observed_business_head"] as Int64?, head >= 0 else { throw TaskPersistenceError.corruptRecord }
         observedHead = head
         commit = try (row["commit_id"] as String?).map { try .init(rawValue: ParentTopologyHistory.canonicalUUID($0)) }
         try Self.checkRow(row, kind: .taskGroup, reference: request.reference, scope: scope)
@@ -96,7 +96,7 @@ struct TaskGroupRequestRecord {
     static func insertRow(_ ref: CommitRequestRef, kind: LocalRequestKind, input: Data, baseline: Data, output: Data,
                           commit: CommitID?, observedHead: Int64? = nil, in db: Database) throws {
         try db.execute(sql: """
-            INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id,group_observed_head)
+            INSERT INTO requests(library,invocation,request,kind,input,baseline,output,commit_id,observed_business_head)
             VALUES (?,?,?,?,?,?,?,?,?)
             """, arguments: [ref.library.rawValue.uuidString, ref.invocation.rawValue.uuidString, ref.request.rawValue.uuidString,
                 kind.rawValue, input, baseline, output, commit?.rawValue.uuidString, observedHead])

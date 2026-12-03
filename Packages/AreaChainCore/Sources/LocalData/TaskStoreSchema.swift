@@ -6,7 +6,7 @@ import GRDB
 import TaskStoreCoding
 
 enum TaskStoreSchema {
-    static let format = 43
+    static let format = 44
     static let statements = [
         """
         CREATE TABLE store_scope (library TEXT PRIMARY KEY NOT NULL, format INTEGER NOT NULL CHECK(format = \(format)),
@@ -86,10 +86,13 @@ enum TaskStoreSchema {
         CREATE TABLE requests (
             library TEXT NOT NULL, invocation TEXT NOT NULL, request TEXT NOT NULL,
             kind TEXT NOT NULL CHECK(kind IN ('task','record','resource','ocr','collection','taskParent','bookmark','collectionParent','tag'
-                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription','taskLifecycle','taskGroup','taskGroupHistory')),
+                ,'taskRecurrence','taskRecurrenceChange','taskDefinitionEdit','ocrTaskDescription','taskLifecycle','taskGroup','taskGroupHistory',
+                'taskParentHistory')),
             input BLOB NOT NULL, baseline BLOB, output BLOB NOT NULL, commit_id TEXT, capture_parent TEXT,
-            group_observed_head INTEGER CHECK((kind='taskGroup' AND typeof(group_observed_head)='integer' AND group_observed_head>=0)
-                OR (kind!='taskGroup' AND group_observed_head IS NULL)),
+            observed_business_head INTEGER CHECK(
+                CASE WHEN kind='taskGroup' OR (kind='taskParent' AND commit_id IS NULL)
+                    THEN typeof(observed_business_head)='integer' AND observed_business_head>=0
+                    ELSE observed_business_head IS NULL END),
             PRIMARY KEY(library, invocation, request), FOREIGN KEY(library) REFERENCES store_scope(library))
         """,
         """

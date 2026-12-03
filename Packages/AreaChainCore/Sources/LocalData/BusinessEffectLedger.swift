@@ -11,7 +11,8 @@ enum BusinessEffectLedger {
             ordinal INTEGER PRIMARY KEY, library TEXT NOT NULL, kind TEXT NOT NULL, invocation TEXT, request TEXT, commit_id TEXT,
             object TEXT, occurrence TEXT, revision TEXT, expected_head INTEGER, source INTEGER, expected_revision TEXT, occurred REAL,
             expected_occurrence_revision TEXT, expected_content TEXT, content_revision TEXT,
-            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN ('taskPriority','taskReminders','taskSchedule','taskDefinition','taskGroup')),
+            target_kind TEXT CHECK(target_kind IS NULL OR target_kind IN
+                ('taskPriority','taskReminders','taskSchedule','taskDefinition','taskGroup','taskParent')),
             request_cutoff INTEGER, primitive_occurrence BLOB, primitive_definition BLOB,
             UNIQUE(library,invocation,request), UNIQUE(library,commit_id), UNIQUE(library,object,occurrence,ordinal),
             FOREIGN KEY(library) REFERENCES store_scope(library))
@@ -45,6 +46,18 @@ enum BusinessEffectLedger {
             """, arguments: [ref.library.rawValue.uuidString, command.direction.rawValue, ref.invocation.rawValue.uuidString,
                 ref.request.rawValue.uuidString, commit.rawValue.uuidString, target.root.object.rawValue.uuidString,
                 target.head, target.source, command.time.value.timeIntervalSinceReferenceDate])
+        try advance(db)
+    }
+
+    static func recordTaskParentHistory(_ command: TaskParentHistoryCommand, commit: CommitID, in db: Database) throws {
+        let ref = command.reference, target = command.candidate
+        try db.execute(sql: """
+            INSERT INTO business_effects(library,kind,invocation,request,commit_id,object,revision,expected_head,source,expected_revision,
+                occurred,target_kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,'taskParent')
+            """, arguments: [ref.library.rawValue.uuidString, command.direction.rawValue, ref.invocation.rawValue.uuidString,
+                ref.request.rawValue.uuidString, commit.rawValue.uuidString, target.assignment.child.object.rawValue.uuidString,
+                command.newGraphRevision.rawValue.uuidString, target.head, target.source, target.assignment.revision.rawValue.uuidString,
+                command.time.value.timeIntervalSinceReferenceDate])
         try advance(db)
     }
 
@@ -241,19 +254,19 @@ enum BusinessEffectLedger {
         var expected = try BusinessEffectProofs.read(db, scope: scope, cancellation: cancellation)
         var projection = BusinessHistoryProjection(), lastRequest: Int64 = 0
         var lifecycle = LifecycleEffectAudit()
-        var taskGroupNoChanges = try TaskGroupNoChangeProofs(in: db)
+        var taskNoChanges = try TaskNoChangeProofs(in: db)
         let cursor = try Row.fetchCursor(db, sql: "SELECT * FROM business_effects ORDER BY ordinal")
         while let row = try cursor.next() {
             try cancellation?.check()
             let fact = try BusinessEffectRecord(row, scope: scope)
             let previous = lastRequest
             let evidence = try expected.consume(fact, after: &lastRequest, in: db, scope: scope, validatedRequests: validatedRequests)
-            try taskGroupNoChanges.beforeEffect(primitiveCutoff: fact.requestCutoff, previousRequest: previous, request: lastRequest,
+            try taskNoChanges.beforeEffect(primitiveCutoff: fact.requestCutoff, previousRequest: previous, request: lastRequest,
                 projection: projection, scope: scope, cancellation: cancellation)
             try lifecycle.observe(fact)
             try projection.append(fact, evidence: evidence)
         }
-        try taskGroupNoChanges.finish(projection: projection, scope: scope, cancellation: cancellation)
+        try taskNoChanges.finish(projection: projection, scope: scope, cancellation: cancellation)
         guard expected.isEmpty, try Int.fetchOne(db, sql: "SELECT business_head FROM store_scope") == projection.count else {
             throw TaskPersistenceError.corruptRecord
         }

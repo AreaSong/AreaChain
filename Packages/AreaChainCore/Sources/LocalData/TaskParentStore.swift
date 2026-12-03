@@ -88,6 +88,9 @@ struct TaskParentStore: Sendable {
         if let stored = try TaskParentRequestRecord.read(request.reference, in: db, scope: scope) {
             return stored.request == request ? stored.outcome : .rejected(.requestIdentityMismatch)
         }
+        guard try OCRStoreValidation.allowsCapture([request.reference], creating: [], in: db, scope: scope) else {
+            return .rejected(.requestIdentityMismatch)
+        }
         let child = try Self.eligible(request.child, in: db)
         let parent = try request.parent.map { try Self.eligible($0, in: db) }
         guard child.lifecycle?.revision == request.childLifecycle, parent?.lifecycle?.revision == request.parentLifecycle else {
@@ -101,27 +104,30 @@ struct TaskParentStore: Sendable {
         let changed = next.revision != hierarchy.revision
         if changed {
             guard next.revision != state.initial, try !published(next.revision, in: db) else { return .rejected(.invalidInput) }
-            try save(request, in: db)
+            try save(child: request.child, parent: request.parent, context: request.context, in: db)
         }
         let baseline = TaskParentAssignment(child: request.child, parent: previous, revision: hierarchy.revision)
         let output = TaskParentAssignment(child: request.child, parent: request.parent, revision: next.revision)
         let commit = changed ? CommitID(rawValue: UUID()) : nil
-        let record = try TaskParentRequestRecord(request: request, baseline: baseline, output: output, commit: commit)
+        let observedHead = changed ? nil : try Int64.fetchOne(db, sql: "SELECT business_head FROM store_scope")
+        let record = try TaskParentRequestRecord(request: request, baseline: baseline, output: output,
+            commit: commit, observedHead: observedHead)
         try record.insert(in: db)
         guard let stored = try TaskParentRequestRecord.read(request.reference, in: db, scope: scope),
-              stored.request == request, stored.baseline == baseline, stored.output == output, stored.commit == commit else {
+              stored.request == request, stored.baseline == baseline, stored.output == output, stored.commit == commit,
+              stored.observedHead == observedHead else {
             throw TaskPersistenceError.corruptRecord
         }
         if let commit { return .committed(.init(request: request.reference, commit: commit, output: output)) }
         return record.outcome
     }
 
-    private func save(_ request: TaskParentRequest, in db: Database) throws {
-        let child = request.child.object.rawValue.uuidString
+    private func save(child object: ObjectRef, parent: ObjectRef?, context: HierarchyEditContext, in db: Database) throws {
+        let child = object.object.rawValue.uuidString
         try db.execute(sql: "UPDATE task_parent_state SET revision=? WHERE library=? AND revision=?",
-            arguments: [request.context.newRevision.rawValue.uuidString, library, request.context.expectedRevision.rawValue.uuidString])
+            arguments: [context.newRevision.rawValue.uuidString, library, context.expectedRevision.rawValue.uuidString])
         guard db.changesCount == 1 else { throw DomainValidation.staleRevision }
-        if let parent = request.parent {
+        if let parent {
             try db.execute(sql: """
                 INSERT INTO task_parent_links(library,child,parent) VALUES (?,?,?)
                 ON CONFLICT(library,child) DO UPDATE SET parent=excluded.parent
@@ -133,8 +139,35 @@ struct TaskParentStore: Sendable {
         guard db.changesCount == 1 else { throw TaskPersistenceError.corruptRecord }
     }
 
+    func restore(_ command: TaskParentHistoryCommand, in db: Database) throws -> TaskParentHistoryRequestRecord {
+        let target = command.candidate, current = target.assignment
+        let state = try Self.state(db, scope: scope)
+        guard state.current == current.revision, try Self.parent(current.child, in: db) == current.parent,
+              current.parent != target.destination else { throw TaskPersistenceError.staleRevision }
+        let child = try Self.eligible(current.child, in: db)
+        let parent = try current.parent.map { try Self.eligible($0, in: db, permitsRecycled: true) }
+        let destination = try target.destination.map { try Self.eligible($0, in: db) }
+        guard child.lifecycle == target.childLifecycle, parent?.lifecycle == target.parentLifecycle,
+              destination?.lifecycle == target.destinationLifecycle else { throw TaskPersistenceError.staleRevision }
+        let hierarchy = try TaskHierarchy(scope: scope, revision: state.current, definitions: Self.definitions(db, scope: scope),
+                                         links: Self.links(db, scope: scope))
+        let context = HierarchyEditContext(expectedRevision: state.current, newRevision: command.newGraphRevision)
+        let checked = try hierarchy.reparenting(current.child, to: target.destination, context: context)
+        guard checked.revision != state.initial, try !published(checked.revision, in: db) else {
+            throw DomainValidation.unchangedRevision
+        }
+        try save(child: current.child, parent: target.destination, context: context, in: db)
+        guard try Self.parent(current.child, in: db) == target.destination,
+              try Self.state(db, scope: scope).current == checked.revision else { throw TaskPersistenceError.corruptRecord }
+        return try .init(command: command, baseline: current,
+            output: .init(child: current.child, parent: target.destination, revision: checked.revision),
+            commit: .init(rawValue: UUID()))
+    }
+
     private func published(_ revision: ObjectRevision, in db: Database) throws -> Bool {
-        let cursor = try Data.fetchCursor(db, sql: "SELECT output FROM requests WHERE library=? AND kind='taskParent' AND commit_id IS NOT NULL",
+        let cursor = try Data.fetchCursor(db, sql: """
+            SELECT output FROM requests WHERE library=? AND kind IN ('taskParent','taskParentHistory') AND commit_id IS NOT NULL
+            """,
                                          arguments: [library])
         while let bytes = try cursor.next() {
             if try TaskParentCoding.assignment(from: bytes).revision == revision { return true }

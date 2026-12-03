@@ -8,7 +8,7 @@ import Foundation
 enum LocalRequestKind: String {
     case task, record, resource, ocr, collection, taskParent, bookmark, bookmarkOffline, collectionParent, pipelineTask, tag
     case taskCapture, captureChild, taskRecurrence, taskRecurrenceChange, taskDefinitionEdit
-    case ocrTaskDescription, taskLifecycle, taskGroup, taskGroupHistory
+    case ocrTaskDescription, taskLifecycle, taskGroup, taskGroupHistory, taskParentHistory
 }
 
 /// 仅同一次关系审计的事实投影使用。只保留已完成关系验证的值，不保留游标行。
@@ -209,7 +209,7 @@ enum LocalRequestLedger {
         let cursor = try Row.fetchCursor(db, sql: "SELECT rowid AS sequence, * FROM requests ORDER BY rowid")
         var effectRequests: [CommitRequestRef: ValidatedEffectRequests.Entry] = [:]
         var committedCollectionRevisions = Set<ObjectRevisionRef>()
-        var parentRequests: [TaskParentRequestRecord] = []
+        var parentSteps: [TaskParentRelationStep] = []
         var collectionParentRequests: [CollectionParentRequestRecord] = []
         var activeCollectionHeads: [ObjectRef: ObjectRevisionRef] = [:]
         var bookmarkHistory: [ObjectRef: [BookmarkStoredResult]] = [:]
@@ -218,13 +218,10 @@ enum LocalRequestLedger {
         while let row = try cursor.next() {
             try cancellation?.check()
             switch row["kind"] as String {
-            case "taskParent":
-                let record = try TaskParentRequestRecord(row: row, scope: scope)
-                try taskLifecycles.require(record.request.child, witness: record.request.childLifecycle)
-                if let parent = record.request.parent { try taskLifecycles.require(parent, witness: record.request.parentLifecycle) }
-                else if record.request.parentLifecycle != nil { throw TaskPersistenceError.corruptRecord }
-                parentRequests.append(record)
-                try groupTopology.advance(record)
+            case "taskParent", "taskParentHistory":
+                let step = try TaskParentHistory.checkedStep(row, scope: scope, lifecycle: taskLifecycles)
+                parentSteps.append(step)
+                try groupTopology.advance(step)
             case "collectionParent":
                 let record = try CollectionParentRequestRecord(row, scope: scope), child = record.request.child
                 guard activeCollectionHeads[child.object] == child,
@@ -279,7 +276,7 @@ enum LocalRequestLedger {
         }
         try taskLifecycles.validateCurrent(db, scope: scope, cancellation: cancellation)
         try TaskGroupHistoryMembers.validateOwners(db)
-        try TaskParentHistory.validate(parentRequests, in: db, scope: scope, cancellation: cancellation)
+        try TaskParentHistory.validate(parentSteps, in: db, scope: scope, cancellation: cancellation)
         try CollectionParentRows.validate(collectionParentRequests, in: db, scope: scope, cancellation: cancellation)
         try BookmarkStoreRows.validateHeads(bookmarkHistory, in: db, scope: scope, cancellation: cancellation)
         try BookmarkOfflineRows.validateAll(db, scope: scope, bookmarks: bookmarkHistory, cancellation: cancellation)

@@ -99,9 +99,13 @@ struct OccurrenceBusinessHistory {
         for node in record.request.snapshot.nodes {
             try Task.checkCancellation()
             let ref = node.occurrence.reference
-            guard taskKinds[ref.task] == .oneTime, taskBodies.contains(ref.task), occurrenceRefs[ref.task] == [ref],
+            guard isRelationshipEndpoint(ref.task), occurrenceRefs[ref.task] == [ref],
                   occurrenceHeads[ref] == node.occurrence else { throw TaskPersistenceError.corruptRecord }
         }
+    }
+
+    func isRelationshipEndpoint(_ object: ObjectRef) -> Bool {
+        taskKinds[object] == .oneTime && taskBodies.contains(object) && occurrenceRefs[object]?.count == 1
     }
 
     mutating func observeGroupHistory(_ record: TaskGroupHistoryRequestRecord) throws {

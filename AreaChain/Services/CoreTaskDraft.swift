@@ -153,6 +153,7 @@ enum CoreTaskDraftOrigin {
 struct CoreTaskActionInput {
     var filterSelection: TaskListFilterSelection?
     var beforeLifecycleAction: (() throws -> Void)?
+    var relationshipTicket: CoreTaskParentSession.RelationshipTicket?
     var fields: [String: String] = [:]
     var reminders: [Instant]?
     var listScope: CoreTaskListScope = .tasks
@@ -236,7 +237,13 @@ extension CoreTaskSession {
         guard let item = input.snapshot else { throw CoreTaskFailure.invalidInput }
         let current: TaskAggregateSnapshot
         if case .command = input.origin { current = item }
-        else { current = try readTarget(.occurrence(item.occurrence.reference)) }
+        else {
+            let result = Result { try readTarget(.occurrence(item.occurrence.reference)) }
+            if let ticket = input.relationshipTicket, !taskParents.matches(ticket, session: self) {
+                throw CoreTaskFailure.reportedFailure
+            }
+            current = try result.get()
+        }
         guard !recycling.holds(current.definition.reference.object),
               current.definition.lifecycle?.revision == item.definition.lifecycle?.revision,
               input.expectedDefinition.map({ $0 == current.definition.reference }) ?? true,

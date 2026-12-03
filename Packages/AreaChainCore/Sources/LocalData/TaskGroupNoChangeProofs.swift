@@ -2,16 +2,42 @@ import ApplicationCore
 import CoreContracts
 import GRDB
 
-/// 无业务效果的整组请求仍占账本位置。原始执行写入携带其发生时的请求前缀。
-struct TaskGroupNoChangeProofs {
+/// 无业务效果的请求仍有原账本位置。原始写入记录其发生时的请求前缀。
+struct TaskNoChangeProofs {
+    private enum Record {
+        case group(TaskGroupRequestRecord)
+        case parent(TaskParentRequestRecord)
+
+        init(_ row: Row, scope: LibraryScope) throws {
+            if row["kind"] as String == LocalRequestKind.taskParent.rawValue {
+                self = try .parent(TaskParentRequestRecord(row: row, scope: scope))
+            } else {
+                self = try .group(TaskGroupRequestRecord(row, scope: scope))
+            }
+        }
+
+        func verify(at projection: BusinessHistoryProjection) throws {
+            let current = Int64(projection.count)
+            switch self {
+            case .group(let record):
+                guard record.observedHead == current else { throw TaskPersistenceError.corruptRecord }
+                try projection.requireGroupOccurrences(record)
+            case .parent(let record):
+                guard record.observedHead == current else { throw TaskPersistenceError.corruptRecord }
+                try projection.requireTaskParentEndpoints(record)
+            }
+        }
+    }
+
     private let cursor: RowCursor
-    private var next: (ordinal: Int64, record: TaskGroupRequestRecord)?
+    private var next: (ordinal: Int64, record: Record)?
     private var cutoff: Int64 = 0
     private let maximumRequest: Int64
 
     init(in db: Database) throws {
         cursor = try Row.fetchCursor(db, sql: """
-            SELECT rowid AS sequence,* FROM requests WHERE kind='taskGroup' AND commit_id IS NULL ORDER BY rowid
+            SELECT rowid AS sequence,* FROM requests
+            WHERE kind IN ('taskGroup','taskParent') AND commit_id IS NULL ORDER BY rowid
             """)
         maximumRequest = try Int64.fetchOne(db, sql: "SELECT COALESCE(MAX(rowid),0) FROM requests") ?? 0
     }
@@ -41,11 +67,10 @@ struct TaskGroupNoChangeProofs {
         while true {
             try cancellation?.check()
             if next == nil, let row = try cursor.next() {
-                next = try (row["sequence"], TaskGroupRequestRecord(row, scope: scope))
+                next = try (row["sequence"], Record(row, scope: scope))
             }
             guard let next, next.ordinal <= ordinal else { return }
-            guard next.record.observedHead == Int64(projection.count) else { throw TaskPersistenceError.corruptRecord }
-            try projection.requireGroupOccurrences(next.record)
+            try next.record.verify(at: projection)
             self.next = nil
         }
     }

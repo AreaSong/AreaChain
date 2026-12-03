@@ -108,7 +108,9 @@ enum OCRStoreValidation {
         } else {
             guard claim == nil, kind != .taskRecurrence, kind != .taskRecurrenceChange,
                   kind != .taskDefinitionEdit, kind != .ocrTaskDescription, kind != .taskGroup,
-                  kind != .taskGroupHistory else { throw TaskPersistenceError.corruptRecord }
+                  kind != .taskGroupHistory, kind != .taskParent, kind != .taskParentHistory else {
+                throw TaskPersistenceError.corruptRecord
+            }
         }
     }
 }

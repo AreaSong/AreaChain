@@ -108,6 +108,7 @@ public struct BusinessHistoryCandidate: Equatable, Sendable {
 
 public enum BusinessHistoryAvailability: Equatable, Sendable {
     case empty, blocked(BusinessHistoryEvent), ready(BusinessHistoryCandidate), readyTaskGroup(TaskGroupHistoryCandidate)
+    case readyTaskParent(TaskParentHistoryCandidate)
 }
 
 public struct BusinessHistorySnapshot: Equatable, Sendable {

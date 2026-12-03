@@ -24,6 +24,7 @@ struct BusinessHistoryProjection {
     private var heads: [ObjectRef: CollectionSnapshot] = [:]
     private var collectionEdits: [Int64: CollectionRequestRecord] = [:]
     private var tasks = OccurrenceBusinessHistory()
+    private var parentHistory = TaskParentBusinessHistory()
     private var editorial = DocumentBusinessHistory()
 
     var count: Int { events.count }
@@ -101,14 +102,27 @@ struct BusinessHistoryProjection {
         return try tasks.prepareGroup(command, lineage: editorial.lineage)
     }
 
+    func requireTaskParentCandidate(_ command: TaskParentHistoryCommand) throws {
+        guard case .readyTaskParent(let candidate) = available(command.direction), candidate == command.candidate,
+              command.newGraphRevision != candidate.assignment.revision else { throw TaskPersistenceError.staleRevision }
+    }
+
     func requireGroupOccurrences(_ record: TaskGroupRequestRecord) throws {
         try tasks.requireGroupOccurrences(record)
+    }
+
+    func requireTaskParentEndpoints(_ record: TaskParentRequestRecord) throws {
+        guard tasks.isRelationshipEndpoint(record.request.child),
+              record.request.parent.map(tasks.isRelationshipEndpoint) ?? true else { throw TaskPersistenceError.corruptRecord }
     }
 
     mutating func append(_ fact: BusinessEffectRecord, evidence: BusinessEffectEvidence?) throws {
         let event = fact.event(evidence)
         guard event.id == (events.last?.id ?? 0) + 1 else { throw TaskPersistenceError.corruptRecord }
-        if case .taskGroupHistory(let record)? = evidence {
+        if case .taskParentHistory(let record)? = evidence {
+            try requireTaskParentCandidate(record.command)
+            try moveHistory(record.command.direction)
+        } else if case .taskGroupHistory(let record)? = evidence {
             let expected = try appendable(record.command)
             guard try TaskGroupCoding.encodeBaselines(expected.before) == TaskGroupCoding.encodeBaselines(record.baseline),
                   try TaskGroupCoding.encodeBaselines(expected.after) == TaskGroupCoding.encodeBaselines(record.output) else {
@@ -135,10 +149,15 @@ struct BusinessHistoryProjection {
             try tasks.observe(fact, task: value)
         case .taskGroup(let record): try tasks.observeGroup(fact, record: record)
         case .taskGroupHistory(let record): try tasks.observeGroupHistory(record)
+        case .taskParent(let record):
+            try requireTaskParentEndpoints(record)
+            try parentHistory.observe(record, at: fact.id)
+        case .taskParentHistory(let record): try parentHistory.observe(record)
         case .taskDefinition(let value):
             try editorial.observe(fact, definition: value)
             try tasks.updateSharedContent(from: value.baseline, to: value.output)
         case .taskLifecycle(let record):
+            parentHistory.observeLifecycle(record.output.definition)
             try editorial.observeLifecycle(record)
             try tasks.updateSharedContent(from: record.baseline, to: record.output)
         case .recurringDefinition(let value):
@@ -201,6 +220,15 @@ struct BusinessHistoryProjection {
         if top.kind == .taskGroup {
             guard let target = tasks.groupCandidate(head: events.last?.id ?? 0, source: top.id) else { return .blocked(top) }
             return .readyTaskGroup(target)
+        }
+        if top.kind == .taskParent {
+            guard let target = parentHistory.candidate(for: top, head: events.last?.id ?? 0, direction: direction),
+                  tasks.isRelationshipEndpoint(target.assignment.child),
+                  target.assignment.parent.map(tasks.isRelationshipEndpoint) ?? true,
+                  target.destination.map(tasks.isRelationshipEndpoint) ?? true else {
+                return .blocked(top)
+            }
+            return .readyTaskParent(target)
         }
         let target: BusinessHistoryTarget
         if Self.isReversibleCollectionEdit(top.kind), let object = top.object, let current = heads[object] { target = .collection(current.reference) }
