@@ -103,6 +103,88 @@ struct CoreDashboardWorkspaceTests {
         #expect(workspace.tasks.commandDraft == "/dashboard refresh")
     }
 
+    @Test func definitionAndTagDetailsReturnToTheirOriginalMetricsAndRejectRecycledRestoredRows() async throws {
+        let fixture = try CoreCalendarFixture()
+        defer { fixture.close() }
+        let workspace = fixture.workspace, dashboard = workspace.dashboard, clock = try CoreTodayFixtureClock()
+        clock.attach(workspace.tasks.today)
+        let item = try seedDashboardCompletion(fixture)
+        let original = try seedDistributionTag(item, in: fixture)
+        try #require(fixture.command("/task create Series --repeat daily --repeat-from 2026-03-11 --repeat-zone UTC --repeat-plan all-day"))
+        try #require(fixture.command("/dashboard show --zone UTC"))
+        await awaitDashboard(dashboard)
+        try #require(fixture.command("/dashboard drill enabled-rules"))
+        await awaitDashboard(dashboard)
+        try #require(fixture.command("/dashboard open Series"))
+        let draft = try #require(workspace.tasks.activeSharedDraft)
+        draft.title = "Unsaved series"
+        let ruleBack = try #require(workspace.currentDashboardReturn)
+        try #require(workspace.invokeDashboard(.back, input: .init(returnID: ruleBack.id)))
+        await awaitDashboard(dashboard)
+        #expect(dashboard.drill?.metric == .distribution(.enabledRules))
+        try #require(fixture.command("/dashboard open Series"))
+        #expect(workspace.tasks.activeSharedDraft === draft && draft.isDirty)
+        let secondBack = try #require(workspace.currentDashboardReturn)
+        try #require(workspace.invokeDashboard(.back, input: .init(returnID: secondBack.id)))
+        await awaitDashboard(dashboard)
+        try await verifyDashboardTag(original, fixture: fixture, item: item)
+    }
+
+    private func verifyDashboardTag(_ tag: LibraryTag, fixture: CoreCalendarFixture, item: OccurrenceRef) async throws {
+        let workspace = fixture.workspace, dashboard = workspace.dashboard, tags = try #require(workspace.tags)
+        try #require(fixture.command("/dashboard drill matching-tags"))
+        await awaitDashboard(dashboard)
+        #expect(dashboard.rows == [.tag(tag)])
+        try #require(fixture.command("/dashboard open Focus"))
+        #expect(workspace.navigation.selectedTab == .tags && tags.current == tag)
+        tags.renameNames[tag.reference.object] = "Unsaved tag"
+        let back = try #require(workspace.currentDashboardReturn)
+        try #require(workspace.invokeDashboard(.back, input: .init(returnID: back.id)))
+        await awaitDashboard(dashboard)
+        #expect(dashboard.drill?.metric == .distribution(.matchingTags))
+        #expect(tags.renameNames[tag.reference.object] == "Unsaved tag")
+        let row = try #require(dashboard.rows.first)
+        let retired = try changeDistributionTag(tag, recycled: true, in: fixture)
+        _ = try changeDistributionTag(retired, recycled: false, in: fixture)
+        #expect(!workspace.invokeDashboard(.open, input: .init(source: workspace.dashboardSource, row: row)))
+        #expect(workspace.navigation.selectedTab == .dashboard)
+
+        let delayed = PausingDashboardPort(fixture.task.store)
+        workspace.installDashboard(delayed)
+        try #require(fixture.command("/dashboard show --zone UTC"))
+        await awaitDashboard(dashboard)
+        delayed.blockNextDrill()
+        try #require(fixture.command("/总览 查看明细 tag --tag Focus --status completed"))
+        try #require(await delayed.waitUntilEntered())
+        workspace.tasks.commandBuffer.prefillCommand("/dashboard refresh")
+        delayed.release()
+        await awaitDashboard(dashboard)
+        #expect(dashboard.rows.map(\.identity) == [.execution(item)])
+        #expect(dashboard.drill?.metric == .distribution(.tag(tag.reference.object, .completed)))
+        #expect(workspace.tasks.commandDraft == "/dashboard refresh")
+    }
+
+    private func seedDistributionTag(_ occurrence: OccurrenceRef, in fixture: CoreCalendarFixture) throws -> LibraryTag {
+        let object = ObjectRef(library: fixture.task.library, object: .fresh())
+        let tag = try LibraryTag(reference: .init(object: object, revision: .fresh()), name: "Focus")
+        let edge = TagMembership(tag: object, member: .init(object: occurrence.task, kind: .task),
+            id: .fresh(), revision: .fresh(), isLinked: true)
+        let edit = TagMembershipEdit(tag: tag.reference, expectedRevision: nil, proposed: edge)
+        guard case .committed = try fixture.task.store.commitTag(.init(reference: fixture.task.request(), mutation: .create(tag))),
+              case .committed = try fixture.task.store.commitTag(.init(reference: fixture.task.request(), mutation: .membership(edit))) else {
+            throw TaskPersistenceError.unavailable
+        }
+        return tag
+    }
+
+    private func changeDistributionTag(_ tag: LibraryTag, recycled: Bool, in fixture: CoreCalendarFixture) throws -> LibraryTag {
+        let edit = try TagLifecycleEdit(expected: tag.reference, newRevision: .fresh(), isRecycled: recycled,
+            effectiveAt: Instant(todayFixtureDate("2026-03-08T00:05:00Z")))
+        guard case .committed(let receipt) = try fixture.task.store.commitTag(
+            .init(reference: fixture.task.request(), mutation: .lifecycle(edit))) else { throw TaskPersistenceError.unavailable }
+        return receipt.output.tag
+    }
+
     private func seedSeries(in fixture: CoreCalendarFixture) throws {
         let anchor = try Instant(todayFixtureDate("2026-03-08T00:00:00Z"))
         let end = try Instant(todayFixtureDate("2026-03-08T00:35:00Z"))

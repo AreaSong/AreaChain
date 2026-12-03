@@ -25,18 +25,22 @@ enum CoreDashboardOperation: String, CaseIterable {
         case .drill:
             [.init(key: "metric", type: .choice(CoreDashboardInput.scopes), required: true, positional: true),
              .init(key: "day", type: .text),
-             .init(key: "status", type: .choice(DashboardPlanCategory.allCases.map(\.rawValue)))]
+             .init(key: "status", type: .choice(DashboardPlanCategory.allCases.map(\.rawValue))),
+             .init(key: "priority", type: .choice(TaskPriority.allCases.map(\.rawValue))),
+             .init(key: "tag", type: .target)]
         case .open:
             [.init(key: "target", type: .target, required: true, positional: true)]
         default: []
         }
-        return .init(contract: .init(id: id.rawValue, version: 1), syntax: .init(
+        return .init(contract: .init(id: id.rawValue, version: self == .drill ? 2 : 1), syntax: .init(
             paths: [["dashboard", rawValue], ["总览", chinese]], parameters: parameters, input: .none, output: .none))
     }
 }
 
 struct CoreDashboardInput {
-    static let scopes = ["today", "trend", "children", "completion", "unknown-completion"] + DashboardContentKind.allCases.map(\.rawValue)
+    static let distributionScopes = ["quadrants", "future-plan", "enabled-rules", "tag", "matching-tags", "active-tags"]
+    static let scopes = ["today", "trend", "children", "completion", "unknown-completion"] +
+        DashboardContentKind.allCases.map(\.rawValue) + distributionScopes
     var source: CoreDashboardSource?
     var zone: String?
     var metric: DashboardMetric?
@@ -70,6 +74,8 @@ struct CoreDashboardInput {
         } catch DashboardReadError.stale {
             workspace.dashboard.report(DashboardReadError.stale)
             return .init(success: false, messageKey: "core.dashboard.stale")
+        } catch LibraryTagError.unavailable {
+            return .init(success: false, messageKey: "core.dashboard.metricUnavailable")
         } catch {
             return .init(success: false, messageKey: "core.dashboard.invalid")
         }
@@ -82,7 +88,8 @@ struct CoreDashboardInput {
         case .show:
             if case .text(let value) = step.parameters["zone"]?.first { input.zone = value }
         case .drill:
-            input.metric = try dashboardMetric(step, workspace: workspace)
+            do { input.metric = try dashboardMetric(step, workspace: workspace) }
+            catch LibraryTagError.unavailable { return .init(success: false, messageKey: "core.dashboard.metricUnavailable") }
         case .open:
             guard case .target(let word) = step.parameters["target"]?.first else { throw CoreTaskFailure.invalidInput }
             input.row = try workspace.dashboardTarget(word)
@@ -99,6 +106,11 @@ struct CoreDashboardInput {
         let status: DashboardPlanCategory?
         if case .choice(let value) = step.parameters["status"]?.first { status = DashboardPlanCategory(rawValue: value) }
         else { status = nil }
+        if CoreDashboardInput.distributionScopes.contains(metric) {
+            guard day == nil else { throw CoreTaskFailure.invalidInput }
+            return .distribution(try distributionMetric(metric, step: step, status: status, workspace: workspace))
+        }
+        guard step.parameters["priority"] == nil, step.parameters["tag"] == nil else { throw CoreTaskFailure.invalidInput }
         switch metric {
         case "today":
             guard day == nil, let today = workspace.dashboard.currentSnapshot(in: workspace)?.anchor.query.today else {
@@ -119,6 +131,36 @@ struct CoreDashboardInput {
         default:
             guard let kind = DashboardContentKind(rawValue: metric), day == nil, status == nil else { throw CoreTaskFailure.invalidInput }
             return .recent(kind)
+        }
+    }
+
+    private func distributionMetric(_ name: String, step: BoundCommandStep, status: DashboardPlanCategory?,
+                                    workspace: CoreWorkspaceSession) throws -> DashboardDistributionMetric {
+        if name == "tag" {
+            guard step.parameters["priority"] == nil, status == nil || status == .completed,
+                  case .target(let word) = step.parameters["tag"]?.first,
+                  let snapshot = workspace.dashboard.currentSnapshot(in: workspace) else { throw CoreTaskFailure.invalidInput }
+            let tag: LibraryTag?
+            switch try CommandTargetResolver.classify(word, in: .init(library: workspace.library)) {
+            case .lookup(.definition(let object)): tag = snapshot.activeTags.first { $0.reference.object == object }
+            case .lookup(.name(let name)): tag = snapshot.activeTags.first { $0.key == LibraryTag.key(for: name) }
+            default: throw CoreTaskFailure.invalidInput
+            }
+            guard let tag else { throw LibraryTagError.unavailable }
+            return .tag(tag.reference.object, status == .completed ? .completed : .all)
+        }
+        guard status == nil, step.parameters["tag"] == nil else { throw CoreTaskFailure.invalidInput }
+        if name == "quadrants" {
+            if case .choice(let priority) = step.parameters["priority"]?.first { return .priority(TaskPriority(rawValue: priority)) }
+            return .priority(nil)
+        }
+        guard step.parameters["priority"] == nil else { throw CoreTaskFailure.invalidInput }
+        switch name {
+        case "future-plan": return .futurePlan
+        case "enabled-rules": return .enabledRules
+        case "matching-tags": return .matchingTags
+        case "active-tags": return .activeTags
+        default: throw CoreTaskFailure.invalidInput
         }
     }
 

@@ -30,6 +30,7 @@ struct CoreDashboardPage: View {
                             CoreDashboardHeatmap(snapshot: snapshot) { day in select(.completion(day), source: source) }
                                 .disabled(session.isReading)
                             completions(snapshot, source: source)
+                            distribution(snapshot, source: source)
                             if workspace.attentionAvailable { pending(snapshot) }
                             recent(snapshot, source: source)
                         }
@@ -55,6 +56,7 @@ struct CoreDashboardPage: View {
             session.observe(workspace, force: $0)
         }))
         .onChange(of: workspace.records.documentPortGeneration) { _, _ in workspace.dashboardSourceChanged() }
+        .onChange(of: workspace.tags?.portGeneration) { _, _ in workspace.dashboardSourceChanged() }
         .onDisappear { session.suspend(from: source.tab) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("core.dashboard.page")
@@ -207,7 +209,14 @@ struct CoreDashboardPage: View {
                 Text(session.next == nil ? "core.dashboard.empty" : "core.dashboard.partialPage").font(DaybookType.caption)
                     .accessibilityIdentifier("core.dashboard.drill.empty")
             }
-            ForEach(session.rows, id: \.identity) { row($0, source: source) }
+            ForEach(session.rows, id: \.identity) { entry in
+                if case .tag(let tag) = entry {
+                    HStack {
+                        row(entry, source: source)
+                        tagCounts(tag, snapshot: snapshot, source: source)
+                    }
+                } else { row(entry, source: source) }
+            }
             if session.next != nil {
                 Button("core.task.more") { workspace.invokeDashboard(.more, input: .init(source: source)) }
                     .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
@@ -287,6 +296,65 @@ struct CoreDashboardPage: View {
         case .completion(let day?): return local("core.dashboard.completion.title") + " · " + date(day, template: "yMMMd")
         case .unknownCompletion: return local("core.dashboard.completion.unknown")
         case .recent(let kind): return local("core.dashboard.recent") + " · " + local(kind.labelKey)
+        case .distribution(.tag(let object, let category)):
+            let tag = session.snapshot?.activeTags.first { $0.reference.object == object }
+            return (tag?.name ?? local("tab.tags")) + " · " + local("core.dashboard.distribution.tag." + category.rawValue)
+        case .distribution(let kind): return local(kind.labelKey)
+        }
+    }
+
+    private func distribution(_ snapshot: ApplicationCore.DashboardSnapshot, source: CoreDashboardSource) -> some View {
+        VStack(alignment: .leading, spacing: DaybookSpacing.md) {
+            DaybookSectionHeader(title: "core.dashboard.distribution.title", icon: "square.grid.2x2")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: DaybookMetrics.Heatmap.cell * 9),
+                                         spacing: DaybookSpacing.sm, alignment: .topLeading)], alignment: .leading) {
+                ForEach([DashboardDistributionMetric.priority(nil)] + TaskPriority.allCases.map { .priority($0) }, id: \.self) { metric in
+                    distributionCard(metric, snapshot: snapshot, source: source)
+                }
+                distributionCard(.futurePlan, snapshot: snapshot, source: source)
+                distributionCard(.enabledRules, snapshot: snapshot, source: source)
+            }
+            if workspace.supportsDashboard(.distribution(.activeTags)) {
+                DaybookSectionHeader(title: "core.dashboard.distribution.tags", icon: "tag")
+                HStack(alignment: .top, spacing: DaybookSpacing.sm) {
+                    distributionCard(.matchingTags, snapshot: snapshot, source: source)
+                    distributionCard(.activeTags, snapshot: snapshot, source: source)
+                }
+                ForEach(snapshot.matchingTags.prefix(4), id: \.reference.object) { tag in
+                    HStack(spacing: DaybookSpacing.sm) {
+                        Text(verbatim: tag.name).font(DaybookType.body)
+                        tagCounts(tag, snapshot: snapshot, source: source)
+                    }
+                }
+            } else {
+                Text("core.dashboard.metricUnavailable").font(DaybookType.caption)
+            }
+        }
+    }
+
+    private func distributionCard(_ metric: DashboardDistributionMetric, snapshot: ApplicationCore.DashboardSnapshot,
+                                  source: CoreDashboardSource) -> some View {
+        let resolved = DashboardMetric.distribution(metric)
+        return metricButton(resolved, value: number(snapshot.count(resolved)), key: metric.labelKey,
+            id: metric.labelKey.replacingOccurrences(of: "core.dashboard.", with: ""), source: source)
+    }
+
+    private func tagCounts(_ tag: LibraryTag, snapshot: ApplicationCore.DashboardSnapshot, source: CoreDashboardSource) -> some View {
+        ForEach([DashboardTagCategory.all, .completed], id: \.self) { category in
+            let metric = DashboardMetric.distribution(.tag(tag.reference.object, category))
+            let key = "core.dashboard.distribution.tag." + category.rawValue
+            Button {
+                select(metric, source: source)
+            } label: {
+                HStack(spacing: DaybookSpacing.xs) {
+                    Text(LocalizedStringKey(key))
+                    Text(verbatim: number(snapshot.count(metric))).monospacedDigit()
+                }
+            }
+            .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
+            .accessibilityLabel(Text(verbatim: tag.name + " · " + local(key) + " " + number(snapshot.count(metric))))
+            .accessibilityIdentifier("core.dashboard.distribution.tag." + category.rawValue + "." + tag.reference.object.object.rawValue.uuidString)
+            .disabled(session.isReading)
         }
     }
 
@@ -325,6 +393,20 @@ struct CoreDashboardBackButton: View {
             Button("core.dashboard.backToDrill") { workspace.invokeDashboard(.back, input: .init(returnID: ticket.id)) }
                 .buttonStyle(DaybookButtonStyle(.quiet, size: .compact))
                 .accessibilityIdentifier("core.dashboard.detail.back")
+        }
+    }
+}
+
+private extension DashboardDistributionMetric {
+    var labelKey: String {
+        let prefix = "core.dashboard.distribution."
+        switch self {
+        case .priority(let priority): return prefix + (priority?.rawValue ?? "open")
+        case .futurePlan: return prefix + "future"
+        case .enabledRules: return prefix + "rules"
+        case .matchingTags: return prefix + "matchingTags"
+        case .activeTags: return prefix + "activeTags"
+        case .tag(_, let category): return prefix + "tag." + category.rawValue
         }
     }
 }

@@ -68,10 +68,23 @@ public enum DashboardPlanCategory: String, CaseIterable, Hashable, Sendable {
     case planned, processed, completed, skipped, cancelled, unresolved
 }
 
+public enum DashboardTagCategory: String, Hashable, Sendable {
+    case all, completed
+}
+
+public enum DashboardDistributionMetric: Hashable, Sendable {
+    case priority(TaskPriority?)
+    case futurePlan
+    case enabledRules
+    case tag(ObjectRef, DashboardTagCategory)
+    case matchingTags, activeTags
+}
+
 public enum DashboardMetric: Hashable, Sendable {
     case plan(DashboardPlanScope, DashboardPlanCategory)
     case completion(CivilDate?), unknownCompletion
     case recent(DashboardContentKind)
+    case distribution(DashboardDistributionMetric)
 }
 
 public struct DashboardReadAnchor: Equatable, Sendable {
@@ -98,6 +111,8 @@ public struct DashboardRecentContent: Equatable, Sendable {
 public enum DashboardRow: Equatable, Sendable {
     case execution(TaskRecurrencePlanItem)
     case recent(DashboardRecentContent)
+    case definition(TaskDefinitionPage.Candidate)
+    case tag(LibraryTag)
 }
 
 public struct DashboardAttentionPreview: Equatable, Sendable {
@@ -114,24 +129,40 @@ public struct DashboardSnapshot: Equatable, Sendable {
     public let anchor: DashboardReadAnchor
     public let recent: [DashboardRecentContent]
     public let attention: [DashboardAttentionPreview]
+    public let activeTags: [LibraryTag]
     package let counts: [DashboardMetric: Int]
 
     package init(anchor: DashboardReadAnchor, recent: [DashboardRecentContent], counts: [DashboardMetric: Int],
-                 attention: [DashboardAttentionPreview]) {
-        self.anchor = anchor; self.recent = recent; self.counts = counts; self.attention = attention
+                 attention: [DashboardAttentionPreview], activeTags: [LibraryTag] = []) {
+        self.anchor = anchor; self.recent = recent; self.counts = counts; self.attention = attention; self.activeTags = activeTags
     }
 
-    public func count(_ metric: DashboardMetric) -> Int { counts[metric, default: 0] }
+    public var matchingTags: [LibraryTag] {
+        activeTags.filter { count(.distribution(.tag($0.reference.object, .all))) > 0 }
+    }
+
+    public func count(_ metric: DashboardMetric) -> Int {
+        switch metric {
+        case .distribution(.activeTags): activeTags.count
+        case .distribution(.matchingTags): matchingTags.count
+        default: counts[metric, default: 0]
+        }
+    }
 
     public func drill(_ metric: DashboardMetric) throws -> DashboardDrill {
+        var directory: [LibraryTag]?
         switch metric {
+        case .distribution(.activeTags): directory = activeTags
+        case .distribution(.matchingTags): directory = matchingTags
+        case .distribution(.tag(let tag, _)):
+            guard activeTags.contains(where: { $0.reference.object == tag }) else { throw DashboardReadError.queryMismatch }
         case .plan(.day(let day), _):
             guard anchor.query.trendDays.contains(day) else { throw DashboardReadError.queryMismatch }
         case .completion(.some(let day)):
             guard anchor.query.completionDays.contains(day) else { throw DashboardReadError.queryMismatch }
         default: break
         }
-        return .init(anchor: anchor, metric: metric)
+        return .init(anchor: anchor, metric: metric, directory: directory)
     }
 }
 
@@ -139,12 +170,30 @@ public struct DashboardDrill: Equatable, Sendable {
     public let anchor: DashboardReadAnchor
     public let metric: DashboardMetric
 
-    package init(anchor: DashboardReadAnchor, metric: DashboardMetric) { self.anchor = anchor; self.metric = metric }
+    package let directory: [LibraryTag]?
+
+    package init(anchor: DashboardReadAnchor, metric: DashboardMetric, directory: [LibraryTag]?) {
+        self.anchor = anchor; self.metric = metric; self.directory = directory
+    }
+}
+
+package struct DashboardTagPosition: Equatable, Sendable {
+    package let tag: String
+    package let member: String
+    package let occurrence: String?
+
+    package init(tag: String, member: String, occurrence: String? = nil) {
+        self.tag = tag; self.member = member; self.occurrence = occurrence
+    }
 }
 
 package enum DashboardPosition: Equatable, Sendable {
     case plans(TaskPlanRangeCursor.Position)
-    case completions(OccurrenceRef?)
+    case physical(OccurrenceRef?)
+    case rules(ObjectRef?)
+    case tagCatalog(String?)
+    case tagMembers(DashboardTagPosition?)
+    case directory(Int)
     case recent(DashboardContentKind, String?)
     case attention(TaskAttentionLane)
 }

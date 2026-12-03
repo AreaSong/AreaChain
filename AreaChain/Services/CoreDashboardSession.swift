@@ -9,6 +9,7 @@ struct CoreDashboardSource: Equatable {
     let tab: UUID
     let taskPort: UUID
     let recordPort: UUID
+    let tagPort: UUID?
 }
 
 struct CoreDashboardReturn {
@@ -17,6 +18,7 @@ struct CoreDashboardReturn {
         case record(editor: UUID, draft: UUID)
         case resource(ObjectRef, presentation: UUID)
         case bookmark(ObjectRef, editor: UUID)
+        case tag(ObjectRef, selection: UUID)
     }
 
     let id = UUID()
@@ -24,6 +26,7 @@ struct CoreDashboardReturn {
     let tab: UUID
     let taskPort: UUID
     let recordPort: UUID
+    let tagPort: UUID?
 }
 
 @MainActor @Observable
@@ -43,6 +46,7 @@ final class CoreDashboardSession {
     private var publishedTab: UUID?
     private var publishedTaskPort: UUID?
     private var publishedRecordPort: UUID?
+    private var publishedTagPort: UUID?
     private var readingQuery: DashboardQuery?
     private var readingTab: UUID?
     @ObservationIgnored private var cancellation: ContentSearchCancellation?
@@ -60,6 +64,7 @@ final class CoreDashboardSession {
         publishedTab = nil
         publishedTaskPort = nil
         publishedRecordPort = nil
+        publishedTagPort = nil
         drill = nil
         rows = []
         next = nil
@@ -119,7 +124,7 @@ final class CoreDashboardSession {
 
     func currentSnapshot(in workspace: CoreWorkspaceSession) -> ApplicationCore.DashboardSnapshot? {
         guard let snapshot, publishedTab == workspace.navigation.tabGeneration, publishedTaskPort == workspace.tasks.documentPortGeneration,
-              publishedRecordPort == workspace.records.documentPortGeneration,
+              publishedRecordPort == workspace.records.documentPortGeneration, publishedTagPort == workspace.tags?.portGeneration,
               workspace.dashboardMatches(snapshot.anchor.query) else { return nil }
         return snapshot
     }
@@ -142,10 +147,15 @@ final class CoreDashboardSession {
                 self.publishedTab = source.tab
                 self.publishedTaskPort = source.taskPort
                 self.publishedRecordPort = source.recordPort
+                self.publishedTagPort = source.tagPort
                 self.snapshot = value
                 if let metric = self.wantedMetric {
-                    if (try? value.drill(metric)) == nil { self.overview() }
-                    else { try self.choose(metric, workspace: workspace, command: nil) }
+                    if workspace.supportsDashboard(metric), (try? value.drill(metric)) != nil {
+                        try self.choose(metric, workspace: workspace, command: nil)
+                    } else {
+                        self.overview()
+                        self.messageKey = "core.dashboard.metricUnavailable"
+                    }
                 }
             } catch { self.report(error) }
         }
@@ -276,6 +286,8 @@ extension DashboardRow {
         switch self {
         case .execution(let value): .execution(value.reference)
         case .recent(let value): .object(value.revision.object)
+        case .definition(let value): .object(value.definition.reference.object)
+        case .tag(let value): .object(value.reference.object)
         }
     }
 
@@ -284,6 +296,8 @@ extension DashboardRow {
         case .execution(.recorded(let value)): value.definition.title
         case .execution(.derived(let value, _)): value.title
         case .recent(let value): value.title
+        case .definition(let value): value.definition.title
+        case .tag(let value): value.name
         }
     }
 }

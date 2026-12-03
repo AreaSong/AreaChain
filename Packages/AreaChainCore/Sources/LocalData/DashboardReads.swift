@@ -18,7 +18,11 @@ extension TemporaryTaskStore: DashboardReadingPort {
         if let after, after.drill != drill || after.limit != limit { throw DashboardReadError.queryMismatch }
         return try dashboardRead(drill.anchor.query, requiring: drill.anchor, cancellation: cancellation) { db, anchor in
             let reader = DashboardFacts(store: self, query: anchor.query, db: db, cancellation: cancellation)
-            let batch = try reader.read(after?.position ?? drill.initialPosition, limit: limit)
+            let position = after?.position ?? drill.initialPosition
+            if case .directory(let offset) = position {
+                return try drill.directoryPage(offset: offset, limit: limit, cancellation: cancellation)
+            }
+            let batch = try reader.read(position, limit: limit, metric: drill.metric)
             let rows = try batch.facts.compactMap { fact -> DashboardRow? in
                 try cancellation.check()
                 guard fact.metrics.contains(drill.metric) else { return nil }
@@ -62,16 +66,19 @@ extension TemporaryTaskStore: DashboardReadingPort {
             batch = ([], nil)
         } else { batch = try reader.read(position, limit: 200) }
         var counts = cursor?.snapshot.counts ?? [:], recent = cursor?.snapshot.recent ?? []
+        var tags = cursor?.snapshot.activeTags ?? []
         for fact in batch.facts {
             for metric in fact.metrics { counts[metric, default: 0] += 1 }
             if case .recent(let content) = fact.source { recent.append(content) }
+            if case .tag(let tag) = fact.source { tags.append(tag) }
         }
         recent.sort { left, right in
             if left.createdAt != right.createdAt { return left.createdAt > right.createdAt }
             if left.kind != right.kind { return left.kind.rawValue < right.kind.rawValue }
             return left.revision.object.object.rawValue.uuidString < right.revision.object.object.rawValue.uuidString
         }
-        let snapshot = DashboardSnapshot(anchor: anchor, recent: Array(recent.prefix(12)), counts: counts, attention: attention)
+        let snapshot = DashboardSnapshot(anchor: anchor, recent: Array(recent.prefix(12)), counts: counts,
+            attention: attention, activeTags: tags)
         guard let next = batch.next ?? position.nextPhase else { return .complete(snapshot) }
         return .scanning(.init(snapshot: snapshot, position: next))
     }
@@ -81,17 +88,35 @@ private extension DashboardDrill {
     var initialPosition: DashboardPosition {
         switch metric {
         case .plan: .plans(.recorded(after: nil))
-        case .completion, .unknownCompletion: .completions(nil)
+        case .completion, .unknownCompletion, .distribution(.priority), .distribution(.futurePlan): .physical(nil)
+        case .distribution(.enabledRules): .rules(nil)
+        case .distribution(.tag): .tagMembers(nil)
+        case .distribution(.activeTags), .distribution(.matchingTags): .directory(0)
         case .recent(let kind): .recent(kind, nil)
         }
+    }
+
+    func directoryPage(offset: Int, limit: Int, cancellation: ContentSearchCancellation) throws -> DashboardDrillPage {
+        guard let directory, offset >= 0, offset <= directory.count else { throw DashboardReadError.queryMismatch }
+        let end = min(offset + limit, directory.count)
+        let rows = try directory[offset..<end].map { tag -> DashboardRow in
+            try cancellation.check()
+            return .tag(tag)
+        }
+        let next = end < directory.count ? DashboardDrillCursor(drill: self, position: .directory(end), limit: limit) : nil
+        return .init(drill: self, rows: rows, next: next)
     }
 }
 
 private extension DashboardPosition {
     var nextPhase: Self? {
         switch self {
-        case .plans: .completions(nil)
-        case .completions: .recent(.record, nil)
+        case .plans: .physical(nil)
+        case .physical: .rules(nil)
+        case .rules: .tagCatalog(nil)
+        case .tagCatalog: .tagMembers(nil)
+        case .tagMembers: .recent(.record, nil)
+        case .directory: nil
         case .recent(.record, _): .recent(.resource, nil)
         case .recent(.resource, _): .recent(.bookmark, nil)
         case .recent(.bookmark, _): .attention(.planPassed)
@@ -102,11 +127,13 @@ private extension DashboardPosition {
     }
 }
 
-private struct DashboardFact {
+struct DashboardFact {
     enum Source {
         case plan(TaskPlanCandidate, TaskDefinition)
-        case completion(OccurrenceRef)
+        case execution(OccurrenceRef)
         case recent(DashboardRecentContent)
+        case definition(TaskDefinitionPage.Candidate)
+        case tag(LibraryTag)
     }
 
     let source: Source
@@ -116,11 +143,15 @@ private struct DashboardFact {
         switch source {
         case .plan(let candidate, let definition):
             return .execution(try store.hydratePlanCandidate(candidate, definition: definition, in: db))
-        case .completion(let reference):
+        case .execution(let reference):
             guard let snapshot = try store.aggregate(reference, in: db) else { throw TaskPersistenceError.corruptRecord }
             return .execution(.recorded(snapshot))
         case .recent(let value):
             return .recent(value)
+        case .definition(let candidate):
+            return .definition(candidate)
+        case .tag(let tag):
+            return .tag(tag)
         }
     }
 }
@@ -134,12 +165,19 @@ private struct DashboardFacts {
 
     typealias Batch = (facts: [DashboardFact], next: DashboardPosition?)
 
-    func read(_ position: DashboardPosition, limit: Int) throws -> Batch {
+    func read(_ position: DashboardPosition, limit: Int, metric: DashboardMetric? = nil) throws -> Batch {
+        let distribution = DashboardDistributionRead(store: store, query: query, db: db, cancellation: cancellation)
         switch position {
-        case .plans(let position): try plans(position, limit: limit)
-        case .completions(let after): try completions(after, limit: limit)
-        case .recent(let kind, let after): try recent(kind, after: after, limit: limit)
-        case .attention: throw DashboardReadError.queryMismatch
+        case .plans(let position): return try plans(position, limit: limit)
+        case .physical(let after): return try physical(after, limit: limit)
+        case .recent(let kind, let after): return try recent(kind, after: after, limit: limit)
+        case .rules(let after): return try distribution.rules(after: after, limit: limit)
+        case .tagCatalog(let after): return try distribution.tags(after: after, limit: limit)
+        case .tagMembers(let after):
+            let tag: ObjectRef?
+            if case .distribution(.tag(let ref, _)) = metric { tag = ref } else { tag = nil }
+            return try distribution.tagMembers(tag, after: after, limit: limit)
+        case .attention, .directory: throw DashboardReadError.queryMismatch
         }
     }
 
@@ -211,29 +249,35 @@ private struct DashboardFacts {
         }
     }
 
-    private func completions(_ after: OccurrenceRef?, limit: Int) throws -> Batch {
+    private func physical(_ after: OccurrenceRef?, limit: Int) throws -> Batch {
         var position = after, facts: [DashboardFact] = []
         for _ in 0..<512 where facts.count < limit {
             try cancellation.check()
             guard let occurrence = try store.nextPlanOccurrence(after: position, in: db) else { return (facts, nil) }
             position = occurrence.reference
-            if let fact = try completionFact(occurrence) { facts.append(fact) }
+            if let fact = try physicalFact(occurrence) { facts.append(fact) }
         }
-        return (facts, .completions(position))
+        return (facts, .physical(position))
     }
 
-    private func completionFact(_ occurrence: TaskOccurrence) throws -> DashboardFact? {
-        guard let time = occurrence.effectiveState.completion?.occurredAt,
-              try store.planDefinition(for: occurrence, in: db) != nil,
+    private func physicalFact(_ occurrence: TaskOccurrence) throws -> DashboardFact? {
+        let effective = occurrence.effectiveState
+        guard effective.completion != nil || effective.state == .pending || effective.state == .inProgress,
+              let definition = try store.planDefinition(for: occurrence, in: db),
               try parentID(occurrence.reference.task) == nil else { return nil }
-        let metrics: [DashboardMetric]
-        switch time {
-        case .unknown: metrics = [.unknownCompletion]
-        case .known(let instant):
-            guard let day = try query.completionDay(instant) else { return nil }
-            metrics = [.completion(nil), .completion(day)]
+        var metrics: [DashboardMetric] = []
+        if let time = effective.completion?.occurredAt {
+            switch time {
+            case .unknown: metrics = [.unknownCompletion]
+            case .known(let instant):
+                if let day = try query.completionDay(instant) { metrics = [.completion(nil), .completion(day)] }
+            }
+        } else if definition.kind == .oneTime {
+            metrics = [.distribution(.priority(nil)), .distribution(.priority(definition.priority))]
+            if try query.startsAfterToday(occurrence.timing.plan) { metrics.append(.distribution(.futurePlan)) }
         }
-        return .init(source: .completion(occurrence.reference), metrics: metrics)
+        guard !metrics.isEmpty else { return nil }
+        return .init(source: .execution(occurrence.reference), metrics: metrics)
     }
 
     private func parentID(_ child: ObjectRef) throws -> ObjectRef? {

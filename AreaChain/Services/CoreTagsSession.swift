@@ -18,6 +18,7 @@ final class CoreTagsSession {
     private(set) var showsRecycled = false
     private(set) var current: LibraryTag? { didSet { detailGeneration = UUID() } }
     private(set) var detailGeneration = UUID()
+    private(set) var selectionIntent = UUID()
     private(set) var selection: TagMemberPage?
     private(set) var shownMembers: [TagMember] = []
     private(set) var attached: [TagMemberKind: AttachedTags] = [:]
@@ -59,7 +60,7 @@ final class CoreTagsSession {
     func replacePort(_ port: any TagPersistencePort) {
         guard pending == nil else { return }
         self.port = port; portGeneration = UUID(); updates = UUID()
-        displayGeneration = UUID(); memberReturn = nil; memberNavigation = UUID()
+        displayGeneration = UUID(); memberReturn = nil; memberNavigation = UUID(); selectionIntent = UUID()
         activeCatalog = []; nextActiveTag = nil; recycledCatalog = []; nextRecycledTag = nil
         current = nil; selection = nil; shownMembers = []; attached = [:]; memberResult = nil; searchReturn = nil
     }
@@ -95,12 +96,15 @@ final class CoreTagsSession {
         if reveal { memberResult = member; displayGeneration = UUID() }
     }
 
-    func find(_ tag: ObjectRef, more: Bool = false, expected: ObjectRevisionRef? = nil, restoreDepth: Int = 0) throws {
+    func find(_ tag: ObjectRef, more: Bool = false, expected: ObjectRevisionRef? = nil, restoreDepth: Int = 0,
+              refreshing: Bool = false, beforePresent: (() throws -> Void)? = nil) throws {
         guard !more || (selection?.tag.reference.object == tag && selection?.next != nil) else { throw LibraryTagError.invalidPage }
         guard let value = try port.readTag(.reference(tag)),
               expected.map({ $0 == value.reference }) ?? true else { throw LibraryTagError.unavailable }
         if value.isRecycled {
             guard !more else { throw LibraryTagError.invalidPage }
+            try beforePresent?()
+            if !refreshing || current?.isRecycled != true { selectionIntent = UUID() }
             current = value; selection = nil; shownMembers = []; memberResult = nil; displayGeneration = UUID()
             return
         }
@@ -113,6 +117,8 @@ final class CoreTagsSession {
             values += current.items
             page = current
         }
+        try beforePresent?()
+        if !more && (!refreshing || current?.isRecycled != false) { selectionIntent = UUID() }
         shownMembers = values
         selection = page; current = page.tag; memberResult = nil; displayGeneration = UUID()
     }
@@ -191,7 +197,7 @@ final class CoreTagsSession {
         do {
             let member = memberResult
             try list()
-            if let selected = current?.reference.object { try find(selected) }
+            if let selected = current?.reference.object { try find(selected, refreshing: true) }
             if let member { try listMember(member, reveal: true) }
         } catch { return .init(success: true, messageKey: "core.tasks.savedRefreshFailed") }
         return .init(success: true, messageKey: changed ? "core.tags.saved" : "core.tags.noChange")

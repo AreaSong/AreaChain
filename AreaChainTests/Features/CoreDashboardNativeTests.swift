@@ -63,6 +63,50 @@ struct CoreDashboardNativeTests {
         if let bookmark { try await verifyBookmark(bookmark, in: workspace, host: host) }
     }
 
+    @Test(arguments: ["en", "zh-Hans"])
+    func distributionCardOpensUnscheduledExecutionAndReturns(language: String) async throws {
+        let fixture = try CoreCalendarFixture()
+        defer { fixture.close() }
+        let workspace = fixture.workspace, dashboard = workspace.dashboard
+        let clock = try CoreTodayFixtureClock(); clock.attach(workspace.tasks.today)
+        try #require(fixture.command("/task create \"Unscheduled original\""))
+        let target = try workspace.tasks.readTarget(.name("Unscheduled original"))
+        try #require(fixture.command("/dashboard show --zone UTC"))
+        await awaitDashboard(dashboard)
+        let host = try CoreTaskNativeHost(data: fixture.task, language: language, scheme: language == "en" ? .light : .dark,
+            size: language == "en" ? DaybookMetrics.Window.workspaceSize : DaybookMetrics.Window.workspaceMinSize, workspace: workspace)
+        defer { host.close() }
+        try await NativeSyntaxUI.prepareFocus(in: host.window)
+        await awaitDashboard(dashboard)
+        try await SystemPageHost.settle(host.window)
+        let identifier = "core.dashboard.metric.distribution.open"
+        try await revealDistribution(identifier, in: host)
+        try await click(identifier, host: host)
+        await awaitDashboard(dashboard)
+        try await SystemPageHost.settle(host.window)
+        #expect(dashboard.drill?.metric == .distribution(.priority(nil)))
+        #expect(dashboard.rows.map(\.identity) == [.execution(target.occurrence.reference)])
+        try await click("core.dashboard.row." + target.occurrence.reference.occurrence.rawValue.uuidString, host: host)
+        #expect(workspace.tasks.activeEditDraft?.baseline.occurrence.reference == target.occurrence.reference)
+        try await click("core.dashboard.detail.back", host: host)
+        await awaitDashboard(dashboard)
+        #expect(dashboard.drill?.metric == .distribution(.priority(nil)))
+    }
+
+    private func revealDistribution(_ id: String, in host: CoreTaskNativeHost) async throws {
+        for _ in 0..<5 {
+            let nodes = SettingsButtonTestSupport.elements(host.window.contentView)
+            if nodes.contains(where: { SettingsButtonTestSupport.value($0, "accessibilityIdentifier") as? String == id }) { return }
+            let scroll = try #require(nodes.compactMap { $0 as? NSScrollView }.filter {
+                ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height
+            }.max { $0.bounds.width < $1.bounds.width })
+            let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                wheel1: -210, wheel2: 0, wheel3: 0))
+            scroll.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+            try await SystemPageHost.settle(host.window)
+        }
+    }
+
     private func seedBookmark(in fixture: CoreCalendarFixture, now: Date) throws -> ObjectRef {
         let time = try Instant(now), object = ObjectRef(library: fixture.task.library, object: .fresh())
         let bookmark = try BookmarkSnapshot(reference: .init(object: object, revision: .fresh()), url: "https://example.test/native",

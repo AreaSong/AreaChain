@@ -66,6 +66,7 @@ struct CoreTagInput {
     var memberRevision: ObjectRevisionRef?
     var returnTicket: UUID?
     var tabGeneration: UUID?
+    var beforePresent: (() throws -> Void)?
 }
 
 @MainActor final class CoreTagAction: BaseAction, CoreCommandAction {
@@ -152,7 +153,7 @@ struct CoreTagInput {
                     throw LibraryTagError.staleRevision
                 }
             }
-            try tags.find(tag.reference.object, more: input.more, expected: tag.reference)
+            try tags.find(tag.reference.object, more: input.more, expected: tag.reference, beforePresent: input.beforePresent)
         }
         workspace.dismissPreview()
         if input.preserveSearch || (operation == .find && input.more && workspace.canReturnFromTagSearch) {

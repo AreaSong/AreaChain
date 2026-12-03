@@ -3066,6 +3066,90 @@
         "zh-Hans": {"stringUnit": {"state": "translated", "value": "派生执行 · 打开原事项定义"}}
       }
     },
+    "core.dashboard.distribution.activeTags": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "All active tags"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "全部活动标签"}}
+      }
+    },
+    "core.dashboard.distribution.future": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open one-time plans starting after today"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "今天之后开始的未关闭一次性计划"}}
+      }
+    },
+    "core.dashboard.distribution.matchingTags": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Tags with matching tasks"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "有匹配事项的标签"}}
+      }
+    },
+    "core.dashboard.distribution.open": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open top-level one-time tasks"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "未关闭的顶层一次性事项"}}
+      }
+    },
+    "core.dashboard.distribution.p1": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Important and urgent"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "重要且紧急"}}
+      }
+    },
+    "core.dashboard.distribution.p2": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Important"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "重要不紧急"}}
+      }
+    },
+    "core.dashboard.distribution.p3": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Urgent"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "紧急不重要"}}
+      }
+    },
+    "core.dashboard.distribution.p4": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Unmarked"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "常规"}}
+      }
+    },
+    "core.dashboard.distribution.rules": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Top-level repeating rules enabled"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "规则已启用的顶层重复事项"}}
+      }
+    },
+    "core.dashboard.distribution.tag.all": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "All"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "总数"}}
+      }
+    },
+    "core.dashboard.distribution.tag.completed": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Completed"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已完成"}}
+      }
+    },
+    "core.dashboard.distribution.tags": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Direct tags · Top-level one-time tasks"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "直接标签 · 顶层一次性事项"}}
+      }
+    },
+    "core.dashboard.distribution.title": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Work distribution"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "事项分布"}}
+      }
+    },
+    "core.dashboard.metricUnavailable": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "This dashboard metric is unavailable."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "此总览指标暂不可用。"}}
+      }
+    },
     "core.dashboard.empty": {
       "localizations": {
         "en": {"stringUnit": {"state": "translated", "value": "No matching items"}},

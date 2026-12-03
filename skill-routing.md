@@ -45,7 +45,7 @@
 - 整体重构或接续任务沿 [重构接续入口](docs/redesign.md#接续入口与当前状态)恢复已确认决定、当前事实和下一步；仅加载任务相关设计，不能把未决方案或历史验证结果当作当前已完成状态。
 - 产品行为读 `docs/features.md`、`docs/usage.md`。
 - 模块、状态、窗口和数据契约读 `docs/architecture.md` 的相关章节。
-- 总览沿[只读统计与钻取](docs/architecture.md#core-总览的只读统计和钻取)复核读锚、指标和同范围身份，并在原生验收中检查卡片、命令、原详情和返回来源。
+- 总览沿[只读统计与钻取](docs/architecture.md#core-总览的只读统计和钻取)复核读锚、指标和同范围身份，并在原生验收中检查卡片、命令、原详情和返回来源。 分布改动另核[全域执行、规则和标签范围](docs/architecture.md#core-总览分布)。
 - 生命周期质量、注释、安全、性能、测试、交付和维护读 [质量门禁](docs/quality-gates.md)；性能数字再读 [`docs/performance-baselines.json`](docs/performance-baselines.json)。
 - 构建、脚本、恢复或诊断读 `docs/quality-gates.md` 的相关章节；签名、安装、回退与发行准备读 `docs/signing.md`。
 - 需要新增或修改界面时读 [组件目录](docs/component-catalog.md) 的相关条目及实际调用方；不能只看组件名。

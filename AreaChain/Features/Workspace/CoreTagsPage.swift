@@ -41,6 +41,7 @@ struct CoreTagsPage: View {
 
     private var navigationControls: some View {
         HStack {
+            CoreDashboardBackButton(workspace: workspace)
             if workspace.canReturnFromTagSearch, let ticket = tags.searchReturn {
                 Button("core.tags.backToSearch") {
                     guard tags.searchReturn == ticket else { return }

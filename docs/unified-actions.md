@@ -154,6 +154,8 @@
 
 明细用 `/dashboard more`（`/总览 更多`）继续。点击明细行或提交 `/dashboard open <完整引用或唯一可见标题>`（`/总览 打开条目`）打开原详情。派生机会打开原事项定义。 `/dashboard back`（`/总览 返回`）从原详情回到同条件的新读明细，也可从明细回到总览。已读数据变化时刷新后再钻取。待处理预览的链接复用原待处理范围动作。
 
+总览的四象限、未来排期、启用规则和标签数使用同一个钻取动作。`/dashboard drill quadrants --priority p1` 可选象限，省略优先级查看全部未关闭执行。`/dashboard drill future-plan`、`enabled-rules`、`matching-tags`、`active-tags` 各绑定对应卡片。`/dashboard drill tag --tag "工作"` 查看指定活动标签的全部统计执行，加 `--status completed` 只查当前有效完成。中文前缀为 `/总览 查看明细`，参数共用。类型页的标签名称打开原标签详情，旁边总数及完成数仍打开总览对应统计明细。共用打开条目、更多和返回动作。
+
 ### Core 待处理
 
 `/pending show`（`/待处理 打开`）打开待处理。`/pending filters plan-passed|deadline-overdue|upcoming` 选择范围，中文路径为 `/待处理 范围`。即将默认从今天起七个民事日期，`/pending filters upcoming --days 14` 可调整窗口。页面的刷新、更多、选择、完成、打开执行及返回沿同一动作。明确选中时仍可用原 `/task complete @current` 或给出原区间参数的 `/task schedule @current`。重开已完成的执行用其完整引用或原业务撤销；已关闭执行不在待处理列表。

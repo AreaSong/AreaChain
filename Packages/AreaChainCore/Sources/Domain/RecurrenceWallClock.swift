@@ -81,6 +81,16 @@ package enum RecurrenceWallClock {
         return try civilDay(of: instant, in: timeZone)
     }
 
+    package static func isAfter(_ day: CivilDate, at instant: Instant, in zone: PlanningTimeZone) throws -> Bool {
+        guard let timeZone = TimeZone(identifier: zone.identifier) else { throw DomainValidation.invalidTimeZone }
+        let tomorrow = Double(day.daysSinceUnixEpoch + 1)
+        let boundary = tomorrow * CivilTimeZoneDay.secondsPerDay
+        let time = instant.value.timeIntervalSince1970
+        if time >= boundary + CivilTimeZoneDay.maximumOffset { return true }
+        if time < boundary - CivilTimeZoneDay.maximumOffset { return false }
+        return civilOrdinal(at: instant.value, offset: timeZone.secondsFromGMT(for: instant.value)) >= tomorrow
+    }
+
     static func civilDay(of instant: Instant, in zone: TimeZone) throws -> CivilDate {
         try civilDay(at: instant.value, offset: zone.secondsFromGMT(for: instant.value))
     }
@@ -90,13 +100,16 @@ package enum RecurrenceWallClock {
     }
 
     static func civilDay(at date: Date, offset: Int, clampingToSupportedDates: Bool) throws -> CivilDate {
-        let local = date.timeIntervalSince1970 + TimeInterval(offset)
-        var ordinal = floor(local / CivilTimeZoneDay.secondsPerDay)
+        var ordinal = civilOrdinal(at: date, offset: offset)
         if clampingToSupportedDates {
             let limits = CivilDate.supportedOrdinals
             ordinal = min(max(ordinal, Double(limits.lowerBound)), Double(limits.upperBound))
         }
         guard let index = Int(exactly: ordinal) else { throw DomainValidation.invalidDate }
         return try CivilDate(daysSinceUnixEpoch: index)
+    }
+
+    private static func civilOrdinal(at date: Date, offset: Int) -> Double {
+        floor((date.timeIntervalSince1970 + TimeInterval(offset)) / CivilTimeZoneDay.secondsPerDay)
     }
 }

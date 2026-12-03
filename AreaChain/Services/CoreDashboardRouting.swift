@@ -34,8 +34,18 @@ extension CoreWorkspaceSession {
     }
     var dashboardSource: CoreDashboardSource {
         .init(generation: dashboard.generation, tab: navigation.tabGeneration,
-            taskPort: tasks.documentPortGeneration, recordPort: records.documentPortGeneration)
+            taskPort: tasks.documentPortGeneration, recordPort: records.documentPortGeneration, tagPort: tags?.portGeneration)
     }
+
+    func supportsDashboard(_ metric: DashboardMetric) -> Bool {
+        switch metric {
+        case .recent(let kind): dashboardContentKinds.contains(kind)
+        case .distribution(.tag), .distribution(.activeTags), .distribution(.matchingTags):
+            tags != nil && registry.action(for: CoreTagOperation.find.id) is CoreTagAction
+        default: true
+        }
+    }
+
     var dashboardContentKinds: [DashboardContentKind] {
         DashboardContentKind.allCases.filter { kind in
             switch kind {
@@ -112,7 +122,7 @@ extension CoreWorkspaceSession {
             dashboard.observe(self, force: true)
         case .drill:
             guard dashboardIsVisible, let metric = input.metric else { throw CoreTaskFailure.invalidInput }
-            if case .recent(let kind) = metric, !dashboardContentKinds.contains(kind) { throw CoreTaskFailure.invalidInput }
+            guard supportsDashboard(metric) else { throw LibraryTagError.unavailable }
             try dashboard.choose(metric, workspace: self, command: command)
             return true
         case .more:
@@ -166,8 +176,30 @@ extension CoreWorkspaceSession {
             rememberDashboardDetail(.task(editor: tasks.editorSelectionGeneration, draft: draft.id))
         case .recent(let entry):
             return try openDashboardContent(entry, verify: verify, command: command)
+        case .definition(let candidate):
+            try openDashboardDefinition(candidate, verify: verify)
+        case .tag(let tag):
+            try openDashboardTag(tag, verify: verify)
         }
         return false
+    }
+
+    private func openDashboardDefinition(_ candidate: TaskDefinitionPage.Candidate, verify: @escaping () throws -> Void) throws {
+        let observed = candidate.definition, object = observed.reference.object
+        let content = try tasks.definitions.read(.definition(object), library: library)
+        guard content.definition == observed, content.document.version == candidate.content else { throw DashboardReadError.stale }
+        try tasks.openTaskEditor(.init(beforeLifecycleAction: verify, expectedDefinition: observed.reference, definitionContent: content))
+        guard let draft = tasks.activeSharedDraft, draft.object == object else { throw CoreTaskFailure.invalidInput }
+        rememberDashboardDetail(.task(editor: tasks.editorSelectionGeneration, draft: draft.id))
+    }
+
+    private func openDashboardTag(_ tag: LibraryTag, verify: @escaping () throws -> Void) throws {
+        guard supportsDashboard(.distribution(.activeTags)), let tags,
+              let action = registry.action(for: CoreTagOperation.find.id) as? CoreTagAction else { throw LibraryTagError.unavailable }
+        try verify()
+        let result = action.invoke(.init(tag: tag, mount: tags.portGeneration, beforePresent: verify))
+        guard result.success, tags.current == tag else { throw DashboardReadError.stale }
+        rememberDashboardDetail(.tag(tag.reference.object, selection: tags.selectionIntent))
     }
 
     private func openDashboardContent(_ entry: DashboardRecentContent, verify: @escaping () throws -> Void,
@@ -206,13 +238,13 @@ extension CoreWorkspaceSession {
 
     private func rememberDashboardDetail(_ detail: CoreDashboardReturn.Detail) {
         dashboard.returnedFrom = .init(detail: detail, tab: navigation.tabGeneration, taskPort: tasks.documentPortGeneration,
-            recordPort: records.documentPortGeneration)
+            recordPort: records.documentPortGeneration, tagPort: tags?.portGeneration)
     }
 
     var currentDashboardReturn: CoreDashboardReturn? {
         guard let ticket = dashboard.returnedFrom, tasks.documentEditingAvailable, search?.isPresented != true,
               ticket.tab == navigation.tabGeneration, ticket.taskPort == tasks.documentPortGeneration,
-              ticket.recordPort == records.documentPortGeneration else { return nil }
+              ticket.recordPort == records.documentPortGeneration, ticket.tagPort == tags?.portGeneration else { return nil }
         let matches: Bool
         switch ticket.detail {
         case .task(let editor, let draft):
@@ -226,6 +258,9 @@ extension CoreWorkspaceSession {
         case .bookmark(let object, let editor):
             matches = navigation.selectedTab == .bookmarks && !hasPreview && bookmarks?.editing == object &&
                 bookmarks?.editorGeneration == editor
+        case .tag(let object, let selection):
+            matches = navigation.selectedTab == .tags && !hasPreview && tags?.current?.reference.object == object &&
+                tags?.selectionIntent == selection && tags?.memberResult == nil && tags?.current?.isRecycled == false
         }
         return matches ? ticket : nil
     }
